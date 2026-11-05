@@ -1,0 +1,98 @@
+{
+  "generated_at_sl": "2026-11-05T14:37:13.494450+05:30",
+  "access": "read-only GET; credentials redacted; no RBAC bypass",
+  "endpoints": {
+    "/api/audit-logs": "HTTP 403 (rbac.forbidden to this account)",
+    "/api/role-audit-logs": "HTTP 200 (accessible)"
+  },
+  "fields_available": [
+    "id",
+    "action",
+    "channel",
+    "user_id",
+    "user_name",
+    "user_role",
+    "entity_type",
+    "entity_id",
+    "status",
+    "error_message",
+    "ip_address",
+    "request_id",
+    "route_name",
+    "method",
+    "created_at",
+    "listing_ref"
+  ],
+  "role_scope": {
+    "roles": [
+      "Listings"
+    ],
+    "include_unassigned": false,
+    "configured": true
+  },
+  "total_events_in_scope": 95,
+  "date_range": {
+    "min": "2026-09-18 08:24:12",
+    "max": "2026-10-26 05:31:47"
+  },
+  "users_in_scope": [
+    {
+      "name": "Thinesh",
+      "id": 7
+    },
+    {
+      "name": "Akeeban",
+      "id": 9
+    },
+    {
+      "name": "keethana",
+      "id": 10
+    },
+    {
+      "name": "Jubista",
+      "id": 11
+    },
+    {
+      "name": "Renuha",
+      "id": 12
+    },
+    {
+      "name": "Tharshana",
+      "id": 14
+    },
+    {
+      "name": "Illakiya",
+      "id": 15
+    },
+    {
+      "name": "Mathumathy",
+      "id": 20
+    }
+  ],
+  "pilot_member_events": 0,
+  "today_task_skus": 31,
+  "audit_listing_refs": 115,
+  "sku_overlap_with_today_tasks": "none",
+  "conclusion": "The audit log carries full actor attribution (user_id, user_name, user_role, action, entity_id/SKU, listing_ref, status, created_at, request_id). BUT within this account's role scope it contains 0 events for any pilot member, 0 SKUs matching today's tasks, and nothing after 2026-10-26. Actor-attributed pilot listing changes are therefore NOT VERIFIABLE with current access - a coverage/scope limitation, not a tool gap.",
+  "sample_event": {
+    "id": 1200,
+    "action": "ebay.component_sot_published",
+    "channel": "ebay",
+    "user_id": 20,
+    "user_name": "Mathumathy",
+    "user_role": "Listings",
+    "entity_type": "ebay_listing",
+    "entity_id": "sot:LSCY290BM",
+    "status": "success",
+    "error_message": null,
+    "ip_address": "123.231.101.134",
+    "request_id": "aa1dfd53-0c09-47af-8d43-d55d07deac93",
+    "route_name": null,
+    "method": "POST",
+    "created_at": "2026-10-26 05:31:47",
+    "listing_ref": {
+      "label": "eBay Item ID",
+      "value": "860084398933"
+    }
+  }
+}

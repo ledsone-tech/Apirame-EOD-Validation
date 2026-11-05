@@ -1,0 +1,408 @@
+{
+  "generated_at_sl": "2026-11-05T10:42:52.149196+05:30",
+  "work_date_sl": "2026-11-05",
+  "scope": "four My Work tasks for Apirame overdue from 2026-11-04",
+  "access": "read-only; session READ ONLY and every statement screened",
+  "note": "All four tasks are VALIDATE-only. No production record and no My Work sheet was written by this script.",
+  "tasks": {
+    "BP-60417": {
+      "title": "READY - list of what Grok and Claude finished (section 11): parts 1-3 live; prove PASS/FAIL only",
+      "type": "VALIDATE / INFO only",
+      "checks": [
+        {
+          "verdict": "PASS",
+          "reason": "parts 1-3 functions present in staging_ai: fn_eod_list_check, fn_eod_subteam_check, fn_job_leave_mirror",
+          "evidence": {
+            "functions_found": [
+              "fn_eod_list_check",
+              "fn_eod_subteam_check",
+              "fn_job_leave_mirror"
+            ],
+            "missing": []
+          }
+        }
+      ]
+    },
+    "BP-59559": {
+      "title": "EOD validation (after your 5-min VALIDATE): prove live team-list + score jobs - PASS/FAIL only",
+      "type": "VALIDATE ONLY - do not code, dig or repair",
+      "resolves": "the four jobs recorded NOT VERIFIED on 04 Nov because they were enabled but not yet due at check time",
+      "checks": [
+        {
+          "verdict": "PASS",
+          "reason": "EOD_SUBTEAM_CHECK_1514: enabled=True, runs since 04 Nov=1, failed=0, last logged=2026-11-04 15:14:02.709731+05:30",
+          "evidence": {
+            "job_id": "EOD_SUBTEAM_CHECK_1514",
+            "enabled": "True",
+            "every_minutes": "1440",
+            "window_from_sl": "15:14:00",
+            "window_to_sl": "15:30:00",
+            "last_run_at": "2026-11-04 15:14:02.709731+05:30",
+            "runs_since": "1",
+            "failed_runs": "0",
+            "last_logged_at": "2026-11-04 15:14:02.709731+05:30"
+          }
+        },
+        {
+          "verdict": "PASS",
+          "reason": "EOD_SCORE_1540: enabled=True, runs since 04 Nov=1, failed=0, last logged=2026-11-04 15:40:02.655832+05:30",
+          "evidence": {
+            "job_id": "EOD_SCORE_1540",
+            "enabled": "True",
+            "every_minutes": "1440",
+            "window_from_sl": "15:40:00",
+            "window_to_sl": "16:05:00",
+            "last_run_at": "2026-11-04 15:40:02.655832+05:30",
+            "runs_since": "1",
+            "failed_runs": "0",
+            "last_logged_at": "2026-11-04 15:40:02.655832+05:30"
+          }
+        },
+        {
+          "verdict": "PASS",
+          "reason": "MYWORK_SCORE_1605: enabled=True, runs since 04 Nov=1, failed=0, last logged=2026-11-04 16:05:34.188648+05:30",
+          "evidence": {
+            "job_id": "MYWORK_SCORE_1605",
+            "enabled": "True",
+            "every_minutes": "30",
+            "window_from_sl": "16:05:00",
+            "window_to_sl": "16:25:00",
+            "last_run_at": "2026-11-04 16:05:34.188648+05:30",
+            "runs_since": "1",
+            "failed_runs": "0",
+            "last_logged_at": "2026-11-04 16:05:34.188648+05:30"
+          }
+        },
+        {
+          "verdict": "PASS",
+          "reason": "EOD_SCORE_CHECK_1610: enabled=True, runs since 04 Nov=1, failed=0, last logged=2026-11-04 16:10:35.448157+05:30",
+          "evidence": {
+            "job_id": "EOD_SCORE_CHECK_1610",
+            "enabled": "True",
+            "every_minutes": "1440",
+            "window_from_sl": "16:10:00",
+            "window_to_sl": "16:30:00",
+            "last_run_at": "2026-11-04 16:10:35.448157+05:30",
+            "runs_since": "1",
+            "failed_runs": "0",
+            "last_logged_at": "2026-11-04 16:10:35.448157+05:30"
+          }
+        },
+        {
+          "verdict": "PASS",
+          "reason": "EOD_LIST_CHECK: 25 runs since 04 Nov, 0 failed, last 2026-11-05 08:59:02.503235+05:30",
+          "evidence": {
+            "job_id": "EOD_LIST_CHECK",
+            "enabled": "True",
+            "every_minutes": "10",
+            "window_from_sl": "05:30:00",
+            "window_to_sl": "09:00:00",
+            "last_run_at": "2026-11-05 08:59:02.503235+05:30",
+            "runs_since": "25",
+            "failed_runs": "0",
+            "last_logged_at": "2026-11-05 08:59:02.503235+05:30"
+          }
+        },
+        {
+          "verdict": "PASS",
+          "reason": "LEAVE_MIRROR: 35 runs since 04 Nov, 0 failed, last 2026-11-05 10:24:05.875701+05:30",
+          "evidence": {
+            "job_id": "LEAVE_MIRROR",
+            "enabled": "True",
+            "every_minutes": "30",
+            "window_from_sl": "05:35:00",
+            "window_to_sl": "18:35:00",
+            "last_run_at": "2026-11-05 10:24:05.875701+05:30",
+            "runs_since": "35",
+            "failed_runs": "0",
+            "last_logged_at": "2026-11-05 10:24:05.875701+05:30"
+          }
+        },
+        {
+          "verdict": "PASS",
+          "reason": "morning list check LIST:136 ran and wrote 5 results for 2026-11-05. PASS: EOD-L01, EOD-L03. FAIL (known Stage-1 gaps, owned by EOD Port, do not escalate): EOD-L02(94), EOD-L04(1), EOD-L05(8)",
+          "evidence": [
+            {
+              "audit_date": "2026-11-05",
+              "check_id": "EOD-L01",
+              "scope": "LIST:136",
+              "measured": "0",
+              "verdict": "PASS",
+              "detail": "0 task(s) for sub-team of staff 136",
+              "run_at": "2026-11-05 07:46:01.388162+05:30"
+            },
+            {
+              "audit_date": "2026-11-05",
+              "check_id": "EOD-L02",
+              "scope": "LIST:136",
+              "measured": "94",
+              "verdict": "FAIL",
+              "detail": "94 task(s) for sub-team of staff 136",
+              "run_at": "2026-11-05 07:46:01.388162+05:30"
+            },
+            {
+              "audit_date": "2026-11-05",
+              "check_id": "EOD-L03",
+              "scope": "LIST:136",
+              "measured": "0",
+              "verdict": "PASS",
+              "detail": "0 task(s) for sub-team of staff 136",
+              "run_at": "2026-11-05 07:46:01.388162+05:30"
+            },
+            {
+              "audit_date": "2026-11-05",
+              "check_id": "EOD-L04",
+              "scope": "LIST:136",
+              "measured": "1",
+              "verdict": "FAIL",
+              "detail": "1 task(s) for sub-team of staff 136",
+              "run_at": "2026-11-05 07:46:01.388162+05:30"
+            },
+            {
+              "audit_date": "2026-11-05",
+              "check_id": "EOD-L05",
+              "scope": "LIST:136",
+              "measured": "8",
+              "verdict": "FAIL",
+              "detail": "8 task(s) for sub-team of staff 136",
+              "run_at": "2026-11-05 07:46:01.388162+05:30"
+            }
+          ]
+        },
+        {
+          "verdict": "PASS",
+          "reason": "SUBTEAM:136 wrote 13 checks on 2026-11-04; failures: none",
+          "evidence": [
+            {
+              "audit_date": "2026-11-04",
+              "check_id": "EOD-S01",
+              "scope": "SUBTEAM:136",
+              "measured": "0",
+              "verdict": "PASS",
+              "detail": "0 failure(s) for sub-team of staff 136",
+              "run_at": "2026-11-04 15:14:01.730497+05:30"
+            },
+            {
+              "audit_date": "2026-11-04",
+              "check_id": "EOD-S02",
+              "scope": "SUBTEAM:136",
+              "measured": "0",
+              "verdict": "PASS",
+              "detail": "0 failure(s) for sub-team of staff 136",
+              "run_at": "2026-11-04 15:14:01.730497+05:30"
+            },
+            {
+              "audit_date": "2026-11-04",
+              "check_id": "EOD-S03",
+              "scope": "SUBTEAM:136",
+              "measured": "0",
+              "verdict": "PASS",
+              "detail": "0 failure(s) for sub-team of staff 136",
+              "run_at": "2026-11-04 15:14:01.730497+05:30"
+            },
+            {
+              "audit_date": "2026-11-04",
+              "check_id": "EOD-S04",
+              "scope": "SUBTEAM:136",
+              "measured": "0",
+              "verdict": "PASS",
+              "detail": "0 failure(s) for sub-team of staff 136",
+              "run_at": "2026-11-04 15:14:01.730497+05:30"
+            },
+            {
+              "audit_date": "2026-11-04",
+              "check_id": "EOD-S05",
+              "scope": "SUBTEAM:136",
+              "measured": "0",
+              "verdict": "PASS",
+              "detail": "0 failure(s) for sub-team of staff 136",
+              "run_at": "2026-11-04 15:14:01.730497+05:30"
+            },
+            {
+              "audit_date": "2026-11-04",
+              "check_id": "EOD-S06",
+              "scope": "SUBTEAM:136",
+              "measured": "0",
+              "verdict": "PASS",
+              "detail": "0 failure(s) for sub-team of staff 136",
+              "run_at": "2026-11-04 15:14:01.730497+05:30"
+            },
+            {
+              "audit_date": "2026-11-04",
+              "check_id": "EOD-S07",
+              "scope": "SUBTEAM:136",
+              "measured": "0",
+              "verdict": "PASS",
+              "detail": "0 failure(s) for sub-team of staff 136",
+              "run_at": "2026-11-04 15:14:01.730497+05:30"
+            },
+            {
+              "audit_date": "2026-11-04",
+              "check_id": "EOD-S08",
+              "scope": "SUBTEAM:136",
+              "measured": "0",
+              "verdict": "PASS",
+              "detail": "0 failure(s) for sub-team of staff 136",
+              "run_at": "2026-11-04 15:14:01.730497+05:30"
+            },
+            {
+              "audit_date": "2026-11-04",
+              "check_id": "EOD-S09",
+              "scope": "SUBTEAM:136",
+              "measured": "0",
+              "verdict": "PASS",
+              "detail": "0 failure(s) for sub-team of staff 136",
+              "run_at": "2026-11-04 15:14:01.730497+05:30"
+            },
+            {
+              "audit_date": "2026-11-04",
+              "check_id": "EOD-S10",
+              "scope": "SUBTEAM:136",
+              "measured": "0",
+              "verdict": "PASS",
+              "detail": "0 failure(s) for sub-team of staff 136",
+              "run_at": "2026-11-04 15:14:01.730497+05:30"
+            },
+            {
+              "audit_date": "2026-11-04",
+              "check_id": "EOD-S11",
+              "scope": "SUBTEAM:136",
+              "measured": "0",
+              "verdict": "PASS",
+              "detail": "0 failure(s) for sub-team of staff 136",
+              "run_at": "2026-11-04 15:14:01.730497+05:30"
+            },
+            {
+              "audit_date": "2026-11-04",
+              "check_id": "EOD-S12",
+              "scope": "SUBTEAM:136",
+              "measured": "0",
+              "verdict": "PASS",
+              "detail": "0 failure(s) for sub-team of staff 136",
+              "run_at": "2026-11-04 15:14:01.730497+05:30"
+            },
+            {
+              "audit_date": "2026-11-04",
+              "check_id": "EOD-S13",
+              "scope": "SUBTEAM:136",
+              "measured": "0",
+              "verdict": "PASS",
+              "detail": "0 failure(s) for sub-team of staff 136",
+              "run_at": "2026-11-04 15:14:01.730497+05:30"
+            }
+          ]
+        }
+      ]
+    },
+    "BP-63089": {
+      "title": "READY - EOD day mark private path live (Utharsika pilot); prove PASS/FAIL only",
+      "type": "VALIDATE / INFO only",
+      "checks": [
+        {
+          "verdict": "PASS",
+          "reason": "job EOD_DAY_MARK_1510 exists and enabled=True, window 15:10:00-15:55:00 SL",
+          "evidence": {
+            "job_id": "EOD_DAY_MARK_1510",
+            "enabled": "True",
+            "every_minutes": "1440",
+            "window_from_sl": "15:10:00",
+            "window_to_sl": "15:55:00",
+            "last_run_at": "None",
+            "runs_since": "0",
+            "failed_runs": "1",
+            "last_logged_at": "None"
+          }
+        },
+        {
+          "verdict": "FAIL",
+          "reason": "job execution: runs since 04 Nov=0, registry last_run_at=None",
+          "evidence": {
+            "runs_since": 0,
+            "last_run_at": "None"
+          }
+        },
+        {
+          "verdict": "REVIEW",
+          "reason": "send_permit JOB:EOD_DAY_MARK_1510 state=CLOSED - the task itself states this stays CLOSED until the EOD Bot audit opens it, so a closed permit is expected, not a defect",
+          "evidence": [
+            {
+              "scope": "JOB:EOD_DAY_MARK_1510",
+              "scope_type": "SENDER_JOB",
+              "state": "CLOSED",
+              "reason": "New sender job added 04 Nov 2026 14:20 SL by Grok Bot t50u - not tested yet. Name its tests (LFV-n) and reopen when they pass",
+              "changed_at": "2026-11-04 14:20:51.107021+05:30"
+            }
+          ]
+        },
+        {
+          "verdict": "FAIL",
+          "reason": "eod_day_mark_send_log holds 0 rows in total and 0 for 2026-11-04, so no day-mark NOTICE or DM has actually been delivered",
+          "evidence": {
+            "rows_total": "0",
+            "rows_for_day": "0"
+          }
+        }
+      ]
+    },
+    "BP-59557": {
+      "title": "Check and confirm (about 5 minutes): your problem card and today's lines are drafted for you",
+      "type": "VALIDATE only - do not write code, dig, or repair",
+      "human_only": "REVIEWED + ROI + NEXT must be written by Apirame herself; this script deliberately does not draft them",
+      "checks": [
+        {
+          "verdict": "PASS",
+          "reason": "PROBLEM draft cites 5 commits on 3 Nov in ledsone-tech/Apirame-ASIN-Net-Sales-Target-Recovery-Growth-Advisor: the repository returns exactly 5 commits for 2026-11-03",
+          "evidence": {
+            "commits_2026_11_03": [
+              "84c2d0d2 11:54 Simplify the interface: a five-section ASIN sheet and an eight-card overview",
+              "f4c8dfce 11:31 Compact the Executive Overview",
+              "80230680 11:21 Executive Overview: 43 cards to 14",
+              "5298aec2 09:39 Tests to 47/47",
+              "8cfe0cdf 09:26 Single-source PH Net Sales"
+            ]
+          }
+        },
+        {
+          "verdict": "PASS",
+          "reason": "PROOF draft cites commit 84c2d0d2be90d6fa77456462d7ac46c4d4f13039: the commit exists, dated 2026-11-03T11:54:16Z, 9 files changed",
+          "evidence": {
+            "sha": "84c2d0d2be90",
+            "files": 9
+          }
+        },
+        {
+          "verdict": "PASS",
+          "reason": "HOWWORK draft says it reads ph_dashboard.public.analytics_phnetsalesasin: the table exists and is populated - 186,396 rows, 19,002 ASINs, 25 PH users, period_month 2022-06-01 to 2026-11-01",
+          "evidence": {
+            "rows_total": 186396,
+            "distinct_asins": 19002,
+            "ph_users": 25,
+            "source": "MCP ph_dashboard read-only"
+          }
+        },
+        {
+          "verdict": "PASS",
+          "reason": "HOWWORK draft says 47/47 tests pass: commit 5298aec2 on 2026-11-03 is titled 'Tests to 47/47: de-pin the restated anchor, cover feasibility and November MTD'",
+          "evidence": {
+            "commit": "5298aec2"
+          }
+        },
+        {
+          "verdict": "REVIEW",
+          "reason": "HOWWORK draft says '92/92 output checks pass' but the only validation report in the repository, 07_Validation/results/ASIN_Data_Validation_Report.md, is dated 2026-10-27 for deliverable v001 and records '90 assertions - 90/90 PASS'. The figure 92 does not appear in the repository's reports. Either the harness grew to 92 after 27 Oct without the report being regenerated, or the drafted number is wrong. This is a correction for Apirame to make or confirm on the sheet.",
+          "evidence": {
+            "report_date": "2026-10-27",
+            "report_says": "90 / 90 PASS",
+            "draft_says": "92/92",
+            "file": "07_Validation/results/ASIN_Data_Validation_Report.md"
+          }
+        },
+        {
+          "verdict": "REVIEW",
+          "reason": "PROBLEM / VALIDATION / HOW / HOWWORK / PROOF are bot drafts and count only once Apirame writes OK or a correction. REVIEWED, ROI and NEXT are marked human-only by the task and are hers to write.",
+          "evidence": null
+        }
+      ]
+    }
+  }
+}

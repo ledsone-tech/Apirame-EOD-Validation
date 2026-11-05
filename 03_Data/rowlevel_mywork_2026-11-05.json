@@ -1,0 +1,22 @@
+{
+  "_provenance": {
+    "work_date_sl": "2026-11-05",
+    "captured_at_sl": "2026-11-05T12:00:00+05:30",
+    "source": "direct read of each member's Google Sheet by file id via the authorized Drive connector",
+    "note": "The ph-sheet-feed (?k=) returns the outbound task list only and does NOT carry member columns A/J/K. v_mywork_day_record is the structured EOD submission (empty for the team). The authoritative row-level A/J/K is the sheet itself, read by id. Feed keys/URLs are not stored here.",
+    "evidence_doc": "05_Validation/2026-11-05_employee_rowlevel_verification.md"
+  },
+  "members": {
+    "136": {"name": "Utharsika",  "colA_status_entered": false, "colK_proof_entered": false, "colJ_notes": 2, "colJ_note_nature": "routing/not-mine notes, not completion", "eod_bot_update_count": "6 of 39 items updated"},
+    "85":  {"name": "Arudchelvi", "colA_status_entered": false, "colK_proof_entered": false, "colJ_notes": 0, "colJ_note_nature": null, "eod_bot_update_count": "0 of 25 items updated"},
+    "122": {"name": "Abinayaa",   "colA_status_entered": false, "colK_proof_entered": false, "colJ_notes": 0, "colJ_note_nature": null, "eod_bot_update_count": "0 of 21 items updated"},
+    "325": {"name": "Jathisha",   "colA_status_entered": false, "colK_proof_entered": false, "colJ_notes": 0, "colJ_note_nature": null, "eod_bot_update_count": "0 of 6 items updated"},
+    "356": {"name": "Yathushan",  "colA_status_entered": false, "colK_proof_entered": false, "colJ_notes": 0, "colJ_note_nature": null, "eod_bot_update_count": "0 of 16 items updated"}
+  },
+  "summary": {
+    "members_who_entered_any_colA_status": 0,
+    "members_who_entered_any_colK_proof": 0,
+    "tasks_claimed_done": 0,
+    "verified_completions": 0
+  }
+}

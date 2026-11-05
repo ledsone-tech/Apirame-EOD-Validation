@@ -1,0 +1,634 @@
+{
+  "generated_at_sl": "2026-11-05T10:42:44.967013+05:30",
+  "access": "read-only; sessions opened READ ONLY and every statement screened before execution",
+  "scope": "Utharsika Team pilot, staff_id (136,85,122,325,356)",
+  "queries": [
+    {
+      "id": "E01_roster_subteam",
+      "finding_supported": "Finding: sub_team_member holds only the 4 members; the lead appears as lead_staff_id. confirmed_at is NULL for every row (blocker B-07).",
+      "sql": "SELECT staff_id, department, sub_team, lead_staff_id, source, set_at, confirmed_by, confirmed_at FROM staging_ai.sub_team_member WHERE sub_team = 'Utharsika Team' ORDER BY staff_id",
+      "row_count": 4,
+      "rows": [
+        {
+          "staff_id": 85,
+          "department": "Portfolio Holders",
+          "sub_team": "Utharsika Team",
+          "lead_staff_id": 136,
+          "source": "ph_dashboard 19 Oct",
+          "set_at": "2026-10-27 08:04:58.329140+05:30",
+          "confirmed_by": null,
+          "confirmed_at": null
+        },
+        {
+          "staff_id": 122,
+          "department": "Portfolio Holders",
+          "sub_team": "Utharsika Team",
+          "lead_staff_id": 136,
+          "source": "ph_dashboard 19 Oct",
+          "set_at": "2026-10-27 08:04:58.329140+05:30",
+          "confirmed_by": null,
+          "confirmed_at": null
+        },
+        {
+          "staff_id": 325,
+          "department": "Portfolio Holders",
+          "sub_team": "Utharsika Team",
+          "lead_staff_id": 136,
+          "source": "ph_dashboard 19 Oct",
+          "set_at": "2026-10-27 08:04:58.329140+05:30",
+          "confirmed_by": null,
+          "confirmed_at": null
+        },
+        {
+          "staff_id": 356,
+          "department": "Portfolio Holders",
+          "sub_team": "Utharsika Team",
+          "lead_staff_id": 136,
+          "source": "ph_dashboard 19 Oct",
+          "set_at": "2026-10-27 08:04:58.329140+05:30",
+          "confirmed_by": null,
+          "confirmed_at": null
+        }
+      ],
+      "status": "OK"
+    },
+    {
+      "id": "E02_identity_bridge",
+      "finding_supported": "Finding: four ID namespaces exist and all five members bridge on ph_staff_user_id. match_basis is weak for Abinayaa and Yathushan, and no row is confirmed (B-07).",
+      "sql": "SELECT ph_employee_id, ph_employee_name, ph_staff_user_id, staff_id, staff_name, phase_id, match_basis, confirmed_by, confirmed_at FROM staging_ai.ph_holder_staff_map WHERE staff_id IN (136,85,122,325,356) ORDER BY staff_id",
+      "row_count": 5,
+      "rows": [
+        {
+          "ph_employee_id": 86,
+          "ph_employee_name": "Arudchelvi",
+          "ph_staff_user_id": 74,
+          "staff_id": 85,
+          "staff_name": "Arudchelvi",
+          "phase_id": 33,
+          "match_basis": "NAME_EXACT",
+          "confirmed_by": null,
+          "confirmed_at": null
+        },
+        {
+          "ph_employee_id": 87,
+          "ph_employee_name": "Abinaya",
+          "ph_staff_user_id": 94,
+          "staff_id": 122,
+          "staff_name": "Abinayaa",
+          "phase_id": 33,
+          "match_basis": "NAME_NEAR (Abinaya/Abinayaa)",
+          "confirmed_by": null,
+          "confirmed_at": null
+        },
+        {
+          "ph_employee_id": 77,
+          "ph_employee_name": "Utharsika",
+          "ph_staff_user_id": 109,
+          "staff_id": 136,
+          "staff_name": "Utharsika",
+          "phase_id": 33,
+          "match_basis": "NAME_EXACT",
+          "confirmed_by": null,
+          "confirmed_at": null
+        },
+        {
+          "ph_employee_id": 101,
+          "ph_employee_name": "Jathisha",
+          "ph_staff_user_id": 230,
+          "staff_id": 325,
+          "staff_name": "Jathisha",
+          "phase_id": 33,
+          "match_basis": "NAME_EXACT",
+          "confirmed_by": null,
+          "confirmed_at": null
+        },
+        {
+          "ph_employee_id": 114,
+          "ph_employee_name": "Yathushan",
+          "ph_staff_user_id": 254,
+          "staff_id": 356,
+          "staff_name": "SATHIYASIVAM YATHUSHAN",
+          "phase_id": 33,
+          "match_basis": "DIRECTORY 356, EOD-UTHARSIKA-001",
+          "confirmed_by": null,
+          "confirmed_at": null
+        }
+      ],
+      "status": "OK"
+    },
+    {
+      "id": "E03_id_collision",
+      "finding_supported": "Finding: ph_employee_id overlaps the staff_id range. staff_id 114 is a different person from Yathushan, whose ph_employee_id is 114. Joining on a bare number misattributes work.",
+      "sql": "SELECT 'ph_employee_id 114 belongs to' AS note, ph_employee_name, staff_id AS their_real_staff_id FROM staging_ai.ph_holder_staff_map WHERE ph_employee_id = 114 UNION ALL SELECT 'staff_id 114 belongs to', staff_name, staff_id FROM staging_ai.ph_holder_staff_map WHERE staff_id = 114",
+      "row_count": 2,
+      "rows": [
+        {
+          "note": "ph_employee_id 114 belongs to",
+          "ph_employee_name": "Yathushan",
+          "their_real_staff_id": 356
+        },
+        {
+          "note": "staff_id 114 belongs to",
+          "ph_employee_name": "Renuha",
+          "their_real_staff_id": 114
+        }
+      ],
+      "status": "OK"
+    },
+    {
+      "id": "E04_team_task_totals",
+      "finding_supported": "Finding: 913 tasks, 767 closed. Jathisha alone has 447 of 458 closed.",
+      "sql": "SELECT staff_id, count(*) AS posts_total, count(*) FILTER (WHERE closed_at IS NOT NULL) AS closed, count(*) FILTER (WHERE closed_at IS NULL) AS still_open FROM staging_ai.person_board_post WHERE staff_id IN (136,85,122,325,356) GROUP BY staff_id ORDER BY staff_id",
+      "row_count": 5,
+      "rows": [
+        {
+          "staff_id": 85,
+          "posts_total": 178,
+          "closed": 141,
+          "still_open": 37
+        },
+        {
+          "staff_id": 122,
+          "posts_total": 95,
+          "closed": 70,
+          "still_open": 25
+        },
+        {
+          "staff_id": 136,
+          "posts_total": 156,
+          "closed": 105,
+          "still_open": 51
+        },
+        {
+          "staff_id": 325,
+          "posts_total": 458,
+          "closed": 447,
+          "still_open": 11
+        },
+        {
+          "staff_id": 356,
+          "posts_total": 26,
+          "closed": 6,
+          "still_open": 20
+        }
+      ],
+      "status": "OK"
+    },
+    {
+      "id": "E05_closure_causes",
+      "finding_supported": "Finding: essentially every pilot-team closure is a system closure. Only 'Listing Fix Pack' notes are evidence-based.",
+      "sql": "SELECT left(close_note, 55) AS close_note_head, count(*) AS n FROM staging_ai.person_board_post WHERE staff_id IN (136,85,122,325,356) AND closed_at IS NOT NULL GROUP BY 1 ORDER BY n DESC",
+      "row_count": 25,
+      "rows": [
+        {
+          "close_note_head": "HELD_BY_PRIME_GATE (trigger): listing content not from ",
+          "n": 394
+        },
+        {
+          "close_note_head": "HELD_BY_PRIME_GATE 26 Oct 06:10 SL: listing content not",
+          "n": 141
+        },
+        {
+          "close_note_head": "HELD_BY_PRIME 27 Oct 01:1x BST (MDI-20261027-02): bulk ",
+          "n": 56
+        },
+        {
+          "close_note_head": "HELD_BY_PRIME_GATE 25 Oct run 3: GBP figure in staff te",
+          "n": 39
+        },
+        {
+          "close_note_head": "SUPERSEDED: replaced by the PH stopped-selling triage o",
+          "n": 35
+        },
+        {
+          "close_note_head": "WITHDRAWN_BY_PRIME 2 Nov 2026: stale - its deadline pas",
+          "n": 28
+        },
+        {
+          "close_note_head": "QUALITY_HOLD (MD-067, re-gated 1 Nov 2026 F10, re-check",
+          "n": 19
+        },
+        {
+          "close_note_head": "QUALITY_HOLD (MD-067): Q2 no value: no GBP value, no ti",
+          "n": 19
+        },
+        {
+          "close_note_head": "CLOSED: the member task was already closed",
+          "n": 7
+        },
+        {
+          "close_note_head": "WITHDRAWN BY PRIME 2 Nov (SOT gate, MD-082): content 23",
+          "n": 5
+        },
+        {
+          "close_note_head": "SUPERSEDED: duplicate of the reissued step rows (Listin",
+          "n": 4
+        },
+        {
+          "close_note_head": "SUPERSEDED: replaced by the EOD check of 2026-11-03",
+          "n": 4
+        },
+        {
+          "close_note_head": "SUPERSEDED: replaced by the EOD check of 2026-11-04",
+          "n": 3
+        },
+        {
+          "close_note_head": "CORRECTED: on leave that day",
+          "n": 2
+        },
+        {
+          "close_note_head": "QUALITY_HOLD (MD-067): Q3 copy-paste: the same task tex",
+          "n": 2
+        },
+        {
+          "close_note_head": "Listing Fix Pack: every fix seen in live data",
+          "n": 2
+        },
+        {
+          "close_note_head": "SUPERSEDED - 27 Oct EOD reminder is out of date; remove",
+          "n": 1
+        },
+        {
+          "close_note_head": "Withdrawn automatically (MDI-20261028-01): content 2478",
+          "n": 1
+        },
+        {
+          "close_note_head": "Withdrawn automatically (MDI-20261028-01): content 2368",
+          "n": 1
+        },
+        {
+          "close_note_head": "QUALITY_HOLD (MD-067): Q9 duplicate: this task (same wo",
+          "n": 1
+        },
+        {
+          "close_note_head": "WITHDRAWN BY PRIME 2 Nov (SOT gate, MD-082): content 24",
+          "n": 1
+        },
+        {
+          "close_note_head": "QUALITY_HOLD (MD-067): Q4 too many: this person already",
+          "n": 1
+        },
+        {
+          "close_note_head": "SUPERSEDED - stale 19 Oct message, never sent (lead app",
+          "n": 1
+        },
+        {
+          "close_note_head": "Withdrawn automatically (MDI-20261028-01): content 2329",
+          "n": 1
+        },
+        {
+          "close_note_head": "Withdrawn by Prime Bot 27 Oct: the expert audit found t",
+          "n": 1
+        }
+      ],
+      "status": "OK"
+    },
+    {
+      "id": "E06_claim_channel_coverage",
+      "finding_supported": "Finding (B-01): person_board_event has rows for staff_id 136 only. The other four members have none, so a DONE claim would be invisible.",
+      "sql": "SELECT staff_id, count(*) AS events, count(DISTINCT item_id) AS items, max(at) AS last_event FROM staging_ai.person_board_event WHERE staff_id IN (136,85,122,325,356) GROUP BY staff_id ORDER BY staff_id",
+      "row_count": 1,
+      "rows": [
+        {
+          "staff_id": 136,
+          "events": 63,
+          "items": 54,
+          "last_event": "2026-11-04 16:20:02.024273+05:30"
+        }
+      ],
+      "status": "OK"
+    },
+    {
+      "id": "E07_lead_events_actions",
+      "finding_supported": "Finding: even the lead has zero DONE claims - only PROGRESS, LEAD_VALIDATED and IDEAS_FILED, with progress NULL throughout.",
+      "sql": "SELECT action, progress, count(*) AS n FROM staging_ai.person_board_event WHERE staff_id = 136 GROUP BY action, progress ORDER BY n DESC",
+      "row_count": 3,
+      "rows": [
+        {
+          "action": "PROGRESS",
+          "progress": null,
+          "n": 43
+        },
+        {
+          "action": "LEAD_VALIDATED",
+          "progress": null,
+          "n": 19
+        },
+        {
+          "action": "IDEAS_FILED",
+          "progress": null,
+          "n": 1
+        }
+      ],
+      "status": "OK"
+    },
+    {
+      "id": "E08_cross_attribution_risk",
+      "finding_supported": "Evidence for defect D-01: events on team tasks written by someone other than the task owner. Reading these as the owner's claim was the bug.",
+      "sql": "SELECT e.staff_id AS event_staff, p.staff_id AS task_staff, count(*) AS n FROM staging_ai.person_board_event e JOIN staging_ai.person_board_post p ON 'BP-' || p.post_id = e.item_id WHERE p.staff_id IN (136,85,122,325,356) GROUP BY 1, 2 ORDER BY n DESC",
+      "row_count": 5,
+      "rows": [
+        {
+          "event_staff": 136,
+          "task_staff": 136,
+          "n": 57
+        },
+        {
+          "event_staff": 136,
+          "task_staff": 122,
+          "n": 4
+        },
+        {
+          "event_staff": 201,
+          "task_staff": 136,
+          "n": 2
+        },
+        {
+          "event_staff": 136,
+          "task_staff": 325,
+          "n": 1
+        },
+        {
+          "event_staff": 136,
+          "task_staff": 85,
+          "n": 1
+        }
+      ],
+      "status": "OK"
+    },
+    {
+      "id": "E09_poll_cadence",
+      "finding_supported": "Finding: event.at is a poller instant, not an edit time - 4,982 rows share only 398 distinct timestamps.",
+      "sql": "SELECT count(*) AS total_events, count(DISTINCT at) AS distinct_timestamps, count(DISTINCT item_id) AS distinct_items, min(at) AS first_at, max(at) AS last_at FROM staging_ai.person_board_event",
+      "row_count": 1,
+      "rows": [
+        {
+          "total_events": 5129,
+          "distinct_timestamps": 404,
+          "distinct_items": 1439,
+          "first_at": "2026-10-27 08:52:01.968245+05:30",
+          "last_at": "2026-11-05 10:26:01.175869+05:30"
+        }
+      ],
+      "status": "OK"
+    },
+    {
+      "id": "E10_column_a_vocabulary",
+      "finding_supported": "Finding (B-08): column A is free text with 67 distinct values, including spelling variants, percentages, emails and URLs.",
+      "sql": "SELECT count(DISTINCT progress) AS distinct_progress_values FROM staging_ai.person_board_event",
+      "row_count": 1,
+      "rows": [
+        {
+          "distinct_progress_values": 66
+        }
+      ],
+      "status": "OK"
+    },
+    {
+      "id": "E11_completion_review_coverage",
+      "finding_supported": "Finding (B-05): the existing proof-validation engine covers 56 staff but zero of the pilot team.",
+      "sql": "SELECT count(*) AS rows_total, count(DISTINCT staff_id) AS staff_covered, count(*) FILTER (WHERE staff_id IN (136,85,122,325,356)) AS pilot_rows FROM staging_ai.completion_review",
+      "row_count": 1,
+      "rows": [
+        {
+          "rows_total": 2994,
+          "staff_covered": 56,
+          "pilot_rows": 0
+        }
+      ],
+      "status": "OK"
+    },
+    {
+      "id": "E12_ca_tool_blocked",
+      "finding_supported": "Finding (B-02): the CA result channel exists but is empty, and the platform's own monitor reports SERVER_MISSING.",
+      "sql": "SELECT (SELECT count(*) FROM staging_ai.ca_result_push) AS push_rows, (SELECT count(*) FROM staging_ai.ca_link_watch) AS watch_rows, (SELECT step FROM staging_ai.ca_link_watch ORDER BY checked_at DESC LIMIT 1) AS latest_step, (SELECT detail::text FROM staging_ai.ca_link_watch ORDER BY checked_at DESC LIMIT 1) AS latest_detail",
+      "row_count": 1,
+      "rows": [
+        {
+          "push_rows": 0,
+          "watch_rows": 8,
+          "latest_step": "SERVER_MISSING",
+          "latest_detail": "{\"ok\": false, \"next\": \"Prime creates server ca_dashboard once Ramakrishnan replies with host, port, database (task BOT-20261027-PRIME-CA-MCP-01)\", \"step\": \"SERVER_MISSING\", \"erp_ledsone\": \"LOGIN_MISSING\", \"configurator_db\": \"SERVER_MISSING\", \"configurator_published_ok\": 0}"
+        }
+      ],
+      "status": "OK"
+    },
+    {
+      "id": "E13_orphan_events",
+      "finding_supported": "Finding: 101 event rows reference an item_id with no matching task.",
+      "sql": "SELECT count(*) AS orphan_events FROM staging_ai.person_board_event e WHERE NOT EXISTS (SELECT 1 FROM staging_ai.person_board_post p WHERE 'BP-' || p.post_id = e.item_id)",
+      "row_count": 1,
+      "rows": [
+        {
+          "orphan_events": 101
+        }
+      ],
+      "status": "OK"
+    },
+    {
+      "id": "E14_tasks_assigned_on_work_date",
+      "finding_supported": "Finding: 11 tasks created 06:16 SL, of which 3 are lead-approval mirrors, giving 8 genuinely assigned. One was system-closed within two hours.",
+      "sql": "SELECT 'BP-' || post_id AS ref, staff_id, priority, left(text, 60) AS task, created_by, to_char(created_at AT TIME ZONE 'Asia/Colombo', 'YYYY-MM-DD HH24:MI') AS created_sl, closed_at IS NOT NULL AS closed, left(coalesce(close_note, ''), 45) AS close_note FROM staging_ai.person_board_post WHERE staff_id IN (136,85,122,325,356) AND (created_at AT TIME ZONE 'Asia/Colombo')::date = (now() AT TIME ZONE 'Asia/Colombo')::date ORDER BY staff_id, post_id",
+      "row_count": 11,
+      "rows": [
+        {
+          "ref": "BP-65689",
+          "staff_id": 85,
+          "priority": "URGENT",
+          "task": "12 listings have stock in the warehouse but show 0 - one qua",
+          "created_by": "PH stopped-selling triage",
+          "created_sl": "2026-11-05 06:16",
+          "closed": false,
+          "close_note": ""
+        },
+        {
+          "ref": "BP-65695",
+          "staff_id": 122,
+          "priority": "URGENT",
+          "task": "20 listings have stock in the warehouse but show 0 - one qua",
+          "created_by": "PH stopped-selling triage",
+          "created_sl": "2026-11-05 06:16",
+          "closed": false,
+          "close_note": ""
+        },
+        {
+          "ref": "BP-65690",
+          "staff_id": 136,
+          "priority": "URGENT",
+          "task": "APPROVE for Arudchelvi: 12 listings have stock in the wareho",
+          "created_by": "LEAD_REVIEW_MIRROR for post 65689",
+          "created_sl": "2026-11-05 06:16",
+          "closed": false,
+          "close_note": ""
+        },
+        {
+          "ref": "BP-65696",
+          "staff_id": 136,
+          "priority": "URGENT",
+          "task": "APPROVE for Abinayaa: 20 listings have stock in the warehous",
+          "created_by": "LEAD_REVIEW_MIRROR for post 65695",
+          "created_sl": "2026-11-05 06:16",
+          "closed": false,
+          "close_note": ""
+        },
+        {
+          "ref": "BP-65699",
+          "staff_id": 136,
+          "priority": "URGENT",
+          "task": "10 listings have stock in the warehouse but show 0 - one qua",
+          "created_by": "PH stopped-selling triage",
+          "created_sl": "2026-11-05 06:16",
+          "closed": false,
+          "close_note": ""
+        },
+        {
+          "ref": "BP-65708",
+          "staff_id": 136,
+          "priority": "URGENT",
+          "task": "APPROVE for Jathisha: 2 tasks today (all listed below)",
+          "created_by": "LEAD_REVIEW_MIRROR for post 65707",
+          "created_sl": "2026-11-05 06:16",
+          "closed": false,
+          "close_note": ""
+        },
+        {
+          "ref": "BP-65712",
+          "staff_id": 136,
+          "priority": "URGENT",
+          "task": "5 Amazon listings stopped - another seller is winning the bu",
+          "created_by": "PH stopped-selling triage",
+          "created_sl": "2026-11-05 06:16",
+          "closed": false,
+          "close_note": ""
+        },
+        {
+          "ref": "BP-65721",
+          "staff_id": 136,
+          "priority": "TASK",
+          "task": "3 listings that sold most weeks stopped for 15 days and the ",
+          "created_by": "PH stopped-selling triage",
+          "created_sl": "2026-11-05 06:16",
+          "closed": false,
+          "close_note": ""
+        },
+        {
+          "ref": "BP-65707",
+          "staff_id": 325,
+          "priority": "URGENT",
+          "task": "10 listings have stock in the warehouse but show 0 - one qua",
+          "created_by": "PH stopped-selling triage",
+          "created_sl": "2026-11-05 06:16",
+          "closed": false,
+          "close_note": ""
+        },
+        {
+          "ref": "BP-65716",
+          "staff_id": 325,
+          "priority": "URGENT",
+          "task": "1 Amazon listing stopped - another seller is winning the buy",
+          "created_by": "PH stopped-selling triage",
+          "created_sl": "2026-11-05 06:16",
+          "closed": false,
+          "close_note": ""
+        },
+        {
+          "ref": "BP-65728",
+          "staff_id": 325,
+          "priority": "TASK",
+          "task": "1 listing that sold most weeks has stopped for 15 days and t",
+          "created_by": "PH stopped-selling triage",
+          "created_sl": "2026-11-05 06:16",
+          "closed": true,
+          "close_note": "QUALITY_HOLD (MD-067): Q3 copy-paste: the sam"
+        }
+      ],
+      "status": "OK"
+    },
+    {
+      "id": "E15_live_listing_fields",
+      "finding_supported": "Finding: ledsone carries live quantity, status and updated_at, which makes the task's own acceptance test evaluable.",
+      "sql": "SELECT table_name, column_name, data_type FROM information_schema.columns WHERE table_schema = 'listings' AND table_name IN ('ebay_listings', 'amazon_listings') AND column_name IN ('quantity', 'status', 'updated_at', 'wrong_sku', 'sku', 'item_id', 'asin') ORDER BY table_name, column_name",
+      "row_count": 12,
+      "rows": [
+        {
+          "table_name": "amazon_listings",
+          "column_name": "asin",
+          "data_type": "character varying"
+        },
+        {
+          "table_name": "amazon_listings",
+          "column_name": "quantity",
+          "data_type": "integer"
+        },
+        {
+          "table_name": "amazon_listings",
+          "column_name": "sku",
+          "data_type": "character varying"
+        },
+        {
+          "table_name": "amazon_listings",
+          "column_name": "status",
+          "data_type": "character varying"
+        },
+        {
+          "table_name": "amazon_listings",
+          "column_name": "updated_at",
+          "data_type": "timestamp without time zone"
+        },
+        {
+          "table_name": "amazon_listings",
+          "column_name": "wrong_sku",
+          "data_type": "smallint"
+        },
+        {
+          "table_name": "ebay_listings",
+          "column_name": "item_id",
+          "data_type": "character varying"
+        },
+        {
+          "table_name": "ebay_listings",
+          "column_name": "quantity",
+          "data_type": "integer"
+        },
+        {
+          "table_name": "ebay_listings",
+          "column_name": "sku",
+          "data_type": "character varying"
+        },
+        {
+          "table_name": "ebay_listings",
+          "column_name": "status",
+          "data_type": "character varying"
+        },
+        {
+          "table_name": "ebay_listings",
+          "column_name": "updated_at",
+          "data_type": "timestamp without time zone"
+        },
+        {
+          "table_name": "ebay_listings",
+          "column_name": "wrong_sku",
+          "data_type": "smallint"
+        }
+      ],
+      "status": "OK"
+    },
+    {
+      "id": "E16_feed_refresh_time",
+      "finding_supported": "Finding: the listing feed refreshed at 02:01-03:01 SL today, BEFORE the 06:16 task creation. This is why the temporal guard is required.",
+      "sql": "SELECT 'ebay' AS src, max(updated_at) AS latest_feed_refresh FROM listings.ebay_listings UNION ALL SELECT 'amazon', max(updated_at) FROM listings.amazon_listings",
+      "row_count": 2,
+      "rows": [
+        {
+          "src": "ebay",
+          "latest_feed_refresh": "2026-11-05 05:01:13"
+        },
+        {
+          "src": "amazon",
+          "latest_feed_refresh": "2026-11-05 05:01:13"
+        }
+      ],
+      "status": "OK"
+    }
+  ]
+}

@@ -1,0 +1,3248 @@
+{
+  "generated_at_sl": "2026-11-05T11:17:48.445927+05:30",
+  "access": "read-only discovery; GET only apart from the login POST; no mutation endpoint called",
+  "credentials": "read from .secrets/tools.json; redacted from this file",
+  "configurator": {
+    "base": "https://configurator.ledsone.co.uk",
+    "authenticated": true,
+    "integration_status": "VERIFIED",
+    "steps": [
+      {
+        "step": "GET / (shell + csrf)",
+        "status": 200,
+        "csrf_token_found": true
+      },
+      {
+        "step": "POST /api/auth/login",
+        "status": 200,
+        "content_type": "application/json",
+        "final_url": "https://configurator.ledsone.co.uk/api/auth/login",
+        "body": {
+          "user": {
+            "id": 23,
+            "name": "Apirame",
+            "email": "<REDACTED>",
+            "full_access": false,
+            "permissions": {
+              "local_products": [
+                "view",
+                "create",
+                "edit",
+                "delete",
+                "publish",
+                "request_sot",
+                "transfer_ebay",
+                "transfer_shopify"
+              ],
+              "variation_products": [
+                "view",
+                "create",
+                "edit",
+                "delete",
+                "publish",
+                "request_sot",
+                "transfer_ebay",
+                "transfer_shopify"
+              ],
+              "amazon_listings": [
+                "view",
+                "create",
+                "publish",
+                "transfer_ebay",
+                "transfer_shopify",
+                "delete",
+                "transfer_amazon",
+                "edit"
+              ],
+              "settings_components_sot": [
+                "mark_sot_read",
+                "mark_sot_added"
+              ],
+              "ebay_end_listings": [
+                "end"
+              ],
+              "shopify_listings": [
+                "view",
+                "create",
+                "edit",
+                "delete",
+                "publish",
+                "request_sot"
+              ],
+              "ca_listing_handoff": [
+                "view",
+                "create",
+                "edit",
+                "delete",
+                "publish"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "step": "GET /api/auth/me",
+        "status": 200,
+        "content_type": "application/json",
+        "final_url": "https://configurator.ledsone.co.uk/api/auth/me",
+        "body": {
+          "data": {
+            "id": 23,
+            "name": "Apirame",
+            "email": "<REDACTED>",
+            "role_name": "Listings"
+          }
+        }
+      },
+      {
+        "step": "GET /api/rbac/my-permissions",
+        "status": 200,
+        "content_type": "application/json",
+        "final_url": "https://configurator.ledsone.co.uk/api/rbac/my-permissions",
+        "body": {
+          "full_access": false,
+          "permissions": {
+            "local_products": [
+              "view",
+              "create",
+              "edit",
+              "delete",
+              "publish",
+              "request_sot",
+              "transfer_ebay",
+              "transfer_shopify"
+            ],
+            "variation_products": [
+              "view",
+              "create",
+              "edit",
+              "delete",
+              "publish",
+              "request_sot",
+              "transfer_ebay",
+              "transfer_shopify"
+            ],
+            "amazon_listings": [
+              "view",
+              "create",
+              "publish",
+              "transfer_ebay",
+              "transfer_shopify",
+              "delete",
+              "transfer_amazon",
+              "edit"
+            ],
+            "settings_components_sot": [
+              "mark_sot_read",
+              "mark_sot_added"
+            ],
+            "ebay_end_listings": [
+              "end"
+            ],
+            "shopify_listings": [
+              "view",
+              "create",
+              "edit",
+              "delete",
+              "publish",
+              "request_sot"
+            ],
+            "ca_listing_handoff": [
+              "view",
+              "create",
+              "edit",
+              "delete",
+              "publish"
+            ]
+          }
+        }
+      },
+      {
+        "step": "GET /api/ca-listing-handoff/",
+        "status": 404,
+        "content_type": "application/json",
+        "final_url": "https://configurator.ledsone.co.uk/api/ca-listing-handoff/",
+        "body": {
+          "error": "That item no longer exists or has moved.",
+          "code": "http.404"
+        }
+      },
+      {
+        "step": "GET /api/ai-listing-pipeline/listing-queue/updates",
+        "status": 403,
+        "content_type": "application/json",
+        "final_url": "https://configurator.ledsone.co.uk/api/ai-listing-pipeline/listing-queue/updates",
+        "body": {
+          "error": "You do not have permission to do this.",
+          "code": "rbac.forbidden"
+        }
+      },
+      {
+        "step": "GET /api/ai-listing-pipeline/listing-queue/discovery",
+        "status": 403,
+        "content_type": "application/json",
+        "final_url": "https://configurator.ledsone.co.uk/api/ai-listing-pipeline/listing-queue/discovery",
+        "body": {
+          "error": "You do not have permission to do this.",
+          "code": "rbac.forbidden"
+        }
+      },
+      {
+        "step": "GET /api/local-products/export",
+        "status": 200,
+        "content_type": "text/csv; charset=UTF-8",
+        "final_url": "https://configurator.ledsone.co.uk/api/local-products/export",
+        "body": "\ufeffID,\"Product Name\",SKU,\"Parent SKU\",\"Product Type\",Price,Currency,Quantity,Status,\"Image URL\",\"Updated At\" 22950,\"2 Pack E27 Batten Light Holders, Black Metal Flush Mount Ceiling Lampholders\",WSLFS1002BM,WSLFS1002BM-MT,,,,,,https://sin1.contabostorage.com/4ad62276cb6d4a83bfb1b8a91b839703:newom/newom/newom/img/listing_images/1793853695668_24152.png,\"2026-11-05 05:16:13\" 22949,\"E27 Batten Light Hold"
+      }
+    ]
+  },
+  "ca_dashboard": {
+    "base": "https://ca-dashboard.vintageinterior.co.uk",
+    "authenticated": true,
+    "integration_status": "VERIFIED",
+    "steps": [
+      {
+        "step": "GET /competitor-analysis",
+        "status": 200,
+        "content_type": "text/html; charset=utf-8",
+        "final_url": "https://ca-dashboard.vintageinterior.co.uk/login/?next=/competitor-analysis",
+        "body": "Sign in \u00b7 Competitor Analysis \" /> CA Dashboard Hi, welcome back Search terms, competitors and keywords \u2014 all in one place. Keyword wins +24% CA Dashboard Sign in to your account Sign in with your Order Management account. Username Password Sign in"
+      },
+      {
+        "step": "auth discovery",
+        "www_authenticate": null,
+        "form_fields": [
+          "csrfmiddlewaretoken",
+          "next",
+          "password",
+          "username"
+        ]
+      },
+      {
+        "step": "POST login form",
+        "status": 200,
+        "content_type": "text/html; charset=utf-8",
+        "final_url": "https://ca-dashboard.vintageinterior.co.uk/competitor-analysis",
+        "body": "Competitor Analysis \" />"
+      },
+      {
+        "step": "GET /api/me",
+        "status": 200,
+        "content_type": "application/json; charset=utf-8",
+        "final_url": "https://ca-dashboard.vintageinterior.co.uk/api/me",
+        "body": {
+          "username": "apirame",
+          "fullName": "apirame",
+          "role": "User",
+          "isStaff": false,
+          "isSuperuser": false,
+          "isAccessAdmin": true,
+          "allowedTabs": [
+            "competitor-analysis",
+            "jobs",
+            "notifications",
+            "tasks"
+          ]
+        }
+      },
+      {
+        "step": "GET /api/tasks",
+        "status": 200,
+        "content_type": "application/json; charset=utf-8",
+        "final_url": "https://ca-dashboard.vintageinterior.co.uk/api/tasks",
+        "body": []
+      },
+      {
+        "step": "GET /api/notifications/badge",
+        "status": 200,
+        "content_type": "application/json; charset=utf-8",
+        "final_url": "https://ca-dashboard.vintageinterior.co.uk/api/notifications/badge",
+        "body": {
+          "unacknowledgedFailed": 0
+        }
+      },
+      {
+        "step": "GET /api/notifications/",
+        "status": 200,
+        "content_type": "application/json; charset=utf-8",
+        "final_url": "https://ca-dashboard.vintageinterior.co.uk/api/notifications/",
+        "body": {
+          "rows": [
+            {
+              "id": 1703,
+              "logType": "scheduler",
+              "sourceName": "asin_segment_refresh_hourly",
+              "tabSlug": "asin-segmentation",
+              "tabName": "ASIN Segmentation",
+              "status": "success",
+              "detail": "UK: 0 period(s) built",
+              "eventAt": "2026-11-05T05:45:03.874533+00:00",
+              "durationSeconds": 4.721565,
+              "acknowledged": false,
+              "acknowledgedByName": "",
+              "acknowledgedAt": null
+            },
+            {
+              "id": 1702,
+              "logType": "scheduler",
+              "sourceName": "sot_skus_hourly",
+              "tabSlug": "sku-performance",
+              "tabName": "SKU Performance",
+              "status": "success",
+              "detail": "3366 SOT SKU(s) copied.",
+              "eventAt": "2026-11-05T05:35:04.314729+00:00",
+              "durationSeconds": 0.438592,
+              "acknowledged": false,
+              "acknowledgedByName": "",
+              "acknowledgedAt": null
+            },
+            {
+              "id": 1701,
+              "logType": "scheduler",
+              "sourceName": "listing_draft_watch_hourly",
+              "tabSlug": "sku-performance",
+              "tabName": "SKU Performance",
+              "status": "success",
+              "detail": "58 product page(s) looked for: 0 seen live",
+              "eventAt": "2026-11-05T05:25:04.132482+00:00",
+              "durationSeconds": 3.0944,
+              "acknowledged": false,
+              "acknowledgedByName": "",
+              "acknowledgedAt": null
+            },
+            {
+              "id": 1700,
+              "logType": "scheduler",
+              "sourceName": "competitor_work_batch_release",
+              "tabSlug": "competitor-analysis",
+              "tabName": "Competitor Analysis",
+              "status": "success",
+              "detail": "work batch queue: 0 started, 0 joined an analysis in progress, 0 still waiting",
+              "eventAt": "2026-11-05T05:15:02.671607+00:00",
+              "durationSeconds": 0.003528,
+              "acknowledged": false,
+              "acknowledgedByName": "",
+              "acknowledgedAt": null
+            },
+            {
+              "id": 1699,
+              "logType": "scheduler",
+              "sourceName": "competitor_sot_refresh_hourly",
+              "tabSlug": "competitor-analysis",
+              "tabName": "Competitor Analysis",
+              "status": "success",
+              "detail": "48 of 49 SKU(s) refreshed; 1 no longer in the SOT: LDA60B224WW",
+              "eventAt": "2026-11-05T05:00:03.945633+00:00",
+              "durationSeconds": 12.186852,
+              "acknowledged": false,
+              "acknowledgedByName": "",
+              "acknowledgedAt": null
+            },
+            {
+              "id": 1698,
+              "logType": "scheduler",
+              "sourceName": "asin_segment_refresh_hourly",
+              "tabSlug": "asin-segmentation",
+              "tabName": "ASIN Segmentation",
+              "status": "success",
+              "detail": "UK: 0 period(s) built",
+              "eventAt": "2026-11-05T04:45:04.078480+00:00",
+              "durationSeconds": 4.301531,
+              "acknowledged": false,
+              "acknowledgedByName": "",
+              "acknowledgedAt": null
+            },
+            {
+              "id": 1697,
+              "logType": "scheduler",
+              "sourceName": "sot_skus_hourly",
+              "tabSlug": "sku-performance",
+              "tabName": "SKU Performance",
+              "status": "success",
+              "detail": "3366 SOT SKU(s) copied.",
+              "eventAt": "2026-11-05T04:35:03.779320+00:00",
+              "durationSeconds": 0.639122,
+              "acknowledged": false,
+              "acknowledgedByName": "",
+              "acknowledgedAt": null
+            },
+            {
+              "id": 1696,
+              "logType": "scheduler",
+              "sourceName": "listing_draft_watch_hourly",
+              "tabSlug": "sku-performance",
+              "tabName": "SKU Performance",
+              "status": "success",
+              "detail": "58 product page(s) looked for: 0 seen live",
+              "eventAt": "2026-11-05T04:25:03.614670+00:00",
+              "durationSeconds": 2.782264,
+              "acknowledged": false,
+              "acknowledgedByName": "",
+              "acknowledgedAt": null
+            },
+            {
+              "id": 1695,
+              "logType": "scheduler",
+              "sourceName": "competitor_work_batch_release",
+              "tabSlug": "competitor-analysis",
+              "tabName": "Competitor Analysis",
+              "status": "success",
+              "detail": "work batch queue: 0 started, 0 joined an analysis in progress, 0 still waiting",
+              "eventAt": "2026-11-05T04:15:03.079275+00:00",
+              "durationSeconds": 0.005024,
+              "acknowledged": false,
+              "acknowledgedByName": "",
+              "acknowledgedAt": null
+            },
+            {
+              "id": 1694,
+              "logType": "scheduler",
+              "sourceName": "competitor_sot_refresh_hourly",
+              "tabSlug": "competitor-analysis",
+              "tabName": "Competitor Analysis",
+              "status": "success",
+              "detail": "48 of 49 SKU(s) refreshed; 1 no longer in the SOT: LDA60B224WW",
+              "eventAt": "2026-11-05T04:00:03.475891+00:00",
+              "durationSeconds": 14.06491,
+              "acknowledged": false,
+              "acknowledgedByName": "",
+              "acknowledgedAt": null
+            },
+            {
+              "id": 1693,
+              "logType": "scheduler",
+              "sourceName": "asin_segment_refresh_hourly",
+              "tabSlug": "asin-segmentation",
+              "tabName": "ASIN Segmentation",
+              "status": "success",
+              "detail": "UK: 0 period(s) built",
+              "eventAt": "2026-11-05T03:45:04.522751+00:00",
+              "durationSeconds": 5.481247,
+              "acknowledged": false,
+              "acknowledgedByName": "",
+              "acknowledgedAt": null
+            },
+            {
+              "id": 1692,
+              "logType": "scheduler",
+              "sourceName": "sot_skus_hourly",
+              "tabSlug": "sku-performance",
+              "tabName": "SKU Performance",
+              "status": "success",
+              "detail": "3366 SOT SKU(s) copied.",
+              "eventAt": "2026-11-05T03:35:03.078724+00:00",
+              "durationSeconds": 0.374785,
+              "acknowledged": false,
+              "acknowledgedByName": "",
+              "acknowledgedAt": null
+            },
+            {
+              "id": 1691,
+              "logType": "scheduler",
+              "sourceName": "listing_draft_watch_hourly",
+              "tabSlug": "sku-performance",
+              "tabName": "SKU Performance",
+              "status": "success",
+              "detail": "58 product page(s) looked for: 0 seen live",
+              "eventAt": "2026-11-05T03:25:03.821500+00:00",
+              "durationSeconds": 2.601744,
+              "acknowledged": false,
+              "acknowledgedByName": "",
+              "acknowledgedAt": null
+            },
+            {
+              "id": 1690,
+              "logType": "scheduler",
+              "sourceName": "competitor_work_batch_release",
+              "tabSlug": "competitor-analysis",
+              "tabName": "Competitor Analysis",
+              "status": "success",
+              "detail": "work batch queue: 0 started, 0 joined an analysis in progress, 0 still waiting",
+              "eventAt": "2026-11-05T03:15:03.111817+00:00",
+              "durationSeconds": 0.003876,
+              "acknowledged": false,
+              "acknowledgedByName": "",
+              "acknowledgedAt": null
+            },
+            {
+              "id": 1689,
+              "logType": "scheduler",
+              "sourceName": "competitor_sot_refresh_hourly",
+              "tabSlug": "competitor-analysis",
+              "tabName": "Competitor Analysis",
+              "status": "success",
+              "detail": "48 of 49 SKU(s) refreshed; 1 no longer in the SOT: LDA60B224WW",
+              "eventAt": "2026-11-05T03:00:05.507960+00:00",
+              "durationSeconds": 8.270303,
+              "acknowledged": false,
+              "acknowledgedByName": "",
+              "acknowledgedAt": null
+            },
+            {
+              "id": 1688,
+              "logType": "scheduler",
+              "sourceName": "asin_segment_refresh_hourly",
+              "tabSlug": "asin-segmentation",
+              "tabName": "ASIN Segmentation",
+              "status": "success",
+              "detail": "UK: 0 period(s) built",
+              "eventAt": "2026-11-05T02:45:02.665826+00:00",
+              "durationSeconds": 5.554189,
+              "acknowledged": false,
+              "acknowledgedByName": "",
+              "acknowledgedAt": null
+            },
+            {
+              "id": 1687,
+              "logType": "scheduler",
+              "sourceName": "sot_skus_hourly",
+              "tabSlug": "sku-performance",
+              "tabName": "SKU Performance",
+              "status": "success",
+              "detail": "3366 SOT SKU(s) copied.",
+              "eventAt": "2026-11-05T02:35:03.676110+00:00",
+              "durationSeconds": 0.29801,
+              "acknowledged": false,
+              "acknowledgedByName": "",
+              "acknowledgedAt": null
+            },
+            {
+              "id": 1686,
+              "logType": "scheduler",
+              "sourceName": "listing_draft_watch_hourly",
+              "tabSlug": "sku-performance",
+              "tabName": "SKU Performance",
+              "status": "success",
+              "detail": "58 product page(s) looked for: 0 seen live",
+              "eventAt": "2026-11-05T02:25:03.220084+00:00",
+              "durationSeconds": 3.443506,
+              "acknowledged": false,
+              "acknowledgedByName": "",
+              "acknowledgedAt": null
+            },
+            {
+              "id": 1685,
+              "logType": "scheduler",
+              "sourceName": "competitor_work_batch_release",
+              "tabSlug": "competitor-analysis",
+              "tabName": "Competitor Analysis",
+              "status": "success",
+              "detail": "work batch queue: 0 started, 0 joined an analysis in progress, 0 still waiting",
+              "eventAt": "2026-11-05T02:15:03.497597+00:00",
+              "durationSeconds": 0.003919,
+              "acknowledged": false,
+              "acknowledgedByName": "",
+              "acknowledgedAt": null
+            },
+            {
+              "id": 1684,
+              "logType": "scheduler",
+              "sourceName": "competitor_sot_refresh_hourly",
+              "tabSlug": "competitor-analysis",
+              "tabName": "Competitor Analysis",
+              "status": "success",
+              "detail": "48 of 49 SKU(s) refreshed; 1 no longer in the SOT: LDA60B224WW",
+              "eventAt": "2026-11-05T02:00:03.116696+00:00",
+              "durationSeconds": 10.146091,
+              "acknowledged": false,
+              "acknowledgedByName": "",
+              "acknowledgedAt": null
+            },
+            {
+              "id": 1683,
+              "logType": "scheduler",
+              "sourceName": "asin_segment_refresh_hourly",
+              "tabSlug": "asin-segmentation",
+              "tabName": "ASIN Segmentation",
+              "status": "success",
+              "detail": "UK: 0 period(s) built",
+              "eventAt": "2026-11-05T01:45:03.562224+00:00",
+              "durationSeconds": 5.082862,
+              "acknowledged": false,
+              "acknowledgedByName": "",
+              "acknowledgedAt": null
+            },
+            {
+              "id": 1682,
+              "logType": "scheduler",
+              "sourceName": "sot_skus_hourly",
+              "tabSlug": "sku-performance",
+              "tabName": "SKU Performance",
+              "status": "success",
+              "detail": "3366 SOT SKU(s) copied.",
+              "eventAt": "2026-11-05T01:35:03.245349+00:00",
+              "durationSeconds": 0.300065,
+              "acknowledged": false,
+              "acknowledgedByName": "",
+              "acknowledgedAt": null
+            },
+            {
+              "id": 1681,
+              "logType": "scheduler",
+              "sourceName": "listing_draft_watch_hourly",
+              "tabSlug": "sku-performance",
+              "tabName": "SKU Performance",
+              "status": "success",
+              "detail": "58 product page(s) looked for: 0 seen live",
+              "eventAt": "2026-11-05T01:25:03.815127+00:00",
+              "durationSeconds": 2.662727,
+              "acknowledged": false,
+              "acknowledgedByName": "",
+              "acknowledgedAt": null
+            },
+            {
+              "id": 1680,
+              "logType": "scheduler",
+              "sourceName": "competitor_work_batch_release",
+              "tabSlug": "competitor-analysis",
+              "tabName": "Competitor Analysis",
+              "status": "success",
+              "detail": "work batch queue: 0 started, 0 joined an analysis in progress, 0 still waiting",
+              "eventAt": "2026-11-05T01:15:02.942642+00:00",
+              "durationSeconds": 0.245341,
+              "acknowledged": false,
+              "acknowledgedByName": "",
+              "acknowledgedAt": null
+            },
+            {
+              "id": 1679,
+              "logType": "scheduler",
+              "sourceName": "competitor_sot_refresh_hourly",
+              "tabSlug": "competitor-analysis",
+              "tabName": "Competitor Analysis",
+              "status": "success",
+              "detail": "48 of 49 SKU(s) refreshed; 1 no longer in the SOT: LDA60B224WW",
+              "eventAt": "2026-11-05T01:00:02.946056+00:00",
+              "durationSeconds": 14.118768,
+              "acknowledged": false,
+              "acknowledgedByName": "",
+              "acknowledgedAt": null
+            },
+            {
+              "id": 1678,
+              "logType": "scheduler",
+              "sourceName": "asin_segment_refresh_hourly",
+              "tabSlug": "asin-segmentation",
+              "tabName": "ASIN Segmentation",
+              "status": "success",
+              "detail": "UK: 2 period(s) built (2026-10-25, 2026-10)",
+              "eventAt": "2026-11-05T00:45:03.187471+00:00",
+              "durationSeconds": 19.608452,
+              "acknowledged": false,
+              "acknowledgedByName": "",
+              "acknowledgedAt": null
+            },
+            {
+              "id": 1677,
+              "logType": "scheduler",
+              "sourceName": "asin_task_start_waiting",
+              "tabSlug": "",
+              "tabName": "",
+              "status": "success",
+              "detail": "0 task(s): started 0, joined 0, reused 0, still waiting 0, couldn't start 0",
+              "eventAt": "2026-11-05T00:40:03.892124+00:00",
+              "durationSeconds": 0.089501,
+              "acknowledged": false,
+              "acknowledgedByName": "",
+              "acknowledgedAt": null
+            },
+            {
+              "id": 1676,
+              "logType": "scheduler",
+              "sourceName": "sot_skus_hourly",
+              "tabSlug": "sku-performance",
+              "tabName": "SKU Performance",
+              "status": "success",
+              "detail": "3366 SOT SKU(s) copied.",
+              "eventAt": "2026-11-05T00:35:03.665154+00:00",
+              "durationSeconds": 0.49551,
+              "acknowledged": false,
+              "acknowledgedByName": "",
+              "acknowledgedAt": null
+            },
+            {
+              "id": 1675,
+              "logType": "scheduler",
+              "sourceName": "competitor_own_asins_daily",
+              "tabSlug": "competitor-analysis",
+              "tabName": "Competitor Analysis",
+              "status": "success",
+              "detail": "50239 of our ASINs copied (was 50198), 16 marketplace(s)",
+              "eventAt": "2026-11-05T00:30:03.558594+00:00",
+              "durationSeconds": 6.579863,
+              "acknowledged": false,
+              "acknowledgedByName": "",
+              "acknowledgedAt": null
+            },
+            {
+              "id": 1674,
+              "logType": "scheduler",
+              "sourceName": "listing_draft_watch_hourly",
+              "tabSlug": "sku-performance",
+              "tabName": "SKU Performance",
+              "status": "success",
+              "detail": "58 product page(s) looked for: 0 seen live",
+              "eventAt": "2026-11-05T00:25:03.928236+00:00",
+              "durationSeconds": 3.41102,
+              "acknowledged": false,
+              "acknowledgedByName": "",
+              "acknowledgedAt": null
+            },
+            {
+              "id": 1673,
+              "logType": "scheduler",
+              "sourceName": "competitor_work_batch_release",
+              "tabSlug": "competitor-analysis",
+              "tabName": "Competitor Analysis",
+              "status": "success",
+              "detail": "work batch queue: 0 started, 0 joined an analysis in progress, 0 still waiting",
+              "eventAt": "2026-11-05T00:15:03.295809+00:00",
+              "durationSeconds": 0.173122,
+              "acknowledged": false,
+              "acknowledgedByName": "",
+              "acknowledgedAt": null
+            },
+            {
+              "id": 1672,
+              "logType": "scheduler",
+              "sourceName": "sku_ads_traffic_daily",
+              "tabSlug": "sku-performance",
+              "tabName": "SKU Performance",
+              "status": "success",
+              "detail": "From 2026-10-22, keeping 90 days: 303861 SKU row(s) (Amazon ads 86218, Google ads 186821, Amazon traffic 65199; 46872 not an inventory SKU), 162079 eBay item-day(s) (ads 123652, traffic 141928), 2523 eBay item sale(s) Board: 45545 SKU(s), 27332 flagged (2026-10-06 \u2013 2026-11-04 vs 2026-09-06 \u2013 2026-10-05). Changes: 4 checked.",
+              "eventAt": "2026-11-05T00:10:03.510418+00:00",
+              "durationSeconds": 93.799296,
+              "acknowledged": false,
+              "acknowledgedByName": "",
+              "acknowledgedAt": null
+            },
+            {
+              "id": 1671,
+              "logType": "scheduler",
+              "sourceName": "sku_sales_daily",
+              "tabSlug": "sku-performance",
+              "tabName": "SKU Performance",
+              "status": "success",
+              "detail": "From 2026-09-06: 43569 order(s), 3123 FBA order(s), 52054 line(s) (31132 bundle / pack), 2012 return(s), 46930 Vendor row(s) \u2192 146582 daily row(s), 2234 not an inventory SKU; 0 older row(s) matched again Board: 45545 SKU(s), 27304 flagged (2026-10-06 \u2013 2026-11-04 vs 2026-09-06 \u2013 2026-10-05). Changes: 4 checked.",
+              "eventAt": "2026-11-05T00:05:02.912079+00:00",
+              "durationSeconds": 59.529192,
+              "acknowledged": false,
+              "acknowledgedByName": "",
+              "acknowledgedAt": null
+            },
+            {
+              "id": 1670,
+              "logType": "scheduler",
+              "sourceName": "competitor_sot_refresh_hourly",
+              "tabSlug": "competitor-analysis",
+              "tabName": "Competitor Analysis",
+              "status": "success",
+              "detail": "48 of 49 SKU(s) refreshed; 1 no longer in the SOT: LDA60B224WW",
+              "eventAt": "2026-11-05T00:00:03.605876+00:00",
+              "durationSeconds": 12.157647,
+              "acknowledged": false,
+              "acknowledgedByName": "",
+              "acknowledgedAt": null
+            }
+          ],
+          "total": 34,
+          "selectedDate": "2026-11-05",
+          "truncated": false,
+          "counts": {
+            "unacknowledgedFailed": 0,
+            "failed": 0,
+            "success": 34,
+            "total": 34
+          },
+          "filterOptions": {
+            "sources": [
+              "asin_segment_refresh_hourly",
+              "asin_segment_refresh_hourly",
+              "asin_segment_refresh_hourly",
+              "asin_segment_refresh_hourly",
+              "asin_segment_refresh_hourly",
+              "asin_segment_refresh_hourly",
+              "asin_task_start_waiting",
+              "competitor_own_asins_daily",
+              "competitor_sot_refresh_hourly",
+              "competitor_sot_refresh_hourly",
+              "competitor_sot_refresh_hourly",
+              "competitor_sot_refresh_hourly",
+              "competitor_sot_refresh_hourly",
+              "competitor_sot_refresh_hourly",
+              "competitor_work_batch_release",
+              "competitor_work_batch_release",
+              "competitor_work_batch_release",
+              "competitor_work_batch_release",
+              "competitor_work_batch_release",
+              "competitor_work_batch_release",
+              "listing_draft_watch_hourly",
+              "listing_draft_watch_hourly",
+              "listing_draft_watch_hourly",
+              "listing_draft_watch_hourly",
+              "listing_draft_watch_hourly",
+              "listing_draft_watch_hourly",
+              "sku_ads_traffic_daily",
+              "sku_sales_daily",
+              "sot_skus_hourly",
+              "sot_skus_hourly",
+              "sot_skus_hourly",
+              "sot_skus_hourly",
+              "sot_skus_hourly",
+              "sot_skus_hourly"
+            ],
+            "tabs": [
+              {
+                "slug": "asin-segmentation",
+                "title": "ASIN Segmentation"
+              },
+              {
+                "slug": "competitor-analysis",
+                "title": "Competitor Analysis"
+              },
+              {
+                "slug": "sku-performance",
+                "title": "SKU Performance"
+              }
+            ],
+            "logTypes": [
+              "scheduler",
+              "scheduler",
+              "scheduler",
+              "scheduler",
+              "scheduler",
+              "scheduler",
+              "scheduler",
+              "scheduler",
+              "scheduler",
+              "scheduler",
+              "scheduler",
+              "scheduler",
+              "scheduler",
+              "scheduler",
+              "scheduler",
+              "scheduler",
+              "scheduler",
+              "scheduler",
+              "scheduler",
+              "scheduler",
+              "scheduler",
+              "scheduler",
+              "scheduler",
+              "scheduler",
+              "scheduler",
+              "scheduler",
+              "scheduler",
+              "scheduler",
+              "scheduler",
+              "scheduler",
+              "scheduler",
+              "scheduler",
+              "scheduler",
+              "scheduler"
+            ]
+          }
+        }
+      },
+      {
+        "step": "GET /api/asin-segmentation",
+        "status": 200,
+        "content_type": "text/html; charset=utf-8",
+        "final_url": "https://ca-dashboard.vintageinterior.co.uk/api/asin-segmentation",
+        "body": "Competitor Analysis \" />"
+      }
+    ]
+  },
+  "vintage_listings": {
+    "base": "https://listings.vintageinterior.co.uk",
+    "authenticated": true,
+    "integration_status": "VERIFIED",
+    "login_contract": "POST /api/login {user_email, user_password} -> {token}; bearer token in localStorage",
+    "blocker": null,
+    "api_surface": "87 endpoints in the bundle; NONE is a history, audit, version or change-log route",
+    "steps": [
+      {
+        "step": "GET / (shell + csrf)",
+        "status": 200,
+        "csrf_token_found": true
+      },
+      {
+        "step": "POST /api/login (user_email/user_password)",
+        "status": 200,
+        "content_type": "application/json",
+        "final_url": "https://listings.vintageinterior.co.uk/api/login",
+        "body": {
+          "message": "Login successful",
+          "token": "c2231698a3c1fcbc283cc6b0356b1d86"
+        }
+      },
+      {
+        "step": "GET /api/accounts",
+        "status": 200,
+        "content_type": "application/json",
+        "final_url": "https://listings.vintageinterior.co.uk/api/accounts",
+        "body": {
+          "ebay": [
+            {
+              "sub_source": 1,
+              "ss_source": 2,
+              "ss_name": "led_sone",
+              "ss_map_name": "ledsone",
+              "ss_eias_token": "nY+sHZ2PrBmdj6wVnY+sEZ2PrA2dj6AElIuoC5aEog6dj6x9nY+seQ==",
+              "ss_orders_fetch": "2026-11-05 05:40:41",
+              "ss_logo": "/img/channel_logos/sub_source_logos/ledsone.png",
+              "ss_company": "LEDSone",
+              "ss_address": "LEDSone<br>Unit 3 Marshbrook Cl<br>Lythalls Ln<br>Aldermans Green Industrial Estate<br>Coventry<br>CV2 2NW<br>United Kingdom",
+              "ss_vat_no": "GB 287587828",
+              "ss_max_qty": 39,
+              "ss_max_qty_market": "{\"0\":30}",
+              "ss_list_update": 1,
+              "created_at": null,
+              "updated_at": "2026-11-05T05:40:42.000000Z"
+            },
+            {
+              "sub_source": 2,
+              "ss_source": 2,
+              "ss_name": "re6865",
+              "ss_map_name": "retroled",
+              "ss_eias_token": "nY+sHZ2PrBmdj6wVnY+sEZ2PrA2dj6AMmIqnC5aBoA+dj6x9nY+seQ==",
+              "ss_orders_fetch": "2026-11-05 05:40:47",
+              "ss_logo": "/img/channel_logos/sub_source_logos/retroled.png",
+              "ss_company": "Retroled",
+              "ss_address": "Retroled<br>Unit 3 Marshbrook Cl<br>Lythalls Ln<br>Aldermans Green Industrial Estate<br>Coventry<br>CV2 2NW<br>United Kingdom",
+              "ss_vat_no": null,
+              "ss_max_qty": 9,
+              "ss_max_qty_market": "{\"3\":9}",
+              "ss_list_update": 1,
+              "created_at": null,
+              "updated_at": "2026-11-05T05:40:47.000000Z"
+            },
+            {
+              "sub_source": 3,
+              "ss_source": 2,
+              "ss_name": "bestbringer",
+              "ss_map_name": "bestbringer",
+              "ss_eias_token": "nY+sHZ2PrBmdj6wVnY+sEZ2PrA2dj6ABmYGgAJCGpAidj6x9nY+seQ==",
+              "ss_orders_fetch": "2026-11-05 05:40:47",
+              "ss_logo": "/img/channel_logos/sub_source_logos/bestbringer.png",
+              "ss_company": "Bestbringer",
+              "ss_address": "Bestbringer<br>Unit 3 Marshbrook Cl<br>Lythalls Ln<br>Aldermans Green Industrial Estate<br>Coventry<br>CV2 2NW<br>United Kingdom",
+              "ss_vat_no": null,
+              "ss_max_qty": 6,
+              "ss_max_qty_market": "",
+              "ss_list_update": 1,
+              "created_at": null,
+              "updated_at": "2026-11-05T05:40:48.000000Z"
+            },
+            {
+              "sub_source": 4,
+              "ss_source": 2,
+              "ss_name": "so_926407",
+              "ss_map_name": "sunsone",
+              "ss_eias_token": "nY+sHZ2PrBmdj6wVnY+sEZ2PrA2dj6AMloKoAZmBow2dj6x9nY+seQ==",
+              "ss_orders_fetch": "2026-11-05 05:40:42",
+              "ss_logo": "/img/channel_logos/sub_source_logos/sunsone.png",
+              "ss_company": "Sunsone",
+              "ss_address": "Sunsone<br>Unit 3 Marshbrook Cl<br>Lythalls Ln<br>Aldermans Green Industrial Estate<br>Coventry<br>CV2 2NW<br>United Kingdom",
+              "ss_vat_no": null,
+              "ss_max_qty": 31,
+              "ss_max_qty_market": "{\"71\":11}",
+              "ss_list_update": 1,
+              "created_at": "2023-01-06T10:41:03.000000Z",
+              "updated_at": "2026-11-05T05:40:44.000000Z"
+            },
+            {
+              "sub_source": 21,
+              "ss_source": 2,
+              "ss_name": "dctransformer",
+              "ss_map_name": "dctransformer",
+              "ss_eias_token": "nY+sHZ2PrBmdj6wVnY+sEZ2PrA2dj6AHkoOnCpCLoAqdj6x9nY+seQ==",
+              "ss_orders_fetch": "2026-11-05 05:40:45",
+              "ss_logo": "/img/channel_logos/sub_source_logos/dctransformer.png",
+              "ss_company": "DC Transformer",
+              "ss_address": "DC Transformer<br>Unit 3 Marshbrook Cl<br>Lythalls Ln<br>Aldermans Green Industrial Estate<br>Coventry<br>CV2 2NW<br>United Kingdom",
+              "ss_vat_no": null,
+              "ss_max_qty": 13,
+              "ss_max_qty_market": "",
+              "ss_list_update": 1,
+              "created_at": "2023-02-14T07:19:39.000000Z",
+              "updated_at": "2026-11-05T05:40:45.000000Z"
+            },
+            {
+              "sub_source": 22,
+              "ss_source": 2,
+              "ss_name": "electricalsone",
+              "ss_map_name": "electricalsone",
+              "ss_eias_token": "nY+sHZ2PrBmdj6wVnY+sEZ2PrA2dj6ACkoSjC5SAogqdj6x9nY+seQ==",
+              "ss_orders_fetch": "2026-11-05 05:40:46",
+              "ss_logo": "/img/channel_logos/sub_source_logos/electricalsone.png",
+              "ss_company": "Electricalsone",
+              "ss_address": "Electricalsone<br>Unit 3 Marshbrook Cl<br>Lythalls Ln<br>Aldermans Green Industrial Estate<br>Coventry<br>CV2 2NW<br>United Kingdom",
+              "ss_vat_no": null,
+              "ss_max_qty": 31,
+              "ss_max_qty_market": "{\"0\":30,\"3\":31,\"77\":19}",
+              "ss_list_update": 1,
+              "created_at": "2023-03-03T11:37:27.000000Z",
+              "updated_at": "2026-11-05T05:40:47.000000Z"
+            },
+            {
+              "sub_source": 23,
+              "ss_source": 2,
+              "ss_name": "lighting_sone",
+              "ss_map_name": "lightingsone",
+              "ss_eias_token": "nY+sHZ2PrBmdj6wVnY+sEZ2PrA2dj6AMkYOiDZKBogWdj6x9nY+seQ==",
+              "ss_orders_fetch": "2026-11-05 05:40:45",
+              "ss_logo": "/img/channel_logos/sub_source_logos/lightingzone.png",
+              "ss_company": "Lightingsone",
+              "ss_address": "Lightingsone<br>Unit 3 Marshbrook Cl<br>Lythalls Ln<br>Aldermans Green Industrial Estate<br>Coventry<br>CV2 2NW<br>United Kingdom",
+              "ss_vat_no": null,
+              "ss_max_qty": 7,
+              "ss_max_qty_market": "",
+              "ss_list_update": 1,
+              "created_at": "2023-03-07T08:30:37.000000Z",
+              "updated_at": "2026-11-05T05:40:46.000000Z"
+            },
+            {
+              "sub_source": 24,
+              "ss_source": 2,
+              "ss_name": "coventrylights",
+              "ss_map_name": "coventrylights",
+              "ss_eias_token": "nY+sHZ2PrBmdj6wVnY+sEZ2PrA2dj6ABk4qoCJmKqA6dj6x9nY+seQ==",
+              "ss_orders_fetch": "2026-11-05 05:40:44",
+              "ss_logo": "/img/channel_logos/sub_source_logos/coventrylights.png",
+              "ss_company": "Coventry Lights",
+              "ss_address": "Coventry Lights<br>Unit 3 Marshbrook Cl<br>Lythalls Ln<br>Aldermans Green Industrial Estate<br>Coventry<br>CV2 2NW<br>United Kingdom",
+              "ss_vat_no": null,
+              "ss_max_qty": 16,
+              "ss_max_qty_market": "",
+              "ss_list_update": 1,
+              "created_at": "2023-03-07T09:59:06.000000Z",
+              "updated_at": "2026-11-05T05:40:44.000000Z"
+            },
+            {
+              "sub_source": 25,
+              "ss_source": 2,
+              "ss_name": "electro_shine",
+              "ss_map_name": "electro_shine",
+              "ss_eias_token": "nY+sHZ2PrBmdj6wVnY+sEZ2PrA2dj6MHmYWlDpGKoQ2dj6x9nY+seQ==",
+              "ss_orders_fetch": "2025-10-02 10:30:41",
+              "ss_logo": "/img/channel_logos/sub_source_logos/electroshine.png",
+              "ss_company": "Electroshine",
+              "ss_address": "Electroshine<br>Unit 3 Marshbrook Cl<br>Lythalls Ln<br>Aldermans Green Industrial Estate<br>Coventry<br>CV2 2NW<br>United Kingdom",
+              "ss_vat_no": null,
+              "ss_max_qty": 5,
+              "ss_max_qty_market": null,
+              "ss_list_update": 1,
+              "created_at": "2023-03-09T08:12:24.000000Z",
+              "updated_at": "2025-10-02T10:30:42.000000Z"
+            },
+            {
+              "sub_source": 26,
+              "ss_source": 2,
+              "ss_name": "uk-lightsway",
+              "ss_map_name": null,
+              "ss_eias_token": "nY+sHZ2PrBmdj6wVnY+sEZ2PrA2dj6wGkYehAZGHpA6dj6x9nY+seQ==",
+              "ss_orders_fetch": "2024-08-30 09:21:54",
+              "ss_logo": "/img/channel_logos/sub_source_logos/uklightsway.png",
+              "ss_company": "UK Lightsway",
+              "ss_address": "UK Lightsway<br>Unit 3 Marshbrook Cl<br>Lythalls Ln<br>Aldermans Green Industrial Estate<br>Coventry<br>CV2 2NW<br>United Kingdom",
+              "ss_vat_no": null,
+              "ss_max_qty": null,
+              "ss_max_qty_market": null,
+              "ss_list_update": null,
+              "created_at": "2023-03-09T08:31:03.000000Z",
+              "updated_at": "2024-08-30T09:21:54.000000Z"
+            },
+            {
+              "sub_source": 27,
+              "ss_source": 2,
+              "ss_name": "ledsonede",
+              "ss_map_name": "ledsonede",
+              "ss_eias_token": "nY+sHZ2PrBmdj6wVnY+sEZ2PrA2dj6MHk4GmCZOFpgmdj6x9nY+seQ==",
+              "ss_orders_fetch": "2026-11-05 05:40:44",
+              "ss_logo": "/img/channel_logos/sub_source_logos/ledsonede.png",
+              "ss_company": "LEDSone DE",
+              "ss_address": "LEDSone<br>Unit 3 Marshbrook Cl<br>Lythalls Ln<br>Aldermans Green Industrial Estate<br>Coventry<br>CV2 2NW<br>United Kingdom",
+              "ss_vat_no": null,
+              "ss_max_qty": 27,
+              "ss_max_qty_market": "",
+              "ss_list_update": 1,
+              "created_at": "2023-03-09T08:48:01.000000Z",
+              "updated_at": "2026-11-05T05:40:44.000000Z"
+            },
+            {
+              "sub_source": 28,
+              "ss_source": 2,
+              "ss_name": "huettenlampen",
+              "ss_map_name": "huettenlampen",
+              "ss_eias_token": "nY+sHZ2PrBmdj6wVnY+sEZ2PrA2dj6MGkoShD5GKpAmdj6x9nY+seQ==",
+              "ss_orders_fetch": "2026-11-05 05:40:41",
+              "ss_logo": "/img/channel_logos/sub_source_logos/huettenlampen.png",
+              "ss_company": "Huettenlampen",
+              "ss_address": "Huettenlampen<br>Unit 3 Marshbrook Cl<br>Lythalls Ln<br>Aldermans Green Industrial Estate<br>Coventry<br>CV2 2NW<br>United Kingdom",
+              "ss_vat_no": null,
+              "ss_max_qty": 35,
+              "ss_max_qty_market": "",
+              "ss_list_update": 1,
+              "created_at": "2023-03-09T09:10:57.000000Z",
+              "updated_at": "2026-11-05T05:40:41.000000Z"
+            },
+            {
+              "sub_source": 41,
+              "ss_source": 2,
+              "ss_name": "vintageinterior",
+              "ss_map_name": "vintageinterior",
+              "ss_eias_token": "nY+sHZ2PrBmdj6wVnY+sEZ2PrA2dj6ABlYulC5ODoQqdj6x9nY+seQ==",
+              "ss_orders_fetch": "2026-11-05 05:40:46",
+              "ss_logo": "/img/channel_logos/sub_source_logos/vintageinterior.png",
+              "ss_company": "Vintageinterior",
+              "ss_address": "Vintageinterior<br>Unit 3 Marshbrook Cl<br>Lythalls Ln<br>Aldermans Green Industrial Estate<br>Coventry<br>CV2 2NW<br>United Kingdom",
+              "ss_vat_no": null,
+              "ss_max_qty": 9,
+              "ss_max_qty_market": "",
+              "ss_list_update": 1,
+              "created_at": "2023-04-11T09:52:42.000000Z",
+              "updated_at": "2026-11-05T05:40:46.000000Z"
+            },
+            {
+              "sub_source": 211,
+              "ss_source": 2,
+              "ss_name": "ur26574",
+              "ss_map_name": "urigal",
+              "ss_eias_token": "nY+sHZ2PrBmdj6wVnY+sEZ2PrA2dj6MBkYGoCZGFogmdj6x9nY+seQ==",
+              "ss_orders_fetch": "2026-11-05 05:40:48",
+              "ss_logo": null,
+              "ss_company": null,
+              "ss_address": null,
+              "ss_vat_no": null,
+              "ss_max_qty": 3,
+              "ss_max_qty_market": "{\"3\":5}",
+              "ss_list_update": 1,
+              "created_at": null,
+              "updated_at": "2026-11-05T05:40:48.000000Z"
+            },
+            {
+              "sub_source": 222,
+              "ss_source": 2,
+              "ss_name": "homin_gmbh",
+              "ss_map_name": "homin_gmbh",
+              "ss_eias_token": "nY+sHZ2PrBmdj6wVnY+sEZ2PrA2dj6MClYCkCJaKoAmdj6x9nY+seQ==",
+              "ss_orders_fetch": "2026-11-05 05:40:47",
+              "ss_logo": null,
+              "ss_company": null,
+              "ss_address": null,
+              "ss_vat_no": null,
+              "ss_max_qty": 13,
+              "ss_max_qty_market": "",
+              "ss_list_update": 1,
+              "created_at": "2024-09-16T04:32:44.000000Z",
+              "updated_at": "2026-11-05T05:40:47.000000Z"
+            },
+            {
+              "sub_source": 230,
+              "ss_source": 2,
+              "ss_name": "longtek020",
+              "ss_map_name": "longtek020",
+              "ss_eias_token": "",
+              "ss_orders_fetch": null,
+              "ss_logo": null,
+              "ss_company": null,
+              "ss_address": null,
+              "ss_vat_no": null,
+              "ss_max_qty": null,
+              "ss_max_qty_market": null,
+              "ss_list_update": null,
+              "created_at": "2023-07-05T15:02:31.000000Z",
+              "updated_at": "2023-07-05T15:02:31.000000Z"
+            },
+            {
+              "sub_source": 231,
+              "ss_source": 2,
+              "ss_name": "ledpedia",
+              "ss_map_name": "ledpedia",
+              "ss_eias_token": "",
+              "ss_orders_fetch": null,
+              "ss_logo": null,
+              "ss_company": null,
+              "ss_address": null,
+              "ss_vat_no": null,
+              "ss_max_qty": null,
+              "ss_max_qty_market": null,
+              "ss_list_update": null,
+              "created_at": "2023-07-05T15:02:31.000000Z",
+              "updated_at": "2023-07-05T15:02:31.000000Z"
+            },
+            {
+              "sub_source": 238,
+              "ss_source": 2,
+              "ss_name": "neighbourmarket",
+              "ss_map_name": "neighbourmarket",
+              "ss_eias_token": "nY+sHZ2PrBmdj6wVnY+sEZ2PrA2dj6MDk4CpCZWFqQ+dj6x9nY+seQ==",
+              "ss_orders_fetch": "2026-11-05 05:40:44",
+              "ss_logo": null,
+              "ss_company": null,
+              "ss_address": null,
+              "ss_vat_no": null,
+              "ss_max_qty": 50,
+              "ss_max_qty_market": "{\"0\":50}",
+              "ss_list_update": 1,
+              "created_at": "2025-04-24T07:29:21.000000Z",
+              "updated_at": "2026-11-05T05:40:45.000000Z"
+            }
+          ],
+          "amazon": [
+            {
+              "sub_source": 6,
+              "ss_source": 1,
+              "ss_name": "amazon Dcvoltage",
+              "ss_map_name": null,
+              "ss_eias_token": "",
+              "ss_orders_fetch": null,
+              "ss_logo": "/img/channel_logos/sub_source_logos/dcvoltage.png",
+              "ss_company": "DC Voltage",
+              "ss_address": "DC Voltage<br>Unit 3 Marshbrook Cl<br>Lythalls Ln<br>Aldermans Green Industrial Estate<br>Coventry<br>CV2 2NW<br>United Kingdom",
+              "ss_vat_no": null,
+              "ss_max_qty": 39,
+              "ss_max_qty_market": "{\"3\":39,\"77\":23}",
+              "ss_list_update": 1,
+              "created_at": "2023-02-01T08:20:26.000000Z",
+              "updated_at": "2026-05-18T06:43:44.000000Z"
+            },
+            {
+              "sub_source": 8,
+              "ss_source": 1,
+              "ss_name": "amazon Ledsone",
+              "ss_map_name": null,
+              "ss_eias_token": "",
+              "ss_orders_fetch": null,
+              "ss_logo": "/img/channel_logos/sub_source_logos/ledsone.png",
+              "ss_company": "LEDSone",
+              "ss_address": "LEDSone<br>Unit 3 Marshbrook Cl<br>Lythalls Ln<br>Aldermans Green Industrial Estate<br>Coventry<br>CV2 2NW<br>United Kingdom",
+              "ss_vat_no": "GB 287587828",
+              "ss_max_qty": 48,
+              "ss_max_qty_market": "{\"3\":39,\"71\":14,\"77\":23,\"101\":25}",
+              "ss_list_update": 1,
+              "created_at": "2023-02-01T08:36:23.000000Z",
+              "updated_at": "2026-06-29T11:34:29.000000Z"
+            },
+            {
+              "sub_source": 9,
+              "ss_source": 1,
+              "ss_name": "amazon SRM Amazon",
+              "ss_map_name": null,
+              "ss_eias_token": "",
+              "ss_orders_fetch": null,
+              "ss_logo": "/img/channel_logos/sub_source_logos/srmamazon.png",
+              "ss_company": "SRM Suppliers",
+              "ss_address": "SRM<br>Unit 3 Marshbrook Cl<br>Lythalls Ln<br>Aldermans Green Industrial Estate<br>Coventry<br>CV2 2NW<br>United Kingdom",
+              "ss_vat_no": null,
+              "ss_max_qty": 43,
+              "ss_max_qty_market": "",
+              "ss_list_update": 1,
+              "created_at": "2023-02-01T08:36:25.000000Z",
+              "updated_at": "2025-08-04T05:34:33.000000Z"
+            },
+            {
+              "sub_source": 14,
+              "ss_source": 1,
+              "ss_name": "amazon Ledsonede",
+              "ss_map_name": null,
+              "ss_eias_token": "",
+              "ss_orders_fetch": null,
+              "ss_logo": "/img/channel_logos/sub_source_logos/ledsonede.png",
+              "ss_company": "LEDSone DE",
+              "ss_address": "LEDSone<br>Unit 3 Marshbrook Cl<br>Lythalls Ln<br>Aldermans Green Industrial Estate<br>Coventry<br>CV2 2NW<br>United Kingdom",
+              "ss_vat_no": null,
+              "ss_max_qty": null,
+              "ss_max_qty_market": null,
+              "ss_list_update": null,
+              "created_at": "2023-02-01T08:57:01.000000Z",
+              "updated_at": "2023-02-01T08:57:01.000000Z"
+            },
+            {
+              "sub_source": 15,
+              "ss_source": 1,
+              "ss_name": "amazon Vintage light",
+              "ss_map_name": null,
+              "ss_eias_token": "",
+              "ss_orders_fetch": null,
+              "ss_logo": "/img/channel_logos/sub_source_logos/vintagelite.png",
+              "ss_company": "Vintagelite",
+              "ss_address": "Vintagelite<br>Unit 3 Marshbrook Cl<br>Lythalls Ln<br>Aldermans Green Industrial Estate<br>Coventry<br>CV2 2NW<br>United Kingdom",
+              "ss_vat_no": null,
+              "ss_max_qty": null,
+              "ss_max_qty_market": null,
+              "ss_list_update": null,
+              "created_at": null,
+              "updated_at": null
+            }
+          ],
+          "shopify": [
+            {
+              "sub_source": 104,
+              "ss_source": 3,
+              "ss_name": "ledsone",
+              "ss_map_name": null,
+              "ss_eias_token": "nY+sHZ2PrBmdj6wVnY+sEZ2PrA2dj6MHk4GmCZOFpgmdj6x9nY+seQ==",
+              "ss_orders_fetch": "2026-11-05 05:40:18",
+              "ss_logo": "/img/channel_logos/sub_source_logos/ledsone.png",
+              "ss_company": "LEDSone",
+              "ss_address": "LEDSone<br>Unit 3 Marshbrook Cl<br>Lythalls Ln<br>Aldermans Green Industrial Estate<br>Coventry<br>CV2 2NW<br>United Kingdom",
+              "ss_vat_no": "GB 287587828",
+              "ss_max_qty": null,
+              "ss_max_qty_market": null,
+              "ss_list_update": 1,
+              "created_at": "2023-04-26T12:47:39.000000Z",
+              "updated_at": "2026-11-05T05:40:35.000000Z"
+            },
+            {
+              "sub_source": 108,
+              "ss_source": 3,
+              "ss_name": "ledsone-de",
+              "ss_map_name": null,
+              "ss_eias_token": "",
+              "ss_orders_fetch": "2026-11-05 05:40:07",
+              "ss_logo": "/img/channel_logos/sub_source_logos/ledsonede.png",
+              "ss_company": "LEDSone DE",
+              "ss_address": "Ledsone LTD<br>Schmutter Str. 16<br>Trossingen<br>78647<br>Germany",
+              "ss_vat_no": "DE 326292096",
+              "ss_max_qty": null,
+              "ss_max_qty_market": null,
+              "ss_list_update": 1,
+              "created_at": "2023-07-25T07:47:18.000000Z",
+              "updated_at": "2026-11-05T05:40:17.000000Z"
+            },
+            {
+              "sub_source": 109,
+              "ss_source": 3,
+              "ss_name": "vintage-light-web",
+              "ss_map_name": null,
+              "ss_eias_token": "",
+              "ss_orders_fetch": "2026-11-05 05:40:35",
+              "ss_logo": "/img/channel_logos/sub_source_logos/vintagelite.png",
+              "ss_company": "Vintagelite",
+              "ss_address": "Vintagelite<br>Unit 3 Marshbrook Cl<br>Lythalls Ln<br>Aldermans Green Industrial Estate<br>Coventry<br>CV2 2NW<br>United Kingdom",
+              "ss_vat_no": null,
+              "ss_max_qty": null,
+              "ss_max_qty_market": null,
+              "ss_list_update": 1,
+              "created_at": "2023-07-25T11:16:09.000000Z",
+              "updated_at": "2026-11-05T05:40:35.000000Z"
+            },
+            {
+              "sub_source": 112,
+              "ss_source": 3,
+              "ss_name": "electricalsoneuk",
+              "ss_map_name": null,
+              "ss_eias_token": "",
+              "ss_orders_fetch": "2026-11-05 05:40:17",
+              "ss_logo": "/img/channel_logos/sub_source_logos/electricalsone.png",
+              "ss_company": "Electricalsone",
+              "ss_address": "Electricalsone<br>Unit 3 Marshbrook Cl<br>Lythalls Ln<br>Aldermans Green Industrial Estate<br>Coventry<br>CV2 2NW<br>United Kingdom",
+              "ss_vat_no": "GB 287587828",
+              "ss_max_qty": null,
+              "ss_max_qty_market": null,
+              "ss_list_update": 1,
+              "created_at": "2023-07-27T20:31:56.000000Z",
+              "updated_at": "2026-11-05T05:40:18.000000Z"
+            },
+            {
+              "sub_source": 113,
+              "ss_source": 3,
+              "ss_name": "relicelectrical",
+              "ss_map_name": null,
+              "ss_eias_token": "",
+              "ss_orders_fetch": "2026-11-05 05:40:06",
+              "ss_logo": "/img/channel_logos/sub_source_logos/relicelectrical.png",
+              "ss_company": "Relicelectrical",
+              "ss_address": "Relicelectrical<br>796 E 51st Ave<br>Vancouver<br>BC V5X 1E3<br>Canada",
+              "ss_vat_no": null,
+              "ss_max_qty": null,
+              "ss_max_qty_market": null,
+              "ss_list_update": 1,
+              "created_at": "2023-07-27T20:34:35.000000Z",
+              "updated_at": "2026-11-05T05:40:06.000000Z"
+            },
+            {
+              "sub_source": 233,
+              "ss_source": 3,
+              "ss_name": "jedsz8-km",
+              "ss_map_name": "LEDSone FR",
+              "ss_eias_token": "",
+              "ss_orders_fetch": "2026-11-05 05:40:18",
+              "ss_logo": null,
+              "ss_company": "LED Sone FR",
+              "ss_address": null,
+              "ss_vat_no": null,
+              "ss_max_qty": null,
+              "ss_max_qty_market": null,
+              "ss_list_update": 1,
+              "created_at": "2025-02-06T05:57:26.000000Z",
+              "updated_at": "2026-11-05T05:40:18.000000Z"
+            },
+            {
+              "sub_source": 245,
+              "ss_source": 3,
+              "ss_name": "ledsone-us",
+              "ss_map_name": "LEDSone US",
+              "ss_eias_token": "",
+              "ss_orders_fetch": "2026-11-05 05:40:06",
+              "ss_logo": null,
+              "ss_company": "LEDSone US",
+              "ss_address": null,
+              "ss_vat_no": null,
+              "ss_max_qty": null,
+              "ss_max_qty_market": null,
+              "ss_list_update": 1,
+              "created_at": "2025-09-16T17:06:01.000000Z",
+              "updated_at": "2026-11-05T05:40:06.000000Z"
+            },
+            {
+              "sub_source": 248,
+              "ss_source": 3,
+              "ss_name": "dcvoltage-2",
+              "ss_map_name": "dcvoltage",
+              "ss_eias_token": "",
+              "ss_orders_fetch": "2026-11-05 05:40:06",
+              "ss_logo": null,
+              "ss_company": "dcvoltage",
+              "ss_address": "Besbet<br>Unit 3 Marshbrook Cl<br>Lythalls Ln<br>Aldermans Green Industrial Estate<br>Coventry<br>CV2 2NW<br>United Kingdom",
+              "ss_vat_no": "GB 287587828",
+              "ss_max_qty": null,
+              "ss_max_qty_market": null,
+              "ss_list_update": 1,
+              "created_at": "2025-12-16T15:58:58.000000Z",
+              "updated_at": "2026-11-05T05:40:07.000000Z"
+            },
+            {
+              "sub_source": 261,
+              "ss_source": 3,
+              "ss_name": "homingmbh",
+              "ss_map_name": "homingmbh",
+              "ss_eias_token": "",
+              "ss_orders_fetch": null,
+              "ss_logo": null,
+              "ss_company": "homingmbh",
+              "ss_address": "Ledsone LTD<br>Schmutter Str. 16<br>Trossingen<br>78647<br>Germany",
+              "ss_vat_no": null,
+              "ss_max_qty": null,
+              "ss_max_qty_market": null,
+              "ss_list_update": 1,
+              "created_at": "2026-09-24T10:59:42.000000Z",
+              "updated_at": "2026-09-24T00:00:00.000000Z"
+            }
+          ],
+          "ebayTemplates": []
+        }
+      },
+      {
+        "step": "GET /api/get-products",
+        "status": 200,
+        "content_type": "application/json",
+        "final_url": "https://listings.vintageinterior.co.uk/api/get-products",
+        "body": [
+          {
+            "sku": "HLBP128BB",
+            "image": "http://dashboard.digitweblk.com/Productimages/HLSRT4-128.jpg"
+          },
+          {
+            "sku": "RD20",
+            "image": "http://dashboard.digitweblk.com/Productimages/TRD-20mm.jpg"
+          },
+          {
+            "sku": "RD25",
+            "image": "http://dashboard.digitweblk.com/Productimages/TRD-25mm.jpg"
+          },
+          {
+            "sku": "RD30",
+            "image": "http://dashboard.digitweblk.com/Productimages/TRD-30mm.jpg"
+          },
+          {
+            "sku": "RD35",
+            "image": "http://dashboard.digitweblk.com/Productimages/TRD-35mm.jpg"
+          },
+          {
+            "sku": "RD40",
+            "image": "http://dashboard.digitweblk.com/Productimages/TRD-40mm.jpg"
+          },
+          {
+            "sku": "LHAHE27GD",
+            "image": "http://dashboard.digitweblk.com/Productimages/AMHRGD.jpg"
+          },
+          {
+            "sku": "LHAHE27RO",
+            "image": "http://dashboard.digitweblk.com/Productimages/AMHRRGD.jpg"
+          },
+          {
+            "sku": "LHAHE27BM",
+            "image": "http://dashboard.digitweblk.com/Productimages/AMHRBK.jpg"
+          },
+          {
+            "sku": "LHAHE27CH",
+            "image": "http://dashboard.digitweblk.com/Productimages/AMHRCE.jpg"
+          },
+          {
+            "sku": "CL3TYH",
+            "image": "http://dashboard.digitweblk.com/Productimages/3CTYWNBKHT.jpg"
+          },
+          {
+            "sku": "LSRP260SN",
+            "image": "http://dashboard.digitweblk.com/Productimages/LSTXSNL-SO.jpg"
+          },
+          {
+            "sku": "LSRP260CO",
+            "image": "http://dashboard.digitweblk.com/Productimages/LSTXCR-SO.jpg"
+          },
+          {
+            "sku": "LSRP260GB",
+            "image": "http://dashboard.digitweblk.com/Productimages/LSTXGBS-SO.jpg"
+          },
+          {
+            "sku": "LHS6E27CO",
+            "image": "http://dashboard.digitweblk.com/Productimages/S6HRCR.jpg"
+          },
+          {
+            "sku": "LHS6E27CH",
+            "image": "http://dashboard.digitweblk.com/Productimages/S6HRCE.jpg"
+          },
+          {
+            "sku": "LHS6E27SN",
+            "image": "http://dashboard.digitweblk.com/Productimages/S6HRSNL.jpg"
+          },
+          {
+            "sku": "LHS6E27RO",
+            "image": "http://dashboard.digitweblk.com/Productimages/S6HRRGD.jpg"
+          },
+          {
+            "sku": "LHS6E27YB",
+            "image": "http://dashboard.digitweblk.com/Productimages/S6HRYBS.jpg"
+          },
+          {
+            "sku": "LHS6E27BY",
+            "image": "http://dashboard.digitweblk.com/Productimages/S6HRSBK.jpg"
+          }
+        ]
+      },
+      {
+        "step": "GET /api/search-skus",
+        "status": 200,
+        "content_type": "application/json",
+        "final_url": "https://listings.vintageinterior.co.uk/api/search-skus",
+        "body": [
+          {
+            "sku": "HLBP128BB",
+            "image": "http://dashboard.digitweblk.com/Productimages/HLSRT4-128.jpg"
+          },
+          {
+            "sku": "RD20",
+            "image": "http://dashboard.digitweblk.com/Productimages/TRD-20mm.jpg"
+          },
+          {
+            "sku": "RD25",
+            "image": "http://dashboard.digitweblk.com/Productimages/TRD-25mm.jpg"
+          },
+          {
+            "sku": "RD30",
+            "image": "http://dashboard.digitweblk.com/Productimages/TRD-30mm.jpg"
+          },
+          {
+            "sku": "RD35",
+            "image": "http://dashboard.digitweblk.com/Productimages/TRD-35mm.jpg"
+          },
+          {
+            "sku": "RD40",
+            "image": "http://dashboard.digitweblk.com/Productimages/TRD-40mm.jpg"
+          },
+          {
+            "sku": "LHAHE27GD",
+            "image": "http://dashboard.digitweblk.com/Productimages/AMHRGD.jpg"
+          },
+          {
+            "sku": "LHAHE27RO",
+            "image": "http://dashboard.digitweblk.com/Productimages/AMHRRGD.jpg"
+          },
+          {
+            "sku": "LHAHE27BM",
+            "image": "http://dashboard.digitweblk.com/Productimages/AMHRBK.jpg"
+          },
+          {
+            "sku": "LHAHE27CH",
+            "image": "http://dashboard.digitweblk.com/Productimages/AMHRCE.jpg"
+          },
+          {
+            "sku": "CL3TYH",
+            "image": "http://dashboard.digitweblk.com/Productimages/3CTYWNBKHT.jpg"
+          },
+          {
+            "sku": "LSRP260SN",
+            "image": "http://dashboard.digitweblk.com/Productimages/LSTXSNL-SO.jpg"
+          },
+          {
+            "sku": "LSRP260CO",
+            "image": "http://dashboard.digitweblk.com/Productimages/LSTXCR-SO.jpg"
+          },
+          {
+            "sku": "LSRP260GB",
+            "image": "http://dashboard.digitweblk.com/Productimages/LSTXGBS-SO.jpg"
+          },
+          {
+            "sku": "LHS6E27CO",
+            "image": "http://dashboard.digitweblk.com/Productimages/S6HRCR.jpg"
+          },
+          {
+            "sku": "LHS6E27CH",
+            "image": "http://dashboard.digitweblk.com/Productimages/S6HRCE.jpg"
+          },
+          {
+            "sku": "LHS6E27SN",
+            "image": "http://dashboard.digitweblk.com/Productimages/S6HRSNL.jpg"
+          },
+          {
+            "sku": "LHS6E27RO",
+            "image": "http://dashboard.digitweblk.com/Productimages/S6HRRGD.jpg"
+          },
+          {
+            "sku": "LHS6E27YB",
+            "image": "http://dashboard.digitweblk.com/Productimages/S6HRYBS.jpg"
+          },
+          {
+            "sku": "LHS6E27BY",
+            "image": "http://dashboard.digitweblk.com/Productimages/S6HRSBK.jpg"
+          }
+        ]
+      },
+      {
+        "step": "GET /api/fetch-templates",
+        "status": 200,
+        "content_type": "application/json",
+        "final_url": "https://listings.vintageinterior.co.uk/api/fetch-templates",
+        "body": [
+          {
+            "id": 1,
+            "type_id": 55,
+            "template_name": "Screw",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 2,
+            "type_id": 72,
+            "template_name": "LaundryBag",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 3,
+            "type_id": 44,
+            "template_name": "Reducer Plate",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 4,
+            "type_id": 4,
+            "template_name": "Pendant light",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 5,
+            "type_id": 70,
+            "template_name": "JunctionBox",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 6,
+            "type_id": 73,
+            "template_name": "ArtificialFlower",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 7,
+            "type_id": 86,
+            "template_name": "ShowercurtainAndtablecloth",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 8,
+            "type_id": 92,
+            "template_name": "ToiletSeat",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 9,
+            "type_id": 12,
+            "template_name": "Cable",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 10,
+            "type_id": 30,
+            "template_name": "Ceiling Hook",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 11,
+            "type_id": 54,
+            "template_name": "Conduit Wall Light",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 12,
+            "type_id": 5,
+            "template_name": "Wall light",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 13,
+            "type_id": 91,
+            "template_name": "DiyClocks",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 14,
+            "type_id": 43,
+            "template_name": "Spring Clip",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 15,
+            "type_id": 63,
+            "template_name": "Wallet ",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 16,
+            "type_id": 23,
+            "template_name": "3 Pin Power Adapter",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 17,
+            "type_id": 9,
+            "template_name": "Ceiling Light",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 18,
+            "type_id": 87,
+            "template_name": "ReusableTileLeveller",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 19,
+            "type_id": 90,
+            "template_name": "BIClock",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 20,
+            "type_id": 93,
+            "template_name": "WhiteBoardDuster",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 21,
+            "type_id": 25,
+            "template_name": "Ceiling Rose",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 22,
+            "type_id": 47,
+            "template_name": "IP30 Transformer",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 23,
+            "type_id": 56,
+            "template_name": "cable splitter",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 24,
+            "type_id": 76,
+            "template_name": "ShowerCurtain",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 25,
+            "type_id": 39,
+            "template_name": "Cord Grip",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 26,
+            "type_id": 38,
+            "template_name": "Shade Ring",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 27,
+            "type_id": 26,
+            "template_name": "Connectors",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 28,
+            "type_id": 29,
+            "template_name": "Chain",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 29,
+            "type_id": 37,
+            "template_name": "Pipe lighting ",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 30,
+            "type_id": 77,
+            "template_name": "Outdoormatset",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 31,
+            "type_id": 77,
+            "template_name": "TwinBellTableLamp",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 32,
+            "type_id": 15,
+            "template_name": "SMD Module",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 33,
+            "type_id": 42,
+            "template_name": "Pipe Light Accessories ",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 34,
+            "type_id": 34,
+            "template_name": "Spot lights",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 35,
+            "type_id": 68,
+            "template_name": "TableLamp",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 36,
+            "type_id": 70,
+            "template_name": "RobeClock",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 37,
+            "type_id": 83,
+            "template_name": "ClearPrintClock",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 38,
+            "type_id": 85,
+            "template_name": "Artificialflowers",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 39,
+            "type_id": 61,
+            "template_name": "Belt",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 40,
+            "type_id": 10,
+            "template_name": "Easy Fit",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 41,
+            "type_id": 73,
+            "template_name": "CeramicLamp",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 42,
+            "type_id": 79,
+            "template_name": "StorageBag",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 43,
+            "type_id": 17,
+            "template_name": "IP20 Transformer",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 44,
+            "type_id": 13,
+            "template_name": "Bulb",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 45,
+            "type_id": 84,
+            "template_name": "CeramicLamp",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 46,
+            "type_id": 32,
+            "template_name": "Switches & Sockets",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 47,
+            "type_id": 40,
+            "template_name": "Threaded Rod",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 48,
+            "type_id": 41,
+            "template_name": "Neon Flex ",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 49,
+            "type_id": 27,
+            "template_name": "Ceiling Brackets",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 50,
+            "type_id": 71,
+            "template_name": "BathroomSet",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 51,
+            "type_id": 73,
+            "template_name": "Plant",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 52,
+            "type_id": 89,
+            "template_name": "CLIPBOARD",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 53,
+            "type_id": 60,
+            "template_name": "Pipe light hooks",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 54,
+            "type_id": 19,
+            "template_name": "IP20 Mini/Slim Transformer",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 55,
+            "type_id": 11,
+            "template_name": "Plug in Pendant",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 56,
+            "type_id": 36,
+            "template_name": "12V Drivers",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 57,
+            "type_id": 78,
+            "template_name": "WeighingMachine",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 59,
+            "type_id": 20,
+            "template_name": "IP67 Slim Transformer",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 60,
+            "type_id": 24,
+            "template_name": "Lampholders",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 61,
+            "type_id": 57,
+            "template_name": "Male & Female Adapter ",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 62,
+            "type_id": 31,
+            "template_name": "Handles",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 63,
+            "type_id": 64,
+            "template_name": "SANPU Transformer",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 64,
+            "type_id": 16,
+            "template_name": "IP67 Transformer",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 65,
+            "type_id": 82,
+            "template_name": "WhiteBoard",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 66,
+            "type_id": 88,
+            "template_name": "MailBags",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 67,
+            "type_id": 58,
+            "template_name": "Cosmetics",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 68,
+            "type_id": 74,
+            "template_name": "TwinBellTableLamp",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 69,
+            "type_id": 76,
+            "template_name": "ShowerCurtain",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 70,
+            "type_id": 35,
+            "template_name": "IP45 Transformer",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 71,
+            "type_id": 14,
+            "template_name": "LED Panel Lights",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 72,
+            "type_id": 28,
+            "template_name": "Reducer Plate",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 73,
+            "type_id": 22,
+            "template_name": "Constant Current Transformer",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 74,
+            "type_id": 62,
+            "template_name": "Common template",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 75,
+            "type_id": 75,
+            "template_name": "TileLevelingWedges",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 76,
+            "type_id": 80,
+            "template_name": "TwobellTablelamp2",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 77,
+            "type_id": 94,
+            "template_name": "FlipFlop",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 78,
+            "type_id": 95,
+            "template_name": "TransparentWrappingTape",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 79,
+            "type_id": 96,
+            "template_name": "BlackWrappingTape",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 80,
+            "type_id": 97,
+            "template_name": "BOPPPackingTape",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 81,
+            "type_id": 98,
+            "template_name": "TableClock",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 82,
+            "type_id": 99,
+            "template_name": "TableCloth",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 83,
+            "type_id": 100,
+            "template_name": "ProjectFolder",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 84,
+            "type_id": 101,
+            "template_name": "LightingProducts",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 87,
+            "type_id": 104,
+            "template_name": "Screws",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 148,
+            "type_id": 0,
+            "template_name": "Tape",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 149,
+            "type_id": 0,
+            "template_name": "Bath mat",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 150,
+            "type_id": 0,
+            "template_name": "Walking Stick",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 151,
+            "type_id": 0,
+            "template_name": "wall clock",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 152,
+            "type_id": 0,
+            "template_name": "Door mat",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 155,
+            "type_id": 0,
+            "template_name": "Plate With Accessories",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 156,
+            "type_id": 0,
+            "template_name": "Apron",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 157,
+            "type_id": 0,
+            "template_name": "Marble Pestle and Mortar",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 158,
+            "type_id": 0,
+            "template_name": "Cable Tie",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 168,
+            "type_id": 0,
+            "template_name": "Craft_Tape",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 171,
+            "type_id": 0,
+            "template_name": "PlasticClearBag",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 173,
+            "type_id": 0,
+            "template_name": "LampShade",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 174,
+            "type_id": 0,
+            "template_name": "Packing Tape",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 175,
+            "type_id": 0,
+            "template_name": "Fragile Tape",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 176,
+            "type_id": 0,
+            "template_name": "Kraft Paper Tape",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 177,
+            "type_id": 0,
+            "template_name": "Fiberglass tape",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 178,
+            "type_id": 0,
+            "template_name": "Masking Tape",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 179,
+            "type_id": 0,
+            "template_name": "Aluminium tape",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 180,
+            "type_id": 0,
+            "template_name": "Antique Clock",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 186,
+            "type_id": 0,
+            "template_name": "Punch Bag",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 188,
+            "type_id": 0,
+            "template_name": "12VAdapter",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 189,
+            "type_id": 0,
+            "template_name": "Robe Clock",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 194,
+            "type_id": 0,
+            "template_name": "PendantLightings",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 214,
+            "type_id": null,
+            "template_name": "Knee Pad",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 216,
+            "type_id": null,
+            "template_name": "Pipe Light",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 217,
+            "type_id": null,
+            "template_name": "Tile Leveling System",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 221,
+            "type_id": null,
+            "template_name": "Accessories",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 222,
+            "type_id": null,
+            "template_name": "Spare Parts",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 223,
+            "type_id": null,
+            "template_name": "Ceiling Plate",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 234,
+            "type_id": null,
+            "template_name": "Clear Bag",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 236,
+            "type_id": null,
+            "template_name": "Lamp Holder",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 237,
+            "type_id": null,
+            "template_name": "Transformers",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 238,
+            "type_id": null,
+            "template_name": "conduitlighting-csv-template",
+            "which_channel": "amazon",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 240,
+            "type_id": null,
+            "template_name": "Walllight-csv-template",
+            "which_channel": "amazon",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 241,
+            "type_id": null,
+            "template_name": "Walllight-csv-template",
+            "which_channel": "amazon",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 242,
+            "type_id": null,
+            "template_name": "Celling Light",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 243,
+            "type_id": null,
+            "template_name": "LED Strip Light",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 244,
+            "type_id": null,
+            "template_name": "cloths",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 245,
+            "type_id": null,
+            "template_name": "Cage",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 247,
+            "type_id": null,
+            "template_name": "ssssadjd",
+            "which_channel": "wayfair",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 248,
+            "type_id": null,
+            "template_name": "sandpaper",
+            "which_channel": "local",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 316,
+            "type_id": null,
+            "template_name": "Marketplace Categories/Lighting/Interior Lighting/Ceiling Pendant Lights_bandq",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 317,
+            "type_id": null,
+            "template_name": "bandqFile_bandq",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 318,
+            "type_id": null,
+            "template_name": "productsandoffer_bandq",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 319,
+            "type_id": null,
+            "template_name": "new_b_q_report_bandq",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 320,
+            "type_id": null,
+            "template_name": "Marketplace Categories/Lighting/Interior Lighting/Ceiling Pendant Lights",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 321,
+            "type_id": null,
+            "template_name": "Marketplace Categories/Hand Tools/Tiling Tools/Tile Levelling Kits",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 322,
+            "type_id": null,
+            "template_name": "TEST",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 323,
+            "type_id": null,
+            "template_name": "Marketplace Categories/Lighting/Interior Lighting/Light Shades",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 324,
+            "type_id": null,
+            "template_name": "products-and-offers-en_GB-20250625124658 .xlsx",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 325,
+            "type_id": null,
+            "template_name": "products-and-offers-en_GB-20250626075521 .xlsx",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 326,
+            "type_id": null,
+            "template_name": "products-and-offers-en_GB-20250630065606 .xlsx",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 327,
+            "type_id": null,
+            "template_name": "products-and-offers-en_GB-20250701072152 .xlsx",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 328,
+            "type_id": null,
+            "template_name": "products-and-offers-en_GB-20250701120450 .xlsx",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 329,
+            "type_id": null,
+            "template_name": "products-and-offers-en_GB-20250702041534 .xlsx",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 330,
+            "type_id": null,
+            "template_name": "products-and-offers-en_GB-20250702043602 .xlsx",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 346,
+            "type_id": null,
+            "template_name": "Marketplace Categories/Lighting/Light Bulbs/Light Bulbs (Appliance)",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 351,
+            "type_id": null,
+            "template_name": "Marketplace Categories/Lighting/Interior Lighting/Ceiling Lights",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 352,
+            "type_id": null,
+            "template_name": "products-and-offers-en_GB-20250714105647 .xlsx",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 361,
+            "type_id": null,
+            "template_name": "Marketplace Categories/Electrical/Cable Accessories/Cable Ties",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 362,
+            "type_id": null,
+            "template_name": "Marketplace Categories/Lighting/Interior Lighting/Indoor Wall Lights",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 363,
+            "type_id": null,
+            "template_name": "Marketplace Categories/Electrical/Cable/Multi-Core Cables",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 364,
+            "type_id": null,
+            "template_name": "Marketplace Categories/Lighting/Light Bulbs/Light Bulbs",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 365,
+            "type_id": null,
+            "template_name": "Marketplace Categories/Lighting/Transformers & LED Drivers/LED Drivers",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 366,
+            "type_id": null,
+            "template_name": "Marketplace Categories/Lighting/Transformers & LED Drivers/Transformers",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 368,
+            "type_id": null,
+            "template_name": "Marketplace Categories/Lighting/Light Bulbs/Light Bulbs (Appliance",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 369,
+            "type_id": null,
+            "template_name": "Marketplace Categories/Lighting/Light Bulbs/Light Bulbs (General-Purpose)",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 371,
+            "type_id": null,
+            "template_name": "Marketplace Categories/Lighting/Light Bulbs/Light Bulbs(General-Purpose)",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 372,
+            "type_id": null,
+            "template_name": "Marketplace Categories/Lighting/Light Bulbs/Light Bulbs (General-Purpose",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 373,
+            "type_id": null,
+            "template_name": "Marketplace Categories/Sealants & Adhesives/Tapes/Masking Tapes",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 374,
+            "type_id": null,
+            "template_name": "Marketplace Categories/Sealants & Adhesives/Tapes/Packing Tapes",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 375,
+            "type_id": null,
+            "template_name": "Marketplace Categories/Sealants & Adhesives/Tapes/Self-Adhesive Tapes (Decorative & Practical)",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 376,
+            "type_id": null,
+            "template_name": "Marketplace Categories/Sealants & Adhesives/Tapes/Mounting Tapes",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 377,
+            "type_id": null,
+            "template_name": "Marketplace Categories/Sealants & Adhesives/Tapes/Safety & Hazard Tapes",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 378,
+            "type_id": null,
+            "template_name": "Marketplace Categories/Sealants & Adhesives/Tapes/Gas & Electrical Tapes",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 379,
+            "type_id": null,
+            "template_name": "Marketplace Categories/Safety & Workwear/Workwear Accessories/Belts",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 398,
+            "type_id": 20705,
+            "template_name": "Lighting Parts - UK",
+            "which_channel": "ebay",
+            "cate_reference_id": "20705",
+            "site": "UK"
+          },
+          {
+            "id": 399,
+            "type_id": 116880,
+            "template_name": "Wall Lights - UK",
+            "which_channel": "ebay",
+            "cate_reference_id": "116880",
+            "site": "UK"
+          },
+          {
+            "id": 400,
+            "type_id": 259293,
+            "template_name": "Electrical Wires & Cables - UK",
+            "which_channel": "ebay",
+            "cate_reference_id": "259293",
+            "site": "UK"
+          },
+          {
+            "id": 401,
+            "type_id": 109739,
+            "template_name": "Other Packing Tapes & Straps - UK",
+            "which_channel": "ebay",
+            "cate_reference_id": "109739",
+            "site": "UK"
+          },
+          {
+            "id": 402,
+            "type_id": 180344,
+            "template_name": "Transformers - UK",
+            "which_channel": "ebay",
+            "cate_reference_id": "180344",
+            "site": "UK"
+          },
+          {
+            "id": 403,
+            "type_id": null,
+            "template_name": "Marketplace Categories/Lighting/Downlights/Downlight Lampholders",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 404,
+            "type_id": null,
+            "template_name": "Marketplace Categories/Electrical/Switches & Sockets/Ceiling Roses",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 405,
+            "type_id": 20708,
+            "template_name": "Lampshades & Lightshades - UK",
+            "which_channel": "ebay",
+            "cate_reference_id": "20708",
+            "site": "UK"
+          },
+          {
+            "id": 406,
+            "type_id": null,
+            "template_name": "Marketplace Categories/Building/Moving Equipment/Moving Packs",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 407,
+            "type_id": 117503,
+            "template_name": "Ceiling Lights & Chandeliers - UK",
+            "which_channel": "ebay",
+            "cate_reference_id": "117503",
+            "site": "UK"
+          },
+          {
+            "id": 408,
+            "type_id": null,
+            "template_name": "Pendant Light",
+            "which_channel": "amazon",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 409,
+            "type_id": null,
+            "template_name": "Marketplace Categories/Home/Storage/Laundry Storage",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 410,
+            "type_id": null,
+            "template_name": "Marketplace Categories/Electrical/Weatherproof Electrical/Weatherproof Junction Boxes",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 411,
+            "type_id": null,
+            "template_name": "Marketplace Categories/Electrical/Cable Accessories/Cable Connectors (Single Sizes)",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 412,
+            "type_id": 261715,
+            "template_name": "Light Bulbs - UK",
+            "which_channel": "ebay",
+            "cate_reference_id": "261715",
+            "site": "UK"
+          },
+          {
+            "id": 416,
+            "type_id": 20708,
+            "template_name": "Lampenschirme - Germany (Lampshades & Lightshades)",
+            "which_channel": "ebay",
+            "cate_reference_id": "20708",
+            "site": "Germany"
+          },
+          {
+            "id": 417,
+            "type_id": null,
+            "template_name": "Marketplace Categories/Electrical/Cable Management/Cable Hooks",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 418,
+            "type_id": null,
+            "template_name": "Marketplace Categories/Home/Time Pieces/Clocks",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 419,
+            "type_id": null,
+            "template_name": "Marketplace Categories/Lighting/Interior Lighting/Table Lights (Mains-Powered)",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 420,
+            "type_id": 75189,
+            "template_name": "Table Lighting/ Lamps - UK",
+            "which_channel": "ebay",
+            "cate_reference_id": "75189",
+            "site": "UK"
+          },
+          {
+            "id": 421,
+            "type_id": null,
+            "template_name": "Marketplace Categories/Outdoor/Growing/Artificial Grass",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 422,
+            "type_id": null,
+            "template_name": "Marketplace Categories/Building/Decking/Deck Tiles",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 423,
+            "type_id": null,
+            "template_name": "Marketplace Categories/Lighting/Interior Lighting/Strip Lights",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 424,
+            "type_id": null,
+            "template_name": "Marketplace Categories/Home/Christmas/Christmas Gift Bags, Boxes & Baskets",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 425,
+            "type_id": null,
+            "template_name": "Pendant Light",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 426,
+            "type_id": 116880,
+            "template_name": "Appliques murales - France (Wall Lights)",
+            "which_channel": "ebay",
+            "cate_reference_id": "116880",
+            "site": "France"
+          },
+          {
+            "id": 427,
+            "type_id": 175642,
+            "template_name": "Ceintures, \u00e9charpes - France (Belts & Sashes)",
+            "which_channel": "ebay",
+            "cate_reference_id": "175642",
+            "site": "France"
+          },
+          {
+            "id": 428,
+            "type_id": 49767,
+            "template_name": "Bathroom Accessories - UK",
+            "which_channel": "ebay",
+            "cate_reference_id": "49767",
+            "site": "UK"
+          },
+          {
+            "id": 429,
+            "type_id": 117503,
+            "template_name": "Ceiling Lights & Chandeliers - UK",
+            "which_channel": "ebay",
+            "cate_reference_id": "117503",
+            "site": "UK"
+          },
+          {
+            "id": 430,
+            "type_id": 20705,
+            "template_name": "Lighting Parts - UK",
+            "which_channel": "ebay",
+            "cate_reference_id": "20705",
+            "site": "UK"
+          },
+          {
+            "id": 431,
+            "type_id": 260153,
+            "template_name": "Lighting Accessories - UK",
+            "which_channel": "ebay",
+            "cate_reference_id": "260153",
+            "site": "UK"
+          },
+          {
+            "id": 432,
+            "type_id": 260153,
+            "template_name": "Lighting Accessories - UK",
+            "which_channel": "ebay",
+            "cate_reference_id": "260153",
+            "site": "UK"
+          },
+          {
+            "id": 433,
+            "type_id": 26219,
+            "template_name": "Industrial Lighting Fixtures - UK",
+            "which_channel": "ebay",
+            "cate_reference_id": "26219",
+            "site": "UK"
+          },
+          {
+            "id": 434,
+            "type_id": 94935,
+            "template_name": "Clocks - UK",
+            "which_channel": "ebay",
+            "cate_reference_id": "94935",
+            "site": "UK"
+          },
+          {
+            "id": 435,
+            "type_id": null,
+            "template_name": "Mail ba",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 436,
+            "type_id": null,
+            "template_name": "Footwear",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 437,
+            "type_id": null,
+            "template_name": "Slippers",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 438,
+            "type_id": null,
+            "template_name": "HANDILS",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 439,
+            "type_id": 37914,
+            "template_name": "Door Knobs & Handles - UK",
+            "which_channel": "ebay",
+            "cate_reference_id": "37914",
+            "site": "UK"
+          },
+          {
+            "id": 440,
+            "type_id": null,
+            "template_name": "Knee pads",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 441,
+            "type_id": null,
+            "template_name": "Clothes airers",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 442,
+            "type_id": null,
+            "template_name": "Laundry Airers (Folding)",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          },
+          {
+            "id": 443,
+            "type_id": null,
+            "template_name": "Home Home, Furniture & Storage Home furnishings Laundry & ironing Clothes airers",
+            "which_channel": "bandq",
+            "cate_reference_id": null,
+            "site": null
+          }
+        ]
+      }
+    ]
+  }
+}
