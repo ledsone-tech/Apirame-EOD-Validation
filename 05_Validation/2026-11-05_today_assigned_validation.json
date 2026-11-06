@@ -1,0 +1,670 @@
+{
+  "generated_at_sl": "2026-11-05T15:28:24.916411+05:30",
+  "work_date_sl": "2026-11-05",
+  "scope": "ONLY tasks assigned today (Asia/Colombo); carry-forward and system posts excluded from totals",
+  "access": "read-only; OMC + ledsone; no writes; no secrets emitted",
+  "assigned_today_count": 11,
+  "previous_report_said": 8,
+  "verified_count_now": 11,
+  "system_posts_excluded": 15,
+  "totals": {
+    "qa": {
+      "REVIEW": 10,
+      "BLOCKED": 1
+    },
+    "outcome_match": {
+      "UNKNOWN": 9,
+      "NO": 2
+    },
+    "verified_completions": 0
+  },
+  "by_employee_qa": {
+    "Arudchelvi": {
+      "REVIEW": 1,
+      "total": 1
+    },
+    "Abinayaa": {
+      "REVIEW": 1,
+      "total": 1
+    },
+    "Utharsika": {
+      "REVIEW": 6,
+      "total": 6
+    },
+    "Jathisha": {
+      "REVIEW": 2,
+      "total": 3,
+      "BLOCKED": 1
+    }
+  },
+  "my_work_15_00_update": {
+    "deadline_sl": "15:00",
+    "note": "Separate from task quality. eod_deadline_result + EOD system posts: all five MISSING at 15:00.",
+    "day_mark_today": {
+      "Arudchelvi": {
+        "state": "MISSING",
+        "updated": 0,
+        "of": 25
+      },
+      "Abinayaa": {
+        "state": "MISSING",
+        "updated": 0,
+        "of": 21
+      },
+      "Utharsika": {
+        "state": "MISSING",
+        "updated": 0,
+        "of": 40
+      },
+      "Jathisha": {
+        "state": "MISSING",
+        "updated": 0,
+        "of": 7
+      },
+      "Yathushan": {
+        "state": "MISSING",
+        "updated": 0,
+        "of": 16
+      }
+    }
+  },
+  "tasks": [
+    {
+      "employee": "Arudchelvi",
+      "task_id": "PH-STOP:2026-11-05:STOCK_HIDDEN:85",
+      "kind": "STOCK_HIDDEN",
+      "assigned_sl": "2026-11-05 06:16:01.778527",
+      "due_on": "2026-11-05",
+      "priority": "URGENT",
+      "required_work": "12 listings have stock in the warehouse but show 0 - one quantity update fixes all (they s",
+      "my_work_status": "blank (no Col A / no Col K proof)",
+      "attribution": "NOT VERIFIED (0 pilot audit events)",
+      "closed": false,
+      "close_note": "",
+      "expected": "all 8 shown listings raised to the stock held (no longer hiding stock)",
+      "actual": "1/8 listings now show qty >= stock held in ledsone",
+      "outcome_match": "UNKNOWN",
+      "qa": "REVIEW",
+      "checks": [
+        {
+          "ch": "eBay",
+          "ref": "314230495895",
+          "sku": "PCBI300TP",
+          "held": 35,
+          "shows_at_assign": 20,
+          "live_qty": 0,
+          "status": null,
+          "raised_to_target": false
+        },
+        {
+          "ch": "eBay",
+          "ref": "267302461897",
+          "sku": "PCFT500BA",
+          "held": 245,
+          "shows_at_assign": 243,
+          "live_qty": 31,
+          "status": null,
+          "raised_to_target": false
+        },
+        {
+          "ch": "Amazon",
+          "ref": "B0FZK7QKYM",
+          "sku": "ENC8104",
+          "held": 20,
+          "shows_at_assign": 10,
+          "live_qty": 9,
+          "status": "Active",
+          "raised_to_target": false
+        },
+        {
+          "ch": "Amazon",
+          "ref": "B0CY26WVFD",
+          "sku": "ENC6524",
+          "held": 11,
+          "shows_at_assign": 10,
+          "live_qty": 9,
+          "status": "Active",
+          "raised_to_target": false
+        },
+        {
+          "ch": "eBay",
+          "ref": "167767060261",
+          "sku": "ENC6167",
+          "held": 71,
+          "shows_at_assign": 10,
+          "live_qty": 162,
+          "status": "Active",
+          "raised_to_target": true
+        },
+        {
+          "ch": "Amazon",
+          "ref": "B0G2YBJVW4",
+          "sku": "ENC7844",
+          "held": 38,
+          "shows_at_assign": 37,
+          "live_qty": null,
+          "status": "DISCOVERABLE",
+          "raised_to_target": false
+        },
+        {
+          "ch": "Amazon",
+          "ref": "B0CY2556DL",
+          "sku": "ENC6541",
+          "held": 11,
+          "shows_at_assign": 10,
+          "live_qty": 9,
+          "status": "Active",
+          "raised_to_target": false
+        },
+        {
+          "ch": "Amazon",
+          "ref": "B0G2Y99L5B",
+          "sku": "ENC8104",
+          "held": 20,
+          "shows_at_assign": 10,
+          "live_qty": 9,
+          "status": "Active",
+          "raised_to_target": false
+        }
+      ],
+      "evidence": "ledsone listings.quantity per enumerated SKU (8 of N shown in the task are checkable here)",
+      "explanation": "Live warehouse quantity checked. No Col K upload-confirmation link and no next-morning stock scan yet, and no actor attribution, so completion is not proven regardless of the warehouse value."
+    },
+    {
+      "employee": "Abinayaa",
+      "task_id": "PH-STOP:2026-11-05:STOCK_HIDDEN:122",
+      "kind": "STOCK_HIDDEN",
+      "assigned_sl": "2026-11-05 06:16:01.778527",
+      "due_on": "2026-11-05",
+      "priority": "URGENT",
+      "required_work": "20 listings have stock in the warehouse but show 0 - one quantity update fixes all (they s",
+      "my_work_status": "blank (no Col A / no Col K proof)",
+      "attribution": "NOT VERIFIED (0 pilot audit events)",
+      "closed": false,
+      "close_note": "",
+      "expected": "all 8 shown listings raised to the stock held (no longer hiding stock)",
+      "actual": "2/8 listings now show qty >= stock held in ledsone",
+      "outcome_match": "UNKNOWN",
+      "qa": "REVIEW",
+      "checks": [
+        {
+          "ch": "eBay",
+          "ref": "164767503253",
+          "sku": "PHSF1AGTGB",
+          "held": 120,
+          "shows_at_assign": 0,
+          "live_qty": 0,
+          "status": null,
+          "raised_to_target": false
+        },
+        {
+          "ch": "Amazon",
+          "ref": "B0B7SKH4XQ",
+          "sku": "PHSF1BRTCO",
+          "held": 326,
+          "shows_at_assign": 20,
+          "live_qty": 39,
+          "status": "Active",
+          "raised_to_target": false
+        },
+        {
+          "ch": "Amazon",
+          "ref": "B0B7SLHW8H",
+          "sku": "PHSF1GDTYB",
+          "held": 662,
+          "shows_at_assign": 20,
+          "live_qty": 39,
+          "status": "Active",
+          "raised_to_target": false
+        },
+        {
+          "ch": "Amazon",
+          "ref": "B0B82W84F2",
+          "sku": "PHSF1AGRGB",
+          "held": 165,
+          "shows_at_assign": 20,
+          "live_qty": 39,
+          "status": "Active",
+          "raised_to_target": false
+        },
+        {
+          "ch": "eBay",
+          "ref": "313970196179",
+          "sku": "PHSF1AGRGB",
+          "held": 165,
+          "shows_at_assign": 20,
+          "live_qty": 123,
+          "status": "Active",
+          "raised_to_target": false
+        },
+        {
+          "ch": "Amazon",
+          "ref": "B0B7SJSZFR",
+          "sku": "PHSF1BMTBM",
+          "held": 993,
+          "shows_at_assign": 20,
+          "live_qty": 39,
+          "status": "Active",
+          "raised_to_target": false
+        },
+        {
+          "ch": "Amazon",
+          "ref": "B0B82VY44S",
+          "sku": "PHSF1RORRO",
+          "held": 30,
+          "shows_at_assign": 20,
+          "live_qty": 30,
+          "status": "Active",
+          "raised_to_target": true
+        },
+        {
+          "ch": "eBay",
+          "ref": "314074893808",
+          "sku": "PHSF2BWRSN",
+          "held": 27,
+          "shows_at_assign": 20,
+          "live_qty": 30,
+          "status": null,
+          "raised_to_target": true
+        }
+      ],
+      "evidence": "ledsone listings.quantity per enumerated SKU (8 of N shown in the task are checkable here)",
+      "explanation": "Live warehouse quantity checked. No Col K upload-confirmation link and no next-morning stock scan yet, and no actor attribution, so completion is not proven regardless of the warehouse value."
+    },
+    {
+      "employee": "Utharsika",
+      "task_id": "LEADREV:65689",
+      "kind": "LEADREV",
+      "assigned_sl": "2026-11-05 06:16:01.778527",
+      "due_on": "2026-11-05",
+      "priority": "URGENT",
+      "required_work": "APPROVE for Arudchelvi: 12 listings have stock in the warehouse but show 0 - one quantity ",
+      "my_work_status": "blank (no Col A / no Col K proof)",
+      "attribution": "NOT VERIFIED (0 pilot audit events)",
+      "closed": false,
+      "close_note": "",
+      "expected": "lead records an APPROVE or REJECT decision",
+      "actual": "no approve/reject decision recorded on the board or My Work sheet",
+      "outcome_match": "UNKNOWN",
+      "qa": "REVIEW",
+      "evidence": "person_board_post has no claim; My Work Col A blank for this row",
+      "explanation": "Lead-approval decision is not recorded, so the gate is unactioned. Due today; the 15:00 update is MISSING (reported separately)."
+    },
+    {
+      "employee": "Utharsika",
+      "task_id": "LEADREV:65695",
+      "kind": "LEADREV",
+      "assigned_sl": "2026-11-05 06:16:01.778527",
+      "due_on": "2026-11-05",
+      "priority": "URGENT",
+      "required_work": "APPROVE for Abinayaa: 20 listings have stock in the warehouse but show 0 - one quantity up",
+      "my_work_status": "blank (no Col A / no Col K proof)",
+      "attribution": "NOT VERIFIED (0 pilot audit events)",
+      "closed": false,
+      "close_note": "",
+      "expected": "lead records an APPROVE or REJECT decision",
+      "actual": "no approve/reject decision recorded on the board or My Work sheet",
+      "outcome_match": "UNKNOWN",
+      "qa": "REVIEW",
+      "evidence": "person_board_post has no claim; My Work Col A blank for this row",
+      "explanation": "Lead-approval decision is not recorded, so the gate is unactioned. Due today; the 15:00 update is MISSING (reported separately)."
+    },
+    {
+      "employee": "Utharsika",
+      "task_id": "LEADREV:65707,65716",
+      "kind": "LEADREV",
+      "assigned_sl": "2026-11-05 06:16:01.778527",
+      "due_on": "2026-11-05",
+      "priority": "URGENT",
+      "required_work": "APPROVE for Jathisha: 2 tasks today (all listed below)",
+      "my_work_status": "blank (no Col A / no Col K proof)",
+      "attribution": "NOT VERIFIED (0 pilot audit events)",
+      "closed": false,
+      "close_note": "",
+      "expected": "lead records an APPROVE or REJECT decision",
+      "actual": "no approve/reject decision recorded on the board or My Work sheet",
+      "outcome_match": "UNKNOWN",
+      "qa": "REVIEW",
+      "evidence": "person_board_post has no claim; My Work Col A blank for this row",
+      "explanation": "Lead-approval decision is not recorded, so the gate is unactioned. Due today; the 15:00 update is MISSING (reported separately)."
+    },
+    {
+      "employee": "Utharsika",
+      "task_id": "PH-STOP:2026-11-05:BUYBOX_LOW:136",
+      "kind": "BUYBOX_LOW",
+      "assigned_sl": "2026-11-05 06:16:01.778527",
+      "due_on": "2026-11-05",
+      "priority": "URGENT",
+      "required_work": "5 Amazon listings stopped - another seller is winning the buy box (they sold 31 units befo",
+      "my_work_status": "blank (no Col A / no Col K proof)",
+      "attribution": "NOT VERIFIED (0 pilot audit events)",
+      "closed": false,
+      "close_note": "",
+      "expected": "win the buy box on 5 Amazon listings (>=50%)",
+      "actual": "buy-box win-rate is not held in the listing tables",
+      "outcome_match": "UNKNOWN",
+      "qa": "REVIEW",
+      "checks": [
+        {
+          "ref": "B0CV7K4PZC",
+          "sku": "RWGS1342WH",
+          "buybox_pct_at_assign": 41,
+          "listing_status": "Active"
+        },
+        {
+          "ref": "B0CXDS4LTJ",
+          "sku": "RWT6100YE",
+          "buybox_pct_at_assign": 15,
+          "listing_status": "Active"
+        },
+        {
+          "ref": "B0CV7V5618",
+          "sku": "RWGS1342WH",
+          "buybox_pct_at_assign": 41,
+          "listing_status": "Active"
+        },
+        {
+          "ref": "B0CVQFSV4Z",
+          "sku": "RWT680YE",
+          "buybox_pct_at_assign": 22,
+          "listing_status": "Active"
+        },
+        {
+          "ref": "B0CXSYCZMR",
+          "sku": "RWT6120YE",
+          "buybox_pct_at_assign": 43,
+          "listing_status": "Active"
+        }
+      ],
+      "evidence": "listings.amazon_listings.status confirms the listings exist; win-rate needs the buy-box metric",
+      "explanation": "Buy-box win-rate is not in the read-only warehouse, so the required outcome cannot be verified from listing data; no Col K proof screenshot either."
+    },
+    {
+      "employee": "Utharsika",
+      "task_id": "PH-STOP:2026-11-05:LISTING_CHECK:136",
+      "kind": "LISTING_CHECK",
+      "assigned_sl": "2026-11-05 06:16:01.778527",
+      "due_on": "2026-11-05",
+      "priority": "TASK",
+      "required_work": "3 listings that sold most weeks stopped for 15 days and the stock is fine - 3 minute check",
+      "my_work_status": "blank (no Col A / no Col K proof)",
+      "attribution": "NOT VERIFIED (0 pilot audit events)",
+      "closed": false,
+      "close_note": "",
+      "expected": "investigate 3 stopped listings and record the finding in Col K",
+      "actual": "no Col K investigation note recorded",
+      "outcome_match": "UNKNOWN",
+      "qa": "REVIEW",
+      "checks": [
+        {
+          "ref": "B0CJ4RX6S2",
+          "sku": "LSMCSPMSMC",
+          "live_qty": 0,
+          "status": "Inactive"
+        },
+        {
+          "ref": "B0CVH2DCW8",
+          "sku": "RWWPSY08150YE",
+          "live_qty": 39,
+          "status": "Active"
+        },
+        {
+          "ref": "B0DDCPC539",
+          "sku": "RWWPSN60YE",
+          "live_qty": 39,
+          "status": "Active"
+        }
+      ],
+      "evidence": "listings status shown for context; the required output is the member's written finding",
+      "explanation": "The deliverable is a written diagnosis per listing in Col K; none is present, so completion is unproven. Listing status shown as supporting context."
+    },
+    {
+      "employee": "Utharsika",
+      "task_id": "PH-STOP:2026-11-05:STOCK_HIDDEN:136",
+      "kind": "STOCK_HIDDEN",
+      "assigned_sl": "2026-11-05 06:16:01.778527",
+      "due_on": "2026-11-05",
+      "priority": "URGENT",
+      "required_work": "10 listings have stock in the warehouse but show 0 - one quantity update fixes all (they s",
+      "my_work_status": "blank (no Col A / no Col K proof)",
+      "attribution": "NOT VERIFIED (0 pilot audit events)",
+      "closed": false,
+      "close_note": "",
+      "expected": "all 8 shown listings raised to the stock held (no longer hiding stock)",
+      "actual": "0/8 listings now show qty >= stock held in ledsone",
+      "outcome_match": "NO",
+      "qa": "REVIEW",
+      "checks": [
+        {
+          "ch": "Amazon",
+          "ref": "B0FW4R1JC8",
+          "sku": "LSCYRO200WH",
+          "held": 2,
+          "shows_at_assign": 0,
+          "live_qty": 0,
+          "status": "Inactive",
+          "raised_to_target": false
+        },
+        {
+          "ch": "eBay",
+          "ref": "166598283141",
+          "sku": "RWWPSY0640YE",
+          "held": 368,
+          "shows_at_assign": 20,
+          "live_qty": 18,
+          "status": null,
+          "raised_to_target": false
+        },
+        {
+          "ch": "Amazon",
+          "ref": "B0FW4P3H8Z",
+          "sku": "LSCYRO200BM",
+          "held": 2,
+          "shows_at_assign": 0,
+          "live_qty": 0,
+          "status": "Inactive",
+          "raised_to_target": false
+        },
+        {
+          "ch": "Amazon",
+          "ref": "B0FW56DW8T",
+          "sku": "LSCYRO200WH",
+          "held": 2,
+          "shows_at_assign": 0,
+          "live_qty": 0,
+          "status": "Inactive",
+          "raised_to_target": false
+        },
+        {
+          "ch": "Amazon",
+          "ref": "B0CVGQ8N3K",
+          "sku": "RWWPSY0640YE",
+          "held": 368,
+          "shows_at_assign": 20,
+          "live_qty": 39,
+          "status": "Active",
+          "raised_to_target": false
+        },
+        {
+          "ch": "Amazon",
+          "ref": "B0FW52B2N5",
+          "sku": "LSCYRO300WH",
+          "held": 3,
+          "shows_at_assign": 0,
+          "live_qty": 0,
+          "status": "Inactive",
+          "raised_to_target": false
+        },
+        {
+          "ch": "eBay",
+          "ref": "166809041859",
+          "sku": "LSWE315BL",
+          "held": 50,
+          "shows_at_assign": 0,
+          "live_qty": 0,
+          "status": null,
+          "raised_to_target": false
+        },
+        {
+          "ch": "Amazon",
+          "ref": "B08FXS5TKR",
+          "sku": "LSFT220GR",
+          "held": 985,
+          "shows_at_assign": 0,
+          "live_qty": 39,
+          "status": "Active",
+          "raised_to_target": false
+        }
+      ],
+      "evidence": "ledsone listings.quantity per enumerated SKU (8 of N shown in the task are checkable here)",
+      "explanation": "Live warehouse quantity checked. No Col K upload-confirmation link and no next-morning stock scan yet, and no actor attribution, so completion is not proven regardless of the warehouse value."
+    },
+    {
+      "employee": "Jathisha",
+      "task_id": "PH-STOP:2026-11-05:BUYBOX_LOW:325",
+      "kind": "BUYBOX_LOW",
+      "assigned_sl": "2026-11-05 06:16:01.778527",
+      "due_on": "2026-11-05",
+      "priority": "URGENT",
+      "required_work": "1 Amazon listing stopped - another seller is winning the buy box (it sold 1 units before)",
+      "my_work_status": "blank (no Col A / no Col K proof)",
+      "attribution": "NOT VERIFIED (0 pilot audit events)",
+      "closed": false,
+      "close_note": "",
+      "expected": "win the buy box on 1 Amazon listings (>=50%)",
+      "actual": "buy-box win-rate is not held in the listing tables",
+      "outcome_match": "UNKNOWN",
+      "qa": "REVIEW",
+      "checks": [
+        {
+          "ref": "B0DPQG7KJ7",
+          "sku": "ENC7892",
+          "buybox_pct_at_assign": 43,
+          "listing_status": "Active"
+        }
+      ],
+      "evidence": "listings.amazon_listings.status confirms the listings exist; win-rate needs the buy-box metric",
+      "explanation": "Buy-box win-rate is not in the read-only warehouse, so the required outcome cannot be verified from listing data; no Col K proof screenshot either."
+    },
+    {
+      "employee": "Jathisha",
+      "task_id": "PH-STOP:2026-11-05:LISTING_CHECK:325",
+      "kind": "LISTING_CHECK",
+      "assigned_sl": "2026-11-05 06:16:01.778527",
+      "due_on": "2026-11-05",
+      "priority": "TASK",
+      "required_work": "1 listing that sold most weeks has stopped for 15 days and the stock is fine - 3 minute ch",
+      "my_work_status": "blank (no Col A / no Col K proof)",
+      "attribution": "NOT VERIFIED (0 pilot audit events)",
+      "closed": true,
+      "close_note": "QUALITY_HOLD (MD-067): Q3 copy-paste: the same task text already went to 3 other",
+      "expected": "(system-closed duplicate / quality hold)",
+      "actual": "closed by system, not by the employee",
+      "outcome_match": "UNKNOWN",
+      "qa": "BLOCKED",
+      "evidence": "close_note: QUALITY_HOLD (MD-067): Q3 copy-paste: the same task text already went ",
+      "explanation": "System quality-hold closure (MD rule); excluded from achievement - not an employee completion and no action was required."
+    },
+    {
+      "employee": "Jathisha",
+      "task_id": "PH-STOP:2026-11-05:STOCK_HIDDEN:325",
+      "kind": "STOCK_HIDDEN",
+      "assigned_sl": "2026-11-05 06:16:01.778527",
+      "due_on": "2026-11-05",
+      "priority": "URGENT",
+      "required_work": "10 listings have stock in the warehouse but show 0 - one quantity update fixes all (they s",
+      "my_work_status": "blank (no Col A / no Col K proof)",
+      "attribution": "NOT VERIFIED (0 pilot audit events)",
+      "closed": false,
+      "close_note": "",
+      "expected": "all 8 shown listings raised to the stock held (no longer hiding stock)",
+      "actual": "0/8 listings now show qty >= stock held in ledsone",
+      "outcome_match": "NO",
+      "qa": "REVIEW",
+      "checks": [
+        {
+          "ch": "Amazon",
+          "ref": "B0C9TMW8FQ",
+          "sku": "ENC1910",
+          "held": 218,
+          "shows_at_assign": 15,
+          "live_qty": 39,
+          "status": "Active",
+          "raised_to_target": false
+        },
+        {
+          "ch": "Amazon",
+          "ref": "B0C2CZ9WRZ",
+          "sku": "ENC1911",
+          "held": 224,
+          "shows_at_assign": 15,
+          "live_qty": 39,
+          "status": "Active",
+          "raised_to_target": false
+        },
+        {
+          "ch": "Amazon",
+          "ref": "B0D97RKT3N",
+          "sku": "ENC7486",
+          "held": 110,
+          "shows_at_assign": 0,
+          "live_qty": 39,
+          "status": "Active",
+          "raised_to_target": false
+        },
+        {
+          "ch": "Amazon",
+          "ref": "B0C2CYBB2B",
+          "sku": "ENC1907",
+          "held": 136,
+          "shows_at_assign": 0,
+          "live_qty": 39,
+          "status": "Active",
+          "raised_to_target": false
+        },
+        {
+          "ch": "Amazon",
+          "ref": "B0C2CXYHRK",
+          "sku": "ENC1914",
+          "held": 218,
+          "shows_at_assign": 15,
+          "live_qty": 0,
+          "status": "Active",
+          "raised_to_target": false
+        },
+        {
+          "ch": "Amazon",
+          "ref": "B0C2CXYHRL",
+          "sku": "ENC1917",
+          "held": 218,
+          "shows_at_assign": 15,
+          "live_qty": 39,
+          "status": "Active",
+          "raised_to_target": false
+        },
+        {
+          "ch": "Amazon",
+          "ref": "B0C2CZ7T5L",
+          "sku": "ENC1904",
+          "held": 145,
+          "shows_at_assign": 15,
+          "live_qty": 0,
+          "status": "Active",
+          "raised_to_target": false
+        },
+        {
+          "ch": "Amazon",
+          "ref": "B0C9TJJ9XK",
+          "sku": "ENC1916",
+          "held": 232,
+          "shows_at_assign": 15,
+          "live_qty": 39,
+          "status": "Active",
+          "raised_to_target": false
+        }
+      ],
+      "evidence": "ledsone listings.quantity per enumerated SKU (8 of N shown in the task are checkable here)",
+      "explanation": "Live warehouse quantity checked. No Col K upload-confirmation link and no next-morning stock scan yet, and no actor attribution, so completion is not proven regardless of the warehouse value."
+    }
+  ]
+}
