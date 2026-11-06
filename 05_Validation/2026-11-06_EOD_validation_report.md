@@ -36,7 +36,7 @@ before its window.
 | Task ID | Expected | Actual | Verdict | Evidence | Exact reason |
 |---|---|---|---|---|---|
 | **BP-59557** | OK if the drafted PROBLEM/VALIDATION/HOW lines match source | All three match. 5 commits on 3 Nov; PROOF commit `84c2d0d2`; HOWWORK source `ph_dashboard.public.analytics_phnetsalesasin` populated; tests 47/47; output validation **92/92** | **OK** (VERIFIED) | `09_Handover/v030_Feasibility_And_November_Sales_Handover.md` lines 7 & 215; `person_board_post` BP-59557 | No mismatch. The "92/92" figure is documented in the v030 handover (3 Nov), the release the card describes. Yesterday's REVIEW is withdrawn — see §6 |
-| **BP-59559** | Prove live team-list + score jobs | Parts 1–3 resolve; `EOD_LIST_CHECK` 17 runs 05:30–08:49 today all `OK`; `LIST:136` wrote 5 results; the three afternoon jobs all `enabled=true`; **0** failed EOD runs today | **PASS** (VERIFIED) | `2026-11-06_bp63290_validation_pack.json`; `job_registry`, `job_run_log`, `eod_bot_audit_result` | List-check job live ⇒ PASS for the job itself. L02=94, L04=2, L05=9 FAIL are the known Stage-1 gaps owned by EOD Port and are **not escalated**. Today's 15:14 / 15:40 / 16:10 runs are PENDING |
+| **BP-59559** | Prove live team-list + score jobs | Parts 1–3 resolve; `EOD_LIST_CHECK` 14 runs 05:30–08:49 today all `OK` (17 `EOD%` runs in total); `LIST:136` wrote 5 results; the three afternoon jobs all `enabled=true`; **0** failed EOD runs today | **PASS** (VERIFIED) | `2026-11-06_bp63290_validation_pack.json`; `job_registry`, `job_run_log`, `eod_bot_audit_result` | List-check job live ⇒ PASS for the job itself. L02=94, L04=2, L05=9 FAIL are the known Stage-1 gaps owned by EOD Port and are **not escalated**. Today's 15:14 / 15:40 / 16:10 runs are PENDING |
 | **BP-60417** | Section 11 parts 1–3 live, PASS/FAIL per part | Part 1 `fn_job_leave_mirror` ✓, Part 2 `fn_eod_subteam_check` ✓, Part 3 `fn_eod_list_check` ✓; list check ran the morning window for team 136; 3 jobs enabled; R-096 confirmed | **PASS** (VERIFIED) | `to_regproc` result; `eod_bot_audit_result` LIST:136 today; `pg_get_functiondef(fn_eod_score_report)` | All four audited claims hold. R-096 is enforced in source: every aggregate in `fn_eod_score_report` filters `fn_eod_ladder_owner(staff_id) = 'GENERAL'` with the inline comment "R-096: the automation 19 are scored by MYWORK_SCORE_1605" |
 | **BP-63089** | PASS if the Sheet day-mark/score path is live | Path live for **5/5** pilots on the named proof day. 10 of 10 reconciliation checks pass per employee | **PASS** (VERIFIED) | `2026-11-06_daymark_path_validation.json`; `06_QA/verify_daymark_path.py` | `eod_deadline_result` → `person_eod_daily` (`sent_code` SHEET-72630..72634) → day-mark NOTICE **BP-72630..72634** on each member's sheet; counts and score 0.0/10 agree; `staff_record.v_person_eod_day` agrees independently. Discord `send_permit = CLOSED` excluded from the verdict by the corrected scope |
 | **BP-63290** | Run the approved pack; PASS/FAIL | Check 1 PASS, Check 2 PASS (17 runs, all `status=OK`, 0 errors). Checks 3 and 4 not yet due | **PASS** for the by-15:00 checks; checks 3–4 **PENDING** | `2026-11-06_bp63290_validation_pack.json` | Checks 3 (15:05) and 4 `SUBTEAM:136` (15:20) had not reached their windows at 09:36 SL — reported PENDING, not passed. `LIST:136` already written: L01/L03 PASS; L02/L04/L05 known gaps, not escalated |
@@ -292,7 +292,7 @@ Match on Column C. One line each, actual evidence, no invented figures.
 
 **BP-59559**
 - **A:** `PASS` (type `OK` first if A is still BLOCKED/unvalidated)
-- **J:** `PASS 6 Nov (read-only Main PG): parts 1-3 live (to_regproc returns fn_job_leave_mirror + fn_eod_subteam_check + fn_eod_list_check); EOD_LIST_CHECK 17 runs 05:30-08:49 today all OK and LIST:136 wrote 5 results; EOD_SUBTEAM_CHECK_1514 + EOD_SCORE_1540 + EOD_SCORE_CHECK_1610 all enabled; 0 failed EOD runs today. L02=94/L04=2/L05=9 are the known Stage-1 gaps owned by EOD Port, not escalated. The 15:14/15:40/16:10 runs are PENDING at 09:49 SL.`
+- **J:** `PASS 6 Nov (read-only Main PG): parts 1-3 live (to_regproc returns fn_job_leave_mirror + fn_eod_subteam_check + fn_eod_list_check); 17 EOD job runs today all OK, 14 of them EOD_LIST_CHECK (05:30-08:49), and LIST:136 wrote 5 results; EOD_SUBTEAM_CHECK_1514 + EOD_SCORE_1540 + EOD_SCORE_CHECK_1610 all enabled; 0 failed EOD runs today. L02=94/L04=2/L05=9 are the known Stage-1 gaps owned by EOD Port, not escalated. The 15:14/15:40/16:10 runs are PENDING at 09:49 SL.`
 - **K:** see below.
 
 **BP-60417**
@@ -305,9 +305,12 @@ Match on Column C. One line each, actual evidence, no invented figures.
 - **J:** `PASS 6 Nov - sheet day-mark path live for 5/5 pilots: eod_deadline_result -> person_eod_daily sent_code SHEET-72630..72634 -> day-mark NOTICE BP-72630..72634 on each member's My Work sheet, items/updated and score 0.0/10 agreeing, and staff_record.v_person_eod_day agreeing independently; all five sheet ids match the issued ids with read_state OK at 09:30 today. Discord DM send_permit CLOSED is intentional and not a FAIL. Today's marks are PENDING until 15:15 SL.`
 - **K:** see below.
 
-**BP-63290**
-- **A:** `PASS`
-- **J:** `PASS 6 Nov on the by-15:00 checks (read-only): check 1 to_regproc returns all three functions non-null; check 2 shows 17 EOD job runs today, all status=OK, 0 errors. Checks 3 (eod_deadline_result, 15:05) and 4 (SUBTEAM:136, 15:20) are PENDING - windows not reached at 09:36 SL. LIST:136 is already written: L01/L03 PASS, L02/L04/L05 known Stage-1 gaps, not escalated.`
+**BP-63290** — **partial, must not be recorded as complete**
+- **A:** `50%` — **not** `DONE`, and not a bare `PASS`, because two of the four
+  checks have not run. BP-72419 and BP-89467 instruct `PASS` on this row, but a
+  bare PASS reads as a completed pack; `50%` is in the sheet's own vocabulary
+  and matches the evidence. Move to `DONE` only after the post-15:20 re-run.
+- **J:** `PARTIAL 6 Nov (read-only): checks 1-2 PASS - check 1 to_regproc returns all three functions non-null; check 2 shows 17 EOD job runs today (14 of them EOD_LIST_CHECK), all status=OK, 0 errors. Checks 3 (eod_deadline_result, after 15:05) and 4 (SUBTEAM:136, after 15:20) are PENDING, windows not reached. LIST:136 already written: L01/L03 PASS, L02/L04/L05 known Stage-1 gaps, not escalated. Re-run validate_bp63290_pack.py after 15:20 SL to finish.`
 - **K:** see below. **Do not overwrite the existing K text on this row** until the EOD Bot confirms it is misplaced.
 
 **BP-75540**
@@ -318,27 +321,32 @@ Match on Column C. One line each, actual evidence, no invented figures.
 - **A:** `DONE`
 - **J:** `Guide used 6 Nov: today's validation followed these notices on this My Work sheet only. Marks and one-line proofs written against BP-59557 (OK) and BP-63089 / BP-59559 / BP-60417 / BP-63290 (PASS). BP-89518 confirmed auto-closed as a QUALITY_HOLD (MD-067) duplicate and not worked on.`
 
-### Column K — no accessible proof URL exists yet
+### Column K — published proof URLs
 
-§7 forbids a bare local path. Today's evidence currently lives only on this
-machine:
+§7 forbids a bare local path, so the evidence was published to the approved
+location named in Section 11 ("GitHub — your repos / how-work for validate
+proof"): the **private** repository
+`ledsone-tech/Apirame-EOD-Validation`, commit `6e48d41` on `main`. Each file
+was confirmed to resolve on the remote after pushing.
 
-- `05_Validation/2026-11-06_daymark_path_validation.json`
-- `05_Validation/2026-11-06_bp63290_validation_pack.json`
-- `06_QA/verify_daymark_path.py` (reproduces the BP-63089 verdict)
-- `06_QA/validate_bp63290_pack.py` (reproduces the BP-63290 pack)
+One sanitized report per task. Paste the matching URL into column K of the row
+whose **Column C** holds that BP id:
 
-The approved proof location for this work is Apirame's GitHub repo, named in
-Section 11 ("GitHub — your repos / how-work for validate proof"):
-`https://github.com/ledsone-tech/Apirame-EOD-Validation`. These four files are
-**not yet pushed**, so no working URL can be put in K today. Once they are
-pushed, K becomes:
+| Row (Column C) | Column K value |
+|---|---|
+| BP-59557 | `https://github.com/ledsone-tech/Apirame-EOD-Validation/blob/main/07_Evidence/2026-11-06_proof/BP-59557_problem_card_validation.md` |
+| BP-59559 | `https://github.com/ledsone-tech/Apirame-EOD-Validation/blob/main/07_Evidence/2026-11-06_proof/BP-59559_eod_jobs_validation.md` |
+| BP-60417 | `https://github.com/ledsone-tech/Apirame-EOD-Validation/blob/main/07_Evidence/2026-11-06_proof/BP-60417_section11_parts1-3_validation.md` |
+| BP-63089 | `https://github.com/ledsone-tech/Apirame-EOD-Validation/blob/main/07_Evidence/2026-11-06_proof/BP-63089_daymark_path_reconciliation.md` |
+| BP-63290 | `https://github.com/ledsone-tech/Apirame-EOD-Validation/blob/main/07_Evidence/2026-11-06_proof/BP-63290_daily_pack_partial.md` |
+| BP-75540 / BP-72419 / BP-89467 | `https://github.com/ledsone-tech/Apirame-EOD-Validation/blob/main/07_Evidence/2026-11-06_proof/README.md` |
 
-`https://github.com/ledsone-tech/Apirame-EOD-Validation/blob/main/05_Validation/2026-11-06_daymark_path_validation.json`
+The repository is private, so these links work for authorized company members
+and for nobody else. That is the intended audience for employee day-mark
+evidence.
 
-for BP-63089, and the matching `…/05_Validation/2026-11-06_bp63290_validation_pack.json`
-for BP-59559, BP-60417 and BP-63290. Until then, leave K empty rather than paste
-a path that resolves for nobody.
+**Do not overwrite the existing K text on the BP-63290 row** until the EOD Bot
+confirms that content is misplaced — see the note above.
 
 ---
 
