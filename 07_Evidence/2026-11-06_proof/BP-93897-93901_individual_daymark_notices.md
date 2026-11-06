@@ -1,6 +1,6 @@
 # BP-93897–BP-93901 — individual Day-Mark notice validation (2026-11-06)
 
-**As of:** 2026-11-06 12:22:33 Asia/Colombo  
+**As of:** 2026-11-06 12:30:42 Asia/Colombo  
 **Validator:** Apirame (312) — QA / read-only validation only  
 **Source:** `order_management_copy` (PostgreSQL 18.6), SELECT only (session READ ONLY + statement screening)  
 **Sanitised:** no credentials, tokens, sheet-feed keys, DSNs, host addresses or private Sheet URLs
@@ -68,11 +68,37 @@ was written at 11:51:51 SL:
 | BP-94119 | NOTICE | 12:02:21 | Day mark 6 Nov is LIVE as 0.0 MISSING (0 of 41 updated, BP-93897). Update My Wor |
 | BP-94124 | TASK | 12:02:21 | APPROVE for SATHIYASIVAM YATHUSHAN: Day mark 6 Nov is LIVE as 0.0 MISSING (0 of  |
 
-Both of those are the day-mark system's own follow-ups, so the mechanism's
-output has raised the lead's own denominator for the next run. Recorded as
-**REVIEW**, not FAIL: no employee figure is wrong at the moment it was
-computed, and the updated/proof/score values all still agree. Flagged for the
-EOD Bot because tomorrow's denominator will include today's notices.
+Which of those posts can move `items` is decided by the **F12 rule**, quoted
+from the source of `staging_ai.fn_job_person_eod_sheet`:
+
+> *"F12 (Prime fix pass 1 Nov 2026): items = open TASK/URGENT that are not
+> BLOCKED with a reason and not DONE waiting for proof (fn_eod_countable), plus
+> items closed with proof today."*
+
+So of the two posts above, only the **TASK** is countable; the **NOTICE** is
+not. That accounts for the drift being exactly +1 rather than +2, and
+`fn_eod_countable` confirms the TASK qualifies.
+
+The chain is worth stating because it is self-inflicted. The day-mark pass
+wrote a chase notice to each pilot (`EOD-PILOT-CHASE-<staff>-20261106`). Three
+of those were appended to lead-approval tasks that already existed from 06:17,
+so they added no countable item. The fourth, for staff 356, had no existing
+approval task, so `LEAD_REVIEW_MIRROR` created a **new** one
+(`LEADREV:94123`) on the lead's board — and that new TASK is countable, so the
+lead's own denominator rose by one.
+
+Recorded as **REVIEW**, not FAIL: no employee figure was wrong at the moment it
+was computed, the `updated`, `done with proof` and `score` values all still
+agree everywhere, and the other four members are unaffected. Flagged for the
+EOD Bot because the mechanism's own output feeds the lead's denominator, so the
+effect repeats and compounds for whichever member lacks an open approval task.
+
+A note on measuring this: `items` is recomputed by `PERSON_EOD_SHEET` roughly
+every 30 minutes (runs today include 11:36, 12:07), so the stored value is a
+snapshot of the last run, not a live figure. Reproducing the exact number
+outside that job also requires the second half of the F12 rule ("plus items
+closed with proof today"), so a count of open countable TASK/URGENT rows alone
+will not reconcile to it and should not be quoted as the live value.
 
 ### How to read a MISSING result
 
