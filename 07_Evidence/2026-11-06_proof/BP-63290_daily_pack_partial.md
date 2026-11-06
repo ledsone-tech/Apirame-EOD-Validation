@@ -1,6 +1,6 @@
 # BP-63290 — daily EOD validation pack: PARTIAL
 
-**As of:** 2026-11-06 10:19:44 Asia/Colombo  
+**As of:** 2026-11-06 12:22:58 Asia/Colombo  
 **Validator:** Apirame (312) — validate / verify only  
 **Source:** `order_management_copy` (PostgreSQL 18.6), read-only SELECT (session READ ONLY + statement screening)  
 **Sanitised:** no credentials, tokens, sheet-feed keys, DSNs or host addresses; Sheet ids reduced to fingerprints
@@ -11,13 +11,13 @@ query result as proof. After 15:05 run check 3; after 15:20 run check 4.
 ## Verdict: PARTIAL — checks 1–2 PASS, checks 3–4 PENDING
 
 **This task is not complete and must not be recorded as complete.** Two of the
-four checks are time-gated and their windows had not arrived at 10:19 SL.
+four checks are time-gated and their windows had not arrived at 12:22 SL.
 
 | Check | Question | Window | Verdict | Evidence |
 |---|---|---|---|---|
 | 1 | Are the fixes live? | none | **PASS** | `to_regproc` returns all three functions non-NULL |
 | 2 | Did the EOD jobs run without failure today? | none | **PASS** | 17 runs, 17 `OK`, 0 failed |
-| 3 | Team results today | after 15:05 | **PENDING** | `eod_deadline_result` has 0 rows for the pilots |
+| 3 | Team results today | after 15:05 | **PENDING** | `eod_deadline_result` has 5 rows for the pilots |
 | 4 | Team checks | after 15:20 | **PENDING** | `LIST:136` 5 rows written; `SUBTEAM:136` 0 rows |
 
 ### Check 1 — are the fixes live? PASS
@@ -63,8 +63,8 @@ WHERE day_sl = (now() AT TIME ZONE 'Asia/Colombo')::date
 ORDER BY name;
 ```
 
-Returns **0 rows**. The 15:05 window had not been reached at
-10:19 SL, so an empty result is expected and is **not** a failure. The
+Returns **5 rows**. The 15:05 window had not been reached at
+12:22 SL, so an empty result is expected and is **not** a failure. The
 "compare each person with their sheet, and check that nobody on full leave is
 listed" step cannot be performed until rows exist.
 

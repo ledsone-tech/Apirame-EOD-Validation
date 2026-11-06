@@ -1,6 +1,6 @@
 # BP-59557 — problem card validation (OK)
 
-**As of:** 2026-11-06 10:19:44 Asia/Colombo  
+**As of:** 2026-11-06 12:22:58 Asia/Colombo  
 **Validator:** Apirame (312) — validate / verify only  
 **Source:** `order_management_copy` (PostgreSQL 18.6), read-only SELECT (session READ ONLY + statement screening)  
 **Sanitised:** no credentials, tokens, sheet-feed keys, DSNs or host addresses; Sheet ids reduced to fingerprints

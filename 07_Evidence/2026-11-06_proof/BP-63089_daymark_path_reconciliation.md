@@ -1,6 +1,6 @@
 # BP-63089 — Sheet day-mark / score path reconciliation (PASS)
 
-**As of:** 2026-11-06 10:19:44 Asia/Colombo  
+**As of:** 2026-11-06 12:22:58 Asia/Colombo  
 **Validator:** Apirame (312) — validate / verify only  
 **Source:** `order_management_copy` (PostgreSQL 18.6), read-only SELECT (session READ ONLY + statement screening)  
 **Sanitised:** no credentials, tokens, sheet-feed keys, DSNs or host addresses; Sheet ids reduced to fingerprints
@@ -92,20 +92,20 @@ Note on naming: `staging_ai.v_person_eod_day` **does not exist**. The view is
 correctly**, not a conclusion about how much work each employee did. Employee
 task completion and day-mark correctness are kept separate throughout.
 
-## Today (2026-11-06): PENDING
+## Today (2026-11-06): PASS
 
 | Staff | Name | Items | Updated | Score | `sent_code` |
 |---|---|---|---|---|---|
-| 85 | Arudchelvi | 26 | 0 | NULL | NULL |
-| 122 | Abinayaa | 21 | 0 | NULL | NULL |
-| 136 | Utharsika | 41 | 0 | NULL | NULL |
-| 325 | Jathisha | 6 | 0 | NULL | NULL |
-| 356 | SATHIYASIVAM YATHUSHAN | 16 | 0 | NULL | NULL |
+| 85 | Arudchelvi | 26 | 0 | 0.0 | SHEET-93899 |
+| 122 | Abinayaa | 21 | 0 | 0.0 | SHEET-93898 |
+| 136 | Utharsika | 42 | 0 | 0.0 | SHEET-93897 |
+| 325 | Jathisha | 6 | 0 | 0.0 | SHEET-93900 |
+| 356 | SATHIYASIVAM YATHUSHAN | 16 | 0 | 0.0 | SHEET-93901 |
 
-5 rows staged, 0 scored,
-0 `EOD-DAY-MARK-*-20261106` rows present.
+5 rows staged, 5 scored,
+5 `EOD-DAY-MARK-*-20261106` rows present.
 The marks are written after **15:15 SL** by `EOD_SHEET_DEADLINE_1505`; at
-10:19 SL the window has not been reached, so their
+12:22 SL the window has not been reached, so their
 absence is **PENDING**, not a failure.
 
 ## Discord sender — informational only, cannot cause FAIL

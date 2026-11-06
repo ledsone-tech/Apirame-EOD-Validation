@@ -1,6 +1,6 @@
 # BP-59559 — EOD jobs validation (PASS)
 
-**As of:** 2026-11-06 10:19:44 Asia/Colombo  
+**As of:** 2026-11-06 12:22:58 Asia/Colombo  
 **Validator:** Apirame (312) — validate / verify only  
 **Source:** `order_management_copy` (PostgreSQL 18.6), read-only SELECT (session READ ONLY + statement screening)  
 **Sanitised:** no credentials, tokens, sheet-feed keys, DSNs or host addresses; Sheet ids reduced to fingerprints
@@ -83,8 +83,8 @@ The count grows through the day as the scheduler fires.
 | `EOD_SCORE_CHECK_1610` | True | 16:10:00–16:30:00 | 2026-11-05 16:16:57.839863+05:30 | `OK` | 2026-11-06 16:16:57.839863+05:30 |
 | `EOD_SHEET_DEADLINE_1505` | True | 15:05:00–15:30:00 | 2026-11-05 15:15:29.106651+05:30 | `OK` | 2026-11-06 15:15:29.106651+05:30 |
 | `EOD_SUBTEAM_CHECK_1514` | True | 15:14:00–15:30:00 | 2026-11-05 15:16:44.358706+05:30 | `OK` | 2026-11-06 15:16:44.358706+05:30 |
-| `LEAVE_MIRROR` | True | 05:35:00–18:35:00 | 2026-11-06 09:54:02.101018+05:30 | `OK` | 2026-11-06 10:24:02.101018+05:30 |
-| `PERSON_EOD_SHEET` | True | 09:00:00–18:00:00 | 2026-11-06 10:02:05.630534+05:30 | `OK` | 2026-11-06 10:32:05.630534+05:30 |
+| `LEAVE_MIRROR` | True | 05:35:00–18:35:00 | 2026-11-06 11:57:06.503887+05:30 | `OK` | 2026-11-06 12:27:06.503887+05:30 |
+| `PERSON_EOD_SHEET` | True | 09:00:00–18:00:00 | 2026-11-06 12:07:01.493120+05:30 | `OK` | 2026-11-06 12:37:01.493120+05:30 |
 
 `EOD_SUBTEAM_CHECK_1514`, `EOD_SCORE_1540` and `EOD_SCORE_CHECK_1610` are all
 `enabled = true`, which is the criterion the task sets. Their **runs** for today

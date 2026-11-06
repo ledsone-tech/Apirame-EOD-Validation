@@ -711,14 +711,17 @@ from an earlier run without being re-read.
 | BP-59559 | PASS | [BP-59559_eod_jobs_validation.md](BP-59559_eod_jobs_validation.md) |
 | BP-60417 | PASS | [BP-60417_section11_parts1-3_validation.md](BP-60417_section11_parts1-3_validation.md) |
 | BP-63089 | PASS | [BP-63089_daymark_path_reconciliation.md](BP-63089_daymark_path_reconciliation.md) |
-| BP-63290 | **PARTIAL** \u2014 checks 1\u20132 PASS, 3\u20134 PENDING | [BP-63290_daily_pack_partial.md](BP-63290_daily_pack_partial.md) |
+| BP-93897\u2013BP-93901 | 4 PASS, 1 REVIEW | [BP-93897-93901_individual_daymark_notices.md](BP-93897-93901_individual_daymark_notices.md) |
+| BP-93902 (team) | PASS | [BP-93902_team_daymark_notice.md](BP-93902_team_daymark_notice.md) |
+| BP-63290 | **PARTIAL** \u2014 checks 1\u20132 PASS, 3\u20134 PENDING | [BP-63290_daily_pack_status.md](BP-63290_daily_pack_status.md) \u00b7 [earlier morning snapshot](BP-63290_daily_pack_partial.md) |
 
 ## Reproducing
 
 ```bash
-py -3 06_QA/validate_bp63290_pack.py   # BP-63290 / BP-59559 pack
-py -3 06_QA/verify_daymark_path.py     # BP-63089 sheet day-mark path
-py -3 06_QA/collect_proof_pack.py      # regenerates this pack
+py -3 06_QA/validate_bp63290_pack.py    # BP-63290 / BP-59559 pack
+py -3 06_QA/verify_daymark_path.py      # BP-63089 sheet day-mark path
+py -3 06_QA/verify_daymark_notices.py   # BP-93897-93902 notices + BP-63290 status
+py -3 06_QA/collect_proof_pack.py       # regenerates this pack
 ```
 
 All three are read-only: SELECT only, session `READ ONLY`, with every statement

@@ -1,6 +1,6 @@
 # Proof pack — Apirame (312) QA, 2026-11-06
 
-**As of:** 2026-11-06 10:19:44 Asia/Colombo  
+**As of:** 2026-11-06 12:22:58 Asia/Colombo  
 **Validator:** Apirame (312) — validate / verify only  
 **Source:** `order_management_copy` (PostgreSQL 18.6), read-only SELECT (session READ ONLY + statement screening)  
 **Sanitised:** no credentials, tokens, sheet-feed keys, DSNs or host addresses; Sheet ids reduced to fingerprints
@@ -15,14 +15,17 @@ from an earlier run without being re-read.
 | BP-59559 | PASS | [BP-59559_eod_jobs_validation.md](BP-59559_eod_jobs_validation.md) |
 | BP-60417 | PASS | [BP-60417_section11_parts1-3_validation.md](BP-60417_section11_parts1-3_validation.md) |
 | BP-63089 | PASS | [BP-63089_daymark_path_reconciliation.md](BP-63089_daymark_path_reconciliation.md) |
-| BP-63290 | **PARTIAL** — checks 1–2 PASS, 3–4 PENDING | [BP-63290_daily_pack_partial.md](BP-63290_daily_pack_partial.md) |
+| BP-93897–BP-93901 | 4 PASS, 1 REVIEW | [BP-93897-93901_individual_daymark_notices.md](BP-93897-93901_individual_daymark_notices.md) |
+| BP-93902 (team) | PASS | [BP-93902_team_daymark_notice.md](BP-93902_team_daymark_notice.md) |
+| BP-63290 | **PARTIAL** — checks 1–2 PASS, 3–4 PENDING | [BP-63290_daily_pack_status.md](BP-63290_daily_pack_status.md) · [earlier morning snapshot](BP-63290_daily_pack_partial.md) |
 
 ## Reproducing
 
 ```bash
-py -3 06_QA/validate_bp63290_pack.py   # BP-63290 / BP-59559 pack
-py -3 06_QA/verify_daymark_path.py     # BP-63089 sheet day-mark path
-py -3 06_QA/collect_proof_pack.py      # regenerates this pack
+py -3 06_QA/validate_bp63290_pack.py    # BP-63290 / BP-59559 pack
+py -3 06_QA/verify_daymark_path.py      # BP-63089 sheet day-mark path
+py -3 06_QA/verify_daymark_notices.py   # BP-93897-93902 notices + BP-63290 status
+py -3 06_QA/collect_proof_pack.py       # regenerates this pack
 ```
 
 All three are read-only: SELECT only, session `READ ONLY`, with every statement
