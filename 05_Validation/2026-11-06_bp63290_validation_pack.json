@@ -1,0 +1,110 @@
+{
+  "task": "BP-63290 - today's EOD validation pack",
+  "generated_at_sl": "2026-11-06T09:36:34.561715+05:30",
+  "access": "read-only Main PG (order_management_copy); no writes",
+  "authority": "Section 11 (CORRECTED) handover, Mani via EOD Port, 5 Nov 2026 - replaces the 404 Claude artifact",
+  "by_1500_verdict": "PASS",
+  "by_1500_note": "Checks 1 and 2 are the by-15:00 deliverable for BP-59559. Checks 3 and 4 run after 15:05 / 15:20.",
+  "checks": [
+    {
+      "id": "check1_fixes_live",
+      "question": "Are the fixes live?",
+      "verdict": "PASS",
+      "proof": {
+        "part1": "staging_ai.fn_job_leave_mirror",
+        "part2": "staging_ai.fn_eod_subteam_check",
+        "part3": "staging_ai.fn_eod_list_check"
+      },
+      "reason": "all three functions resolve"
+    },
+    {
+      "id": "check2_jobs_no_failure",
+      "question": "Did the EOD jobs run without failure today?",
+      "verdict": "PASS",
+      "proof": {
+        "runs_today": 17,
+        "failed_runs": 0,
+        "distinct_jobs": [
+          "EOD_LIST_CHECK",
+          "EOD_PREFLIGHT_0805",
+          "EOD_RULES_ANNOUNCE_0635",
+          "EOD_RULE_DRIFT_0615"
+        ]
+      },
+      "reason": "17 EOD job runs today, all status=OK, 0 errors"
+    },
+    {
+      "id": "check3_team_results",
+      "question": "Team results today (15:05+)",
+      "verdict": "PENDING",
+      "proof": {
+        "rows": []
+      },
+      "reason": "window not reached (now 09:36 SL < 15:05); eod_deadline_result empty - not a failure",
+      "window_reached": false
+    },
+    {
+      "id": "check4_team_checks",
+      "question": "Team checks (15:20+)",
+      "verdict": "PARTIAL_PENDING",
+      "proof": {
+        "list_136": [
+          {
+            "audit_date": "2026-11-06",
+            "scope": "LIST:136",
+            "check_id": "EOD-L01",
+            "verdict": "PASS",
+            "measured": "0",
+            "detail": "0 task(s) for sub-team of staff 136"
+          },
+          {
+            "audit_date": "2026-11-06",
+            "scope": "LIST:136",
+            "check_id": "EOD-L02",
+            "verdict": "FAIL",
+            "measured": "94",
+            "detail": "94 task(s) for sub-team of staff 136"
+          },
+          {
+            "audit_date": "2026-11-06",
+            "scope": "LIST:136",
+            "check_id": "EOD-L03",
+            "verdict": "PASS",
+            "measured": "0",
+            "detail": "0 task(s) for sub-team of staff 136"
+          },
+          {
+            "audit_date": "2026-11-06",
+            "scope": "LIST:136",
+            "check_id": "EOD-L04",
+            "verdict": "FAIL",
+            "measured": "2",
+            "detail": "2 task(s) for sub-team of staff 136"
+          },
+          {
+            "audit_date": "2026-11-06",
+            "scope": "LIST:136",
+            "check_id": "EOD-L05",
+            "verdict": "FAIL",
+            "measured": "9",
+            "detail": "9 task(s) for sub-team of staff 136"
+          }
+        ],
+        "subteam_136": []
+      },
+      "reason": "LIST:136 written (5 checks; known gaps ['EOD-L02', 'EOD-L04', 'EOD-L05'] NOT escalated); SUBTEAM:136 pending (now 09:36 SL < 15:20)",
+      "window_reached": false,
+      "known_gaps_not_escalated": [
+        "EOD-L02",
+        "EOD-L04",
+        "EOD-L05"
+      ]
+    }
+  ],
+  "queries": {
+    "check1": "SELECT to_regproc('staging_ai.fn_job_leave_mirror') AS part1, to_regproc('staging_ai.fn_eod_subteam_check') AS part2, to_regproc('staging_ai.fn_eod_list_check') AS part3",
+    "check2": "SELECT job_id, started_at, finished_at, status, error FROM staging_ai.job_run_log WHERE job_id LIKE 'EOD%' AND started_at >= (now() AT TIME ZONE 'Asia/Colombo')::date ORDER BY started_at DESC",
+    "check3": "SELECT name, items, updated, done_with_proof, status, lead_told_at FROM staging_ai.eod_deadline_result WHERE day_sl = (now() AT TIME ZONE 'Asia/Colombo')::date AND staff_id IN (136,122,85,325,356) ORDER BY name",
+    "check4": "SELECT audit_date, scope, check_id, verdict, measured, detail FROM staging_ai.eod_bot_audit_result WHERE audit_date = (now() AT TIME ZONE 'Asia/Colombo')::date AND scope IN ('SUBTEAM:136','LIST:136') ORDER BY scope, check_id"
+  }
+}
