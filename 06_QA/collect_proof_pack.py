@@ -713,6 +713,7 @@ from an earlier run without being re-read.
 | BP-63089 | PASS | [BP-63089_daymark_path_reconciliation.md](BP-63089_daymark_path_reconciliation.md) |
 | BP-93897\u2013BP-93901 | 4 PASS, 1 REVIEW | [BP-93897-93901_individual_daymark_notices.md](BP-93897-93901_individual_daymark_notices.md) |
 | BP-93902 (team) | PASS | [BP-93902_team_daymark_notice.md](BP-93902_team_daymark_notice.md) |
+| BP-94116 + related notices | mixed — see report | [BP-94116_notice_closure_assessment.md](BP-94116_notice_closure_assessment.md) |
 | BP-63290 | **PARTIAL** \u2014 checks 1\u20132 PASS, 3\u20134 PENDING | [BP-63290_daily_pack_status.md](BP-63290_daily_pack_status.md) \u00b7 [earlier morning snapshot](BP-63290_daily_pack_partial.md) |
 
 ## Reproducing

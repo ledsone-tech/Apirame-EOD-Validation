@@ -1,6 +1,6 @@
 # BP-63290 — daily EOD validation pack, revalidated (2026-11-06)
 
-**As of:** 2026-11-06 12:22:33 Asia/Colombo  
+**As of:** 2026-11-06 13:43:53 Asia/Colombo  
 **Validator:** Apirame (312) — QA / read-only validation only  
 **Source:** `order_management_copy` (PostgreSQL 18.6), SELECT only (session READ ONLY + statement screening)  
 **Sanitised:** no credentials, tokens, sheet-feed keys, DSNs, host addresses or private Sheet URLs
@@ -13,13 +13,13 @@ snapshot.
 | Check | Question | Window | Verdict | Basis |
 |---|---|---|---|---|
 | 1 | Are the fixes live? | none | **PASS** | `to_regproc` returns all three functions non-NULL |
-| 2 | Did the EOD jobs run without failure today? | none | **PASS** | 17 `EOD%` runs today, 17 OK, 0 failed |
+| 2 | Did the EOD jobs run without failure today? | none | **PASS** | 23 `EOD%` runs today, 23 OK, 0 failed |
 | 3 | Team results today | after 15:05 | **PENDING** | `eod_deadline_result` has 5 pilot rows, but `EOD_SHEET_DEADLINE_1505` has **not run today** |
 | 4 | Team checks | after 15:20 | **PENDING** | `LIST:136` 5 rows; `SUBTEAM:136` **0 rows**; `EOD_SUBTEAM_CHECK_1514` has **not run today** |
 
 ### Why checks 3 and 4 are PENDING, not PASS
 
-It is **12:22 SL**. None of the four jobs the afternoon checks depend on
+It is **13:43 SL**. None of the four jobs the afternoon checks depend on
 has executed today:
 
 | Job | Window (SL) | Ran today? | Last run | Last status | Next run | Window |

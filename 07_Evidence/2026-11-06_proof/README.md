@@ -1,6 +1,6 @@
 # Proof pack — Apirame (312) QA, 2026-11-06
 
-**As of:** 2026-11-06 12:22:58 Asia/Colombo  
+**As of:** 2026-11-06 13:44:54 Asia/Colombo  
 **Validator:** Apirame (312) — validate / verify only  
 **Source:** `order_management_copy` (PostgreSQL 18.6), read-only SELECT (session READ ONLY + statement screening)  
 **Sanitised:** no credentials, tokens, sheet-feed keys, DSNs or host addresses; Sheet ids reduced to fingerprints
@@ -17,6 +17,7 @@ from an earlier run without being re-read.
 | BP-63089 | PASS | [BP-63089_daymark_path_reconciliation.md](BP-63089_daymark_path_reconciliation.md) |
 | BP-93897–BP-93901 | 4 PASS, 1 REVIEW | [BP-93897-93901_individual_daymark_notices.md](BP-93897-93901_individual_daymark_notices.md) |
 | BP-93902 (team) | PASS | [BP-93902_team_daymark_notice.md](BP-93902_team_daymark_notice.md) |
+| BP-94116 + related notices | mixed — see report | [BP-94116_notice_closure_assessment.md](BP-94116_notice_closure_assessment.md) |
 | BP-63290 | **PARTIAL** — checks 1–2 PASS, 3–4 PENDING | [BP-63290_daily_pack_status.md](BP-63290_daily_pack_status.md) · [earlier morning snapshot](BP-63290_daily_pack_partial.md) |
 
 ## Reproducing

@@ -1,6 +1,6 @@
 # BP-59559 — EOD jobs validation (PASS)
 
-**As of:** 2026-11-06 12:22:58 Asia/Colombo  
+**As of:** 2026-11-06 13:44:54 Asia/Colombo  
 **Validator:** Apirame (312) — validate / verify only  
 **Source:** `order_management_copy` (PostgreSQL 18.6), read-only SELECT (session READ ONLY + statement screening)  
 **Sanitised:** no credentials, tokens, sheet-feed keys, DSNs or host addresses; Sheet ids reduced to fingerprints
@@ -38,19 +38,20 @@ WHERE job_id LIKE 'EOD%'
 ORDER BY started_at DESC;
 ```
 
-**17 EOD job runs today, 17 with `status = OK`,
+**23 EOD job runs today, 23 with `status = OK`,
 0 failed.**
 
 | Job | Runs today | First | Last | Status |
 |---|---|---|---|---|
 | `EOD_LIST_CHECK` | 14 | 05:30:08 | 08:49:03 | all OK |
+| `EOD_ONE_TO_ONE_1430` | 6 | 13:00:20 | 13:39:01 | all OK |
 | `EOD_PREFLIGHT_0805` | 1 | 08:21:43 | 08:21:43 | all OK |
 | `EOD_RULES_ANNOUNCE_0635` | 1 | 06:48:02 | 06:48:02 | all OK |
 | `EOD_RULE_DRIFT_0615` | 1 | 06:19:02 | 06:19:02 | all OK |
 
 **Clarifying the "17" figure.** The 17 reported in the morning check was the
 total of **all** `EOD%` job runs for the day, not `EOD_LIST_CHECK` runs alone.
-At this run there are **17** EOD runs in total, of which
+At this run there are **23** EOD runs in total, of which
 **14** are `EOD_LIST_CHECK`. An earlier draft described the 17 as
 `EOD_LIST_CHECK` executions; that conflated the two and is corrected here.
 The count grows through the day as the scheduler fires.
@@ -83,8 +84,8 @@ The count grows through the day as the scheduler fires.
 | `EOD_SCORE_CHECK_1610` | True | 16:10:00–16:30:00 | 2026-11-05 16:16:57.839863+05:30 | `OK` | 2026-11-06 16:16:57.839863+05:30 |
 | `EOD_SHEET_DEADLINE_1505` | True | 15:05:00–15:30:00 | 2026-11-05 15:15:29.106651+05:30 | `OK` | 2026-11-06 15:15:29.106651+05:30 |
 | `EOD_SUBTEAM_CHECK_1514` | True | 15:14:00–15:30:00 | 2026-11-05 15:16:44.358706+05:30 | `OK` | 2026-11-06 15:16:44.358706+05:30 |
-| `LEAVE_MIRROR` | True | 05:35:00–18:35:00 | 2026-11-06 11:57:06.503887+05:30 | `OK` | 2026-11-06 12:27:06.503887+05:30 |
-| `PERSON_EOD_SHEET` | True | 09:00:00–18:00:00 | 2026-11-06 12:07:01.493120+05:30 | `OK` | 2026-11-06 12:37:01.493120+05:30 |
+| `LEAVE_MIRROR` | True | 05:35:00–18:35:00 | 2026-11-06 13:30:07.308196+05:30 | `OK` | 2026-11-06 14:00:07.308196+05:30 |
+| `PERSON_EOD_SHEET` | True | 09:00:00–18:00:00 | 2026-11-06 13:38:26.229643+05:30 | `OK` | 2026-11-06 14:08:26.229643+05:30 |
 
 `EOD_SUBTEAM_CHECK_1514`, `EOD_SCORE_1540` and `EOD_SCORE_CHECK_1610` are all
 `enabled = true`, which is the criterion the task sets. Their **runs** for today

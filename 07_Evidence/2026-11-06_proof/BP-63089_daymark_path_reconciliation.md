@@ -1,6 +1,6 @@
 # BP-63089 — Sheet day-mark / score path reconciliation (PASS)
 
-**As of:** 2026-11-06 12:22:58 Asia/Colombo  
+**As of:** 2026-11-06 13:44:54 Asia/Colombo  
 **Validator:** Apirame (312) — validate / verify only  
 **Source:** `order_management_copy` (PostgreSQL 18.6), read-only SELECT (session READ ONLY + statement screening)  
 **Sanitised:** no credentials, tokens, sheet-feed keys, DSNs or host addresses; Sheet ids reduced to fingerprints
@@ -105,7 +105,7 @@ task completion and day-mark correctness are kept separate throughout.
 5 rows staged, 5 scored,
 5 `EOD-DAY-MARK-*-20261106` rows present.
 The marks are written after **15:15 SL** by `EOD_SHEET_DEADLINE_1505`; at
-12:22 SL the window has not been reached, so their
+13:44 SL the window has not been reached, so their
 absence is **PENDING**, not a failure.
 
 ## Discord sender — informational only, cannot cause FAIL

@@ -1,6 +1,6 @@
 # BP-63290 — daily EOD validation pack: PARTIAL
 
-**As of:** 2026-11-06 12:22:58 Asia/Colombo  
+**As of:** 2026-11-06 13:44:54 Asia/Colombo  
 **Validator:** Apirame (312) — validate / verify only  
 **Source:** `order_management_copy` (PostgreSQL 18.6), read-only SELECT (session READ ONLY + statement screening)  
 **Sanitised:** no credentials, tokens, sheet-feed keys, DSNs or host addresses; Sheet ids reduced to fingerprints
@@ -11,12 +11,12 @@ query result as proof. After 15:05 run check 3; after 15:20 run check 4.
 ## Verdict: PARTIAL — checks 1–2 PASS, checks 3–4 PENDING
 
 **This task is not complete and must not be recorded as complete.** Two of the
-four checks are time-gated and their windows had not arrived at 12:22 SL.
+four checks are time-gated and their windows had not arrived at 13:44 SL.
 
 | Check | Question | Window | Verdict | Evidence |
 |---|---|---|---|---|
 | 1 | Are the fixes live? | none | **PASS** | `to_regproc` returns all three functions non-NULL |
-| 2 | Did the EOD jobs run without failure today? | none | **PASS** | 17 runs, 17 `OK`, 0 failed |
+| 2 | Did the EOD jobs run without failure today? | none | **PASS** | 23 runs, 23 `OK`, 0 failed |
 | 3 | Team results today | after 15:05 | **PENDING** | `eod_deadline_result` has 5 rows for the pilots |
 | 4 | Team checks | after 15:20 | **PENDING** | `LIST:136` 5 rows written; `SUBTEAM:136` 0 rows |
 
@@ -40,11 +40,12 @@ WHERE job_id LIKE 'EOD%'
 ORDER BY started_at DESC;
 ```
 
-**17 runs, all `status = OK`, 0 errors.** Per-job breakdown:
+**23 runs, all `status = OK`, 0 errors.** Per-job breakdown:
 
 | Job | Runs today | First | Last |
 |---|---|---|---|
 | `EOD_LIST_CHECK` | 14 | 05:30:08 | 08:49:03 |
+| `EOD_ONE_TO_ONE_1430` | 6 | 13:00:20 | 13:39:01 |
 | `EOD_PREFLIGHT_0805` | 1 | 08:21:43 | 08:21:43 |
 | `EOD_RULES_ANNOUNCE_0635` | 1 | 06:48:02 | 06:48:02 |
 | `EOD_RULE_DRIFT_0615` | 1 | 06:19:02 | 06:19:02 |
@@ -64,7 +65,7 @@ ORDER BY name;
 ```
 
 Returns **5 rows**. The 15:05 window had not been reached at
-12:22 SL, so an empty result is expected and is **not** a failure. The
+13:44 SL, so an empty result is expected and is **not** a failure. The
 "compare each person with their sheet, and check that nobody on full leave is
 listed" step cannot be performed until rows exist.
 

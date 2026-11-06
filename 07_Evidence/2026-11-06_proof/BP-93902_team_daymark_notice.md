@@ -1,6 +1,6 @@
 # BP-93902 — Utharsika team Day-Mark notice validation (2026-11-06)
 
-**As of:** 2026-11-06 12:22:33 Asia/Colombo  
+**As of:** 2026-11-06 13:43:53 Asia/Colombo  
 **Validator:** Apirame (312) — QA / read-only validation only  
 **Source:** `order_management_copy` (PostgreSQL 18.6), SELECT only (session READ ONLY + statement screening)  
 **Sanitised:** no credentials, tokens, sheet-feed keys, DSNs, host addresses or private Sheet URLs
