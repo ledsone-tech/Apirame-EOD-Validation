@@ -1,0 +1,12 @@
+.secrets/
+**/.task_feed_key
+03_Data/dataset_*.json
+04_Build/webapp/node_modules/
+04_Build/webapp/.next/
+__pycache__/
+.pytest_cache/
+
+# Aggregated colleague data from the MCP bridge and the report built from it
+03_Data/mcp_snapshot_*.json
+03_Data/team_report_*.html
+03_Data/sheet_rows_*

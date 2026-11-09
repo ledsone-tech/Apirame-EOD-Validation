@@ -1,0 +1,8 @@
+# BP-63089 - Details & data page
+# captured 2026-11-05T10:02:16.190965+05:30 (Asia/Colombo)
+# source: Apps Script task feed, key redacted
+# rendered in headless Chrome (page is client-side rendered)
+
+BP-63089 - My Work
+මෙම යෙදුම Google යෙදුම් ස්ක්‍රිප්ට පරිශීලකයෙකු විසින් තනන ලදි
+අනිසි භාවිතය වාර්තා කරන්න තව දැන ගන්න

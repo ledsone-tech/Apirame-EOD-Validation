@@ -1,0 +1,245 @@
+{
+  "base": "https://listings.vintageinterior.co.uk",
+  "login": {
+    "login_page_status": 200,
+    "csrf_found": true,
+    "api_routes_in_spa": [],
+    "POST /api/login": 200,
+    "auth_endpoint": "/api/login",
+    "bearer_token": true,
+    "api_user_status": 404,
+    "authenticated": false
+  },
+  "probes": [
+    {
+      "path": "/audit-logs",
+      "status": 200,
+      "json": false,
+      "loc": "",
+      "rows": null,
+      "keys": null,
+      "actor_fields": null
+    },
+    {
+      "path": "/api/audit-logs",
+      "status": 404,
+      "json": true,
+      "loc": "",
+      "rows": 0,
+      "keys": [
+        "message"
+      ],
+      "actor_fields": null
+    },
+    {
+      "path": "/api/role-audit-logs",
+      "status": 404,
+      "json": true,
+      "loc": "",
+      "rows": 0,
+      "keys": [
+        "message"
+      ],
+      "actor_fields": null
+    },
+    {
+      "path": "/activity",
+      "status": 200,
+      "json": false,
+      "loc": "",
+      "rows": null,
+      "keys": null,
+      "actor_fields": null
+    },
+    {
+      "path": "/activity-log",
+      "status": 200,
+      "json": false,
+      "loc": "",
+      "rows": null,
+      "keys": null,
+      "actor_fields": null
+    },
+    {
+      "path": "/activity-logs",
+      "status": 200,
+      "json": false,
+      "loc": "",
+      "rows": null,
+      "keys": null,
+      "actor_fields": null
+    },
+    {
+      "path": "/api/activity",
+      "status": 404,
+      "json": true,
+      "loc": "",
+      "rows": 0,
+      "keys": [
+        "message"
+      ],
+      "actor_fields": null
+    },
+    {
+      "path": "/api/activity-log",
+      "status": 404,
+      "json": true,
+      "loc": "",
+      "rows": 0,
+      "keys": [
+        "message"
+      ],
+      "actor_fields": null
+    },
+    {
+      "path": "/api/activity-logs",
+      "status": 404,
+      "json": true,
+      "loc": "",
+      "rows": 0,
+      "keys": [
+        "message"
+      ],
+      "actor_fields": null
+    },
+    {
+      "path": "/logs",
+      "status": 200,
+      "json": false,
+      "loc": "",
+      "rows": null,
+      "keys": null,
+      "actor_fields": null
+    },
+    {
+      "path": "/api/logs",
+      "status": 404,
+      "json": true,
+      "loc": "",
+      "rows": 0,
+      "keys": [
+        "message"
+      ],
+      "actor_fields": null
+    },
+    {
+      "path": "/history",
+      "status": 200,
+      "json": false,
+      "loc": "",
+      "rows": null,
+      "keys": null,
+      "actor_fields": null
+    },
+    {
+      "path": "/api/history",
+      "status": 404,
+      "json": true,
+      "loc": "",
+      "rows": 0,
+      "keys": [
+        "message"
+      ],
+      "actor_fields": null
+    },
+    {
+      "path": "/api/user-actions",
+      "status": 404,
+      "json": true,
+      "loc": "",
+      "rows": 0,
+      "keys": [
+        "message"
+      ],
+      "actor_fields": null
+    },
+    {
+      "path": "/api/actions",
+      "status": 404,
+      "json": true,
+      "loc": "",
+      "rows": 0,
+      "keys": [
+        "message"
+      ],
+      "actor_fields": null
+    },
+    {
+      "path": "/api/audit",
+      "status": 404,
+      "json": true,
+      "loc": "",
+      "rows": 0,
+      "keys": [
+        "message"
+      ],
+      "actor_fields": null
+    },
+    {
+      "path": "/api/listings/activity",
+      "status": 404,
+      "json": true,
+      "loc": "",
+      "rows": 0,
+      "keys": [
+        "message"
+      ],
+      "actor_fields": null
+    },
+    {
+      "path": "/api/listing-logs",
+      "status": 404,
+      "json": true,
+      "loc": "",
+      "rows": 0,
+      "keys": [
+        "message"
+      ],
+      "actor_fields": null
+    },
+    {
+      "path": "/api/changes",
+      "status": 404,
+      "json": true,
+      "loc": "",
+      "rows": 0,
+      "keys": [
+        "message"
+      ],
+      "actor_fields": null
+    },
+    {
+      "path": "/api/user/activity",
+      "status": 404,
+      "json": true,
+      "loc": "",
+      "rows": 0,
+      "keys": [
+        "message"
+      ],
+      "actor_fields": null
+    },
+    {
+      "path": "/api/me",
+      "status": 404,
+      "json": true,
+      "loc": "",
+      "rows": 0,
+      "keys": [
+        "message"
+      ],
+      "actor_fields": null
+    },
+    {
+      "path": "/api/user",
+      "status": 404,
+      "json": true,
+      "loc": "",
+      "rows": 0,
+      "keys": [
+        "message"
+      ],
+      "actor_fields": null
+    }
+  ]
+}

@@ -1,0 +1,958 @@
+{
+  "generated_at_sl": "2026-11-05T11:42:13.842380+05:30",
+  "work_date_sl": "2026-11-05",
+  "method": "live read of each member's authorized ph-sheet-feed; feed keys sourced read-only from ph_sheet_link and never persisted",
+  "members": [
+    {
+      "staff_id": 136,
+      "name": "Utharsika",
+      "feed_available": true,
+      "feed_rows": 90,
+      "detected_columns": {
+        "ref": "Ref",
+        "colA": "Updated",
+        "colJ": null,
+        "colK": null
+      },
+      "rows_with_any_colA_value": 90,
+      "distinct_colA_values": [
+        "11:09 \u00b7 05 Nov"
+      ],
+      "today_tasks_assigned": 45,
+      "today_tasks_found_in_feed": 45,
+      "today_task_rows": [
+        {
+          "task_ref": "BP-63324",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-65699",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-16561",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-10075",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-13364",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-18857",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-19135",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-19141",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-19155",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-19165",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-19173",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-65712",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-19174",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-28284",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-124",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-125",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-126",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-8437",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-8439",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-29664",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-29667",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-29669",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-29670",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-29671",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-41198",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-41200",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-41201",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-13365",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-63012",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-65721",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-19133",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-10077",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-13366",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-6",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-9768",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-9769",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-9770",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-9771",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-13362",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-13363",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-58689",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-58704",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-58716",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-8543",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-40216",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        }
+      ],
+      "today_tasks_with_status": 45
+    },
+    {
+      "staff_id": 85,
+      "name": "Arudchelvi",
+      "feed_available": true,
+      "feed_rows": 56,
+      "detected_columns": {
+        "ref": "Ref",
+        "colA": "Updated",
+        "colJ": null,
+        "colK": null
+      },
+      "rows_with_any_colA_value": 56,
+      "distinct_colA_values": [
+        "11:09 \u00b7 05 Nov"
+      ],
+      "today_tasks_assigned": 38,
+      "today_tasks_found_in_feed": 38,
+      "today_task_rows": [
+        {
+          "task_ref": "BP-9683",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-9815",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-13353",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-13391",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-13404",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-13414",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-63312",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-65689",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-13127",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-13591",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-13592",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-16711",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-10095",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-13357",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-13387",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-13393",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-13405",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-13415",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-132",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-13358",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-10097",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-13359",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-13389",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-13395",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-13407",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-13417",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-41",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-9816",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-9817",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-9818",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-13354",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-13355",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-13356",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-13386",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-13392",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-58679",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-8531",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-40240",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        }
+      ],
+      "today_tasks_with_status": 38
+    },
+    {
+      "staff_id": 122,
+      "name": "Abinayaa",
+      "feed_available": true,
+      "feed_rows": 44,
+      "detected_columns": {
+        "ref": "Ref",
+        "colA": "Updated",
+        "colJ": null,
+        "colK": null
+      },
+      "rows_with_any_colA_value": 44,
+      "distinct_colA_values": [
+        "11:40 \u00b7 05 Nov"
+      ],
+      "today_tasks_assigned": 26,
+      "today_tasks_found_in_feed": 26,
+      "today_task_rows": [
+        {
+          "task_ref": "BP-9682",
+          "colA_status": "11:40 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-63321",
+          "colA_status": "11:40 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-65695",
+          "colA_status": "11:40 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-16518",
+          "colA_status": "11:40 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-16566",
+          "colA_status": "11:40 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-16707",
+          "colA_status": "11:40 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-16712",
+          "colA_status": "11:40 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-18905",
+          "colA_status": "11:40 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-18913",
+          "colA_status": "11:40 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-18935",
+          "colA_status": "11:40 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-18937",
+          "colA_status": "11:40 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-18948",
+          "colA_status": "11:40 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-18952",
+          "colA_status": "11:40 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-18960",
+          "colA_status": "11:40 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-18962",
+          "colA_status": "11:40 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-18964",
+          "colA_status": "11:40 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-18980",
+          "colA_status": "11:40 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-120",
+          "colA_status": "11:40 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-121",
+          "colA_status": "11:40 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-6638",
+          "colA_status": "11:40 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-20804",
+          "colA_status": "11:40 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-63011",
+          "colA_status": "11:40 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-60",
+          "colA_status": "11:40 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-58685",
+          "colA_status": "11:40 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-8539",
+          "colA_status": "11:40 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-40204",
+          "colA_status": "11:40 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        }
+      ],
+      "today_tasks_with_status": 26
+    },
+    {
+      "staff_id": 325,
+      "name": "Jathisha",
+      "feed_available": true,
+      "feed_rows": 30,
+      "detected_columns": {
+        "ref": "Ref",
+        "colA": "Updated",
+        "colJ": null,
+        "colK": null
+      },
+      "rows_with_any_colA_value": 30,
+      "distinct_colA_values": [
+        "11:09 \u00b7 05 Nov"
+      ],
+      "today_tasks_assigned": 13,
+      "today_tasks_found_in_feed": 12,
+      "today_task_rows": [
+        {
+          "task_ref": "BP-9685",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-8480",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-63336",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-65707",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-65716",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-14892",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-18943",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-19083",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-13",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-58699",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-8574",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-40247",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        }
+      ],
+      "today_tasks_with_status": 12
+    },
+    {
+      "staff_id": 356,
+      "name": "SATHIYASIVAM YATHUSHAN",
+      "feed_available": true,
+      "feed_rows": 34,
+      "detected_columns": {
+        "ref": "Ref",
+        "colA": "Updated",
+        "colJ": null,
+        "colK": null
+      },
+      "rows_with_any_colA_value": 34,
+      "distinct_colA_values": [
+        "11:09 \u00b7 05 Nov"
+      ],
+      "today_tasks_assigned": 20,
+      "today_tasks_found_in_feed": 20,
+      "today_task_rows": [
+        {
+          "task_ref": "BP-63339",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-40534",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-59333",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-59335",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-59336",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-59337",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-59338",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-59339",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-59340",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-59341",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-59342",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-59343",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-59344",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-59345",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-59346",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-59347",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-59348",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-58",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-8585",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        },
+        {
+          "task_ref": "BP-40230",
+          "colA_status": "11:09 \u00b7 05 Nov",
+          "colJ_note": null,
+          "colK_proof": null
+        }
+      ],
+      "today_tasks_with_status": 20
+    }
+  ]
+}
