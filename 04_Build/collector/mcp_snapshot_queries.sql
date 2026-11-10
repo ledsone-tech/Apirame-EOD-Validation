@@ -82,3 +82,24 @@ g AS (
     FROM ev GROUP BY 1,2,3,4,5,6,7,8,9,10,11,12,13)
 SELECT concat_ws('|', staff_id, np, lk, wd, rj, ap, cl, ct, mi, asg, he, pr, hp, n) AS g
   FROM g ORDER BY staff_id, n DESC;
+
+-- ---------------------------------------------------------------------------
+-- 3. Independent total (used by automation/capture_snapshot.py to prove the
+--    group counts of query 2 add up; sum of n_tasks must equal this).
+-- ---------------------------------------------------------------------------
+WITH s AS (SELECT staff_id FROM staging_ai.ph_holder_staff_map WHERE ph_staff_user_id = ANY('{<STAFF_USER_IDS>}'::int[]))
+SELECT count(*) AS tasks_in_scope FROM staging_ai.person_board_post p
+ WHERE p.staff_id IN (SELECT staff_id FROM s)
+   AND ((p.created_at AT TIME ZONE 'Asia/Colombo')::date = DATE '<WORK_DATE>'
+     OR (p.closed_at AT TIME ZONE 'Asia/Colombo')::date = DATE '<WORK_DATE>'
+     OR ((p.created_at AT TIME ZONE 'Asia/Colombo')::date < DATE '<WORK_DATE>' AND p.closed_at IS NULL));
+
+-- ---------------------------------------------------------------------------
+-- 4. Each person's own My Work sheet id (-> 03_Data/mywork_links.json).
+-- ---------------------------------------------------------------------------
+SELECT m.ph_staff_user_id AS uid, l.sheet_id
+  FROM staging_ai.ph_holder_staff_map m
+  JOIN staging_ai.ph_sheet_link l ON l.kind = 'PERSON' AND l.ph_staff_id = m.staff_id
+ WHERE m.ph_staff_user_id = ANY('{<STAFF_USER_IDS>}'::int[])
+   AND coalesce(l.sheet_id, '') <> ''
+ ORDER BY 1;

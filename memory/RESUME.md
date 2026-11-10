@@ -24,13 +24,13 @@ no database connection script.
   19: 3/2/1, 20: 2/2/0, 22: 3/0/0, 23: 4/1/0; total 12/9/2.
 - 191 automated tests pass (fake database, fake Google).
 
-## Uncommitted work (check `git status`; decide whether to commit)
+## Uncommitted work
 
-The scheduled-run code and docs: `automation/capture_snapshot.py`, `automation/run_scheduled.py`,
-`automation/schedule_task.ps1` (rewritten), the work-date banner change in
-`automation/publish_to_sheets.py`, `06_QA/tests/test_scheduled_run.py`, queries 3 and 4 added to
-`04_Build/collector/mcp_snapshot_queries.sql`, and the scheduling section of
-`09_Documentation/SETUP_AND_DEPLOYMENT.md`. Plus `CLAUDE.md` and `memory/`.
+None expected. The scheduled-run code (`automation/capture_snapshot.py`,
+`automation/run_scheduled.py`, `automation/schedule_task.ps1`, the work-date banner change, the new
+tests, queries 3 and 4 in the capture SQL, and the scheduling docs) was committed and pushed on
+2026-11-10 after `CLAUDE.md` and `memory/`. Run `git status` to confirm. The old `claude/` and
+`docs_peries/handoff/` folders are untracked on purpose.
 
 ## Next steps, in order
 
@@ -40,7 +40,6 @@ The scheduled-run code and docs: `automation/capture_snapshot.py`, `automation/r
    Expect the same totals when run for the same date.
 3. Run `automation/schedule_task.ps1`, read the printed block, run it yourself to register the task.
 4. Add each team's lead to **their own sheet only**; send `09_Documentation/LEAD_GUIDE.md`.
-5. Commit and push the scheduled-run code (see above).
 
 ## Blockers (owners as named in `11_Closure/BLOCKERS.md`, dated 2026-11-05, may be stale)
 

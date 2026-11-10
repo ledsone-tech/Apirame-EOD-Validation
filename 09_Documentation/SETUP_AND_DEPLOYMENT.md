@@ -246,12 +246,44 @@ engine run fails, the data rows are left alone and only the top banner turns red
 `Update failed at <time>: <reason> Showing data from <last good time>.`
 Exit code 1. Other exit codes: 0 ok, 2 setup or usage error.
 
-**Scheduling (09:30 and 15:30 Sri Lanka time).** Run
-`powershell -ExecutionPolicy Bypass -File automation\schedule_task.ps1`. It
-**only prints** the two `schtasks /Create` commands and checks the time zone,
-credentials variable and config; you run the commands yourself. Live scheduled
-runs stay on the red banner until blocker B-03 is cleared and the engine has
-database credentials.
+**Scheduled run without Claude (Monday to Friday, 09:30 and 15:30 Sri Lanka time).**
+The scheduled command is `python automation\run_scheduled.py`. It has two steps:
+
+1. **Capture** (`automation\capture_snapshot.py`): runs the read-only queries from
+   `04_Build/collector/mcp_snapshot_queries.sql` straight against `staging_ai`
+   and saves `03_Data/mcp_snapshot_<work date>.json` (and refreshes
+   `03_Data/mywork_links.json`). Nothing is saved unless the people, groups and an
+   independent task total all agree, so a bad capture never replaces a good file.
+2. **Publish** (`publish_to_sheets.py --all-teams --live`): updates every team's
+   sheet from that snapshot.
+
+Work date: before 12:00 Sri Lanka time, the previous working day's closing
+picture (Monday shows Friday; the banner adds "work date YYYY-MM-DD"); from 12:00,
+today. The 15:30 run is the one to trust for the day. There is no holiday
+calendar: a public holiday still runs and shows the previous working day.
+
+If the capture or the database fails, every sheet's top banner turns red with a
+plain reason ("Database credentials are not set up on this machine." / "The task
+database could not be reached.") and the last good rows stay. Each run appends one
+line (counts and reasons, never names) to `%LOCALAPPDATA%\yarl_eod_publish.log`.
+
+**What the machine needs:** Windows, on at the run times, Python with
+`requirements.txt`, the project folder (with `config/sheets.json`,
+`config/teams.json`), `EOD_GSHEETS_CRED_FILE`, and the `staging_ai` connection
+script (`omc_connection.py` in `~/.eod_secrets`, or `EOD_OMC_CRED_FILE` /
+`EOD_SECRETS_DIR`) with network access to that database. It does **not** need the
+PH Dashboard (B-03) or the ledsone credentials: the snapshot path only reads
+`staging_ai`.
+
+**Try it:** `python automation\run_scheduled.py --dry-run` (captures and builds
+local previews, never writes to Google; add `--force` on a weekend or `--date
+YYYY-MM-DD` for a specific day). **Schedule it:** `powershell
+-ExecutionPolicy Bypass -File automation\schedule_task.ps1` **only prints** the
+`Register-ScheduledTask` block (one task, two triggers, set to run when next
+available if the PC was off, and only while you are logged on) and checks the
+time zone, the Google key variable, `config\sheets.json` and whether the database
+connection script exists; you run the printed block yourself. Not yet tested
+against the real database: this machine has no connection script.
 
 ---
 

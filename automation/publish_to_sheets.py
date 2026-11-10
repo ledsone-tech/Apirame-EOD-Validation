@@ -266,7 +266,12 @@ def person_row(e: dict, layout: str = DEFAULT_LAYOUT,
 
 def banner_ok(meta: dict) -> str:
     captured = datetime.fromisoformat(meta["captured_at_sl"]).astimezone(SL)
-    return f"Data as of {captured:%Y-%m-%d %H:%M} (Asia/Colombo)"
+    text = f"Data as of {captured:%Y-%m-%d %H:%M} (Asia/Colombo)"
+    work_date = meta.get("work_date")
+    if work_date and work_date != f"{captured:%Y-%m-%d}":
+        # e.g. the morning run showing the previous working day's closing picture
+        text += f" · work date {work_date}"
+    return text
 
 
 def previous_data_time(existing: str | None) -> str | None:
