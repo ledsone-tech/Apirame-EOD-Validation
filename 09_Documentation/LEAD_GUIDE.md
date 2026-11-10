@@ -42,13 +42,24 @@ The colour is always shown **with the words**, so it still makes sense if you ca
 
 ## The columns
 
+Some sheets show only four columns (Person, Status, Reason, What to do next) and put the numbers on a second tab, **EOD Details**. Older-format sheets show everything on one tab. The numbers mean the same in both.
+
+The last column on the main tab, **My Work sheet**, opens that person's own My Work sheet. You need access to it: if Google shows "Request access", ask the sheet's owner. A blank cell means no sheet is on record for that person.
+
+**Which tasks are counted?** For one work date, a task is counted if it was **created that day**, **closed that day**, or **created earlier and still open**. It is not the week's or month's total.
+
 | Column | Meaning |
 |---|---|
-| Tasks in scope | Tasks counted for the person on that day. |
+| Total tasks counted | Everything counted for that work date (see above). |
+| New today | Tasks created (assigned) on the work date. |
+| Carried over | Created before the work date and still open. |
+| Closed today | Tasks closed on the work date. A task created and closed the same day appears here **and** in "New today", so the three columns can add up to more than the total. |
 | Claimed done | Tasks they marked DONE. |
 | Done with no proof | Marked DONE but no proof link in column K. |
 | Blocked | Tasks they reported as blocked. |
-| Closed automatically | Tasks the system closed itself. These are **not credited** to anyone, in either direction. |
+| Auto-closed (not credited) | Tasks the system closed itself. They are part of the total but **not credited** to anyone, in either direction. |
+
+(The older format calls the total "Tasks in scope" and the last column "Closed automatically".)
 
 A **blank** cell means "not known", never zero.
 

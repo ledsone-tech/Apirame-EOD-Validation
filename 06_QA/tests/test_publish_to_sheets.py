@@ -287,3 +287,154 @@ def test_setup_errors_return_2(env, monkeypatch):
     assert pub.run(["--live", "--dry-run"]) == 2
     monkeypatch.delenv(pub.CRED_ENV)
     assert _run(env, ["--team", "18", "--live"]) == 2
+
+
+# --- layouts: classic (rollback target) and new -------------------------------
+
+def _layout_for(lay, **counts):
+    s = {"team_id": 18, "employees": [_emp(**counts)]}
+    return pub.build_layout(s, _snapshot()["meta"], lay)
+
+
+def test_default_layout_is_classic_and_unchanged():
+    L = _layout_for("classic")
+    assert L["layout"] == "classic" and L["ncols"] == len(pub.HEADER)
+    assert L["values"][3] == pub.HEADER
+    assert "details" not in L
+    # the classic reason still carries the auto-closed sentence
+    assert "Closed automatically, not credited: 4 of 10 tasks." in L["rows"][0]["reason"]
+
+
+def test_new_layout_is_slim_with_icons_and_a_details_tab():
+    L = _layout_for("new", evidence_missing=2, claimed_completed=2,
+                    assigned_today=3, carried_forward_open=5, closed_today=1)
+    assert L["values"][3] == pub.HEADER_NEW
+    assert all(len(r) == len(pub.HEADER_NEW) for r in L["values"])
+    row = L["values"][4]
+    assert row[1] == "\U0001F534 Needs a look"
+    assert "Closed automatically" not in row[2]          # moved out of Reason
+    assert "of 1 people" in L["values"][2][0]
+    d = L["details"]
+    assert d[1] == pub.HEADER_DETAILS
+    assert all(len(r) == len(pub.HEADER_DETAILS) for r in d)
+    #        person status total new  carried closed claimed noproof blocked auto
+    assert d[2][2:] == [10, 3, 5, 1, 2, 2, 0, 4]
+    assert "created that day, closed that day" in d[0][0]
+
+
+def test_unknown_numbers_stay_blank_in_details_not_zero():
+    s = {"team_id": 18, "employees": [_emp(mapping="UNMAPPED")]}
+    L = pub.build_layout(s, _snapshot()["meta"], "new")
+    assert L["details"][2][2:] == [""] * 8
+
+
+def test_unknown_layout_is_refused():
+    with pytest.raises(ValueError):
+        _layout_for("fancy")
+
+
+def test_conditional_rules_match_the_text_of_each_layout():
+    for lay in ("classic", "new"):
+        texts = [r["addConditionalFormatRule"]["rule"]["booleanRule"][
+            "condition"]["values"][0]["userEnteredValue"]
+            for r in pub._status_rules(1, 1, 4, lay, 0)]
+        assert texts == [pub.status_text(k, lay) for k in pub.STATUS_ORDER]
+
+
+def test_reset_requests_unmerge_and_clear_formats_and_notes():
+    kinds = [next(iter(r)) for r in pub.reset_requests(9)]
+    assert kinds == ["unmergeCells", "repeatCell", "updateCells"]
+
+
+def test_layout_choice_precedence_flag_then_team_then_default(env):
+    env["cfg"].write_text(json.dumps({
+        "layout": "classic",
+        "teams": {"18": {"spreadsheet_id": "sheet18", "layout": "new"}}}),
+        encoding="utf-8")
+    client = FakeClient()
+    assert _run(env, ["--team", "18", "--live"],
+                client_factory=lambda *a: client) == 0
+    assert client.writes("team")[0][2]["layout"] == "new"      # per team
+    client = FakeClient()
+    assert _run(env, ["--team", "18", "--live", "--layout", "classic"],
+                client_factory=lambda *a: client) == 0
+    assert client.writes("team")[0][2]["layout"] == "classic"  # flag = rollback
+    env["cfg"].write_text(json.dumps(
+        {"teams": {"18": {"spreadsheet_id": "sheet18"}}}), encoding="utf-8")
+    client = FakeClient()
+    assert _run(env, ["--team", "18", "--live"],
+                client_factory=lambda *a: client) == 0
+    assert client.writes("team")[0][2]["layout"] == "classic"  # default
+
+
+def test_bad_layout_in_config_is_a_setup_error(env):
+    env["cfg"].write_text(json.dumps({
+        "teams": {"18": {"spreadsheet_id": "sheet18", "layout": "fancy"}}}),
+        encoding="utf-8")
+    assert _run(env, ["--team", "18", "--dry-run"]) == 2
+
+
+def test_new_layout_preview_shows_both_tabs(env):
+    assert _run(env, ["--team", "18", "--layout", "new"]) == 0
+    page = (env["tmp"] / "sheets_preview_t18_2026-11-09.html").read_text(
+        encoding="utf-8")
+    assert pub.DEFAULT_WORKSHEET in page and pub.DETAILS_WORKSHEET in page
+    assert "Carried over" in page
+
+
+def test_failure_path_ignores_layout(env):
+    client = FakeClient(banner="Data as of 2026-11-09 11:55 (Asia/Colombo)")
+    assert _run(env, ["--team", "18", "--live", "--layout", "new"],
+                now=NOW_STALE, client_factory=lambda *a: client) == 1
+    assert client.writes("team") == [] and len(client.writes("fail")) == 1
+
+
+# --- My Work sheet link column (new layout) -----------------------------------
+
+_GOOD_ID = "1FwZ0HVHEHzc_1EaswhQrUcK1oLdESbj8qdwmYiI27N0"
+
+
+def _with_uid(uid):
+    e = _emp()
+    e["staff_user_id"] = uid
+    return e
+
+
+def test_links_file_loads_only_plausible_ids_and_never_raises(tmp_path):
+    f = tmp_path / "l.json"
+    f.write_text(json.dumps({"links": {
+        "7": _GOOD_ID, "8": 'x"),EVIL("', "9": "short", "10": 123}}),
+        encoding="utf-8")
+    assert pub.load_mywork_links(f) == {7: _GOOD_ID}
+    assert pub.load_mywork_links(tmp_path / "missing.json") == {}
+    f.write_text("not json", encoding="utf-8")
+    assert pub.load_mywork_links(f) == {}
+
+
+def test_new_layout_adds_the_my_work_link_column():
+    s = {"team_id": 18, "employees": [_with_uid(7), _with_uid(8)]}
+    L = pub.build_layout(s, _snapshot()["meta"], "new", links={7: _GOOD_ID})
+    assert L["values"][3][4] == "My Work sheet" and L["link_col"] == 4
+    cells = sorted(r[4] for r in L["values"][4:])
+    assert cells == ["", f'=HYPERLINK("https://docs.google.com/spreadsheets/d/'
+                         f'{_GOOD_ID}","Open My Work")']      # unlinked = blank
+
+
+def test_classic_layout_is_unchanged_by_links():
+    s = {"team_id": 18, "employees": [_with_uid(7)]}
+    L = pub.build_layout(s, _snapshot()["meta"], "classic", links={7: _GOOD_ID})
+    assert L["values"][3] == pub.HEADER and "link_col" not in L
+    assert _GOOD_ID not in json.dumps(L["values"])
+
+
+def test_preview_renders_the_link_as_an_anchor(env, tmp_path):
+    links = tmp_path / "links.json"
+    snap_uid = 109                         # team 18's lead in the test snapshot
+    links.write_text(json.dumps({"links": {str(snap_uid): _GOOD_ID}}),
+                     encoding="utf-8")
+    assert _run(env, ["--team", "18", "--layout", "new",
+                      "--links", str(links)]) == 0
+    page = (env["tmp"] / "sheets_preview_t18_2026-11-09.html").read_text(
+        encoding="utf-8")
+    assert f"<a href='https://docs.google.com/spreadsheets/d/{_GOOD_ID}'>" in page
+    assert "Open My Work" in page

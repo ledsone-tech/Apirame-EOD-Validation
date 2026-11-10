@@ -14,3 +14,6 @@ __pycache__/
 
 # Real Google spreadsheet ids (the committed template is sheets.example.json)
 config/sheets.json
+
+# Personal My Work sheet ids (see automation/publish_to_sheets.py)
+03_Data/mywork_links.json

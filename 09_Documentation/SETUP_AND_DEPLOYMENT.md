@@ -211,6 +211,35 @@ python automation/publish_to_sheets.py --all-teams --live
 python automation/publish_to_sheets.py --all-teams --live --run-engine
 ```
 
+**Sheet layouts and rollback.** Two formats exist:
+
+- `classic`: the original single tab with nine columns. Kept unchanged as the
+  rollback target (git tag `sheets-classic-v1`, commit `656d47a`).
+- `new`: a slim main tab (Person, Status, Reason, What to do next, with a
+  colour icon beside each status) plus an `EOD Details` tab holding the numbers,
+  with "New today", "Carried over" and "Closed today" split out.
+
+Which one a team gets, highest priority first: `--layout classic|new` on the
+command line (every team in that run), then that team's `"layout"` in
+`config/sheets.json`, then the file's top-level `"layout"`, then `classic`.
+
+**My Work sheet column (`new` layout only).** The fifth column is a link to each
+person's own My Work sheet. The ids come from `03_Data/mywork_links.json`
+(git-ignored; `{"links": {"<staff_user_id>": "<spreadsheet id>"}}`), built from
+`staging_ai.ph_sheet_link` (`kind = 'PERSON'`) joined through
+`staging_ai.ph_holder_staff_map` (`ph_staff_user_id` to `staff_id`). 21 of the 23
+people have one (the other 2 have no staff-record link and show a blank). Refresh
+the file when people or sheets change; a missing file just leaves the column
+blank. The tool shares nothing: a lead without access to a person's sheet sees
+Google's "Request access" page. Use `--links <file>` for a different file.
+
+**Rollback:** run `python automation/publish_to_sheets.py --all-teams --live
+--layout classic` (or set the team's `"layout": "classic"` and run normally).
+It rewrites the main tab in the old format, clears the `EOD Details` tab and
+marks it "not used" (it is never deleted), and removes the new formatting. To
+return to the exact old code, check out the `sheets-classic-v1` tag. Tested
+against real Google on the pilot sheet (team 19): new, back to classic, new.
+
 **Failure behaviour.** If the data file is missing or unreadable, older than
 `--max-snapshot-age-hours` (default 36; skipped when `--date` is given), or the
 engine run fails, the data rows are left alone and only the top banner turns red:

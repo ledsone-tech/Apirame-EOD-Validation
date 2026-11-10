@@ -1,11 +1,22 @@
 {
-  "_note": "Copy this file to config/sheets.json (git-ignored) and replace each PASTE_ID_HERE with that team's spreadsheet id (the long text between /d/ and /edit in the sheet's address). Create ONE spreadsheet per team and share it ONLY with that team's lead and the service account. Never put leads' email addresses, passwords or the service-account key in this file.",
+  "_note": "Copy this file to config/sheets.json (git-ignored) and replace each PASTE_ID_HERE with that team's spreadsheet id (the long text between /d/ and /edit in the sheet's address). Create ONE spreadsheet per team and share it ONLY with that team's lead and the service account. Never put leads' email addresses, passwords or the service-account key in this file. 'layout' is 'classic' (original single tab) or 'new' (slim main tab + EOD Details tab). Set it per team, or once at the top; omit it for classic. See 09_Documentation/SETUP_AND_DEPLOYMENT.md, section 5.1.",
+  "layout": "classic",
   "worksheet_name": "EOD Validation",
   "teams": {
-    "18": {"spreadsheet_id": "PASTE_ID_HERE"},
-    "19": {"spreadsheet_id": "PASTE_ID_HERE"},
-    "20": {"spreadsheet_id": "PASTE_ID_HERE"},
-    "22": {"spreadsheet_id": "PASTE_ID_HERE"},
-    "23": {"spreadsheet_id": "PASTE_ID_HERE"}
+    "18": {
+      "spreadsheet_id": "PASTE_ID_HERE"
+    },
+    "19": {
+      "spreadsheet_id": "PASTE_ID_HERE"
+    },
+    "20": {
+      "spreadsheet_id": "PASTE_ID_HERE"
+    },
+    "22": {
+      "spreadsheet_id": "PASTE_ID_HERE"
+    },
+    "23": {
+      "spreadsheet_id": "PASTE_ID_HERE"
+    }
   }
 }
