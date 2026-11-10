@@ -9,6 +9,7 @@ machine.
 | `RESUME.md` | One page: where we are, the next step, uncommitted work, blockers. **Read this first.** | Overwritten at every checkpoint |
 | `DECISIONS.md` | Dated decisions and the reason for each | Appended when a decision is made |
 | `sessions/YYYY-MM-DD.md` | Short summary of that day: done, verified, not verified, learned | During and at the end of the day |
+| `handoff-YYYY-MM-DD.md` | A self-contained brief for a brand-new session, with a paste-in start prompt | When a session is closed |
 
 The older `claude/handoff-2026-11-10.md` and `claude/task-progress-tracker.md` are superseded by this
 folder. They stay local and untracked (they name people), and are not updated any more.
