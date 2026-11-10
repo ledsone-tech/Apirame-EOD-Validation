@@ -1,0 +1,9 @@
+# Core engine, QA and reports (see 09_Documentation/SETUP_AND_DEPLOYMENT.md)
+psycopg2-binary
+tzdata
+pytest
+
+# Google Sheets publisher: automation/publish_to_sheets.py, --live mode only.
+# Dry-run previews and the test suite do not need these.
+gspread>=6.0
+google-auth

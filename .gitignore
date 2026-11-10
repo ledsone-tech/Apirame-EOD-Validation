@@ -10,3 +10,7 @@ __pycache__/
 03_Data/mcp_snapshot_*.json
 03_Data/team_report_*.html
 03_Data/sheet_rows_*
+03_Data/sheets_preview_*
+
+# Real Google spreadsheet ids (the committed template is sheets.example.json)
+config/sheets.json

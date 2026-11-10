@@ -168,6 +168,62 @@ schtasks /Create /TN "Yarl_PH_EOD_Validation_Daily" ^
 A second run after 15:00 SL is needed for a final timeliness verdict, since a
 run before the deadline can only report `PENDING`.
 
+### 5.1 Google Sheets for team leads (`automation/publish_to_sheets.py`)
+
+Gives each lead a colour-coded Google Sheet of their own team. One spreadsheet
+per team, shared only with that lead. Lead-facing explanation:
+`09_Documentation/LEAD_GUIDE.md`.
+
+**What exists today:** the publisher and its tests. **Nothing is scheduled** and
+nothing has been written to Google yet; the live path is untested against real
+Google (tests use a fake client).
+
+**Input.** The newest `03_Data/mcp_snapshot_<date>.json` (the no-credentials path).
+The full dataset from `collector.extract` is not read yet: it has no
+`proof_unverified` or `tasks_in_scope` counts, so it cannot be mapped to the same
+statuses exactly. Until that adapter exists, `--run-engine` runs the engine (and
+reports its failure on the sheet) but the sheet is still built from the snapshot.
+
+**One-time setup**
+
+1. `pip install -r requirements.txt` (adds `gspread` and `google-auth`).
+2. Create a Google service account and download its key file. Keep it outside the
+   project. Set `EOD_GSHEETS_CRED_FILE` to its path (never commit it).
+3. Create one empty spreadsheet per team. Share each with **that team's lead and
+   the service account's email only** (Editor for the service account).
+4. Copy `config/sheets.example.json` to `config/sheets.json` (git-ignored) and
+   paste each spreadsheet id.
+
+**Try it safely (default, never contacts Google)**
+
+```bash
+python automation/publish_to_sheets.py --all-teams            # dry run
+python automation/publish_to_sheets.py --team 19 --dry-run    # same
+```
+
+It writes `03_Data/sheets_preview_t<team>_<date>.html` (git-ignored; contains
+names). Open one in a browser to see exactly what a lead will see.
+
+**Publish for real**
+
+```bash
+python automation/publish_to_sheets.py --all-teams --live
+python automation/publish_to_sheets.py --all-teams --live --run-engine
+```
+
+**Failure behaviour.** If the data file is missing or unreadable, older than
+`--max-snapshot-age-hours` (default 36; skipped when `--date` is given), or the
+engine run fails, the data rows are left alone and only the top banner turns red:
+`Update failed at <time>: <reason> Showing data from <last good time>.`
+Exit code 1. Other exit codes: 0 ok, 2 setup or usage error.
+
+**Scheduling (09:30 and 15:30 Sri Lanka time).** Run
+`powershell -ExecutionPolicy Bypass -File automation\schedule_task.ps1`. It
+**only prints** the two `schtasks /Create` commands and checks the time zone,
+credentials variable and config; you run the commands yourself. Live scheduled
+runs stay on the red banner until blocker B-03 is cleared and the engine has
+database credentials.
+
 ---
 
 ## 6. Access and deployment policy
