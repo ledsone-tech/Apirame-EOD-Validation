@@ -180,6 +180,43 @@ def _connect_failure(blocker: str | None) -> str:
     return "The task database could not be reached."
 
 
+def _is_permission_denied(exc: BaseException) -> bool:
+    """True for a database 'permission denied' (SQLSTATE 42501 or its wording)."""
+    if getattr(exc, "pgcode", None) == "42501":
+        return True
+    return "permission denied" in str(exc).lower()
+
+
+def _previous_bridge_uids(work_date: str, root: Path) -> set[int] | None:
+    """People mapped in the newest earlier snapshot, or None if there is none."""
+    folder = root / "03_Data"
+    earlier = sorted(p for p in folder.glob("mcp_snapshot_????-??-??.json")
+                     if p.stem[len("mcp_snapshot_"):] < work_date)
+    for path in reversed(earlier):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            return {int(b["uid"]) for b in data["bridge"]}
+        except (OSError, ValueError, KeyError, TypeError):
+            continue                       # unreadable file: try the one before
+    return None
+
+
+def _check_people_not_lost(bridge: list, uids: list[int], work_date: str,
+                           root: Path) -> None:
+    """A login that silently sees fewer rows raises no error, only wrong totals.
+
+    Everyone mapped in the previous snapshot (and still configured) must still
+    be mapped now; otherwise nothing is saved."""
+    previous = _previous_bridge_uids(work_date, root)
+    if previous is None:
+        return
+    lost = (previous & set(uids)) - {int(b["uid"]) for b in bridge}
+    if lost:
+        raise CaptureError(f"{len(lost)} people who were mapped in the previous "
+                           "capture are missing now (a login that sees fewer rows?); "
+                           "nothing was saved.")
+
+
 def _limits(work_date: str, captured: datetime) -> list[str]:
     base = [
         "close notes truncated to 40 chars; link/withdrawn/rejected/approved are "
@@ -217,6 +254,9 @@ def capture(work_date: str, root: Path = ROOT, *, source=None, now=None,
         except CaptureError:
             raise
         except Exception as exc:                          # noqa: BLE001
+            if _is_permission_denied(exc):
+                raise CaptureError("The database login is not allowed to read the "
+                                   "required tables; nothing was saved.") from exc
             raise CaptureError("A database query failed; nothing was saved.") from exc
     finally:
         src.close()
@@ -227,6 +267,7 @@ def capture(work_date: str, root: Path = ROOT, *, source=None, now=None,
     if not groups:
         raise CaptureError("The database returned no tasks for the work date; "
                            "nothing was saved.")
+    _check_people_not_lost(bridge, uids, work_date, root)
 
     snap = {
         "meta": {

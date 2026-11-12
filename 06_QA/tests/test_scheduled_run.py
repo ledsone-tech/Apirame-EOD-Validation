@@ -175,6 +175,41 @@ def test_a_failing_query_is_a_plain_failure(root):
     assert "10.1.2.3" not in str(e.value) and "nothing was saved" in str(e.value)
 
 
+def test_a_permission_denied_query_has_its_own_plain_reason(root):
+    class Denied(FakeSource):
+        def query(self, sql, params=None):
+            raise RuntimeError("permission denied for table person_board_post host=10.1.2.3")
+    with pytest.raises(cap.CaptureError) as e:
+        cap.capture("2026-11-10", root, uids=[109], source=Denied())
+    assert "not allowed to read" in str(e.value) and "10.1.2.3" not in str(e.value)
+    assert not list((root / "03_Data").iterdir())
+
+
+def _earlier_snapshot(root, day, uids):
+    (root / "03_Data" / f"mcp_snapshot_{day}.json").write_text(
+        json.dumps({"bridge": [{"uid": u} for u in uids]}), encoding="utf-8")
+
+
+def test_fewer_mapped_people_than_the_previous_capture_saves_nothing(root):
+    _earlier_snapshot(root, "2026-11-09", [109, 110])
+    with pytest.raises(cap.CaptureError, match="1 people .* missing now"):
+        cap.capture("2026-11-10", root, source=FakeSource(), uids=[109, 110])
+    assert not (root / "03_Data" / "mcp_snapshot_2026-11-10.json").exists()
+
+
+def test_people_removed_from_the_config_are_not_counted_as_lost(root):
+    _earlier_snapshot(root, "2026-11-09", [109, 110])
+    cap.capture("2026-11-10", root, source=FakeSource(), uids=[109])      # 110 no longer configured
+    assert (root / "03_Data" / "mcp_snapshot_2026-11-10.json").exists()
+
+
+def test_the_people_check_ignores_same_day_later_and_unreadable_files(root):
+    _earlier_snapshot(root, "2026-11-10", [109, 110])                      # same day: being replaced
+    _earlier_snapshot(root, "2026-11-12", [109, 110])                      # later: not "previous"
+    (root / "03_Data" / "mcp_snapshot_2026-11-08.json").write_text("not json", encoding="utf-8")
+    cap.capture("2026-11-10", root, source=FakeSource(), uids=[109, 110])
+
+
 def test_an_empty_links_result_never_wipes_the_links_file(root):
     p = root / "03_Data" / "mywork_links.json"
     p.write_text('{"links": {"1": "keep"}}', encoding="utf-8")

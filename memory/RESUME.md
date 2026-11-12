@@ -1,7 +1,23 @@
 # RESUME: read this first
 
-**Last updated:** 2026-11-10, 18:10 (Asia/Colombo), when the session was closed. Overwrite this file at
-every checkpoint. A fuller handoff for a new session: `memory/handoff-2026-11-10.md`.
+**Last updated:** 2026-11-12, about 14:15 (Asia/Colombo), waiting for the first scheduled run at
+15:30. Overwrite this file at every checkpoint. A fuller handoff for a new session:
+`memory/handoff-2026-11-11.md` (older but still valid for background).
+
+## Update 2026-11-12 (newest; read this before the older text below)
+
+- **The read-only task-database login arrived** and is in `~/.eod_secrets/omc_connection.py` (outside
+  the repo). `SELECT 1` works. The capture script ran against the real database in dry-run mode
+  (work date 2026-11-12: 94 groups, 766 tasks, 21 mapped people). Nothing written to Google.
+- `.env` (the issuer's copy, repo root) is now git-ignored. Delete it once the scheduled runs are
+  proven; the password should live in one place only.
+- **Scheduled task `Yarl_PH_EOD_Sheets` is registered** (Mon to Fri 09:30 and 15:30, runs as the
+  user, needs the PC on, logged in, on the VPN). It publishes **live** to all 5 sheets, which only
+  the user can see. First run: 2026-11-12 15:30, **not yet verified**.
+- So steps 1 to 4 of "Next steps" below are done. Remaining: check the first scheduled run (task
+  result, log `%LOCALAPPDATA%\yarl_eod_publish.log`, sheet read-back), then step 5 (add each lead to
+  their own sheet only, send the lead guide), then step 6 (staff links).
+- Details: `memory/sessions/2026-11-12.md`.
 
 ## State in one paragraph
 
@@ -36,10 +52,17 @@ been **requested in a message to the permissions owner (drafted; check whether i
 
 ## Uncommitted work
 
-None expected apart from this file if it was edited after the last push. Run `git status`. The old
-`claude/` and `docs_peries/handoff/` folders are untracked on purpose.
+Modified, not committed (2026-11-11): `automation/capture_snapshot.py`,
+`06_QA/tests/test_scheduled_run.py`, and the files in `memory/`. 195 tests pass. Commit only when the
+user says so. The old `claude/` and `docs_peries/handoff/` folders are untracked on purpose.
 
 ## Next steps, in order
+
+0. **Done 2026-11-11 about 15:45:** hand refresh for work date 2026-11-11 (871 tasks, 119 groups,
+   21 mapped people; group counts matched the independent count and a database md5 of the groups),
+   dry run, then `--live` with the user's go-ahead: all 5 sheets published (13 need a look / 9 couldn't
+   check / 1 no issues). Not read back from Google after publishing. Today's 871 equals yesterday's
+   871 with a different group count (162 vs 119); each was checked on its own day.
 
 1. **Send the access request** to the permissions owner (message drafted; it asks for a dedicated
    read-only account on the task database, a four-table minimum as fallback, two staff-link fixes,
@@ -78,12 +101,14 @@ sheets are now accessible (not verified by us).
 - Whether leads can open the My Work links.
 - The scheduled task registered in Windows, and that the PC is on and on the VPN at 09:30 and 15:30.
 
+## Done 2026-11-11 (uncommitted, 195 tests pass)
+
+- `automation/capture_snapshot.py`: a database "permission denied" now gives its own plain reason.
+- Same file: a capture saves nothing if anyone mapped in the previous earlier-dated snapshot (and
+  still configured) is missing now. Not yet run against the real database.
+
 ## Possible improvements (not done)
 
-- Map a database "permission denied" error to its own plain reason in the log (today it says only
-  "A database query failed; nothing was saved.").
-- Add a sanity check against the previous snapshot (for example, the number of mapped people must
-  not drop). A role that silently sees fewer rows would not raise any error.
 - Alerts by email or chat, and an always-on server, when the run leaves the user's PC.
 
 ## How to refresh the data by hand (no database login needed)
