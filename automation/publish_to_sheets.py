@@ -64,9 +64,9 @@ DEFAULT_MAX_AGE_HOURS = 36.0
 # --------------------------------------------------------------------------
 
 LABELS = {
-    sheet_rows.NOT_VERIFIED: "We couldn't check this",
-    sheet_rows.REVIEW: "Needs a look",
-    sheet_rows.NOTHING: "No issues found",
+    sheet_rows.NOT_VERIFIED: "No update found",
+    sheet_rows.REVIEW: "Review needed",
+    sheet_rows.NOTHING: "Nothing to review",
     rules.V_COMPLETED_PROOF_UNVERIFIED: "Link provided, not yet checked",
     rules.V_SYSTEM_CLOSED: "Closed automatically, not credited",
     "UNMAPPED": "Not linked to a staff record",
@@ -83,8 +83,9 @@ BANNER_OK_FILL = "#DCE6F5"
 BANNER_FAIL_FILL = "#B3261E"
 HEADER_FILL = "#E8EAED"
 
-NOTE = ("'We couldn't check this' means we lack the data. "
-        "It does not mean the person did nothing.")
+NOTE = ("'No update found' means no update was found to check. "
+        "It does not mean the person did nothing. "
+        "'Nothing to review' is not an approval.")
 
 HEADER = ["Person", "Status", "Reason", "What to do next", "Tasks in scope",
           "Claimed done", "Done with no proof", "Blocked",
@@ -126,9 +127,10 @@ HEADER_NOTES_NEW = {
                      "it: if Google shows 'Request access', ask the sheet "
                      "owner or the data owner. Blank means no sheet is on "
                      "record for this person.",
-    "Status": "Needs a look: a person should check this. We couldn't check "
-              "this: the data was missing, which says nothing about the "
-              "person's work. No issues found: nothing needs attention.",
+    "Status": "Review needed: a person should check this. No update "
+              "found: no update was available to check, which says nothing about "
+              "the person's work. Nothing to review: nothing needs attention, "
+              "and it is not an approval.",
 }
 HEADER_NOTES_DETAILS = {
     "Total tasks counted": "Tasks counted for the work date: created that day, "
@@ -210,7 +212,7 @@ def plain_reason(status: str, e: dict,
 
     if status == sheet_rows.NOT_VERIFIED:
         return (f"No sheet update was found on any of {c['tasks_in_scope']} "
-                f"tasks, so we couldn't check.{closed}",
+                f"tasks.{closed}",
                 "Check they have filled in their My Work sheet. "
                 "This is not a finding about their work.")
 

@@ -11,13 +11,14 @@ Every day, your team's end-of-day (EOD) updates are checked against the task rec
 ```
 ┌──────────────────────────────────────────────────────────────────────────┐
 │ Data as of 2026-11-09 11:55 (Asia/Colombo)              ← 1. How fresh   │
-│ 'We couldn't check this' means we lack the data.        ← 2. Please read │
-│ It does not mean the person did nothing.                                 │
-│ [Needs a look: 4] [We couldn't check this: 1] [No issues found: 0]  ← 3. │
+│ 'No update found' means no update was found to check.   ← 2. Please read │
+│ It does not mean the person did nothing. 'Nothing to review' is not an   │
+│ approval.                                                                │
+│ [Review needed: 4] [No update found: 1] [Nothing to review: 0]  ← 3. │
 ├────────┬──────────────┬──────────────────────┬────────────────────┬─────┤
 │ Person │ Status       │ Reason               │ What to do next    │ ... │
 ├────────┼──────────────┼──────────────────────┼────────────────────┼─────┤
-│ Asha   │ Needs a look │ 15 tasks marked DONE │ Ask them to add    │     │ ← 4.
+│ Asha   │ Review needed │ 15 tasks marked DONE │ Ask them to add    │     │ ← 4.
 │        │   (red)      │ with no proof link   │ proof links in K   │     │
 │ Ben    │ We couldn't  │ No sheet update was  │ Check they have    │     │
 │        │ check (amber)│ found on any of 17   │ filled in their    │     │
@@ -34,9 +35,9 @@ Every day, your team's end-of-day (EOD) updates are checked against the task rec
 
 | Colour and words | What it means | What you do |
 |---|---|---|
-| 🔴 **Needs a look** | Something in their update should be checked by a person. | Read the *Reason* and do the *What to do next*. |
-| 🟡 **We couldn't check this** | The information needed to check them wasn't available. | Usually check their My Work sheet is filled in. It is **not** a finding about their work. |
-| 🟢 **No issues found** | Their update could be read and nothing needs attention. | Nothing. |
+| 🔴 **Review needed** | Something in their update should be checked by a person. | Read the *Reason* and do the *What to do next*. |
+| 🟡 **No update found** | No update from them was found, so there was nothing to check. | Usually check their My Work sheet is filled in. It is **not** a finding about their work. |
+| 🟢 **Nothing to review** | Their update could be read and nothing needs a person's attention. This is **not an approval**. | Nothing. |
 
 The colour is always shown **with the words**, so it still makes sense if you can't see colours.
 
@@ -65,7 +66,7 @@ A **blank** cell means "not known", never zero.
 
 ## Important
 
-- **"We couldn't check this" does not mean the person did nothing.** It means the system lacked the data.
+- **"No update found" does not mean the person did nothing.** It means no update from them could be found to check.
 - **"Not linked to a staff record"** means the person has no staff-record link yet. Nothing could be read, and the fix is with the data owner.
 - **No marks or scores are given.** The sheet does not grade anyone. Management has not approved a scoring method.
 - **"Link provided, not yet checked"** means a proof link exists but nobody has opened it. A link alone is not proof.

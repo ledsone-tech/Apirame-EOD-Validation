@@ -89,24 +89,24 @@ def _run(env, argv, **kw):
 
 def test_labels_are_plain_language():
     assert pub.LABELS == {
-        "NOT VERIFIED": "We couldn't check this",
-        "REVIEW": "Needs a look",
-        "NOTHING TO REVIEW": "No issues found",
+        "NOT VERIFIED": "No update found",
+        "REVIEW": "Review needed",
+        "NOTHING TO REVIEW": "Nothing to review",
         "COMPLETED_PROOF_UNVERIFIED": "Link provided, not yet checked",
         "SYSTEM_CLOSED": "Closed automatically, not credited",
         "UNMAPPED": "Not linked to a staff record"}
 
 
 def test_status_comes_from_the_engine_and_is_shown_as_a_label():
-    assert pub.person_row(_emp(evidence_missing=3))["status"] == "Needs a look"
+    assert pub.person_row(_emp(evidence_missing=3))["status"] == "Review needed"
     assert pub.person_row(_emp(readable=False))["status"] == \
-        "We couldn't check this"
-    assert pub.person_row(_emp())["status"] == "No issues found"
+        "No update found"
+    assert pub.person_row(_emp())["status"] == "Nothing to review"
 
 
 def test_unmapped_person_says_not_zero_and_how_to_fix():
     r = pub.person_row(_emp(mapping="UNMAPPED"))
-    assert r["status"] == "We couldn't check this"
+    assert r["status"] == "No update found"
     assert "Not linked to a staff record" in r["reason"]
     assert "not the same as no work" in r["reason"]
     assert "link this person" in r["next"]
@@ -136,12 +136,12 @@ def test_layout_banner_note_summary_header_and_attention_order():
     v = layout["values"]
     assert v[0][0] == "Data as of 2026-11-09 11:55 (Asia/Colombo)"
     assert v[1][0] == pub.NOTE and "does not mean the person did nothing" in v[1][0]
-    assert v[2][:3] == ["Needs a look: 1", "We couldn't check this: 4",
-                        "No issues found: 0"]
+    assert v[2][:3] == ["Review needed: 1", "No update found: 4",
+                        "Nothing to review: 0"]
     assert v[3] == pub.HEADER
     statuses = [row[1] for row in v[4:]]
-    assert statuses[0] == "Needs a look"               # attention first
-    assert statuses[1:] == ["We couldn't check this"] * 4
+    assert statuses[0] == "Review needed"               # attention first
+    assert statuses[1:] == ["No update found"] * 4
 
 
 def test_no_pass_or_score_wording_anywhere():
@@ -172,8 +172,8 @@ def test_sheet_requests_freeze_header_and_status_rules():
     adds = [r["addConditionalFormatRule"]["rule"] for r in reqs
             if "addConditionalFormatRule" in r]
     assert [a["booleanRule"]["condition"]["values"][0]["userEnteredValue"]
-            for a in adds] == ["Needs a look", "We couldn't check this",
-                               "No issues found"]
+            for a in adds] == ["Review needed", "No update found",
+                               "Nothing to review"]
     assert all(a["ranges"][0]["sheetId"] == 7 for a in adds)
     freeze = next(r for r in reqs if "updateSheetProperties" in r)
     assert freeze["updateSheetProperties"]["properties"]["gridProperties"][
@@ -243,7 +243,7 @@ def test_dry_run_is_the_default_and_never_builds_a_google_client(env, monkeypatc
     assert _run(env, ["--team", "18", "--dry-run"], client_factory=forbidden) == 0
     out = env["tmp"] / "sheets_preview_t18_2026-11-09.html"
     html = out.read_text(encoding="utf-8")
-    assert "Needs a look" in html and "Data as of 2026-11-09 11:55" in html
+    assert "Review needed" in html and "Data as of 2026-11-09 11:55" in html
 
 
 def test_dry_run_failure_prints_and_touches_nothing(env, capsys):
@@ -311,7 +311,7 @@ def test_new_layout_is_slim_with_icons_and_a_details_tab():
     assert L["values"][3] == pub.HEADER_NEW
     assert all(len(r) == len(pub.HEADER_NEW) for r in L["values"])
     row = L["values"][4]
-    assert row[1] == "\U0001F534 Needs a look"
+    assert row[1] == "\U0001F534 Review needed"
     assert "Closed automatically" not in row[2]          # moved out of Reason
     assert "of 1 people" in L["values"][2][0]
     d = L["details"]

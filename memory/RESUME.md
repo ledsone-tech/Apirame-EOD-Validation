@@ -1,10 +1,28 @@
 # RESUME: read this first
 
-**Last updated:** 2026-11-12, about 14:15 (Asia/Colombo), waiting for the first scheduled run at
-15:30. Overwrite this file at every checkpoint. A fuller handoff for a new session:
+**Last updated:** 2026-11-13, about 09:50 (Asia/Colombo). Overwrite this file at every checkpoint. A fuller handoff for a new session:
 `memory/handoff-2026-11-11.md` (older but still valid for background).
 
-## Update 2026-11-12 (newest; read this before the older text below)
+## Update 2026-11-13 (newest)
+
+- **09:30 run verified (checked 09:49):** task result 0, log shows a live publish for all 5 teams with
+  work date 2026-11-12. Read back from Google: all 5 sheets (teams 18, 19, 20, 22, 23) show
+  "Data as of 2026-11-13 09:30" and row counts equal people plus 4 header rows. So the 09:30 run and
+  the teams 18, 22, 23 read-back are done. Still not seen: a run with VPN trouble or a sleeping PC.
+- New doc: `09_Documentation/HR_PORTAL_DAILY_ENTRY.md` (HR portal daily entry fields and rules).
+- **Sheet status labels renamed (uncommitted, 195 tests pass, dry-run only, not yet in Google):**
+  red "Needs a look" is now **Review needed**; amber "We couldn't check this" is now **No update
+  found**; green "No issues found" is now **Nothing to review**. The banner note also says "'Nothing to
+  review' is not an approval." Changed in `automation/publish_to_sheets.py`, the tests and
+  `09_Documentation/LEAD_GUIDE.md`. The 15:30 run publishes the new words if the code is in the
+  folder. "Why a row shows No update found": no My Work update on any task in scope (an unlinked
+  person gets the same colour, but its reason says "Not linked to a staff record"). Team 18 shows 4
+  of 5 in this state in every run so far; cause not investigated (offered a read-only breakdown).
+- Open question: whether to give unlinked people their own label.
+- Remaining: step 5 (add each lead to their own sheet only, send the lead guide; needs the user's
+  go-ahead), step 6 (staff links), delete `.env` later.
+
+## Update 2026-11-12 (read this before the older text below)
 
 - **The read-only task-database login arrived** and is in `~/.eod_secrets/omc_connection.py` (outside
   the repo). `SELECT 1` works. The capture script ran against the real database in dry-run mode
@@ -17,6 +35,10 @@
 - So steps 1 to 4 of "Next steps" below are done. Remaining: check the first scheduled run (task
   result, log `%LOCALAPPDATA%\yarl_eod_publish.log`, sheet read-back), then step 5 (add each lead to
   their own sheet only, send the lead guide), then step 6 (staff links).
+- **First scheduled run verified 2026-11-12 15:30 (checked 15:41):** task result 0, log shows a live
+  publish for all 5 teams, snapshot stamped 15:30 by `capture_snapshot.py` (94 groups, 766 tasks),
+  teams 19 and 20 read back from Google show "Data as of 2026-11-12 15:30" with the right row counts.
+  Not yet seen: the 09:30 run, a run while the PC is on VPN trouble, teams 18, 22 and 23 read back.
 - Details: `memory/sessions/2026-11-12.md`.
 
 ## State in one paragraph
@@ -52,8 +74,9 @@ been **requested in a message to the permissions owner (drafted; check whether i
 
 ## Uncommitted work
 
-Modified, not committed (2026-11-11): `automation/capture_snapshot.py`,
-`06_QA/tests/test_scheduled_run.py`, and the files in `memory/`. 195 tests pass. Commit only when the
+Modified, not committed (2026-11-13): `automation/publish_to_sheets.py`,
+`06_QA/tests/test_publish_to_sheets.py`, `09_Documentation/LEAD_GUIDE.md`, new
+`09_Documentation/HR_PORTAL_DAILY_ENTRY.md`, and the files in `memory/`. 195 tests pass. (The 2026-11-11 code was committed 2026-11-12.) Commit only when the
 user says so. The old `claude/` and `docs_peries/handoff/` folders are untracked on purpose.
 
 ## Next steps, in order

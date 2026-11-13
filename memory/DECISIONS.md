@@ -55,3 +55,16 @@ Newest first. One entry per decision: what, why. Add to it; do not rewrite histo
   file. Does not need the PH Dashboard database, so that blocker does not hold up the sheets.
 - **Owners of blockers come from the project's blocker list; none are invented.** Two new
   blockers (database login, always-on machine) have no recorded owner yet.
+
+## 2026-11-13: plain wording for the sheet statuses
+
+- **Labels:** "Review needed" (red), "No update found" (amber), "Nothing to review" (green); sentence
+  case. Why: "We couldn't check this" sounded like a tool failure or blamed the person; "No issues
+  found" read like a clean bill of health, but proof links are not verified and no pass is issued.
+- **Banner note adds "'Nothing to review' is not an approval."** Why: leads might read green as
+  approval; management has not approved a scoring policy.
+- **Unlinked people keep the amber label** and are told apart by their reason line. A separate label
+  is an open question.
+- **HR portal daily entry:** one entry per day, filled in the morning with the plan and expected
+  benefit ("Not pushed"), updated before 15:00 with commit link and push screenshot. Template in
+  `09_Documentation/HR_PORTAL_DAILY_ENTRY.md`. Professional wording, no first person.
