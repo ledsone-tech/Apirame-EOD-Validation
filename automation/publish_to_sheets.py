@@ -234,6 +234,16 @@ def plain_reason(status: str, e: dict,
         if c["blocked"]:
             parts.append(_count(c["blocked"], "task") + " reported blocked")
             steps.append("Ask what is blocking them and whether you can help.")
+        # F-01: these two were missing, so a REVIEW raised only by unverified
+        # or in-progress tasks published with an empty reason line.
+        if c["not_verified"]:
+            parts.append(_count(c["not_verified"], "task")
+                         + f" of {c['tasks_in_scope']} with no update to check")
+            steps.append("Check they have filled in their My Work sheet for "
+                         "this day. This is not a finding about their work.")
+        if c["in_progress"]:
+            parts.append(_count(c["in_progress"], "task") + " still in progress")
+            steps.append("Check whether these are on track for their deadline.")
         return ("; ".join(parts) + "." + closed, " ".join(steps))
 
     return (f"Updates are readable and nothing needs attention.{closed}",

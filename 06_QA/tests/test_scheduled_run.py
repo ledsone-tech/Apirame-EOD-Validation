@@ -321,3 +321,34 @@ def test_dry_run_never_calls_google(scheduled):
                   now=_now(2026, 11, 16, 15, 30),
                   capture=_fake_capture(scheduled["tmp"], calls), client_factory=no_client)
     assert code == 0 and calls == ["2026-11-16"]
+
+
+# ---------------------------------------------------------------------------
+# F-02 / F-11 regression: the event lookup must be bounded to the work date's
+# cutoff. Unbounded, the LATERAL join took the person's latest event of all
+# time, so a report for a past date absorbed events created after it.
+# ---------------------------------------------------------------------------
+
+_EVENT_BOUND = ("e.at < (DATE '<WORK_DATE>' + TIME '15:00') "
+                "AT TIME ZONE 'Asia/Colombo'")
+
+
+def test_event_lookup_is_bounded_to_the_work_date_cutoff():
+    assert _EVENT_BOUND in cap.GROUPS_SQL, (
+        "the event LATERAL join lost its work-date bound; a historical "
+        "snapshot would stop being reproducible")
+
+
+def test_documented_sql_carries_the_same_event_bound():
+    text = (ROOT / "04_Build" / "collector" / "mcp_snapshot_queries.sql").read_text(
+        encoding="utf-8")
+    assert _EVENT_BOUND in text, "the .sql file drifted from the capture"
+
+
+def test_event_bound_uses_the_work_date_placeholder_not_today():
+    """The bound must follow the requested work date, never the clock."""
+    for sql in (cap.GROUPS_SQL,):
+        bound_line = [l for l in sql.splitlines() if "e.at <" in l]
+        assert len(bound_line) == 1, "expected exactly one event bound"
+        assert "<WORK_DATE>" in bound_line[0]
+        assert "now()" not in bound_line[0] and "current_date" not in bound_line[0].lower()

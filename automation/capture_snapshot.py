@@ -71,6 +71,14 @@ SELECT m.uid, m.staff_id, m.staff_name, m.match_basis, m.confirmed,
  ORDER BY m.uid
 """
 
+# F-02/F-11: the event lookup below is bounded to the work date's 15:00 cutoff.
+# Without that bound the LATERAL join took the person's latest event of all
+# time, so a report for a past date absorbed events created after it and was
+# not reproducible. The bound is "at or before the cutoff" rather than "on the
+# work date", so that a claim carried forward from an earlier day survives.
+# Keep this identical to mcp_snapshot_queries.sql: test_scheduled_run.py's
+# test_queries_match_the_documented_sql_file compares them (it strips `--`
+# comment lines from the .sql file only, so keep this SQL comment-free).
 GROUPS_SQL = r"""
 WITH s AS (
   SELECT staff_id FROM staging_ai.ph_holder_staff_map
@@ -91,6 +99,7 @@ ev AS (
       SELECT e.event_id, e.progress, e.proof
         FROM staging_ai.person_board_event e
        WHERE e.item_id = 'BP-' || sc.post_id AND e.staff_id = sc.staff_id
+         AND e.at < (DATE '<WORK_DATE>' + TIME '15:00') AT TIME ZONE 'Asia/Colombo'
        ORDER BY e.at DESC LIMIT 1) l ON true),
 g AS (
   SELECT staff_id,

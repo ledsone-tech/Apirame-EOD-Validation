@@ -19,7 +19,7 @@ REAL_SNAPSHOT = ROOT / "03_Data" / "mcp_snapshot_2026-11-09.json"
 
 _ZERO = dict(tasks_in_scope=10, claimed_completed=0, proof_unverified=0,
              evidence_missing=0, ambiguous=0, blocked=0,
-             system_closed_excluded=4)
+             system_closed_excluded=4, not_verified=0, in_progress=0)
 
 
 def _emp(readable=True, mapping="DERIVED_NOT_CONFIRMED", **counts):
@@ -96,3 +96,62 @@ def test_real_snapshot_gives_23_rows_and_flags_the_two_unmapped_people():
     unmapped = [r for r in rows if "no staff_id link" in r["Why (col J)"]]
     assert len(unmapped) == 2
     assert all(r["Validation (col A)"] == NOT_VERIFIED for r in unmapped)
+
+
+# ---------------------------------------------------------------------------
+# F-01 regression: an unresolved task must never produce a green all-clear.
+# Before the fix, person_verdict read 4 of the 14 counters it is handed, so a
+# person with every task unverified published as "nothing to review".
+# ---------------------------------------------------------------------------
+
+#: counters that mean "something is unresolved" and must force REVIEW.
+UNRESOLVED_COUNTERS = ("evidence_missing", "proof_unverified", "ambiguous",
+                       "blocked", "not_verified", "in_progress")
+
+#: counters that are descriptive only and must NOT by themselves force REVIEW.
+DESCRIPTIVE_COUNTERS = ("tasks_in_scope", "assigned_today", "lead_mirror_tasks",
+                        "carried_forward_open", "closed_today",
+                        "claimed_completed", "verified_completed",
+                        "system_closed_excluded")
+
+
+def test_not_verified_never_green():
+    status, why = person_verdict(_emp(not_verified=42, tasks_in_scope=53))
+    assert status == REVIEW
+    assert "42 of 53 tasks have no readable update" in why
+
+
+def test_in_progress_never_green():
+    status, why = person_verdict(_emp(in_progress=7))
+    assert status == REVIEW and "7 still in progress" in why
+
+
+def test_green_requires_every_unresolved_counter_to_be_zero():
+    status, _ = person_verdict(_emp())
+    assert status == NOTHING, "all-zero, readable person is the only green path"
+    for counter in UNRESOLVED_COUNTERS:
+        status, why = person_verdict(_emp(**{counter: 1}))
+        assert status == REVIEW, f"{counter}=1 still produced {status}"
+        assert why.strip(), f"{counter} produced no reason text"
+
+
+def test_descriptive_counters_alone_do_not_force_review():
+    for counter in DESCRIPTIVE_COUNTERS:
+        status, _ = person_verdict(_emp(**{counter: 3}))
+        assert status == NOTHING, f"{counter} should not by itself mean REVIEW"
+
+
+def test_every_counter_the_engine_emits_is_classified():
+    """Guard against a new counter being added and silently ignored.
+
+    The engine's own counts dict is the source of truth. Every key in it must
+    be listed either as unresolved or as descriptive, so that adding a
+    fifteenth counter fails here instead of quietly never being read.
+    """
+    emitted = ms.summarise_staff([dict(zip(
+        ms._FIELDS,
+        [136, "", 0, 0, 0, 0, 0, 0, 0, 1, 1, "DONE", 0, 1]))])["counts"]
+    classified = set(UNRESOLVED_COUNTERS) | set(DESCRIPTIVE_COUNTERS)
+    assert set(emitted) == classified, (
+        f"unclassified counters: {set(emitted) - classified}; "
+        f"stale names: {classified - set(emitted)}")

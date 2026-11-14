@@ -3,7 +3,44 @@
 **Last updated:** 2026-11-13, about 09:50 (Asia/Colombo). Overwrite this file at every checkpoint. A fuller handoff for a new session:
 `memory/handoff-2026-11-11.md` (older but still valid for background).
 
-## Update 2026-11-13 (newest)
+## Update 2026-11-13 late (newest) — F-01 and F-02 fixed on a branch, NOT merged, NOT published
+
+Branch **`fix/f01-f02-verdict-and-event-window`**. Committed locally, **not pushed**, `main` untouched.
+Requested by the user (Apirame's account) after an independent QA audit; Suman has **not** approved a
+live publish. 199 tests pass (was 191; 8 added).
+
+- **F-01 fixed** — `04_Build/collector/sheet_rows.py` `person_verdict()` read 4 of the 14 counters it
+  is handed, so a person with every task unverified published as green. It now also reads
+  `not_verified` and `in_progress`. `automation/publish_to_sheets.py` `plain_reason()` needed the same
+  two counters, or a REVIEW raised only by those published with an **empty reason line**.
+  Verified end to end via `--dry-run`: team 18 for work date 2026-11-12 goes from
+  (Review 0, No update 4, Nothing to review 1) to **(Review 1, No update 4, Nothing to review 0)**.
+  Utharsika now reads "🔴 Review needed · 42 tasks of 53 with no update to check". On 2026-11-13 the
+  same row reads 43 of 43.
+- **F-02 / F-11 fixed** — the event LATERAL join had **no date bound at all**, so a report for a past
+  date absorbed events created after it and was not reproducible. Measured on work date 2026-11-12,
+  staff 136: 20 tasks joined an event, **0 dated the work date**, 18 older (oldest 2026-10-29) and
+  **2 dated 2026-11-13**. Now bounded to
+  `e.at < (DATE '<WORK_DATE>' + TIME '15:00') AT TIME ZONE 'Asia/Colombo'` in **both** copies
+  (`mcp_snapshot_queries.sql` and `capture_snapshot.py`). Chose "at or before the cutoff" over "on the
+  work date" so a claim carried forward from an earlier day survives — filtering to the same calendar
+  date would have deleted carried-forward claims. **This is still open for Suman to confirm.**
+  `test_queries_match_the_documented_sql_file` already guards the duplication; it strips `--` comments
+  from the .sql file only, so the Python copy must stay comment-free (noted above `GROUPS_SQL`).
+- **Tests added (8).** `test_sheet_rows.py`: `not_verified`/`in_progress` never green, plus
+  `test_every_counter_the_engine_emits_is_classified`, which fails if a 15th counter is added and never
+  read. `test_scheduled_run.py`: the event bound is present in both copies and keyed on `<WORK_DATE>`,
+  never on the clock. Confirmed the three F-01 tests fail with the fix reverted.
+- **Fixtures corrected.** `_ZERO` / `_COUNTS` in the two test files lacked `not_verified` and
+  `in_progress`; the real engines always emit all 14. Kept direct indexing rather than `.get(..., 0)`
+  so a missing counter fails loudly — "missing data is never zero" applies to our own code too.
+- **Not done, deliberately:** nothing published to Google, no commit pushed, `03_Data/mcp_snapshot_2026-11-12.json`
+  is a local git-ignored capture used only for the dry run. F-10 (two My Work feeds intermittently stuck
+  on `Loading…` while `mywork_sheet_state` reports `OK UPDATE@A REF@C`), I-01 (the two assignment views
+  use different definitions), B-07 (no identity mapping confirmed) and F-12 (no `post_id` in the
+  snapshot, so column A/J/K is anchored to row position) are all still open and need decisions, not code.
+
+## Update 2026-11-13 (earlier)
 
 - **09:30 run verified (checked 09:49):** task result 0, log shows a live publish for all 5 teams with
   work date 2026-11-12. Read back from Google: all 5 sheets (teams 18, 19, 20, 22, 23) show

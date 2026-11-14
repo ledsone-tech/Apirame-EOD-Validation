@@ -28,7 +28,7 @@ FORBIDDEN = re.compile(r"\b(pass|passed|score|scores|grade|rank)\b", re.I)
 
 _COUNTS = dict(tasks_in_scope=10, claimed_completed=0, proof_unverified=0,
                evidence_missing=0, ambiguous=0, blocked=0,
-               system_closed_excluded=4)
+               system_closed_excluded=4, not_verified=0, in_progress=0)
 
 
 def _emp(readable=True, mapping="DERIVED_NOT_CONFIRMED", **counts):

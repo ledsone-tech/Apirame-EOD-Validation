@@ -63,6 +63,12 @@ ev AS (
       SELECT e.event_id, e.progress, e.proof
         FROM staging_ai.person_board_event e
        WHERE e.item_id = 'BP-' || sc.post_id AND e.staff_id = sc.staff_id
+         -- F-02/F-11: bound the lookup to the work date's 15:00 cutoff. Without
+         -- this the join took the person's latest event of all time, so a
+         -- report for a past date absorbed events created after it and was not
+         -- reproducible. "At or before the cutoff" rather than "on the work
+         -- date" so that a claim carried forward from an earlier day survives.
+         AND e.at < (DATE '<WORK_DATE>' + TIME '15:00') AT TIME ZONE 'Asia/Colombo'
        ORDER BY e.at DESC LIMIT 1) l ON true),
 g AS (
   SELECT staff_id,

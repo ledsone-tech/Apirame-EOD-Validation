@@ -65,10 +65,20 @@ def person_verdict(e: dict) -> tuple[str, str]:
         parts.append(f"{c['ambiguous']} col A values unreadable")
     if c["blocked"]:
         parts.append(f"{c['blocked']} blocked")
+    # F-01: a task with no readable update for this work date, and a task the
+    # employee has reported as still running, are both unresolved. Neither may
+    # be silently dropped, or a person with nothing verified reads as green.
+    if c["not_verified"]:
+        parts.append(f"{c['not_verified']} of {c['tasks_in_scope']} tasks "
+                     "have no readable update for this work date")
+    if c["in_progress"]:
+        parts.append(f"{c['in_progress']} still in progress")
     if parts:
         return REVIEW, "; ".join(parts) + f". {sysclosed}."
-    return NOTHING, (f"updates readable; no DONE-without-proof, unchecked "
-                     f"proof, unreadable or blocked entries. {sysclosed}.")
+    return NOTHING, (f"updates readable; nothing unresolved: no "
+                     f"DONE-without-proof, unchecked proof, unreadable, "
+                     f"blocked, in-progress or unverified entries. "
+                     f"{sysclosed}.")
 
 
 def build_rows(summaries: list[dict], snapshot: dict) -> list[dict]:
