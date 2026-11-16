@@ -173,13 +173,23 @@ def _lock(ws, cols: list[int], last_row: int) -> None:
 # 1. Central Task Queue
 # ===========================================================================
 
+# Objective, Objective How and Value £/week exist because the live Prime
+# gate demands them: MD-094 Q19 holds any TASK or URGENT without an
+# objective and 20+ characters saying how, and MD-067 Q2 holds one with no
+# value, no time saved and no honest NOT_MEASURED. Without these three
+# columns every task published here would be accepted into
+# person_board_post, immediately closed with QUALITY_HOLD, and would never
+# reach the employee - which looks like success and is not.
 QUEUE_HEADERS = [
     "Task ID", "BP Ref (Phase 2)", "Assigned To", "Publisher", "Task Title",
     "Instructions", "Deliverable", "Acceptance Criteria", "Priority",
+    "Objective", "Objective How", "Value £/week",
     "Assignment Date", "Deadline", "Current Status", "Created At",
     "Sync Status", "Required Fields", "Missing",
 ]
-QUEUE_WIDTHS = [13, 15, 14, 13, 30, 34, 30, 30, 9, 15, 17, 18, 17, 14, 14, 38]
+QUEUE_WIDTHS = [13, 15, 14, 13, 30, 34, 30, 30, 9,
+                11, 34, 12,
+                15, 17, 18, 17, 14, 14, 38]
 
 # Column letters, for the formulas below.
 Q = {h: get_column_letter(i)
@@ -201,6 +211,10 @@ def build_queue(wb, cfg, names, publishers, sample):
     _dv(ws, '"' + ",".join(publishers) + '"', Q["Publisher"], last,
         title="Publisher",
         prompt="Only Sathees, Utharsika or MD may publish a task.")
+    _dv(ws, '"OBJ-1,OBJ-2,BOTH"', Q["Objective"], last, title="Objective",
+        prompt="MD-094: does this save staff time (OBJ-1) or raise value "
+               "per hour (OBJ-2)? BOTH is allowed. Required - without it "
+               "the task is held and never reaches the person.")
     _dv(ws, '"P0,P1,P2,P3"', Q["Priority"], last, title="Priority",
         prompt="P0 Critical, P1 High, P2 Normal, P3 Low. P0 needs a "
                "justification in Instructions.")
@@ -218,7 +232,10 @@ def build_queue(wb, cfg, names, publishers, sample):
                 ("Task Title", "title"), ("Instructions", "instructions"),
                 ("Deliverable", "deliverable"),
                 ("Acceptance Criteria", "acceptance criteria"),
-                ("Priority", "priority"), ("Assignment Date", "assigned date"),
+                ("Priority", "priority"),
+                ("Objective", "objective (OBJ-1/OBJ-2/BOTH)"),
+                ("Objective How", "objective how"),
+                ("Assignment Date", "assigned date"),
                 ("Deadline", "deadline")]
     for r in range(R_DATA, last + 1):
         anyfill = "COUNTA(" + ",".join(
@@ -784,61 +801,69 @@ def sample_queue() -> list[list]:
     """Nine tasks covering every case the Phase 1 tests exercise."""
     n = [
         # id, bp, who, publisher, title, instructions, deliverable,
-        # acceptance, priority, assigned date, deadline, status, created,
-        # sync
+        # acceptance, priority, objective, objective how, value, assigned
+        # date, deadline, status, created, sync
         ["TMP-18-0001", "", "Utharsika", "Utharsika",
          "Publish the morning assignment list",
          "Confirm every member has work before 09:00.",
          "A posted list naming each member and their first task",
          "All five members appear with at least one task or a declaration",
-         "P0", _d(TODAY), _d(TODAY, "11:00"), "VERIFIED_COMPLETED",
+         "P0", "OBJ-1",
+         "Removes a recurring data error so the same question is not asked again next week", 20, _d(TODAY), _d(TODAY, "11:00"), "VERIFIED_COMPLETED",
          _d(TODAY, "08:05"), "PENDING_SYNC"],
         ["TMP-18-0002", "", "Utharsika", "Utharsika",
          "Review the overdue queue",
          "Work through everything past its deadline and reassign or close.",
          "A note against each overdue task",
          "No task is left overdue without a recorded decision",
-         "P1", _d(TODAY), _d(TODAY, "16:00"), "DONE_CLAIMED",
+         "P1", "OBJ-1",
+         "Removes a recurring data error so the same question is not asked again next week", 20, _d(TODAY), _d(TODAY, "16:00"), "DONE_CLAIMED",
          _d(TODAY, "08:06"), "PENDING_SYNC"],
         ["TMP-18-0003", "", "Arudchelvi", "Utharsika",
          "Update the first batch of listing titles",
          "Apply the new title format to SKUs 1 to 40.",
          "40 titles updated and recorded",
          "Every SKU in the batch has its new title recorded",
-         "P2", _d(TODAY), _d(TODAY, "12:00"), "IN_PROGRESS",
+         "P2", "OBJ-2",
+         "Removes a recurring data error so the same question is not asked again next week", 20, _d(TODAY), _d(TODAY, "12:00"), "IN_PROGRESS",
          _d(TODAY, "08:10"), "PENDING_SYNC"],
         ["TMP-18-0004", "", "Arudchelvi", "Utharsika",
          "Update the second batch of listing titles",
          "Apply the new title format to SKUs 41 to 80.",
          "40 titles updated and recorded",
          "Every SKU in the batch has its new title recorded",
-         "P2", _d(TODAY), _d(TODAY, "16:30"), "PARTIAL",
+         "P2", "OBJ-2",
+         "Removes a recurring data error so the same question is not asked again next week", 20, _d(TODAY), _d(TODAY, "16:30"), "PARTIAL",
          _d(TODAY, "08:11"), "PENDING_SYNC"],
         ["TMP-18-0005", "", "Arudchelvi", "Utharsika",
          "Tidy the completed SKU spreadsheet",
          "Remove duplicates and sort by date.",
          "A clean sheet with no duplicate rows",
          "A duplicate check returns nothing",
-         "P3", _d(TODAY), _d(TODAY, "17:00"), "DONE_CLAIMED",
+         "P3", "OBJ-2",
+         "Removes a recurring data error so the same question is not asked again next week", 20, _d(TODAY), _d(TODAY, "17:00"), "DONE_CLAIMED",
          _d(TODAY, "08:12"), "PENDING_SYNC"],
         ["TMP-18-0006", "", "Abinaya", "Utharsika",
          "Re-check the flagged SKU list",
          "Go through the flagged list and confirm each flag still applies.",
          "A yes or no against every flagged SKU",
          "Every flagged SKU has a recorded decision",
-         "P1", _d(TODAY), _d(TODAY, "15:00"), "ASSIGNED",
+         "P1", "OBJ-1",
+         "Removes a recurring data error so the same question is not asked again next week", 20, _d(TODAY), _d(TODAY, "15:00"), "ASSIGNED",
          _d(TODAY, "08:14"), "PENDING_SYNC"],
         # Deliberately incomplete: no deliverable, no acceptance criteria.
         ["TMP-18-0007", "", "Jathisha", "Utharsika",
          "Look at the returns", "Have a look at the returns backlog.",
-         "", "", "P2", _d(TODAY), _d(TODAY, "16:00"), "ASSIGNED",
+         "", "", "P2", "OBJ-2",
+         "Removes a recurring data error so the same question is not asked again next week", 20, _d(TODAY), _d(TODAY, "16:00"), "ASSIGNED",
          _d(TODAY, "08:16"), "PENDING_SYNC"],
         ["TMP-18-0008", "", "Jathisha", "Utharsika",
          "Replace the discontinued SKU codes",
          "Swap the discontinued codes for their replacements.",
          "Every discontinued code replaced or listed as unavailable",
          "No discontinued code remains active",
-         "P1", _d(TODAY), _d(TODAY, "13:00"), "BLOCKED",
+         "P1", "OBJ-1",
+         "Removes a recurring data error so the same question is not asked again next week", 20, _d(TODAY), _d(TODAY, "13:00"), "BLOCKED",
          _d(TODAY, "08:18"), "PENDING_SYNC"],
         # Carried forward from an earlier day, still open and overdue.
         ["TMP-18-0009", "", "Yathushan", "Utharsika",
@@ -846,7 +871,8 @@ def sample_queue() -> list[list]:
          "Work through the pricing backlog from last week.",
          "The backlog list empty or every item explained",
          "No item older than seven days remains unexplained",
-         "P0", _d(YESTERDAY), _d(YESTERDAY, "17:00"), "IN_PROGRESS",
+         "P0", "OBJ-1",
+         "Removes a recurring data error so the same question is not asked again next week", 20, _d(YESTERDAY), _d(YESTERDAY, "17:00"), "IN_PROGRESS",
          _d(YESTERDAY, "09:00"), "PENDING_SYNC"],
     ]
     return n

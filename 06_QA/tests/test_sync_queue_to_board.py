@@ -262,10 +262,37 @@ def test_the_live_board_writer_refuses_without_an_approval():
     assert "approval" in str(e.value)
 
 
+def test_the_live_board_writer_refuses_while_writes_are_disabled():
+    """Approval alone is not enough: writes must also be switched on."""
+    with pytest.raises(sync.NotConfigured) as e:
+        sync.PostgresBoardWriter("dsn", approved_by="Suman")
+    assert "writes are disabled" in str(e.value)
+
+
 def test_the_live_board_writer_refuses_without_a_connection():
     with pytest.raises(sync.NotConfigured) as e:
-        sync.PostgresBoardWriter(None, approved_by="Suman")
+        sync.PostgresBoardWriter(None, approved_by="Suman",
+                                 enable_writes=True)
     assert "connection" in str(e.value)
+
+
+def test_the_submit_statement_is_the_only_write_and_is_fixed():
+    """assert_read_only cannot catch a function that writes, so the
+    statement is whitelisted instead of screened."""
+    sql = sync.PostgresBoardWriter.SUBMIT_SQL
+    assert sql.startswith("SELECT staging_ai.fn_task_submit(")
+    assert "INSERT" not in sql.upper()
+    for name in ("staff_id", "text", "detail", "priority", "due_on",
+                 "value_gbp_week", "bot", "author_llm", "source_ref",
+                 "objective", "objective_how"):
+        assert f"%({name})s" in sql, name
+
+
+def test_read_task_is_screened_by_the_read_only_guard():
+    sys.path.insert(0, str(ROOT / "04_Build"))
+    from collector import sources
+    from collector import task_delivery as _td
+    sources.assert_read_only(_td.VERIFY_SAVED_SQL)   # must not raise
 
 
 def test_the_cli_refuses_live(capsys):

@@ -14,6 +14,7 @@ __pycache__/
 03_Data/team18_*.html
 03_Data/team18_checkpoint_runs.json
 03_Data/team18_*.xlsx
+03_Data/_*
 
 # Real Google spreadsheet ids (the committed template is sheets.example.json)
 config/sheets.json
@@ -28,3 +29,4 @@ config/team18_mywork_sources.json
 
 # Google OAuth token, if ever pointed inside the repo by mistake
 gsheets_token.json
+config/team18_delivery.json

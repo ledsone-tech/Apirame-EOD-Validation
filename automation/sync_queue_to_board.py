@@ -135,30 +135,305 @@ class GoogleQueueReader(QueueReader):
         self.spreadsheet_id = spreadsheet_id
         self.cred_file = cred_file
 
-    def rows(self) -> list[dict]:          # pragma: no cover - unreachable
-        raise NotConfigured("the live queue reader is not wired up yet")
+    # --- the live sheet ---------------------------------------------------
+    #: The tab a task is published into, and where its header sits.
+    WORKSHEET = "Central Task Queue"
+    HEADER_ROW = 4
+
+    #: Sheet column -> what the submission needs. The sheet speaks to
+    #: humans; fn_task_submit speaks to the gate.
+    COL_TASK_ID = "Task ID"
+    COL_BP_REF = "BP Ref (Phase 2)"
+    COL_ASSIGNEE = "Assigned To"
+    COL_PUBLISHER = "Publisher"
+    COL_TITLE = "Task Title"
+    COL_INSTRUCTIONS = "Instructions"
+    COL_DELIVERABLE = "Deliverable"
+    COL_ACCEPTANCE = "Acceptance Criteria"
+    COL_PRIORITY = "Priority"
+    #: The three the live Prime gate demands (MD-094 Q19, MD-067 Q2).
+    COL_OBJECTIVE = "Objective"
+    COL_OBJECTIVE_HOW = "Objective How"
+    COL_VALUE = "Value £/week"
+    COL_DEADLINE = "Deadline"
+    COL_SYNC = "Sync Status"
+
+    #: P0-P3 is the sheet's own ladder and does not exist in production.
+    #: The gate only knows URGENT / TASK / NOTICE / INFO, so the ladder is
+    #: folded onto it: P0 is the only level that becomes URGENT. This is a
+    #: documented mapping, not an approved policy - Phase 0 Q5 is open.
+    PRIORITY_MAP = {"P0": "URGENT", "P1": "TASK", "P2": "TASK",
+                    "P3": "TASK"}
+
+    def _client(self):
+        if getattr(self, "_gc_client", None) is None:
+            import google_credentials as gc
+            self._gc_client = gc.authorize(self.cred_file)
+        return self._gc_client
+
+    def _worksheet(self):
+        if getattr(self, "_ws", None) is None:
+            sh = self._client().open_by_key(self.spreadsheet_id)
+            self._ws = sh.worksheet(self.WORKSHEET)
+        return self._ws
+
+    def _grid(self) -> tuple[list[str], list[list[str]], int]:
+        """(headers, data rows, the sheet row number of the first data row).
+
+        The header is located by its own text, not by a fixed offset, so a
+        banner row added above it does not silently shift every field.
+        """
+        values = self._worksheet().get_all_values()
+        hdr_i = None
+        for i, row in enumerate(values[:12]):
+            if any(str(c).strip() == self.COL_TASK_ID for c in row):
+                hdr_i = i
+                break
+        if hdr_i is None:
+            raise NotConfigured(
+                f"no {self.COL_TASK_ID!r} header found on the "
+                f"{self.WORKSHEET!r} tab; refusing to guess the columns")
+        headers = [str(c).strip() for c in values[hdr_i]]
+        return headers, values[hdr_i + 1:], hdr_i + 2
+
+    def _cell(self, row: list[str], headers: list[str], name: str) -> str:
+        if name not in headers:
+            return ""
+        i = headers.index(name)
+        return str(row[i]).strip() if i < len(row) else ""
+
+    def rows(self) -> list[dict]:
+        """Every PENDING_SYNC row, shaped for the gate.
+
+        The sheet's own fields are folded into what fn_task_submit needs:
+        Instructions plus Deliverable and Acceptance Criteria become
+        `detail`, because MD-067 Q1 wants at least 80 characters of real
+        reasoning and throwing the other two away would both lose the
+        content and risk failing the gate.
+        """
+        headers, data, first_row = self._grid()
+        roster = {name: sid for sid, name in self._roster().items()}
+        out = []
+        for offset, row in enumerate(data):
+            temp_ref = self._cell(row, headers, self.COL_TASK_ID)
+            if not temp_ref:
+                continue
+            if self._cell(row, headers, self.COL_SYNC) != ti.PENDING_SYNC:
+                continue
+
+            assignee = self._cell(row, headers, self.COL_ASSIGNEE)
+            publisher = self._cell(row, headers, self.COL_PUBLISHER)
+            title = self._cell(row, headers, self.COL_TITLE)
+            instructions = self._cell(row, headers, self.COL_INSTRUCTIONS)
+            deliverable = self._cell(row, headers, self.COL_DELIVERABLE)
+            acceptance = self._cell(row, headers, self.COL_ACCEPTANCE)
+            sheet_priority = self._cell(row, headers,
+                                        self.COL_PRIORITY).upper()
+
+            detail_parts = [p for p in (
+                instructions,
+                f"Expected deliverable: {deliverable}" if deliverable else "",
+                f"Done when: {acceptance}" if acceptance else "",
+            ) if p]
+
+            out.append({
+                "temp_ref": temp_ref,
+                "sheet_row": first_row + offset,   # a hint, never an id
+                "staff_id": roster.get(assignee),
+                "assignee_name": assignee,
+                "publisher_staff_id": self._publisher_id(publisher),
+                "publisher_label": publisher,
+                "text": title,
+                "detail": " ".join(detail_parts),
+                "priority": self.PRIORITY_MAP.get(sheet_priority, "TASK"),
+                "sheet_priority": sheet_priority,
+                "due_on": (self._cell(row, headers, self.COL_DEADLINE)
+                           or None),
+                "value_gbp_week": self._number(
+                    self._cell(row, headers, self.COL_VALUE)),
+                "objective": (
+                    self._cell(row, headers, self.COL_OBJECTIVE).upper()
+                    or None),
+                "objective_how": (
+                    self._cell(row, headers, self.COL_OBJECTIVE_HOW)
+                    or None),
+                "bot": "TEAM18_QUEUE",
+                "source_ref": f"TEAM18-QUEUE-{temp_ref}",
+                "sync_status": ti.PENDING_SYNC,
+            })
+        return out
+
+    @staticmethod
+    def _number(text: str) -> float | None:
+        """A money cell, or None. Never a guessed zero: Q2 treats 0 as no
+        value at all, so an unparseable cell must stay unset."""
+        raw = (text or "").strip().replace("£", "").replace(",", "")
+        if not raw:
+            return None
+        try:
+            return float(raw)
+        except ValueError:
+            return None
+
+    def _roster(self) -> dict[int, str]:
+        if getattr(self, "_roster_cache", None) is None:
+            self._roster_cache = tq.load_pilot_config().roster
+        return self._roster_cache
+
+    def _publisher_id(self, label: str) -> int | None:
+        for p in tq.load_pilot_config().publishers:
+            if p.label == label:
+                return p.staff_id
+        return None
 
     def write_back(self, temp_ref, *, bp_ref, sync_status):
-        raise NotConfigured("the live queue writer is not wired up yet")
+        """Write the BP reference against the row holding this temp id.
+
+        The row is found by re-reading the Task ID column, never by the
+        position recorded when the row was read: somebody may have sorted
+        or inserted in between. Zero matches or more than one and nothing
+        is written at all.
+        """
+        headers, data, first_row = self._grid()
+        if self.COL_TASK_ID not in headers:
+            raise NotConfigured("the Task ID column has disappeared")
+        matches = [first_row + i for i, row in enumerate(data)
+                   if self._cell(row, headers, self.COL_TASK_ID) == temp_ref]
+        if not matches:
+            raise KeyError(f"{temp_ref} is no longer on the queue tab")
+        if len(matches) > 1:
+            raise KeyError(
+                f"{temp_ref} appears on {len(matches)} rows "
+                f"({matches}); refusing to write to an ambiguous id")
+
+        row_no = matches[0]
+        ws = self._worksheet()
+        updates = []
+        if self.COL_BP_REF in headers:
+            col = headers.index(self.COL_BP_REF) + 1
+            updates.append({"range": gspread_a1(row_no, col),
+                            "values": [[bp_ref]]})
+        if self.COL_SYNC in headers:
+            col = headers.index(self.COL_SYNC) + 1
+            updates.append({"range": gspread_a1(row_no, col),
+                            "values": [[sync_status]]})
+        if not updates:
+            raise NotConfigured("neither the BP Ref nor the Sync Status "
+                                "column exists to write into")
+        # Two single cells on one row. Nothing else on the sheet is touched.
+        ws.batch_update(updates)
+        return row_no
+
+
+def gspread_a1(row: int, col: int) -> str:
+    letters = ""
+    n = col
+    while n > 0:
+        n, r = divmod(n - 1, 26)
+        letters = chr(65 + r) + letters
+    return f"{letters}{row}"
 
 
 class PostgresBoardWriter(BoardWriter):
-    """The real writer. Refuses to construct without an explicit go-ahead."""
+    """The real writer. Refuses to construct without an explicit go-ahead.
 
-    def __init__(self, dsn: str | None, *, approved_by: str | None):
+    One deliberate exception to the project's read-only rule lives here, and
+    it is worth stating plainly: `collector.sources.assert_read_only` only
+    checks that a statement *starts* with SELECT or WITH, so
+    ``SELECT staging_ai.fn_task_submit(...)`` sails straight through it even
+    though the function inserts a row. The guard cannot help here.
+
+    So this class carries its own gate instead:
+
+    * `approved_by` must name whoever authorised production writes;
+    * `enable_writes` must be explicitly true;
+    * `submit()` is the **only** statement allowed to write, and it is
+      matched against a whitelist rather than screened by a blacklist;
+    * every read still goes through `assert_read_only`.
+    """
+
+    #: The one write-capable statement this class may ever run.
+    SUBMIT_SQL = (
+        "SELECT staging_ai.fn_task_submit("
+        "p_staff_id => %(staff_id)s, "
+        "p_text => %(text)s, "
+        "p_detail => %(detail)s, "
+        "p_priority => %(priority)s, "
+        "p_due_on => %(due_on)s, "
+        "p_value_gbp_week => %(value_gbp_week)s, "
+        "p_bot => %(bot)s, "
+        "p_author_llm => %(author_llm)s, "
+        "p_source_ref => %(source_ref)s, "
+        "p_objective => %(objective)s, "
+        "p_objective_how => %(objective_how)s) AS result"
+    )
+
+    def __init__(self, dsn: str | None, *, approved_by: str | None,
+                 enable_writes: bool = False, connect=None):
         if not approved_by:
             raise NotConfigured(
                 "no recorded approval to write production "
                 "person_board_post through fn_task_submit")
+        if not enable_writes:
+            raise NotConfigured(
+                "writes are disabled. Pass enable_writes=True only when "
+                "the approval in config is real and current.")
         if not dsn:
             raise NotConfigured("no task-database connection configured")
         self.dsn = dsn
+        self.approved_by = approved_by
+        self._connect = connect
+        self._conn = None
 
-    def submit(self, sub):                 # pragma: no cover - unreachable
-        raise NotConfigured("the live submitter is not wired up yet")
+    # -- connection --------------------------------------------------------
+    def connection(self):
+        if self._conn is None:
+            if self._connect is not None:
+                self._conn = self._connect(self.dsn)
+            else:
+                import psycopg                   # lazy: live path only
+                self._conn = psycopg.connect(self.dsn)
+        return self._conn
 
-    def read_task(self, post_id):
-        raise NotConfigured("the live reader is not wired up yet")
+    def close(self) -> None:
+        if self._conn is not None:
+            try:
+                self._conn.close()
+            finally:
+                self._conn = None
+
+    # -- the one write -----------------------------------------------------
+    def submit(self, sub: td.Submission) -> dict:
+        """Call fn_task_submit. The only write in this project."""
+        params = sub.params()
+        sql = self.SUBMIT_SQL
+        if sql is not PostgresBoardWriter.SUBMIT_SQL:
+            raise NotConfigured("the submit statement has been tampered with")
+        conn = self.connection()
+        with conn.cursor() as cur:
+            cur.execute(sql, params)
+            row = cur.fetchone()
+        conn.commit()
+        if not row:
+            return {}
+        value = row[0] if isinstance(row, (list, tuple)) else row
+        if isinstance(value, str):
+            return json.loads(value)
+        return dict(value or {})
+
+    # -- reads, still guarded ---------------------------------------------
+    def read_task(self, post_id: int) -> dict | None:
+        from collector import sources
+        sql = td.VERIFY_SAVED_SQL
+        sources.assert_read_only(sql)
+        conn = self.connection()
+        with conn.cursor() as cur:
+            cur.execute(sql, {"post_id": int(post_id)})
+            row = cur.fetchone()
+            if row is None:
+                return None
+            cols = [d[0] for d in cur.description]
+        return dict(zip(cols, row))
 
 
 # ---------------------------------------------------------------------------
