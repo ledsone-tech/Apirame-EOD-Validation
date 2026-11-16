@@ -1,0 +1,101 @@
+{
+  "_status": "DEVELOPMENT CONFIGURATION - NOT APPROVED FOR PRODUCTION",
+  "_provenance": {
+    "written_on": "2026-11-16",
+    "source": "Yarl_PH_Team18_Central_Task_Queue_Requirements_v0.1.docx sections 3, 6, 7, 9; staff ids read read-only from staging_ai.ph_holder_staff_map on 2026-11-16",
+    "rule": "A publisher, escalation recipient or priority taxonomy is usable only when approved_by and approved_at are both set. Nothing here is approved. The code refuses to act on an unapproved entry rather than guessing; see collector/task_queue.py:resolve_publisher and collector/escalation.py:resolve_tier."
+  },
+
+  "team_id": 18,
+  "team_name": "Utharsika Team",
+  "timezone": "Asia/Colombo",
+  "assignment_checkpoint": "09:00",
+  "eod_checkpoint": "15:00",
+
+  "roster": {
+    "_note": "The five pilot members. staff_id values are read from ph_holder_staff_map; every row there has confirmed_at NULL, so B-07 is unresolved and mapping_confirmed is false for all five.",
+    "members": [
+      {"staff_id": 136, "label": "Utharsika", "staff_user_id": 109, "is_subleader": true,  "mapping_basis": "NAME_EXACT", "mapping_confirmed": false},
+      {"staff_id": 85,  "label": "Arudchelvi", "staff_user_id": 74, "is_subleader": false, "mapping_basis": "NAME_EXACT", "mapping_confirmed": false},
+      {"staff_id": 122, "label": "Abinaya",   "staff_user_id": 94,  "is_subleader": false, "mapping_basis": "NAME_NEAR (Abinaya/Abinayaa)", "mapping_confirmed": false},
+      {"staff_id": 325, "label": "Jathisha",  "staff_user_id": 230, "is_subleader": false, "mapping_basis": "NAME_EXACT", "mapping_confirmed": false},
+      {"staff_id": 356, "label": "Yathushan", "staff_user_id": 254, "is_subleader": false, "mapping_basis": "DIRECTORY 356, EOD-UTHARSIKA-001", "mapping_confirmed": false}
+    ]
+  },
+
+  "publishers": {
+    "_note": "Requirements section 3: only Sathees, Utharsika and MD may publish. An entry is authorised only when staff_id is set AND approved_by/approved_at are set. candidate_staff_id records a lead for Suman to confirm; it is never used for authorisation.",
+    "entries": [
+      {
+        "label": "Utharsika",
+        "staff_id": 136,
+        "candidate_staff_id": null,
+        "resolution": "NAME_EXACT in ph_holder_staff_map",
+        "approved_by": null,
+        "approved_at": null,
+        "blocker": "B-07: mapping row has confirmed_at NULL; no human sign-off on file"
+      },
+      {
+        "label": "Sathees",
+        "staff_id": null,
+        "candidate_staff_id": 153,
+        "resolution": "NAME_NEAR only (Satheesvaran 153). Phase 0 Q3 unanswered.",
+        "approved_by": null,
+        "approved_at": null,
+        "blocker": "Identity not confirmed. Project rule: never match on name alone."
+      },
+      {
+        "label": "MD",
+        "staff_id": null,
+        "candidate_staff_id": null,
+        "resolution": "NO_STAFF_RECORD - 'MD' appears only as an authority citation (MD-058, MD-064), not as a staff row.",
+        "approved_by": null,
+        "approved_at": null,
+        "blocker": "Phase 0 Q2 unanswered: MD has no account to publish from."
+      }
+    ]
+  },
+
+  "priority": {
+    "_note": "Requirements section 6. Taxonomy is PROPOSED; approved_by is null so production use is blocked, but ordering is fully implemented and testable.",
+    "approved_by": null,
+    "approved_at": null,
+    "levels": [
+      {"code": "P0", "rank": 0, "label": "Critical", "requires_justification": true},
+      {"code": "P1", "rank": 1, "label": "High",     "requires_justification": false},
+      {"code": "P2", "rank": 2, "label": "Normal",   "requires_justification": false},
+      {"code": "P3", "rank": 3, "label": "Low",      "requires_justification": false}
+    ],
+    "tie_break": ["due_at", "assigned_at", "task_id"],
+    "existing_kinds_untouched": ["URGENT", "TASK", "NOTICE", "INFO"]
+  },
+
+  "escalation": {
+    "_note": "Requirements section 9. Tier recipients are UNCONFIRMED. send_enabled is false everywhere: the engine records what it would send and never transmits. Phase 0 Q4 (HR/Arun parallel or sequential) and Q9 (SLAs) are unanswered, so sla_minutes is null and the engine will not auto-advance.",
+    "send_enabled": false,
+    "approved_by": null,
+    "approved_at": null,
+    "tiers": [
+      {"tier": 1, "label": "Utharsika",  "role": "Subleader",  "staff_id": 136,  "candidate_staff_id": null, "sla_minutes": null, "resolution": "NAME_EXACT"},
+      {"tier": 2, "label": "Bietrick",   "role": "Main leader","staff_id": null, "candidate_staff_id": null, "sla_minutes": null, "resolution": "NO_MATCH - requirements spell this 'Bietruc', the brief 'Bietrick'; neither resolves to a staff row"},
+      {"tier": 3, "label": "HR / Arun",  "role": "Management", "staff_id": null, "candidate_staff_id": 131,  "sla_minutes": null, "resolution": "Arunraj 131 is a NAME_NEAR candidate only; no HR department exists among the 17 in the directory", "parallel_or_sequential": "UNCONFIRMED"},
+      {"tier": 4, "label": "Suman",      "role": "Supervisor", "staff_id": null, "candidate_staff_id": null, "sla_minutes": null, "resolution": "NOT_RESOLVED - not searched; identity to be supplied by the project"},
+      {"tier": 5, "label": "Rajiv",      "role": "Admin",      "staff_id": null, "candidate_staff_id": null, "sla_minutes": null, "resolution": "NOT_RESOLVED - not searched; identity to be supplied by the project"}
+    ]
+  },
+
+  "feed_health": {
+    "_note": "F-10. Thresholds govern when a feed is called unusable. stale_minutes is a development default and is not an approved operational SLA.",
+    "stale_minutes": 90,
+    "treat_loading_as_unavailable": true,
+    "approved_by": null,
+    "approved_at": null
+  },
+
+  "event_cutoff_rule": {
+    "_note": "F-02/F-11. Rule B ('at or before the cutoff') is the development candidate committed in 6d41b8a. Rule A would filter to the work date only and would drop carried-forward claims.",
+    "rule": "B",
+    "approved_by": null,
+    "approved_at": null
+  }
+}

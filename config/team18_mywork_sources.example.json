@@ -1,0 +1,77 @@
+{
+  "_status": "TEMPLATE. Copy to config/team18_mywork_sources.json and fill in sheet_id for each person. That file is git-ignored: CLAUDE.md forbids committing spreadsheet ids.",
+  "_provenance": {
+    "written_on": "2026-11-16",
+    "supplied_by": "the project brief of 2026-11-16",
+    "verified": "the real file's five ids were opened read-only on 2026-11-16; four returned a task table, one was still loading",
+    "rule": "A link being supplied is not an approval. staff_id values here come from staging_ai.ph_holder_staff_map, where every row still has confirmed_at NULL (B-07). These mappings may be used for READING a sheet; they may NOT be used to authorise a write, a notification or any identity-dependent action until Suman confirms them."
+  },
+  "team_id": 18,
+  "timezone": "Asia/Colombo",
+  "assignment_cutoff": "09:00",
+  "eod_cutoff": "15:00",
+  "layout": {
+    "_note": "Verified against all four readable sheets on 2026-11-16. The reader re-checks this on every read and refuses the sheet if a required column has gone.",
+    "header_row": 4,
+    "columns": {
+      "A": "MY UPDATE - the employee's own status. The only column that counts as the employee speaking.",
+      "B": "Updated - the FEED REFRESH time, one value for the whole sheet. NOT a per-task event timestamp.",
+      "C": "Ref - BP-<n>, the stable task identity.",
+      "D": "Colour - priority band.",
+      "E": "No",
+      "F": "What to do - task description.",
+      "G": "Details & data - link to the task.",
+      "H": "When - due information.",
+      "I": "Status - system-computed, NOT the employee's claim.",
+      "J": "MY NOTE - the employee's note.",
+      "K": "PROOF LINK - the employee's evidence.",
+      "L": "TEAM LEADER",
+      "M": "SUB-TEAM LEADER",
+      "N": "MANAGEMENT",
+      "O": "WAS THIS TASK RIGHT?",
+      "P": "BLOCKED BY"
+    }
+  },
+  "sources": [
+    {
+      "staff_id": 85,
+      "employee": "Arudchelvi",
+      "sheet_title": "My Work - Arudchelvi",
+      "sheet_id": "PASTE_SHEET_ID_HERE",
+      "mapping_basis": "NAME_EXACT in ph_holder_staff_map",
+      "mapping_confirmed": false
+    },
+    {
+      "staff_id": 122,
+      "employee": "Abinayaa",
+      "sheet_title": "My Work - Abinayaa",
+      "sheet_id": "PASTE_SHEET_ID_HERE",
+      "mapping_basis": "NAME_NEAR (Abinaya/Abinayaa)",
+      "mapping_confirmed": false
+    },
+    {
+      "staff_id": 136,
+      "employee": "Utharsika",
+      "sheet_title": "My Work - Utharsika",
+      "sheet_id": "PASTE_SHEET_ID_HERE",
+      "mapping_basis": "NAME_EXACT in ph_holder_staff_map",
+      "mapping_confirmed": false
+    },
+    {
+      "staff_id": 325,
+      "employee": "Jathisha",
+      "sheet_title": "My Work - Jathisha",
+      "sheet_id": "PASTE_SHEET_ID_HERE",
+      "mapping_basis": "NAME_EXACT in ph_holder_staff_map",
+      "mapping_confirmed": false
+    },
+    {
+      "staff_id": 356,
+      "employee": "SATHIYASIVAM YATHUSHAN",
+      "sheet_title": "My Work - SATHIYASIVAM YATHUSHAN",
+      "sheet_id": "PASTE_SHEET_ID_HERE",
+      "mapping_basis": "DIRECTORY 356, EOD-UTHARSIKA-001",
+      "mapping_confirmed": false
+    }
+  ]
+}

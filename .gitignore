@@ -11,6 +11,9 @@ __pycache__/
 03_Data/team_report_*.html
 03_Data/sheet_rows_*
 03_Data/sheets_preview_*
+03_Data/team18_*.html
+03_Data/team18_checkpoint_runs.json
+03_Data/team18_*.xlsx
 
 # Real Google spreadsheet ids (the committed template is sheets.example.json)
 config/sheets.json
@@ -20,3 +23,5 @@ config/sheets.json
 
 # Local database credentials, never commit
 .env
+06_QA/fixtures/mywork/
+config/team18_mywork_sources.json

@@ -1,9 +1,198 @@
 # RESUME: read this first
 
-**Last updated:** 2026-11-13, about 09:50 (Asia/Colombo). Overwrite this file at every checkpoint. A fuller handoff for a new session:
+**Last updated:** 2026-11-16, about 11:30 (Asia/Colombo). Overwrite this file at every checkpoint. A fuller handoff for a new session:
 `memory/handoff-2026-11-11.md` (older but still valid for background).
 
-## Update 2026-11-13 late (newest) — F-01 and F-02 fixed on a branch, NOT merged, NOT published
+## Update 2026-11-16 REAL DATA LOADED (newest) — 4 of 5 remaining stages are NOT mine to do
+
+**637 tests pass, 4 skipped.** Still `dev/team18-central-task-queue`, uncommitted.
+
+**USE THIS SHEET:** OPERATIONAL v2, real data —
+`<OPERATIONAL_SHEET_ID>` (9 tabs: the 8 plus `09-00 Task Trace`).
+Earlier ones superseded: `1KHknltL_...` (clean, no data), `1UumB-FeDZ0...` (real data but
+pre-oversight-fix, WRONG figures), `1lWQXyQs...` (sample), backup `1K1pu_Sdz8...`.
+
+- **Real 09:00 data is in the sheet**, written as values (same shape the Apps Script writes), via
+  `automation/load_real_0900.py`. Central Task Queue left EMPTY on purpose — the 81 tasks already
+  live in `person_board_post` and on the employees' own sheets; copying them in would create the
+  second queue the requirements forbid.
+- **BUG FOUND AND FIXED: column E (headed "No") carries the row's SOURCE**, e.g. "from the PH bot",
+  "from Grok", **"your team's tasks to check"**. A sub-team lead's feed includes their members'
+  tasks to approve. Counting those as the lead's own work inflated Utharsika from **34 to 46
+  tasks and 14 to 26 overdue**, and gave her a P0 that was actually somebody else's. Verified in
+  the DB: each BP id has exactly one `person_board_post.staff_id` (BP-13358→85, BP-59348→356,
+  neither a LEAD_REVIEW_MIRROR). `MyWorkTask.is_team_oversight` now excludes them from
+  `is_actionable`; new column "Team Oversight (others' tasks)". Fix mirrored into
+  `team18_0900_checkpoint.gs` (`cols.eSource`, `teamOversight`); both .gs pass `node --check`.
+- **Verified real figures 2026-11-16:** Arudchelvi 35/22, Abinayaa SOURCE_UNAVAILABLE (feed
+  `Loading...`), Utharsika 34/14 + 12 oversight, Jathisha 8/6, Yathushan 4/2. Totals 81 in scope,
+  44 overdue, 0 unstructured, 0 updates verifiable by 09:00.
+- **The other four stages cannot be done from here**, and I did not fake them:
+  Apps Script setup needs a browser (no API creates or runs a container-bound script);
+  the 09:00/15:00 trigger needs that script installed plus approval;
+  PostgreSQL submission needs Suman (writes production `person_board_post`);
+  employee-sheet delivery cannot be verified without a real submitted task.
+
+## Update 2026-11-16 PHASE 1 TESTED AND CLEANED (newest) — three Google sheets now
+
+Still `dev/team18-central-task-queue`, **uncommitted**. **633 tests pass, 4 skipped.**
+
+**THE SPREADSHEETS — use the OPERATIONAL one:**
+| Purpose | Id |
+|---|---|
+| **OPERATIONAL (clean, use this)** | `<CLEAN_SHEET_ID>` |
+| Pre-cleanup BACKUP (sample data) | `<BACKUP_SHEET_ID>` |
+| SUPERSEDED Phase 1 test sheet | `<PHASE1_TEST_SHEET_ID>` |
+All three shared with apiramedigit@gmail.com as Editor; **owner is still
+technicaldigitweb — ownership transfer is still a manual browser step.**
+
+- **Phase 1 acceptance: `06_QA/phase1_acceptance.py` — 115 of 115 checks passed** against the live
+  sheet's Google-computed values. Covered all 8 tabs, priority ordering, 09:00 QA, 15:00 EOD,
+  task-ID matching, validation errors, formulas, dropdowns.
+- **Cleanup verified: `06_QA/verify_clean_sheet.py` — 63 of 63 checks passed.** Zero sample tasks,
+  updates, archive or error rows; all 8 tabs, 11 dropdowns, 12 conditional formats, frozen headers,
+  filters, disclaimers and every formula preserved. 15:00 reads `NO TASK IN SCOPE` (not a failure).
+  The roster rows on tabs 3/4/5 and the 5 tier rows on tab 6 are structure, deliberately kept.
+- **DEFECT FOUND BY TESTING: the Task ID dropdown does NOT survive xlsx→Google conversion.**
+  Cross-sheet list-from-range validation is dropped on import (local xlsx has
+  `='Central Task Queue'!$A$5:$A$204`; the converted sheet has no rule on column B). The fix is
+  already in `team18_sheet_setup.gs` → `namedRanges_()`, **which has never been run**. Until it is,
+  employees type Task IDs free-hand — still guarded by the `Why` formula ("task id not in the queue").
+- **Sample-data coverage gap:** no sample task had status `SYSTEM_CLOSED`, so the T09 exclusion was
+  never exercised at sheet level (it is covered by `test_checks_1500.py`). Add one if a future
+  sheet-level test of T09 is wanted.
+- **Google re-exports SUMPRODUCT/TEXTJOIN as `ArrayFormula` objects**, not strings — a
+  `str(v).startswith('=')` check reads them as "not a formula". `verify_clean_sheet.formula_of()`
+  handles it. Remember this when inspecting any exported sheet.
+- **In-place cleanup now exists:** `team18_sheet_setup.gs` → `previewSampleCleanup()` /
+  `cleanupSampleData()`. It clears only rows whose id matches `TMP-18-00(0[1-9]|10)` or
+  `U-000[1-7]`, uses `clearContent()` never `clear()`/`deleteRow()`, keeps real run keys matching
+  `YYYY-MM-DD:(ASSIGNMENT_0900|EOD_1500):T\d+`, and reports anything it kept. Use it if you would
+  rather clean the original sheet than switch URL. Both .gs files pass `node --check`.
+- **Still true:** PostgreSQL untouched; employee My Work sheets untouched; no Apps Script installed;
+  no trigger created; employee-sheet delivery **not** verified (all five stop at CREATED).
+
+## Update 2026-11-16 DELIVERY PATHWAY TRACED (newest) — not yet proven end to end
+
+Still `dev/team18-central-task-queue`, **uncommitted**. **633 tests pass, 4 skipped.**
+Full detail: `09_Documentation/TEAM18_DELIVERY_PATHWAY.md`.
+
+- **THE DOOR IS `staging_ai.fn_task_submit`.** Its own comment: "MDI-20261031-16 (MD 31 Oct 2026):
+  ALL staff tasks come through Prime. This is the door." It validates staff_id against
+  `v_person_canonical`, INSERTs one row into `person_board_post`, 12 BEFORE INSERT triggers decide,
+  verdict lands in `task_gate_log`. **My earlier Route A plan of inserting directly would have
+  violated that MD directive.** Use fn_task_submit.
+- **Chain:** fn_task_submit → person_board_post → gate → `fn_job_person_sheet_feed_v2` (job
+  `PERSON_SHEET_FEED`, ~every 40 min, maintains `ph_sheet_link.feed_key`) → Supabase
+  `ph-sheet-feed?k=<feed_key>` → IMPORTDATA in the employee's sheet. **IMPORTDATA is read-only, so
+  there is no way to push into a sheet directly.**
+- **A HELD TASK LOOKS SAVED.** The gate still INSERTs it, then sets closed_at + close_note
+  `QUALITY_HOLD%` / `HELD_BY_PRIME_GATE%`. It has a post_id and never reaches the person.
+  `task_delivery.verify_saved()` exists for exactly this.
+- **The real structured-task contract** (NOT my Phase 1 deliverable/acceptance fields):
+  Q1 detail ≥ 80 chars; Q2 value_gbp_week>0 OR minutes/hours saved OR `NOT_MEASURED`;
+  Q3 same text to <3 people/day; Q4 cap 100000 (off); Q19 objective OBJ-1/OBJ-2/BOTH +
+  objective_how ≥ 20 chars (`two_objectives_gate='HOLD'`); Q20 sender not held in
+  `task_objective_map` (4 held now). Priority vocabulary is **URGENT/TASK/NOTICE/INFO** —
+  **P0–P3 does not exist in production.** `p_due_on` is a date (confirms I-03).
+- **IDENTITY RESOLVED FROM `v_person_canonical`** (has `sheet_url`!): all five brief sheet ids match
+  `sheet_url` AND `ph_sheet_link.sheet_id` — triple-confirmed. **Tier 2 Bietrick = staff 29**, and he
+  is `team_lead_staff_id` for all five, so no longer a bare name match. Suman=277, Rajiv=88,
+  Arunraj=131, Satheesvaran=153 (Operations Manager) — name matches only. **MD and HR still have no
+  staff record.** `ph_holder_staff_map` still 0 of 24 confirmed (B-07).
+- **09:00 check now runs on REAL data** (`mywork_sheet.py` + `checks_0900_mywork.py` +
+  `run_0900_mywork.py`). Live layout verified: header row 4, A=update C=Ref J=note K=proof.
+  **Column B is the FEED REFRESH time, one value per sheet — there is NO per-task update
+  timestamp**, so everything reports `AS_OF_TIME_NOT_VERIFIABLE`. Column I is the SYSTEM status,
+  not the employee's claim.
+- **Column D is a ROW KIND, not a priority.** Values: LIGHT RED/AMBER/YELLOW (tasks, →P0/P1/P2),
+  📢 NOTICE, ⬆️ ESCALATED TO YOU, BLUE 🔵 COMPLETED. Reading NOTICE as a task with a missing
+  priority marked 39 real rows unstructured — a false finding against four real people. Fixed.
+- **Real 09:00 figures for 2026-11-16:** 93 actionable tasks, 56 overdue, 0 unstructured.
+  Arudchelvi 35/22, Utharsika 46/26, Jathisha 8/6, Yathushan 4/2, **Abinayaa feed `Loading...`
+  → SOURCE_UNAVAILABLE** (the live F-10 symptom, caught twice: 09:22 and 10:16).
+- **Apps Script** `09_Documentation/team18_0900_checkpoint.gs` does the 09:00 run in place (the only
+  way to write the existing sheet — there is no Sheets API here). Sets TZ, writes bounded ranges,
+  appends an immutable archive + audit row, idempotent run key, retries, dry-run.
+  **Not installed, trigger not created.**
+- **Delivery matrix: all five employees stop at CREATED.** Reaching SAVED means calling
+  fn_task_submit against production. The feature is **NOT proven**; no acknowledgement recorded.
+  Needs: a confirmed publisher, approval to write via fn_task_submit with an agreed p_bot, and one
+  named employee to receive a test task (Jathisha 325 suggested; NOT Abinayaa, feed down).
+- **Fixtures `06_QA/fixtures/mywork/` are git-ignored** — they hold real staff names and notes.
+
+## Update 2026-11-16 PHASE 1 (newest) — the Team 18 Google Sheet is LIVE and tested
+
+Still on `dev/team18-central-task-queue`, still **uncommitted**. **516 tests pass, 4 skipped.**
+Full detail: `09_Documentation/TEAM18_SHEET_PHASE1.md` and `TEAM18_PHASE2_FIELD_MAPPING.md`.
+
+- **Live spreadsheet** `Yarl PH — Utharsika Team Central Task Queue & EOD`, 8 tabs, formulas
+  computing in Google: https://docs.google.com/spreadsheets/d/<PHASE1_TEST_SHEET_ID>/edit
+  **OWNERSHIP IS NOT FINISHED.** Owner is still `technicaldigitweb@gmail.com`;
+  `apiramedigit@gmail.com` has Editor. The user wants it in apiramedigit. The Drive API cannot
+  transfer ownership (writer/commenter/reader only) and cannot create a file in another account's
+  Drive, so the last step is manual: Share → Transfer ownership. Documented in the Phase 1 doc §1.
+- **How it was built.** No Sheets API here, and gspread is absent / `EOD_GSHEETS_CRED_FILE` unset.
+  Route used: build a fully-formatted `.xlsx` with openpyxl
+  (`automation/build_team18_workbook.py`) and upload via the Drive connector, which converts it —
+  dropdowns, conditional formatting, frozen headers and filters all survive. The four things that do
+  not (time zone, protected ranges, named ranges, append-only archive guard) are in
+  `09_Documentation/team18_sheet_setup.gs`, an Apps Script to run once. **It has not been run.**
+- **Phase 1 identity is `TMP-18-nnnn`, not BP.** Added to `collector/task_identity.py`:
+  `format_temp_ref`, `parse_temp_ref`, `next_temp_ref`, `is_any_ref`, `normalise_ref`, SYNC_STATES.
+  `check_update_alignment` now accepts either kind.
+- **Three real bugs were found only by reading the live sheet back**, and fixed: MINIFS returns 0
+  over a text column (Highest Priority); Structured could exceed Assigned; and a misfiled update
+  masked a real gap because No Update matched on task id alone — the F-12 failure reappearing in a
+  formula. No Update now requires the **assignee's own** update.
+- **All 9 acceptance tests from the brief ran against real Google Spreadsheets.** 8 pass; test 9
+  (history intact across a refresh) is PARTIAL — Phase 1 has no in-place writer, so "refresh" means
+  uploading a new file. A disposable test sheet with shuffled rows proved reordering changes nothing:
+  four employees identical in every column, only Yathushan differs because he gained a task.
+  Test sheet: <PHASE1_SCENARIO_TEST_SHEET_ID> (also shared with apiramedigit).
+- **Known limitation to fix first:** until the Apps Script runs, the spreadsheet time zone is wrong
+  and the Work Date column reads 2026-11-15 instead of 2026-11-16.
+- **PostgreSQL untouched this phase**, as instructed. Phase 2 mapping, including the three schema
+  changes migration 001 does NOT cover (`sheet_temp_ref UNIQUE`, a sheet column for
+  `priority_justification`, an index on `correlation_id`), is in `TEAM18_PHASE2_FIELD_MAPPING.md`.
+
+## Update 2026-11-16 (newest) — Team 18 central task queue BUILT on a dev branch, UNCOMMITTED
+
+Branch **`dev/team18-central-task-queue`**, cut from `6d41b8a` (which is preserved and still on
+`fix/f01-f02-verdict-and-event-window`). `origin/main` has moved to `0638efb`; the only overlap with
+our branch is `memory/RESUME.md`, so there are **no code conflicts**. Everything below is
+**uncommitted, unpushed, undeployed**. Full detail: `09_Documentation/TEAM18_HANDOVER.md`,
+`TEAM18_ARCHITECTURE.md`, `TEAM18_REMEDIATION_STATUS.md`.
+
+**Tests: 482 passed, 4 skipped** (was 199/4; 283 new).
+
+- **Built** (all new files, all untracked): `config/team18_pilot.json`;
+  `04_Build/collector/{feed_health,task_identity,task_queue,checks_0900,checks_1500,escalation,sheets_team18,dev_fixture}.py`;
+  `04_Build/collector/task_grain_queries.sql`; `04_Build/migrations/001_team18_task_ext.{up,down}.sql`;
+  `automation/{run_checkpoint.py,publish_task.py,schedule_team18.ps1}`; 8 new test files; 3 docs.
+- **F-10 fixed in the new pipeline.** The live `mywork_sheet_state` now DOES report the fault
+  (`LOADING n/3 (retried)` + `down_since` for staff 122 and 356 on 2026-11-16) — Deliverable A's
+  "every health signal reports OK" no longer holds. `feed_health.blocks_green()` gates both
+  checkpoints. **The existing five-team publisher still does not read it**; wiring it there is a
+  change to a running production pipeline and was not made.
+- **F-12 fixed in the new pipeline.** Root cause confirmed: `mcp_snapshot_queries.sql` query 2
+  aggregates `post_id` away, so only row position remains. New task-grain capture keeps
+  `BP-<post_id>` end to end; duplicate / orphan / foreign-update checks; reordering regression tests.
+- **Route A implemented** as one additive table `ph_team18_task_ext` 1:1 on `post_id`, plus
+  `ph_team18_checkpoint_run` and `ph_team18_escalation`. Migration written, **applied nowhere**
+  (verified: 0 `ph_team18%` objects in `order_management_copy`). Rollback is total.
+- **Gated by design, not by omission:** 0 of 3 publishers authorised (B-07 still 0 of 24 confirmed);
+  3 of 5 escalation tiers have no staff record; every escalation records as `SUPPRESSED_UNAPPROVED`
+  and transmits nothing; `run_checkpoint.py --live` and `publish_task.py --publish` both refuse.
+- **`Yarl_PH_EOD_Sheets` IS GONE from this PC.** No task among 219, no XML under `System32\Tasks`,
+  no `%LOCALAPPDATA%\yarl_eod_publish.log`, and no event mentioning it in the newest 4,000
+  TaskScheduler/Operational records (back to 2026-11-13 09:12) — although the 09:30 and 15:30 runs of
+  2026-11-13 fall inside that window. Not re-created: that is a decision, not a repair.
+  **The five lead sheets have not refreshed since 2026-11-13 15:30 and will not.**
+- **Next:** Suman answers Q1 (Route A/B), Rule A/B, B-07 and Q2-Q10; then authorise a commit.
+  Commit with: `git add -A && git commit` on the dev branch (nothing is staged).
+
+## Update 2026-11-13 late — F-01 and F-02 fixed on a branch, NOT merged, NOT published
 
 Branch **`fix/f01-f02-verdict-and-event-window`**. Committed locally, **not pushed**, `main` untouched.
 Requested by the user (Apirame's account) after an independent QA audit; Suman has **not** approved a
