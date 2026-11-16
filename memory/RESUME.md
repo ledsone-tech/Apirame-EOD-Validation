@@ -38,7 +38,41 @@ Backup `1K1pu_Sdz8...`. Earlier v1-v3 superseded.
   `gspread.service_account()` was always going to fail. `gspread` and `google_auth_oauthlib` are now
   installed, but `EOD_GSHEETS_CRED_FILE` is still unset and `~/.eod_secrets` does not exist.
 
-## Update 2026-11-16 REAL DATA LOADED (newest) — 4 of 5 remaining stages are NOT mine to do
+## Update 2026-11-16 ~11:40 GOOGLE AUTH PATH BUILT
+
+**721 tests pass, 4 skipped** (was 692; 24 added here, 5 by the parallel session).
+
+Written in a second, concurrent session. A separate Claude Code session was committing to this
+same branch at the same time; its commit `ebe34f3` swept these files in under its own message.
+
+- **The credential on this PC is an OAuth installed-app client, not a service account.**
+  `client_secret_*.json`, project `windows-automation-monitor`, redirect `http://localhost`.
+  `publish_to_sheets.py` and `sync_queue_to_board.py` both called `gspread.service_account()`,
+  which can never accept it. New `automation/google_credentials.py` detects the kind and
+  authorises either: service account unchanged, OAuth via stored token → silent refresh →
+  browser consent **only** on explicit `--authorize`. Token at `~/.eod_secrets/gsheets_token.json`,
+  outside the repo. One scope: `auth/spreadsheets`. 24 tests, no network, no browser.
+- **`gspread` was not installed at all**, so no Google write path existed regardless of
+  credentials. Installed 6.2.1 (user site) and added nothing new to `requirements.txt` (it was
+  already listed).
+- `GoogleQueueReader` now also refuses when the credential is an OAuth client with no token, so
+  "credential path set" can no longer be mistaken for "credential usable".
+- **Still blocked, unchanged:** `EOD_GSHEETS_CRED_FILE` is unset on this PC and no token exists,
+  so `--live` cannot run. Apps Script install needs a browser.
+- **New: `09_Documentation/TEAM18_APPS_SCRIPT_INSTALL.md`** — the full six-step install runbook
+  for all three `.gs` files, the five `mywork.<staffId>` Script Properties keys, the dry-run
+  figures to reconcile against, and why triggers stay off. All three scripts pass `node --check`
+  (copy to `.js` first; node 22 rejects the `.gs` extension).
+- **"New Assignments Today" re-verified independently against the DB** for 2026-11-16, and the
+  answer is worse than a hardcoded zero: **34 of the 37 task posts created today are held by the
+  Prime quality gate** (`QUALITY_HOLD (MD-094)`). Arudchelvi 15 posts / **0** real new tasks,
+  Abinayaa 1, Utharsika 1 (created 10:54, i.e. **after** 09:00), Jathisha 1, Yathushan 0.
+  Open from earlier days: 41 / 16 / 52 / 16 / 13. Needs Suman: the gate is holding ~92% of
+  today's Team 18 task creation.
+- **`HOLIDAYS` in `team18_0900_checkpoint.gs` is an empty array.** Every weekday counts as a
+  working day, public holidays included. No approved calendar was supplied, so none was invented.
+
+## Update 2026-11-16 REAL DATA LOADED — 4 of 5 remaining stages are NOT mine to do
 
 **637 tests pass, 4 skipped.** Still `dev/team18-central-task-queue`, uncommitted.
 

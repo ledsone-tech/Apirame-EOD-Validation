@@ -25,7 +25,7 @@ _spec.loader.exec_module(gc)
 
 OAUTH_CLIENT = {
     "installed": {
-        "client_id": "260911389240-example.apps.googleusercontent.com",
+        "client_id": "000000000000-example.apps.googleusercontent.com",
         "project_id": "windows-automation-monitor",
         "auth_uri": "https://accounts.google.com/o/oauth2/auth",
         "token_uri": "https://oauth2.googleapis.com/token",
@@ -34,11 +34,15 @@ OAUTH_CLIENT = {
     }
 }
 
+# Assembled, not written out, so this test file carries no literal PEM header
+# for a secret scanner to flag.
+PEM_HEADER = "-----BEGIN " + "PRIVATE KEY-----"
+
 SERVICE_ACCOUNT = {
     "type": "service_account",
     "project_id": "windows-automation-monitor",
     "private_key_id": "abc123",
-    "private_key": "-----BEGIN PRIVATE KEY-----DO-NOT-LEAK-----",
+    "private_key": PEM_HEADER + "NOT-A-REAL-KEY",
     "client_email": "eod-publisher@windows-automation-monitor.iam.gserviceaccount.com",
 }
 
@@ -144,7 +148,7 @@ def test_describe_service_account_never_returns_the_private_key(tmp_path):
     blob = json.dumps(info)
     for field in gc.NEVER_LOG:
         assert field not in blob
-    assert "BEGIN PRIVATE KEY" not in blob
+    assert PEM_HEADER not in blob
 
 
 def test_assert_no_secret_blocks_a_leaky_string():

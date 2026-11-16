@@ -28,7 +28,9 @@ publishes one private Google Sheet per team for the team lead.
 ## Commands (Windows, run from the repo root)
 
 ```
-python -m pytest 06_QA/tests -q                              # all tests (191 on 2026-11-10)
+python -m pytest 06_QA/tests -q                              # all tests (721 on 2026-11-16)
+python automation/google_credentials.py --check               # which Google credential is configured
+python automation/google_credentials.py --authorize           # one-time browser consent (OAuth client only)
 python automation/publish_to_sheets.py --all-teams --dry-run # preview sheets locally, no Google
 python automation/publish_to_sheets.py --all-teams --live    # write the 5 sheets (needs go-ahead)
 python automation/publish_to_sheets.py --all-teams --live --layout classic   # ROLLBACK to old format
@@ -55,6 +57,11 @@ powershell -ExecutionPolicy Bypass -File automation\schedule_task.ps1   # PRINTS
 
 - Timezone Asia/Colombo. EOD deadline 15:00 on working days. The 15:30 update is the one to trust.
 - Google key: path in the user environment variable `EOD_GSHEETS_CRED_FILE` (file kept outside the repo).
+  It may be **either** a service-account key **or** an OAuth installed-app client
+  (`client_secret_*.json`); `automation/google_credentials.py` detects which and authorises
+  accordingly. An OAuth client needs one browser consent (`--authorize`); the token is stored at
+  `~/.eod_secrets/gsheets_token.json`, outside the repo. Scope: `auth/spreadsheets` only.
+  On this PC `EOD_GSHEETS_CRED_FILE` is **not set** and no token exists, so `--live` cannot run.
 - Task-database connection script: `~/.eod_secrets/omc_connection.py` (or `EOD_OMC_CRED_FILE`). It is
   **not present on the current PC**, so the unattended capture cannot run yet.
 - Rollback to the original sheet layout: `--layout classic`, or `git checkout sheets-classic-v1`.
