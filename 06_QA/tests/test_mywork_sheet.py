@@ -334,13 +334,13 @@ def test_one_summary_row_per_employee():
               for i in (85, 122, 136)]
     snap = chk.run(sheets, work_date="2026-11-16", snapshot_at=CUTOFF)
     assert len(snap.rows()) == 3
-    assert [r["Staff ID"] for r in snap.rows()] == [85, 122, 136]
+    assert [r["Staff ID"] for r in snap.detail_rows()] == [85, 122, 136]
 
 
 def test_the_summary_row_has_every_column_the_brief_lists():
     s = parse(sheet_csv(row()))
     snap = chk.run([s], work_date="2026-11-16", snapshot_at=CUTOFF)
-    r = snap.rows()[0]
+    r = snap.detail_rows()[0]
     for col in ("Work Date", "Snapshot At", "Employee", "Staff ID",
                 "Total Tasks in Scope", "New Assignments Today",
                 "Open Actionable Tasks", "Overdue Tasks",

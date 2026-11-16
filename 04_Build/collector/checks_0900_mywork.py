@@ -136,11 +136,60 @@ class EmployeeAssignmentResult:
                         f"blocked before reaching them")
         return "; ".join(bits) + "."
 
+    @property
+    def given_by_9am(self) -> str:
+        """YES / NO / CAN'T CHECK. The only question the tab answers."""
+        if self.assignment_verification != af.VERIFIED:
+            return "NOT CHECKED"
+        if self.new_before_0900 > 0:
+            return "YES"
+        if self.result == SOURCE_UNAVAILABLE and self.new_today > 0:
+            return "YES"
+        return "NO"
+
+    @property
+    def short_note(self) -> str:
+        """One short line, only when it changes what someone should do."""
+        if self.assignment_verification != af.VERIFIED:
+            return ("no assignment record was supplied, so this was not "
+                    "checked")
+        if self.result == SOURCE_UNAVAILABLE:
+            if self.new_today > 0:
+                return (f"but cannot see it - feed is down. Fix the feed "
+                        f"first.")
+            return "feed is down, so nothing could be read. Fix the feed."
+        if self.new_before_0900 > 0:
+            return ""
+        bits = []
+        if self.open_actionable:
+            bits.append(f"{self.open_actionable} older task"
+                        f"{'s' if self.open_actionable != 1 else ''} still "
+                        f"open")
+        if self.held_by_gate_today:
+            bits.append(f"{self.held_by_gate_today} new task"
+                        f"{'s' if self.held_by_gate_today != 1 else ''} "
+                        f"blocked before reaching them")
+        return "; ".join(bits)
+
     def as_row(self, work_date: str, snapshot_at: str) -> dict:
+        """The 09:00 tab: was a task given by 9am today, and nothing else."""
+        return {
+            "Work Date": work_date,
+            "Employee": self.employee,
+            "Task Given By 9am?": self.given_by_9am,
+            "How Many": (self.new_before_0900
+                         if self.assignment_verification == af.VERIFIED
+                         else af.NOT_VERIFIABLE),
+            "Note": self.short_note,
+        }
+
+    def as_detail_row(self, work_date: str, snapshot_at: str) -> dict:
+        """Everything else, on its own tab for whoever needs it."""
         return {
             "Work Date": work_date,
             "Employee": self.employee,
             "9am Check": self.simple_answer,
+            "What It Means": self.plain_english,
             "What It Means": self.plain_english,
             "New By 09:00": self.new_before_0900,
             "New After 09:00": self.new_after_0900,
@@ -346,7 +395,13 @@ class AssignmentSnapshot:
         return out
 
     def rows(self) -> list[dict]:
+        """The 09:00 tab: one line per person, one question answered."""
         return [r.as_row(self.work_date, self.snapshot_at)
+                for r in self.results]
+
+    def detail_rows(self) -> list[dict]:
+        """Everything the short tab leaves out."""
+        return [r.as_detail_row(self.work_date, self.snapshot_at)
                 for r in self.results]
 
     def task_rows(self) -> list[dict]:

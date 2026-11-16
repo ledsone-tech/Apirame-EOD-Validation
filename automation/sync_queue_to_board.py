@@ -56,6 +56,9 @@ ROOT = Path(__file__).resolve().parents[1]
 SL = ZoneInfo("Asia/Colombo")
 
 sys.path.insert(0, str(ROOT / "04_Build"))
+# This file is also loaded by path in the tests, so make its own directory
+# importable for `google_credentials`.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from collector import task_delivery as td        # noqa: E402
 from collector import task_identity as ti        # noqa: E402
 from collector import task_queue as tq           # noqa: E402
@@ -110,6 +113,23 @@ class GoogleQueueReader(QueueReader):
             import gspread                                   # noqa: F401
         except ImportError:
             missing.append("gspread is not installed")
+        if cred_file:
+            # A credential path is not the same as a usable credential: an
+            # OAuth client is unusable until someone has consented once.
+            try:
+                import google_credentials as gc
+                kind = gc.classify(gc.load_payload(Path(cred_file)))
+                if kind == gc.OAUTH_CLIENT and not gc.token_path().exists():
+                    missing.append(
+                        "the credential is an OAuth client and has no stored "
+                        "token yet (run: python automation/"
+                        "google_credentials.py --authorize)")
+                elif kind == gc.UNKNOWN:
+                    missing.append(
+                        "the credential file is neither a service-account key "
+                        "nor an OAuth client config")
+            except Exception as exc:          # unreadable, missing or malformed
+                missing.append(f"the credential file could not be read ({exc})")
         if missing:
             raise NotConfigured("; ".join(missing))
         self.spreadsheet_id = spreadsheet_id

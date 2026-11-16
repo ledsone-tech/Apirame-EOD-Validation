@@ -617,8 +617,19 @@ class GspreadClient:
 
     def __init__(self, cred_file: Path, worksheet_name: str):
         import gspread                               # lazy: --live only
+
+        # This file is also loaded by path in the tests, so its own directory
+        # is not guaranteed to be importable.
+        if str(Path(__file__).resolve().parent) not in sys.path:
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import google_credentials                    # service account OR OAuth
+
         self._gspread = gspread
-        self._gc = gspread.service_account(filename=str(cred_file))
+        # Accepts either a service-account key or an OAuth installed-app
+        # client. An OAuth client needs a one-time consent first; see
+        # `python automation/google_credentials.py --authorize`.
+        self._gc = google_credentials.authorize(cred_file,
+                                                gspread_module=gspread)
         self._name = worksheet_name
 
     def _get_ws(self, sh, name: str, create: bool, cols: int):

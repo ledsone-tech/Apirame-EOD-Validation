@@ -50,6 +50,7 @@ from collector import assignment_facts as af     # noqa: E402
 from collector import checks_0900_mywork as chk  # noqa: E402
 
 TAB_QA = "09-00 Assignment QA"
+TAB_DETAIL = "09-00 Detail"
 TAB_TRACE = "09-00 Task Trace"
 
 HEAD_FILL = PatternFill("solid", fgColor="2F5496")
@@ -63,6 +64,10 @@ RESULT_COLOUR = {
     chk.UNSTRUCTURED: WARN,
     chk.NO_ACTIONABLE_WORK: WARN,
     chk.SOURCE_UNAVAILABLE: BAD,
+    # the short tab's verdict
+    "YES": GOOD,
+    "NO": WARN,
+    "NOT CHECKED": BAD,
 }
 
 
@@ -151,9 +156,18 @@ def main(argv=None) -> int:
                      executed_at=now, title=TAB_QA,
                      colour_col="Assignment QA Result")
 
+    detail = snap.detail_rows()
+    d_headers = list(detail[0]) if detail else []
+    ws_d = wb.create_sheet(TAB_DETAIL, wb.sheetnames.index(TAB_QA) + 1)
+    write_values_tab(ws_d, d_headers, detail,
+                     work_date=work_date, snapshot_at=snap.snapshot_at,
+                     executed_at=now, title=TAB_DETAIL,
+                     colour_col="Task Given By 9am?")
+
     trace = snap.task_rows()
     tr_headers = list(trace[0]) if trace else []
-    ws = wb.create_sheet(TAB_TRACE, wb.sheetnames.index(TAB_QA) + 1)
+    ws = wb.create_sheet(TAB_TRACE,
+                         wb.sheetnames.index(TAB_DETAIL) + 1)
     write_values_tab(ws, tr_headers, trace,
                      work_date=work_date, snapshot_at=snap.snapshot_at,
                      executed_at=now, title=TAB_TRACE)

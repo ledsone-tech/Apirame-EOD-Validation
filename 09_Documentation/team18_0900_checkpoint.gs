@@ -40,6 +40,7 @@ var CUTOFF_HOUR = 9;
 var CUTOFF_MIN = 0;
 
 var TAB_QA = '09-00 Assignment QA';
+var TAB_DETAIL = '09-00 Detail';
 var TAB_TRACE = '09-00 Task Trace';
 var TAB_ARCHIVE = 'Daily Archive Index';
 var TAB_AUDIT = '09-00 Run Log';
@@ -119,7 +120,13 @@ var HOLIDAYS = [];
  * ASSIGNMENT_FACTS below, and says NOT_VERIFIABLE when that is absent
  * rather than printing a 0 that reads as a measurement.
  */
+/** The 09:00 tab answers ONE question. Five columns, nothing else. */
 var QA_HEADERS = [
+  'Work Date', 'Employee', 'Task Given By 9am?', 'How Many', 'Note'
+];
+
+/** Everything the short tab leaves out, on its own tab. */
+var DETAIL_HEADERS = [
   'Work Date', 'Employee', '9am Check', 'What It Means',
   'New By 09:00', 'New After 09:00', 'Open Tasks', 'Overdue',
   'Needs Fixing', 'Feed',
@@ -269,11 +276,13 @@ function execute_(dryRun, isoDateOpt) {
 
     var snapshotAt = Utilities.formatDate(cutoff, TZ, "yyyy-MM-dd'T'HH:mm:ssXXX");
     var qaRows = [];
+    var detailRows = [];
     var traceRows = [];
     var totalTasks = 0;
     for (var j = 0; j < results.length; j++) {
       var res = results[j];
       qaRows.push(qaRow_(res, workDate, snapshotAt));
+      detailRows.push(detailRow_(res, workDate, snapshotAt));
       totalTasks += res.tasksInScope;
       for (var k = 0; k < res.rows.length; k++) {
         traceRows.push(traceRow_(res.rows[k], workDate));
@@ -291,6 +300,8 @@ function execute_(dryRun, isoDateOpt) {
     }
 
     writeBlock_(ss, TAB_QA, QA_HEADERS, qaRows, workDate, snapshotAt);
+    writeBlock_(ss, TAB_DETAIL, DETAIL_HEADERS, detailRows, workDate,
+                snapshotAt);
     writeBlock_(ss, TAB_TRACE, TRACE_HEADERS, traceRows, workDate, snapshotAt);
 
     if (!alreadyArchived) {
@@ -634,7 +645,45 @@ function countUpdates_(results) {
 // Writing
 // ---------------------------------------------------------------------------
 
+/** YES / NO / NOT CHECKED - the only question the short tab answers. */
+function givenBy9am_(r) {
+  if (!r.facts.verified) { return 'NOT CHECKED'; }
+  if (r.facts.before > 0) { return 'YES'; }
+  if (r.result === 'SOURCE_UNAVAILABLE' && r.facts.newToday > 0) {
+    return 'YES';
+  }
+  return 'NO';
+}
+
+/** One short line, only when it changes what somebody should do. */
+function shortNote_(r) {
+  if (!r.facts.verified) {
+    return 'no assignment record was supplied, so this was not checked';
+  }
+  if (r.result === 'SOURCE_UNAVAILABLE') {
+    return r.facts.newToday > 0
+      ? 'but cannot see it - feed is down. Fix the feed first.'
+      : 'feed is down, so nothing could be read. Fix the feed.';
+  }
+  if (r.facts.before > 0) { return ''; }
+  var bits = [];
+  if (r.openActionable) {
+    bits.push(r.openActionable + ' older task(s) still open');
+  }
+  if (r.facts.held) {
+    bits.push(r.facts.held + ' new task(s) blocked before reaching them');
+  }
+  return bits.join('; ');
+}
+
 function qaRow_(r, workDate, snapshotAt) {
+  r.facts = assignmentFacts_(workDate, r.staffId);
+  return [workDate, r.employee, givenBy9am_(r),
+          r.facts.verified ? r.facts.before : NOT_VERIFIABLE,
+          shortNote_(r)];
+}
+
+function detailRow_(r, workDate, snapshotAt) {
   r.facts = assignmentFacts_(workDate, r.staffId);
   return [workDate, r.employee, simpleAnswer_(r), plainEnglish_(r),
           r.facts.verified ? r.facts.before : NOT_VERIFIABLE,
