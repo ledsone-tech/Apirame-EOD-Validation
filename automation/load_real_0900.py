@@ -46,6 +46,7 @@ sys.path.insert(0, str(ROOT / "automation"))
 
 import build_team18_workbook as bw               # noqa: E402
 import run_0900_mywork as runner                 # noqa: E402
+from collector import assignment_facts as af     # noqa: E402
 from collector import checks_0900_mywork as chk  # noqa: E402
 
 TAB_QA = "09-00 Assignment QA"
@@ -119,6 +120,9 @@ def main(argv=None) -> int:
     ap.add_argument("--from-dir", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--date")
+    ap.add_argument("--facts", type=Path,
+                    help="saved result of "
+                         "ASSIGNMENT_COUNTS_SQL as JSON")
     args = ap.parse_args(argv)
 
     if not args.from_dir.is_dir():
@@ -131,7 +135,9 @@ def main(argv=None) -> int:
         datetime.fromisoformat(work_date).date(), time(9, 0), tzinfo=SL)
 
     sheets = runner.read_all(args.from_dir, runner.load_sources())
-    snap = chk.run(sheets, work_date=work_date, snapshot_at=cutoff)
+    facts = af.load(args.facts)
+    snap = chk.run(sheets, work_date=work_date,
+                   snapshot_at=cutoff, assignment_facts=facts)
 
     # Start from the clean operational layout: empty queue, all formats.
     base = ROOT / "03_Data" / "_base_clean.xlsx"
@@ -162,6 +168,10 @@ def main(argv=None) -> int:
     print(f"work date {work_date}, cutoff {snap.snapshot_at}")
     print(f"{len(summary)} employee rows, {len(trace)} real task rows")
     print(f"counts {snap.counts()}")
+    verified = sum(1 for r in snap.results
+                   if r.assignment_verification == af.VERIFIED)
+    print(f"assignment counts verified for {verified} of "
+          f"{len(snap.results)} employees")
     print(f"totals {snap.totals()}")
     print()
     print("The Central Task Queue is deliberately EMPTY: these 93 tasks "

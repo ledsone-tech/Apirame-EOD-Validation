@@ -28,6 +28,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 
+from . import assignment_facts as af
 from . import mywork_sheet as mw
 
 # Per-employee results
@@ -60,6 +61,10 @@ class EmployeeAssignmentResult:
     reason: str
     tasks_in_scope: int = 0
     new_today: int = 0
+    new_before_0900: int = 0
+    new_after_0900: int = 0
+    held_by_gate_today: int = 0
+    assignment_verification: str = af.NOT_VERIFIABLE
     open_actionable: int = 0
     overdue: int = 0
     structured: int = 0
@@ -77,14 +82,81 @@ class EmployeeAssignmentResult:
     findings: list[dict] = field(default_factory=list)
     tasks: list[mw.MyWorkTask] = field(default_factory=list)
 
+    @property
+    def simple_answer(self) -> str:
+        """One glanceable verdict: was this person given work by 09:00?"""
+        if self.result == SOURCE_UNAVAILABLE:
+            if (self.assignment_verification == af.VERIFIED
+                    and self.new_today > 0):
+                return f"TASK GIVEN BUT UNSEEN ({self.new_today})"
+            return "CANNOT CHECK - feed down"
+        if self.assignment_verification != af.VERIFIED:
+            return "NOT CHECKED - no assignment record"
+        if self.new_before_0900 > 0:
+            return f"NEW TASK BY 09:00 ({self.new_before_0900})"
+        if self.open_actionable > 0:
+            return "NO NEW TASK - has older work"
+        return "NO TASK AT ALL"
+
+    @property
+    def plain_english(self) -> str:
+        """One sentence a manager can act on without training."""
+        if self.result == SOURCE_UNAVAILABLE:
+            # The database may still know they were given work. Saying so
+            # is the whole point: a person with a new task they cannot see
+            # is the worst case, and the feed alone would never show it.
+            if (self.assignment_verification == af.VERIFIED
+                    and self.new_today > 0):
+                return (f"{self.employee} was given {self.new_today} new "
+                        f"task{'s' if self.new_today != 1 else ''} today "
+                        f"but CANNOT SEE "
+                        f"{'them' if self.new_today != 1 else 'it'}: the "
+                        f"feed is down. Fix the feed first.")
+            return (f"{self.employee}'s task feed could not be read, so the "
+                    f"sheet cannot show what they were given. Fix the feed, "
+                    f"not the person.")
+        if self.assignment_verification != af.VERIFIED:
+            return (f"The sheet does not record when a task was assigned, "
+                    f"so this was not checked. Supply the database counts "
+                    f"to answer it.")
+        bits = []
+        if self.new_before_0900:
+            bits.append(f"{self.new_before_0900} new task"
+                        f"{'s' if self.new_before_0900 != 1 else ''} "
+                        f"given before 09:00")
+        if self.new_after_0900:
+            bits.append(f"{self.new_after_0900} more arrived after 09:00")
+        if not self.new_today:
+            bits.append("no new task today")
+        bits.append(f"{self.open_actionable} open "
+                    f"({self.overdue} overdue)")
+        if self.held_by_gate_today:
+            bits.append(f"{self.held_by_gate_today} new task"
+                        f"{'s' if self.held_by_gate_today != 1 else ''} "
+                        f"blocked before reaching them")
+        return "; ".join(bits) + "."
+
     def as_row(self, work_date: str, snapshot_at: str) -> dict:
         return {
             "Work Date": work_date,
-            "Snapshot At": snapshot_at,
             "Employee": self.employee,
+            "9am Check": self.simple_answer,
+            "What It Means": self.plain_english,
+            "New By 09:00": self.new_before_0900,
+            "New After 09:00": self.new_after_0900,
+            "Open Tasks": self.open_actionable,
+            "Overdue": self.overdue,
+            "Needs Fixing": self.unstructured,
+            "Feed": self.feed_health,
+            "Snapshot At": snapshot_at,
             "Staff ID": self.staff_id,
             "Total Tasks in Scope": self.tasks_in_scope,
-            "New Assignments Today": self.new_today,
+            "New Assignments Today": (
+                self.new_today
+                if self.assignment_verification == af.VERIFIED
+                else af.NOT_VERIFIABLE),
+            "Blocked Before Delivery": self.held_by_gate_today,
+            "Assignment Evidence": self.assignment_verification,
             "Open Actionable Tasks": self.open_actionable,
             "Overdue Tasks": self.overdue,
             "Structured Tasks": self.structured,
@@ -116,22 +188,46 @@ def _sort_key(t: mw.MyWorkTask) -> tuple:
     )
 
 
-def check_employee(sheet: mw.MyWorkSheet, *,
-                   snapshot_at: datetime) -> EmployeeAssignmentResult:
+def check_employee(sheet: mw.MyWorkSheet, *, snapshot_at: datetime,
+                   assignment_facts: dict | None = None
+                   ) -> EmployeeAssignmentResult:
     """Run the check for one employee against their sheet."""
     base = dict(staff_id=sheet.staff_id, employee=sheet.employee,
                 source_sheet_id=sheet.source_sheet_id,
                 feed_health=sheet.read_state, feed_detail=sheet.detail)
 
-    # Check 9 first: nothing else may be concluded behind a bad feed.
+    # The assignment counts come from the database and are independent of
+    # the feed, so they are read before the feed is judged. A person whose
+    # feed is down may still have been given work today, and that is the
+    # one case nobody must miss.
+    facts = af.facts_for(assignment_facts or {}, sheet.staff_id)
+    fact_fields = dict(
+        new_today=facts.new_today,
+        new_before_0900=facts.new_before_0900,
+        new_after_0900=facts.new_after_0900,
+        held_by_gate_today=facts.held_by_gate_today,
+        assignment_verification=facts.verification)
+
+    # Check 9: nothing about the person's own reporting may be concluded
+    # behind a bad feed - but what they were GIVEN is still reportable.
     if not sheet.usable:
+        unseen = (facts.verification == af.VERIFIED and facts.new_today > 0)
         return EmployeeAssignmentResult(
             result=SOURCE_UNAVAILABLE,
-            reason=f"{sheet.detail} Nothing can be concluded about this "
-                   f"person's assignments from this source.",
-            findings=[{"code": C_FEED, "bp_ref": None,
-                       "detail": sheet.detail}],
-            **base)
+            reason=(f"{sheet.detail} The database shows "
+                    f"{facts.new_today} new task(s) today, which this "
+                    f"person cannot currently see."
+                    if unseen else
+                    f"{sheet.detail} Nothing can be concluded about this "
+                    f"person's assignments from this source."),
+            findings=([{"code": C_FEED, "bp_ref": None,
+                        "detail": sheet.detail}]
+                      + ([{"code": "ASSIGNED_BUT_UNSEEN", "bp_ref": None,
+                           "detail": f"{facts.new_today} task(s) assigned "
+                                     f"today are invisible to this person "
+                                     f"while the feed is down"}]
+                         if unseen else [])),
+            **fact_fields, **base)
 
     findings: list[dict] = []
     for w in sheet.warnings:
@@ -177,10 +273,6 @@ def check_employee(sheet: mw.MyWorkSheet, *,
                 "detail": f"column A says {t.employee_update_raw!r}, which "
                           f"is not one of DONE / 50% / STARTED / BLOCKED"})
 
-    # "New today" cannot be derived: the feed carries no assignment date.
-    # Reporting 0 would be a claim; the count stays 0 and the reason says
-    # the source cannot answer it.
-    new_today = 0
 
     ordered = sorted(tasks, key=_sort_key)
     highest = next((t.priority_code for t in ordered if t.priority_code),
@@ -196,14 +288,21 @@ def check_employee(sheet: mw.MyWorkSheet, *,
     if not tasks:
         return EmployeeAssignmentResult(
             result=NO_ACTIONABLE_WORK,
-            reason="the feed was readable and listed no task. Recorded, "
-                   "not raised: the 09:00 compliance rule is not approved "
-                   "(Phase 0 Q6).",
-            findings=findings, **base)
+            reason=(f"the feed was readable and listed no task of this "
+                    f"person's own"
+                    + (f" ({len(oversight)} row(s) belong to their team "
+                       f"members, {len(notices)} are notices)"
+                       if (oversight or notices) else "")
+                    + ". Recorded, not raised: the 09:00 compliance rule "
+                      "is not approved (Phase 0 Q6)."),
+            notices=len(notices), completed=len(completed),
+            team_oversight=len(oversight),
+            findings=findings, **fact_fields, **base)
 
     counts = dict(
         **base,
-        tasks_in_scope=len(tasks), new_today=new_today,
+        **fact_fields,
+        tasks_in_scope=len(tasks),
         open_actionable=len(tasks), overdue=len(overdue),
         structured=len(structured), unstructured=len(unstructured),
         notices=len(notices), completed=len(completed),
@@ -299,8 +398,10 @@ class AssignmentSnapshot:
 
 
 def run(sheets: list[mw.MyWorkSheet], *, work_date: str,
-        snapshot_at: datetime, team_id: int = 18) -> AssignmentSnapshot:
-    results = [check_employee(s, snapshot_at=snapshot_at)
+        snapshot_at: datetime, team_id: int = 18,
+        assignment_facts: dict | None = None) -> AssignmentSnapshot:
+    results = [check_employee(s, snapshot_at=snapshot_at,
+                              assignment_facts=assignment_facts)
                for s in sorted(sheets, key=lambda s: s.staff_id)]
     return AssignmentSnapshot(
         work_date=work_date,

@@ -112,16 +112,95 @@ function sources_() {
 /** Approved non-working days, ISO yyyy-MM-dd. Add real holidays here. */
 var HOLIDAYS = [];
 
+/**
+ * The tab leads with a verdict anyone can read without training, then the
+ * detail. "New Assignments Today" is NOT countable from the My Work feed -
+ * it has no assignment date - so it comes from the database via
+ * ASSIGNMENT_FACTS below, and says NOT_VERIFIABLE when that is absent
+ * rather than printing a 0 that reads as a measurement.
+ */
 var QA_HEADERS = [
-  'Work Date', 'Snapshot At', 'Employee', 'Staff ID',
-  'Total Tasks in Scope', 'New Assignments Today', 'Open Actionable Tasks',
-  'Overdue Tasks', 'Structured Tasks', 'Unstructured Tasks',
+  'Work Date', 'Employee', '9am Check', 'What It Means',
+  'New By 09:00', 'New After 09:00', 'Open Tasks', 'Overdue',
+  'Needs Fixing', 'Feed',
+  'Snapshot At', 'Staff ID', 'Total Tasks in Scope',
+  'New Assignments Today', 'Blocked Before Delivery',
+  'Assignment Evidence', 'Structured Tasks', 'Unstructured Tasks',
   'Notices To Read', "Team Oversight (others' tasks)", 'Completed Rows',
-  'Escalated To Them',
-  'Highest Priority', 'Work on First Task ID', 'Updates Verified by 09:00',
-  'No Update / Unknown Timestamp', 'Feed Health', 'Assignment QA Result',
-  'Exact Error / Reason'
+  'Escalated To Them', 'Highest Priority', 'Work on First Task ID',
+  'Updates Verified by 09:00', 'No Update / Unknown Timestamp',
+  'Assignment QA Result', 'Exact Error / Reason'
 ];
+
+var NOT_VERIFIABLE = 'NOT_VERIFIABLE';
+
+/**
+ * Assignment counts per staff id, from the database.
+ *
+ * Paste the result of collector/assignment_facts.ASSIGNMENT_COUNTS_SQL for
+ * the work date, or leave it empty. Empty means the column reports
+ * NOT_VERIFIABLE, which is honest; a 0 would not be.
+ *
+ * Shape: { '<workDate>': { <staffId>: {newToday, before, after, held} } }
+ */
+var ASSIGNMENT_FACTS = {};
+
+function assignmentFacts_(workDate, staffId) {
+  var day = ASSIGNMENT_FACTS[workDate];
+  var f = day ? day[staffId] : null;
+  if (!f) {
+    return { verified: false, newToday: 0, before: 0, after: 0, held: 0 };
+  }
+  return { verified: true,
+           newToday: f.newToday || 0, before: f.before || 0,
+           after: f.after || 0, held: f.held || 0 };
+}
+
+/** One glanceable verdict: was this person given work by 09:00? */
+function simpleAnswer_(r) {
+  if (r.result === 'SOURCE_UNAVAILABLE') {
+    if (r.facts.verified && r.facts.newToday > 0) {
+      return 'TASK GIVEN BUT UNSEEN (' + r.facts.newToday + ')';
+    }
+    return 'CANNOT CHECK - feed down';
+  }
+  if (!r.facts.verified) { return 'NOT CHECKED - no assignment record'; }
+  if (r.facts.before > 0) {
+    return 'NEW TASK BY 09:00 (' + r.facts.before + ')';
+  }
+  if (r.openActionable > 0) { return 'NO NEW TASK - has older work'; }
+  return 'NO TASK AT ALL';
+}
+
+/** One sentence a manager can act on. */
+function plainEnglish_(r) {
+  if (r.result === 'SOURCE_UNAVAILABLE') {
+    if (r.facts.verified && r.facts.newToday > 0) {
+      return r.employee + ' was given ' + r.facts.newToday
+        + ' new task(s) today but CANNOT SEE them: the feed is down. '
+        + 'Fix the feed first.';
+    }
+    return r.employee + "'s task feed could not be read, so the sheet "
+      + 'cannot show what they were given. Fix the feed, not the person.';
+  }
+  if (!r.facts.verified) {
+    return 'The sheet does not record when a task was assigned, so this '
+      + 'was not checked. Supply the database counts to answer it.';
+  }
+  var bits = [];
+  if (r.facts.before) {
+    bits.push(r.facts.before + ' new task(s) given before 09:00');
+  }
+  if (r.facts.after) {
+    bits.push(r.facts.after + ' more arrived after 09:00');
+  }
+  if (!r.facts.newToday) { bits.push('no new task today'); }
+  bits.push(r.openActionable + ' open (' + r.overdue + ' overdue)');
+  if (r.facts.held) {
+    bits.push(r.facts.held + ' new task(s) blocked before reaching them');
+  }
+  return bits.join('; ') + '.';
+}
 
 var TRACE_HEADERS = [
   'Work Date', 'Task ID', 'Employee', 'Staff ID', 'Kind', 'Priority', 'Due',
@@ -556,12 +635,18 @@ function countUpdates_(results) {
 // ---------------------------------------------------------------------------
 
 function qaRow_(r, workDate, snapshotAt) {
-  return [workDate, snapshotAt, r.employee, r.staffId, r.tasksInScope,
-          r.newToday, r.openActionable, r.overdue, r.structured,
-          r.unstructured, r.notices, r.teamOversight, r.completed,
-          r.escalated,
-          r.highestPriority, r.workFirst, r.updatesVerified, r.noUpdate,
-          r.feedHealth, r.result, r.reason];
+  r.facts = assignmentFacts_(workDate, r.staffId);
+  return [workDate, r.employee, simpleAnswer_(r), plainEnglish_(r),
+          r.facts.verified ? r.facts.before : NOT_VERIFIABLE,
+          r.facts.verified ? r.facts.after : NOT_VERIFIABLE,
+          r.openActionable, r.overdue, r.unstructured, r.feedHealth,
+          snapshotAt, r.staffId, r.tasksInScope,
+          r.facts.verified ? r.facts.newToday : NOT_VERIFIABLE,
+          r.facts.verified ? r.facts.held : NOT_VERIFIABLE,
+          r.facts.verified ? 'VERIFIED' : NOT_VERIFIABLE,
+          r.structured, r.unstructured, r.notices, r.teamOversight,
+          r.completed, r.escalated, r.highestPriority, r.workFirst,
+          r.updatesVerified, r.noUpdate, r.result, r.reason];
 }
 
 function traceRow_(t, workDate) {
