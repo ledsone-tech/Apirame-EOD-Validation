@@ -341,7 +341,7 @@ def test_the_summary_row_has_every_column_the_brief_lists():
     s = parse(sheet_csv(row()))
     snap = chk.run([s], work_date="2026-11-16", snapshot_at=CUTOFF)
     r = snap.detail_rows()[0]
-    for col in ("Work Date", "Snapshot At", "Employee", "Staff ID",
+    for col in ("Work Date", "Cutoff At", "Employee", "Staff ID",
                 "Total Tasks in Scope", "New Assignments Today",
                 "Open Actionable Tasks", "Overdue Tasks",
                 "Structured Tasks", "Unstructured Tasks",

@@ -89,6 +89,9 @@ class PersonAssignmentResult:
     result: str
     reason: str
     new_today: int = 0
+    #: Open tasks whose assignment time cannot be read. They are NOT counted
+    #: in new_today; reported so a zero is never mistaken for "none assigned".
+    assigned_at_unknown: int = 0
     open_actionable: int = 0
     open_overdue: int = 0
     structured: int = 0
@@ -104,6 +107,7 @@ class PersonAssignmentResult:
             "Result": self.result,
             "Reason": self.reason,
             "New today": self.new_today,
+            "Assignment time unknown": self.assigned_at_unknown,
             "Open actionable": self.open_actionable,
             "Open overdue": self.open_overdue,
             "Structured": self.structured,
@@ -177,8 +181,15 @@ def check_person(staff_id: int, tasks: list[dict], cfg: tq.PilotConfig, *,
             findings=findings, feed_state=health.state)
 
     actionable = [t for t in own if _actionable(t)]
+    # A task is "new today" only if it carries an assignment timestamp that
+    # says so. `or at` used to stand in the run time for a missing one, and
+    # since that always matches today's date, every task without a timestamp
+    # was counted as assigned today. Missing data is never a measurement.
     new_today = [t for t in actionable
-                 if (_parse_dt(t.get("assigned_at")) or at).date() == at.date()]
+                 if (dt := _parse_dt(t.get("assigned_at"))) is not None
+                 and dt.date() == at.date()]
+    assigned_at_unknown = [t for t in actionable
+                           if _parse_dt(t.get("assigned_at")) is None]
     overdue = []
     structured, unstructured = [], []
 
@@ -238,6 +249,7 @@ def check_person(staff_id: int, tasks: list[dict], cfg: tq.PilotConfig, *,
     next_ref = ordered[0].get("external_bp_ref") if ordered else None
 
     base = dict(staff_id=staff_id, person=name, new_today=len(new_today),
+                assigned_at_unknown=len(assigned_at_unknown),
                 open_actionable=len(actionable), open_overdue=len(overdue),
                 structured=len(structured), unstructured=len(unstructured),
                 highest_priority=highest, next_task_ref=next_ref,
@@ -282,12 +294,20 @@ def check_person(staff_id: int, tasks: list[dict], cfg: tq.PilotConfig, *,
                    f"{len(new_today)} assigned today; "
                    f"{len(actionable)} open and actionable.", **base)
 
-    return PersonAssignmentResult(
-        result=ASSIGNED_OK,
-        reason=f"{len(new_today)} assigned today; {len(actionable)} open and "
-               f"actionable; {len(overdue)} overdue. "
-               f"Work on {next_ref} first." if next_ref else
-               f"{len(actionable)} open and actionable.", **base)
+    # Say so when a count of 0 rests on unreadable timestamps rather than on
+    # evidence that nothing was assigned.
+    unknown_note = (f" {len(assigned_at_unknown)} open task(s) carry no "
+                    f"readable assignment time and are not counted as new."
+                    if assigned_at_unknown else "")
+
+    if next_ref:
+        reason = (f"{len(new_today)} assigned today; {len(actionable)} open "
+                  f"and actionable; {len(overdue)} overdue. "
+                  f"Work on {next_ref} first.{unknown_note}")
+    else:
+        reason = f"{len(actionable)} open and actionable.{unknown_note}"
+
+    return PersonAssignmentResult(result=ASSIGNED_OK, reason=reason, **base)
 
 
 @dataclass

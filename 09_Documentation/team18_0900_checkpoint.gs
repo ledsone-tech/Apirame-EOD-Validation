@@ -130,7 +130,7 @@ var DETAIL_HEADERS = [
   'Work Date', 'Employee', '9am Check', 'What It Means',
   'New By 09:00', 'New After 09:00', 'Open Tasks', 'Overdue',
   'Needs Fixing', 'Feed',
-  'Snapshot At', 'Staff ID', 'Total Tasks in Scope',
+  'Cutoff At', 'Staff ID', 'Total Tasks in Scope',
   'New Assignments Today', 'Blocked Before Delivery',
   'Assignment Evidence', 'Structured Tasks', 'Unstructured Tasks',
   'Notices To Read', "Team Oversight (others' tasks)", 'Completed Rows',

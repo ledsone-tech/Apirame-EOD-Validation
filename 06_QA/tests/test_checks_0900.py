@@ -270,3 +270,47 @@ def test_findings_carry_the_person_and_the_checkpoint(cfg):
     for f in report.findings():
         assert f["checkpoint"] == "09:00"
         assert "person" in f
+
+
+# ---------------------------------------------------------------------------
+# Phase C regression: a missing assignment timestamp is not "assigned today"
+# ---------------------------------------------------------------------------
+
+def test_a_task_with_no_assignment_time_is_not_counted_as_new_today(cfg):
+    """`(_parse_dt(...) or at)` substituted the run time for a missing
+    assignment time, and that always matches today, so every undated task
+    counted as assigned today. Missing data is never a measurement."""
+    r = check([fx.task(1, fx.ARUDCHELVI, assigned=None)], cfg)
+    assert r.new_today == 0
+
+
+def test_tasks_with_no_assignment_time_are_reported_not_hidden(cfg):
+    r = check([fx.task(1, fx.ARUDCHELVI, assigned=None),
+               fx.task(2, fx.ARUDCHELVI, assigned=None)], cfg)
+    assert r.assigned_at_unknown == 2
+    assert "no readable assignment time" in r.reason
+    assert r.as_row()["Assignment time unknown"] == 2
+
+
+def test_an_assignment_dated_today_still_counts(cfg):
+    r = check([fx.task(1, fx.ARUDCHELVI)], cfg)
+    assert r.new_today == 1
+    assert r.assigned_at_unknown == 0
+
+
+def test_an_assignment_dated_earlier_is_not_new_today(cfg):
+    r = check([fx.task(1, fx.ARUDCHELVI, day="2026-11-12")], cfg)
+    assert r.new_today == 0
+    assert r.assigned_at_unknown == 0
+
+
+def test_an_unparseable_assignment_time_is_unknown_not_today(cfg):
+    r = check([fx.task(1, fx.ARUDCHELVI, assigned_at="not a date")], cfg)
+    assert r.new_today == 0
+    assert r.assigned_at_unknown == 1
+
+
+def test_a_clean_run_says_nothing_about_unknown_timestamps(cfg):
+    """The note must appear only when there is something to report."""
+    r = check([fx.task(1, fx.ARUDCHELVI)], cfg)
+    assert "assignment time" not in r.reason
