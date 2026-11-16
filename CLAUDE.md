@@ -63,7 +63,9 @@ powershell -ExecutionPolicy Bypass -File automation\schedule_task.ps1   # PRINTS
   (`client_secret_*.json`); `automation/google_credentials.py` detects which and authorises
   accordingly. An OAuth client needs one browser consent (`--authorize`); the token is stored at
   `~/.eod_secrets/gsheets_token.json`, outside the repo. Scope: `auth/spreadsheets` only.
-  On this PC `EOD_GSHEETS_CRED_FILE` is **not set** and no token exists, so `--live` cannot run.
+  On this PC the OAuth consent **is done**: the token exists at `~/.eod_secrets/gsheets_token.json`
+  and real Google reads work. `EOD_GSHEETS_CRED_FILE` is still **not set permanently** — set it as a
+  user environment variable, or pass it per command.
 - Task-database connection script: `~/.eod_secrets/omc_connection.py` (or `EOD_OMC_CRED_FILE`). It is
   **not present on the current PC**, so the unattended capture cannot run yet.
 - Rollback to the original sheet layout: `--layout classic`, or `git checkout sheets-classic-v1`.
