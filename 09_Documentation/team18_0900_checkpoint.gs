@@ -121,8 +121,17 @@ var HOLIDAYS = [];
  * rather than printing a 0 that reads as a measurement.
  */
 /** The 09:00 tab answers ONE question. Five columns, nothing else. */
+/* The fifteen approved columns of the 09:00 Assignment QA tab, in order.
+   'Snapshot At' is when the feeds were READ, not the 09:00 cutoff: a report
+   rebuilt at 10:46 must say 10:46. The cutoff is in the tab banner and on the
+   detail tab as 'Cutoff At'. Keep this list in step with as_row() in
+   04_Build/collector/checks_0900_mywork.py. */
 var QA_HEADERS = [
-  'Work Date', 'Employee', 'Task Given By 9am?', 'How Many', 'Note'
+  'Work Date', 'Snapshot At', 'Employee', 'Staff ID',
+  'Total Tasks in Scope', 'New Assignments Today',
+  'Open Actionable Tasks', 'Overdue Tasks', 'Completed Rows',
+  'Escalated To Them', 'Highest Priority', 'Work on First Task ID',
+  'Updates Verified by 09:00', 'Feed Health', 'Assignment QA Result'
 ];
 
 /** Everything the short tab leaves out, on its own tab. */
@@ -275,13 +284,16 @@ function execute_(dryRun, isoDateOpt) {
     results.sort(function (a, b) { return a.staffId - b.staffId; });
 
     var snapshotAt = Utilities.formatDate(cutoff, TZ, "yyyy-MM-dd'T'HH:mm:ssXXX");
+    // When this run actually read the feeds. Equal to the cutoff only for a
+    // run that happens at 09:00; later for anything rebuilt afterwards.
+    var readAt = Utilities.formatDate(startedAt, TZ, "yyyy-MM-dd'T'HH:mm:ssXXX");
     var qaRows = [];
     var detailRows = [];
     var traceRows = [];
     var totalTasks = 0;
     for (var j = 0; j < results.length; j++) {
       var res = results[j];
-      qaRows.push(qaRow_(res, workDate, snapshotAt));
+      qaRows.push(qaRow_(res, workDate, readAt));
       detailRows.push(detailRow_(res, workDate, snapshotAt));
       totalTasks += res.tasksInScope;
       for (var k = 0; k < res.rows.length; k++) {
@@ -676,11 +688,13 @@ function shortNote_(r) {
   return bits.join('; ');
 }
 
-function qaRow_(r, workDate, snapshotAt) {
+function qaRow_(r, workDate, readAt) {
   r.facts = assignmentFacts_(workDate, r.staffId);
-  return [workDate, r.employee, givenBy9am_(r),
-          r.facts.verified ? r.facts.before : NOT_VERIFIABLE,
-          shortNote_(r)];
+  return [workDate, readAt, r.employee, r.staffId, r.tasksInScope,
+          r.facts.verified ? r.facts.newToday : NOT_VERIFIABLE,
+          r.openActionable, r.overdue, r.completed, r.escalated,
+          r.highestPriority, r.workFirst, r.updatesVerified,
+          r.feedHealth, r.result];
 }
 
 function detailRow_(r, workDate, snapshotAt) {

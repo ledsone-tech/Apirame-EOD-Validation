@@ -65,7 +65,8 @@ def check(sh, f=None):
 def test_without_database_counts_the_column_says_not_verifiable():
     r = check(sheet("BP-1"))
     assert r.assignment_verification == af.NOT_VERIFIABLE
-    assert r.as_row("2026-11-16", "x")["How Many"] == af.NOT_VERIFIABLE
+    assert r.as_row("2026-11-16", "x")["New Assignments Today"] \
+        == af.NOT_VERIFIABLE
     assert r.as_detail_row("2026-11-16", "x")["New Assignments Today"] \
         == af.NOT_VERIFIABLE
 
@@ -73,14 +74,14 @@ def test_without_database_counts_the_column_says_not_verifiable():
 def test_the_old_hardcoded_zero_is_gone():
     """A bare 0 in that column would be the original bug."""
     r = check(sheet("BP-1"))
-    assert r.as_row("2026-11-16", "x")["How Many"] != 0
+    assert r.as_row("2026-11-16", "x")["New Assignments Today"] != 0
     assert r.as_detail_row("2026-11-16", "x")["New Assignments Today"] != 0
 
 
 def test_with_database_counts_the_column_is_a_number():
     r = check(sheet("BP-1"), facts(new_today=2, new_before_0900=2))
     assert r.assignment_verification == af.VERIFIED
-    assert r.as_row("2026-11-16", "x")["How Many"] == 2
+    assert r.as_row("2026-11-16", "x")["New Assignments Today"] == 2
     assert r.as_detail_row("2026-11-16", "x")["New Assignments Today"] == 2
 
 
@@ -136,7 +137,7 @@ def test_a_new_task_after_0900_does_not_count_as_by_0900():
 def test_both_sides_of_the_cutoff_are_shown_separately():
     r = check(sheet("BP-1"),
               facts(new_today=3, new_before_0900=1, new_after_0900=2))
-    assert r.as_row("2026-11-16", "x")["How Many"] == 1
+    assert r.as_row("2026-11-16", "x")["New Assignments Today"] == 3
     row = r.as_detail_row("2026-11-16", "x")
     assert row["New By 09:00"] == 1
     assert row["New After 09:00"] == 2
@@ -339,10 +340,34 @@ def test_the_captured_2026_11_16_figures_match_what_was_verified():
 # The 09:00 tab stays short
 # ===========================================================================
 
-def test_the_short_tab_has_exactly_five_columns():
+def test_the_qa_tab_has_exactly_the_fifteen_approved_columns():
+    """The approved 09:00 Assignment QA layout, in order."""
     row = check(sheet("BP-1"), facts()).as_row("2026-11-16", "x")
-    assert list(row) == ["Work Date", "Employee", "Task Given By 9am?",
-                         "How Many", "Note"]
+    assert list(row) == [
+        "Work Date", "Snapshot At", "Employee", "Staff ID",
+        "Total Tasks in Scope", "New Assignments Today",
+        "Open Actionable Tasks", "Overdue Tasks", "Completed Rows",
+        "Escalated To Them", "Highest Priority",
+        "Work on First Task ID", "Updates Verified by 09:00",
+        "Feed Health", "Assignment QA Result"]
+    assert len(row) == 15
+
+
+def test_snapshot_at_is_the_read_time_not_the_cutoff():
+    """A report rebuilt at 10:46 must not look like a 09:00 one."""
+    r = check(sheet("BP-1"), facts())
+    row = r.as_row("2026-11-16", "2026-11-16T09:00:00+05:30",
+                   "2026-11-16T10:46:27+05:30")
+    assert row["Snapshot At"] == "2026-11-16T10:46:27+05:30"
+    assert r.as_detail_row("2026-11-16",
+                           "2026-11-16T09:00:00+05:30")["Cutoff At"] \
+        == "2026-11-16T09:00:00+05:30"
+
+
+def test_snapshot_at_falls_back_to_the_cutoff_for_a_nine_oclock_run():
+    row = check(sheet("BP-1"), facts()).as_row(
+        "2026-11-16", "2026-11-16T09:00:00+05:30")
+    assert row["Snapshot At"] == "2026-11-16T09:00:00+05:30"
 
 
 def test_the_verdict_is_only_ever_yes_no_or_not_checked():
@@ -350,20 +375,19 @@ def test_the_verdict_is_only_ever_yes_no_or_not_checked():
                         (facts(new_today=0), "NO"),
                         (None, "NOT CHECKED")):
         r = check(sheet("BP-1"), f)
-        assert r.as_row("2026-11-16", "x")["Task Given By 9am?"] == expected
+        assert r.given_by_9am == expected
 
 
 def test_a_person_given_a_task_they_cannot_see_still_reads_yes():
     r = check(sheet(loading=True, staff_id=122, employee="Abinayaa"),
               facts(staff_id=122, new_today=1, new_before_0900=1))
-    row = r.as_row("2026-11-16", "x")
-    assert row["Task Given By 9am?"] == "YES"
-    assert "cannot see it" in row["Note"]
+    assert r.given_by_9am == "YES"
+    assert "cannot see it" in r.short_note
 
 
 def test_nothing_to_act_on_leaves_the_note_empty():
     r = check(sheet("BP-1"), facts(new_today=1, new_before_0900=1))
-    assert r.as_row("2026-11-16", "x")["Note"] == ""
+    assert r.short_note == ""
 
 
 def test_the_detail_row_still_carries_everything():

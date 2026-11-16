@@ -171,16 +171,34 @@ class EmployeeAssignmentResult:
                         f"blocked before reaching them")
         return "; ".join(bits)
 
-    def as_row(self, work_date: str, snapshot_at: str) -> dict:
-        """The 09:00 tab: was a task given by 9am today, and nothing else."""
+    def as_row(self, work_date: str, snapshot_at: str,
+               read_at: str | None = None) -> dict:
+        """The 09:00 tab: the fifteen approved columns, in order.
+
+        `Snapshot At` is the moment the feeds were actually READ, not the
+        09:00 cutoff. A report rebuilt at 10:46 says 10:46, so nobody can
+        mistake a reconstruction for a 09:00 observation. The cutoff is in
+        the tab banner, and on the detail tab as `Cutoff At`.
+        """
         return {
             "Work Date": work_date,
+            "Snapshot At": read_at or snapshot_at,
             "Employee": self.employee,
-            "Task Given By 9am?": self.given_by_9am,
-            "How Many": (self.new_before_0900
-                         if self.assignment_verification == af.VERIFIED
-                         else af.NOT_VERIFIABLE),
-            "Note": self.short_note,
+            "Staff ID": self.staff_id,
+            "Total Tasks in Scope": self.tasks_in_scope,
+            "New Assignments Today": (
+                self.new_today
+                if self.assignment_verification == af.VERIFIED
+                else af.NOT_VERIFIABLE),
+            "Open Actionable Tasks": self.open_actionable,
+            "Overdue Tasks": self.overdue,
+            "Completed Rows": self.completed,
+            "Escalated To Them": self.escalated,
+            "Highest Priority": self.highest_priority or "",
+            "Work on First Task ID": self.work_first_ref or "",
+            "Updates Verified by 09:00": self.updates_verified_by_0900,
+            "Feed Health": self.feed_health,
+            "Assignment QA Result": self.result,
         }
 
     def as_detail_row(self, work_date: str, snapshot_at: str) -> dict:
@@ -189,7 +207,6 @@ class EmployeeAssignmentResult:
             "Work Date": work_date,
             "Employee": self.employee,
             "9am Check": self.simple_answer,
-            "What It Means": self.plain_english,
             "What It Means": self.plain_english,
             "New By 09:00": self.new_before_0900,
             "New After 09:00": self.new_after_0900,
@@ -387,10 +404,14 @@ def check_employee(sheet: mw.MyWorkSheet, *, snapshot_at: datetime,
 @dataclass
 class AssignmentSnapshot:
     work_date: str
-    snapshot_at: str
+    snapshot_at: str          #: the 09:00 cutoff this report is pinned to
     team_id: int
     results: list[EmployeeAssignmentResult]
     run_key: str = ""
+    #: When the feeds were actually read. Equal to the cutoff for a run that
+    #: happens at 09:00; later for anything rebuilt afterwards. The `Snapshot
+    #: At` column shows this, never the cutoff.
+    read_at: str = ""
 
     def counts(self) -> dict[str, int]:
         out: dict[str, int] = {}
@@ -400,7 +421,8 @@ class AssignmentSnapshot:
 
     def rows(self) -> list[dict]:
         """The 09:00 tab: one line per person, one question answered."""
-        return [r.as_row(self.work_date, self.snapshot_at)
+        return [r.as_row(self.work_date, self.snapshot_at,
+                         self.read_at or self.snapshot_at)
                 for r in self.results]
 
     def detail_rows(self) -> list[dict]:
@@ -458,7 +480,11 @@ class AssignmentSnapshot:
 
 def run(sheets: list[mw.MyWorkSheet], *, work_date: str,
         snapshot_at: datetime, team_id: int = 18,
-        assignment_facts: dict | None = None) -> AssignmentSnapshot:
+        assignment_facts: dict | None = None,
+        read_at: datetime | None = None) -> AssignmentSnapshot:
+    """`snapshot_at` is the 09:00 cutoff. `read_at` is when the feeds were
+    actually read; it defaults to the cutoff, which is correct only for a run
+    that happens at 09:00."""
     results = [check_employee(s, snapshot_at=snapshot_at,
                               assignment_facts=assignment_facts)
                for s in sorted(sheets, key=lambda s: s.staff_id)]
@@ -466,4 +492,5 @@ def run(sheets: list[mw.MyWorkSheet], *, work_date: str,
         work_date=work_date,
         snapshot_at=snapshot_at.isoformat(timespec="seconds"),
         team_id=team_id, results=results,
-        run_key=f"{work_date}:ASSIGNMENT_0900:T{team_id}")
+        run_key=f"{work_date}:ASSIGNMENT_0900:T{team_id}",
+        read_at=(read_at or snapshot_at).isoformat(timespec="seconds"))

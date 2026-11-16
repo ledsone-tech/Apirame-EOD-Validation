@@ -141,8 +141,11 @@ def main(argv=None) -> int:
 
     sheets = runner.read_all(args.from_dir, runner.load_sources())
     facts = af.load(args.facts)
-    snap = chk.run(sheets, work_date=work_date,
-                   snapshot_at=cutoff, assignment_facts=facts)
+    # `now` is when the feeds were actually read. It becomes the `Snapshot At`
+    # column, so a report rebuilt at 10:46 says 10:46 rather than wearing the
+    # 09:00 cutoff and passing for a 09:00 observation.
+    snap = chk.run(sheets, work_date=work_date, snapshot_at=cutoff,
+                   assignment_facts=facts, read_at=now)
 
     # Start from the clean operational layout: empty queue, all formats.
     base = ROOT / "03_Data" / "_base_clean.xlsx"
