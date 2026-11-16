@@ -126,6 +126,10 @@ var HOLIDAYS = [];
    rebuilt at 10:46 must say 10:46. The cutoff is in the tab banner and on the
    detail tab as 'Cutoff At'. Keep this list in step with as_row() in
    04_Build/collector/checks_0900_mywork.py. */
+/* The first four columns are frozen: Work Date, Snapshot At, Employee,
+   Staff ID stay on screen while the reader scrolls through the rest. */
+var QA_FROZEN_COLS = 4;
+
 var QA_HEADERS = [
   'Work Date', 'Snapshot At', 'Employee', 'Staff ID',
   'Total Tasks in Scope', 'New Assignments Today',
@@ -311,7 +315,10 @@ function execute_(dryRun, isoDateOpt) {
                      });
     }
 
-    writeBlock_(ss, TAB_QA, QA_HEADERS, qaRows, workDate, snapshotAt);
+    // Work Date, Snapshot At, Employee, Staff ID stay in view when the
+    // reader scrolls right through the other eleven columns.
+    writeBlock_(ss, TAB_QA, QA_HEADERS, qaRows, workDate, snapshotAt,
+                QA_FROZEN_COLS);
     writeBlock_(ss, TAB_DETAIL, DETAIL_HEADERS, detailRows, workDate,
                 snapshotAt);
     writeBlock_(ss, TAB_TRACE, TRACE_HEADERS, traceRows, workDate, snapshotAt);
@@ -726,7 +733,8 @@ function traceRow_(t, workDate) {
  * previous run left behind. No sheet is ever cleared, so anything a lead
  * typed outside the block survives.
  */
-function writeBlock_(ss, title, headers, rows, workDate, snapshotAt) {
+function writeBlock_(ss, title, headers, rows, workDate, snapshotAt,
+                     frozenCols) {
   var sh = ss.getSheetByName(title) || ss.insertSheet(title);
   var width = headers.length;
 
@@ -758,6 +766,8 @@ function writeBlock_(ss, title, headers, rows, workDate, snapshotAt) {
     .setProperty('rows:' + title, String(rows.length));
 
   sh.setFrozenRows(HEAD_ROW);
+  // Keep the identifying columns in view when the reader scrolls right.
+  if (frozenCols) { sh.setFrozenColumns(frozenCols); }
   return sh;
 }
 

@@ -50,6 +50,10 @@ from collector import assignment_facts as af     # noqa: E402
 from collector import checks_0900_mywork as chk  # noqa: E402
 
 TAB_QA = "09-00 Assignment QA"
+
+#: Work Date, Snapshot At, Employee, Staff ID stay in view while the reader
+#: scrolls right. Mirrors QA_FROZEN_COLS in team18_0900_checkpoint.gs.
+QA_FROZEN_COLS = 4
 TAB_DETAIL = "09-00 Detail"
 TAB_TRACE = "09-00 Task Trace"
 
@@ -72,7 +76,7 @@ RESULT_COLOUR = {
 
 
 def write_values_tab(ws, headers, rows, *, work_date, snapshot_at,
-                     executed_at, title, colour_col=None):
+                     executed_at, title, colour_col=None, frozen_cols=0):
     """Replace a tab's contents with written values, keeping the sheet."""
     width = len(headers)
     ws.delete_rows(1, max(ws.max_row, 1))
@@ -82,7 +86,13 @@ def write_values_tab(ws, headers, rows, *, work_date, snapshot_at,
                   f"{executed_at.isoformat(timespec='seconds')}")
     ws.cell(1, 1).font = Font(bold=True, size=12, color="FFFFFF")
     ws.cell(1, 1).fill = PatternFill("solid", fgColor="1F3864")
-    ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=width)
+    # A merge that crosses the frozen-column line is rejected by Google
+    # ("you can't freeze columns which contain only part of a merged cell"),
+    # so on a tab with frozen columns the banner is left unmerged. The text
+    # still reads across, because every cell to its right is empty.
+    if not frozen_cols:
+        ws.merge_cells(start_row=1, start_column=1, end_row=1,
+                       end_column=width)
 
     ws.cell(2, 1,
             "REAL DATA, read from the employees' own My Work sheets. "
@@ -91,7 +101,9 @@ def write_values_tab(ws, headers, rows, *, work_date, snapshot_at,
             "update is counted as made before 09:00, and no score, PASS or "
             "FAIL is issued.")
     ws.cell(2, 1).font = Font(italic=True, size=9, color="595959")
-    ws.merge_cells(start_row=2, start_column=1, end_row=2, end_column=width)
+    if not frozen_cols:
+        ws.merge_cells(start_row=2, start_column=1, end_row=2,
+                       end_column=width)
 
     for j, h in enumerate(headers, start=1):
         c = ws.cell(bw.R_HEAD, j, h)
@@ -112,7 +124,9 @@ def write_values_tab(ws, headers, rows, *, work_date, snapshot_at,
             idx = headers.index(colour_col) + 1
             ws.cell(i, idx).fill = RESULT_COLOUR[row[colour_col]]
 
-    ws.freeze_panes = ws.cell(bw.R_DATA, 1)
+    # Freezing at (first data row, frozen_cols + 1) keeps both the header
+    # rows and the identifying columns on screen.
+    ws.freeze_panes = ws.cell(bw.R_DATA, frozen_cols + 1)
     if rows:
         ws.auto_filter.ref = f"A{bw.R_HEAD}:{get_column_letter(width)}" \
                              f"{bw.R_HEAD}"
@@ -157,7 +171,8 @@ def main(argv=None) -> int:
     write_values_tab(wb[TAB_QA], qa_headers, summary,
                      work_date=work_date, snapshot_at=snap.snapshot_at,
                      executed_at=now, title=TAB_QA,
-                     colour_col="Assignment QA Result")
+                     colour_col="Assignment QA Result",
+                     frozen_cols=QA_FROZEN_COLS)
 
     detail = snap.detail_rows()
     d_headers = list(detail[0]) if detail else []
