@@ -345,8 +345,13 @@ SELECT p.post_id,
        p.staff_id,
        p.closed_at IS NULL                                   AS still_open,
        coalesce(p.close_note, '')                            AS close_note,
-       (coalesce(p.close_note,'') LIKE 'QUALITY_HOLD%'
-        OR coalesce(p.close_note,'') LIKE 'HELD_BY_PRIME_GATE%') AS held,
+       -- Doubled on purpose. This statement binds a parameter, so every
+       -- literal percent sign must be escaped; a single one is read as a
+       -- placeholder and the driver refuses the whole statement. That
+       -- applies inside SQL comments too, so this note spells out no
+       -- percent signs of its own.
+       (coalesce(p.close_note,'') LIKE 'QUALITY_HOLD%%'
+        OR coalesce(p.close_note,'') LIKE 'HELD_BY_PRIME_GATE%%') AS held,
        p.priority, p.due_on, p.value_gbp_week, p.objective,
        g.verdict, g.rule, g.reason
   FROM staging_ai.person_board_post p

@@ -33,7 +33,8 @@
         "resolution": "NAME_EXACT in ph_holder_staff_map",
         "approved_by": null,
         "approved_at": null,
-        "blocker": "B-07: mapping row has confirmed_at NULL; no human sign-off on file"
+        "_one_off_approval_used": "The account owner approved this publisher in session on 2026-11-16 for exactly ONE pilot task, TMP-18-0001 to Jathisha (325). That task was submitted (post_id 254178, gate verdict SENT) and the approval was then withdrawn, which is why this is null again. Re-approving is a deliberate act, not a default.",
+        "blocker": "B-07: mapping row has confirmed_at NULL; no standing human sign-off on file"
       },
       {
         "label": "Sathees",
