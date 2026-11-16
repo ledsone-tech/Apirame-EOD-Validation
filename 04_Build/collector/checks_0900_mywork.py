@@ -197,7 +197,11 @@ class EmployeeAssignmentResult:
             "Overdue": self.overdue,
             "Needs Fixing": self.unstructured,
             "Feed": self.feed_health,
-            "Snapshot At": snapshot_at,
+            # The value here is the 09:00 CUTOFF, not the moment the feeds
+            # were read. Calling it "Snapshot At" invited a reader to treat a
+            # report built later in the day as a 09:00 observation. The read
+            # time is in the tab banner.
+            "Cutoff At": snapshot_at,
             "Staff ID": self.staff_id,
             "Total Tasks in Scope": self.tasks_in_scope,
             "New Assignments Today": (

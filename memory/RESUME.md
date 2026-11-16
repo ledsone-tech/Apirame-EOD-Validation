@@ -38,6 +38,43 @@ Backup `1K1pu_Sdz8...`. Earlier v1-v3 superseded.
   `gspread.service_account()` was always going to fail. `gspread` and `google_auth_oauthlib` are now
   installed, but `EOD_GSHEETS_CRED_FILE` is still unset and `~/.eod_secrets` does not exist.
 
+## Update 2026-11-16 ~12:05 REAL GOOGLE READS PROVEN; TWO DEFECTS FIXED (newest)
+
+**736 tests pass, 4 skipped.** OAuth consent was completed by the user, so the Python path now
+reaches Google for real.
+
+- **Proven, not assumed:** `06_QA/verify_google_access.py` built an authorised gspread client from
+  the stored token (no browser), opened the operational workbook, listed **all 9 tabs**, read a
+  sample range, and opened **all 5 employee My Work sheets** read-only. Nothing was written.
+  `06_QA/test_verify_google_access.py` statically asserts that script calls no gspread write
+  method, so it cannot quietly grow one.
+- **The workbook time zone is `America/Los_Angeles`, not `Asia/Colombo`** (measured by the new
+  `06_QA/verify_sheet_structure.py`). 0 named ranges, 0 protected ranges on all 9 tabs.
+  **`setupTeam18Sheet` has never run.** Every `TODAY()` formula is ~13.5 h off. This was previously
+  only predicted; it is now measured.
+- **DEFECT FIXED - "assigned today" counted undated tasks.** `checks_0900.py` had
+  `(_parse_dt(t.get("assigned_at")) or at).date() == at.date()`. The `or at` substituted the run
+  time, which always matches today, so **every task with a missing or unparseable assignment time
+  was counted as assigned today**. Now only a readable timestamp counts, and the new
+  `assigned_at_unknown` counter plus a reason-line note report the rest, so a 0 is never mistaken
+  for "nothing was assigned". 6 regression tests; the old and new expressions were run
+  side by side to prove they disagree only on undated tasks.
+- **DEFECT FIXED - mislabelled column.** The column headed `Snapshot At` carried the 09:00
+  **cutoff**, not the moment the feeds were read, inviting a reader to treat a report built at
+  10:46 as a 09:00 observation. Renamed **`Cutoff At`** in `checks_0900_mywork.py` and in
+  `team18_0900_checkpoint.gs`; the real read time is already in the A1 banner.
+- **Checked and found already correct** (no change made): `QUALITY_HOLD` and `HELD_BY_PRIME` are
+  first in `rules._CLOSURE_PATTERNS`, map to `CLOSURE_SYSTEM_HELD` with
+  `counts_for_employee: False`, and system lifecycle beats any claim - already covered by TC04 in
+  `test_qa_matrix.py` and three other suites. Added the live `MD-094` variant to TC04 (every
+  existing case used `MD-067`). Abinayaa's zeros on the live tab are **correctly** labelled
+  `Feed Health = LOADING` / `SOURCE_UNAVAILABLE` with an exact reason, not a silent zero.
+- **The live 09-00 tab is stale** (written 10:46, before the fixes): `New Assignments Today` reads
+  `0` for all five where the DB says 0/1/1/1/0, and it has neither `Blocked Before Delivery` (34
+  gate-held) nor `Assignment Evidence`. **Deliberately not rewritten:** 09:00 has passed, so any
+  write today would be a reconstruction presented as a 09:00 snapshot. First honest run is
+  tomorrow's trigger.
+
 ## Update 2026-11-16 ~11:40 GOOGLE AUTH PATH BUILT
 
 **721 tests pass, 4 skipped** (was 692; 24 added here, 5 by the parallel session).

@@ -78,6 +78,10 @@ def test_tc03b_empty_proof_string_counts_as_missing():
     ("HELD_BY_PRIME 27 Oct 01:1x BST (MDI-20261027-02): bulk copy",
      rules.CLOSURE_SYSTEM_HELD),
     ("QUALITY_HOLD (MD-067): Q2 no value", rules.CLOSURE_SYSTEM_HELD),
+    # The live variant seen on 2026-11-16: 34 of the 37 Team 18 posts created
+    # that day carried this note. Only the prefix is matched, so the MD number
+    # may change without breaking the rule - this pins that.
+    ("QUALITY_HOLD (MD-094): Q1 no real WHY", rules.CLOSURE_SYSTEM_HELD),
     ("WITHDRAWN_BY_PRIME 2 Nov 2026: stale", rules.CLOSURE_WITHDRAWN),
     ("Withdrawn automatically (MDI-20261028-01): content 2478",
      rules.CLOSURE_WITHDRAWN),

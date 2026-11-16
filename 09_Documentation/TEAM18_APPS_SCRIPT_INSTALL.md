@@ -49,6 +49,25 @@ Save (Ctrl+S) after each paste.
 Run **`setupTeam18Sheet`** once (Run menu → `setupTeam18Sheet`) and approve the
 authorisation prompt.
 
+> **Measured 2026-11-16 by `06_QA/verify_sheet_structure.py` against the live
+> workbook — this is not a prediction:**
+>
+> | Property | Live value | Wanted |
+> |---|---|---|
+> | time zone | **`America/Los_Angeles`** | `Asia/Colombo` |
+> | locale | `en_US` | — |
+> | named ranges | **0** | the script's set |
+> | protected ranges | **0** across all 9 tabs | the generated columns |
+> | frozen header rows | 4 on every tab | 4 ✓ |
+>
+> `setupTeam18Sheet` has definitively **not** run. The workbook is ~13.5 hours
+> behind Colombo, so every `TODAY()` formula is on the wrong date. Re-run that
+> script to confirm the fix; it exits non-zero while the time zone is wrong.
+>
+> Dropdowns are **not** checked by that script (data validation needs grid
+> data, which it does not request). Their absence from its report is not
+> evidence they are missing — check the Task ID dropdown by eye.
+
 This is the step that fixes the time zone. Until it runs, `TODAY()` is a day
 behind Colombo and the Work Date column shows the wrong date. It also applies
 the named ranges, the protected generated columns, the report-tab and archive
@@ -102,6 +121,23 @@ missing, so a silent partial setup is not possible.
 | Jathisha | 8 | 6 | |
 | Yathushan | 4 | 2 | |
 | **Total** | **81** | **44** | 0 unstructured; 0 updates verifiable by 09:00 |
+
+### The live 09-00 tab is stale — do not reconcile against it
+
+The tab currently in the workbook was written at **10:46 on 2026-11-16**, before
+two fixes landed. Read it as history, not as the expected output:
+
+| Column | Live tab | After the fixes |
+|---|---|---|
+| `Snapshot At` | header present | renamed **`Cutoff At`** — the value was always the 09:00 cutoff, never the moment the feeds were read. The read time is in the A1 banner. |
+| `New Assignments Today` | `0` for all five | `NOT_VERIFIABLE` when no database facts were supplied; the real counts for 2026-11-16 are 0 / 1 / 1 / 1 / 0 |
+| `Blocked Before Delivery` | column absent | present — would have shown **34** gate-held posts |
+| `Assignment Evidence` | column absent | present — `VERIFIED` or `NOT_VERIFIABLE` |
+
+Today's 09:00 moment has passed, so **nothing was rewritten**: any write now
+would be a reconstruction presented as a 09:00 observation, which the brief
+forbids. The first honest run is tomorrow's trigger, or a same-day run before
+09:00.
 
 A mismatch means the Apps Script and the Python engine disagree and must be
 reconciled **before** either is trusted. The likeliest cause is column E: it
