@@ -1,7 +1,42 @@
 # RESUME: read this first
 
-**Last updated:** 2026-11-16, about 11:30 (Asia/Colombo). Overwrite this file at every checkpoint. A fuller handoff for a new session:
+**Last updated:** 2026-11-16, about 12:00 (Asia/Colombo). Overwrite this file at every checkpoint. A fuller handoff for a new session:
 `memory/handoff-2026-11-11.md` (older but still valid for background).
+
+## Update 2026-11-16 late — 09:00 tab cut to ONE question; pushed to Apirame repo
+
+**697 tests pass, 4 skipped.** Branch `dev/team18-central-task-queue` is pushed to
+**`ledsone-tech/Apirame-EOD-Validation`** (admin access there; the Peries repo is read-only for
+apiramedigit-Web, push 403). Commits: ae41376, d958790, d34ecbc, ebe34f3. `main` untouched.
+
+**USE: OPERATIONAL v4** `1tcAZTQuGfmZSMMsI14mvsqzVFQzqgSZV72SGWCnJhOg` (10 tabs).
+Backup `1K1pu_Sdz8...`. Earlier v1-v3 superseded.
+
+- **"New Assignments Today = 0" was a HARDCODED LITERAL**, not a measurement
+  (`checks_0900_mywork.py`, under my own comment saying "Reporting 0 would be a claim"). Real figures
+  for 2026-11-16: 9 created, only **2 delivered** — Abinayaa(122) and Jathisha(325), both before
+  09:00 from `Prime via fn_task_submit` 07:36. The other 7 were `PH stopped-selling triage` at 06:20,
+  all stopped by `QUALITY_HOLD (MD-094) Q20`. Nothing after the cutoff.
+  Verified: BP-250884 visible on Jathisha's feed; all 7 held absent from every feed; BP-250880 absent
+  from Abinayaa's only because her feed reads `Loading...` — **she was given work she cannot see.**
+- **No `assigned_at` column; `person_board_event.action` has no ASSIGNED/REASSIGNED** →
+  reassignment is permanently `NOT_VERIFIABLE`. `created_at` (timestamptz NOT NULL) is the only
+  assignment moment. SQL lives in `collector/assignment_facts.py`; counts captured in
+  `03_Data/assignment_facts_2026-11-16.json`. Without them the column prints NOT_VERIFIABLE, never 0.
+- **09-00 Assignment QA is now FIVE columns**: Work Date | Employee | Task Given By 9am? | How Many |
+  Note. Verdict is only YES / NO / NOT CHECKED. Note appears only when action is needed (Jathisha's is
+  blank by design). A person given a task they cannot see reads **YES** with the reason — reading NO
+  would be the worse error. All 31 old columns moved to a new **09-00 Detail** tab; nothing lost.
+- **15:00 EOD Apps Script now exists**: `09_Documentation/team18_1500_eod.gs`, shares the 09:00
+  file's readers so install that first. Trigger not installed.
+- **The queue→sheet bridge exists**: `automation/sync_queue_to_board.py`. `--fixture --submit`
+  reaches all states against a fake gate incl. SHEET_VISIBLE. `--live` refuses with 3 blockers.
+- **`automation/google_credentials.py` appeared in the tree (not written by me)** and was swept into
+  commit ebe34f3 by `git add -A`. Scanned: **no credential value of any kind**; its token path is
+  `~/.eod_secrets/gsheets_token.json`, outside the repo. It reveals the PC's Google credential is an
+  **OAuth installed-app client** (project `windows-automation-monitor`), NOT a service account — so
+  `gspread.service_account()` was always going to fail. `gspread` and `google_auth_oauthlib` are now
+  installed, but `EOD_GSHEETS_CRED_FILE` is still unset and `~/.eod_secrets` does not exist.
 
 ## Update 2026-11-16 REAL DATA LOADED (newest) — 4 of 5 remaining stages are NOT mine to do
 
