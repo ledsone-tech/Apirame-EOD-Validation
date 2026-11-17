@@ -422,3 +422,84 @@ def test_the_runner_reapplies_the_styling_after_a_live_write():
     # and a formatting failure must not fail the checkpoint
     after = source.split("style.style_workbook(book")[1][:400]
     assert "except Exception" in after
+
+
+# ---------------------------------------------------------------------------
+# Escalation History: the legend rows and the trigger column
+# ---------------------------------------------------------------------------
+
+ESC_HEADERS = ["Escalation ID", "Work Date", "Trigger", "Task ID",
+               "Employee", "Tier", "Recipient", "Reason", "State"]
+
+
+def esc_values(legend=2, records=3):
+    rows = []
+    for _ in range(legend):
+        rows.append([st.LEGEND_MARKER, "1", "Utharsika - Subleader",
+                     "SUPPRESSED_UNAPPROVED", "", "", "", "", ""])
+    for i in range(records):
+        rows.append([f"2026-11-17:NO_UPDATE_1500:T1:{i}", "2026-11-17",
+                     "NO_UPDATE_1500", f"BP-{i}", "Jathisha", "1",
+                     "Utharsika", "no update by 15:00",
+                     "SUPPRESSED_UNAPPROVED"])
+    pad = [""] * len(ESC_HEADERS)
+    return [["banner"] + pad[1:], ["note"] + pad[1:], list(pad),
+            list(ESC_HEADERS)] + rows
+
+
+def test_the_trigger_column_is_coloured_so_the_tab_is_not_one_flat_grey():
+    _, rep = plan(title="Escalation History", values=esc_values())
+    assert "Trigger" in rep["status_columns"]
+    assert "State" in rep["status_columns"]
+
+
+def test_an_overdue_escalation_and_a_feed_fault_do_not_look_alike():
+    assert st.STATUS_COLOURS["CRITICAL_OVERDUE_P0"] == st.RED
+    # a feed fault is never a finding about an employee, so never red
+    assert st.STATUS_COLOURS["SOURCE_FAILURE"] == st.GREY
+    assert st.STATUS_COLOURS["NO_UPDATE_1500"] == st.AMBER
+
+
+def test_the_legend_rows_are_marked_as_reference_not_as_records():
+    reqs, rep = plan(title="Escalation History", values=esc_values(legend=5))
+    assert rep["legend_rows"] == 5
+    rules = [r["addConditionalFormatRule"]["rule"] for r in reqs
+             if "addConditionalFormatRule" in r]
+    legend = [r for r in rules
+              if st.LEGEND_MARKER in
+              r["booleanRule"]["condition"]["values"][0]["userEnteredValue"]]
+    assert len(legend) == 1
+    fmt = legend[0]["booleanRule"]["format"]
+    assert fmt["textFormat"]["italic"] is True
+    # it spans the whole row, which is the point: the row is not a record
+    rng = legend[0]["ranges"][0]
+    assert rng["startColumnIndex"] == 0
+    assert rng["endColumnIndex"] == len(ESC_HEADERS)
+
+
+def test_a_tab_without_legend_rows_gets_no_legend_rule():
+    reqs, rep = plan()
+    assert "legend_rows" not in rep
+    rules = [r["addConditionalFormatRule"]["rule"] for r in reqs
+             if "addConditionalFormatRule" in r]
+    assert not [r for r in rules if st.LEGEND_MARKER in
+                r["booleanRule"]["condition"]["values"][0]["userEnteredValue"]]
+
+
+def test_the_legend_rule_is_recognised_as_ours_on_a_second_run():
+    rule = {"ranges": [{"sheetId": 7}], "booleanRule": {
+        "condition": {"type": "CUSTOM_FORMULA", "values": [
+            {"userEnteredValue": f'=AND($A5="{st.LEGEND_MARKER}")'}]},
+        "format": {}}}
+    assert st.managed_rule(rule) is True
+
+
+def test_the_status_rules_sit_above_the_legend_rule():
+    """Both are added at index 0, so the one added last ends up on top: the
+    legend goes first and a status cell keeps its own colour."""
+    reqs, _ = plan(title="Escalation History", values=esc_values())
+    order = [r["addConditionalFormatRule"]["rule"]["booleanRule"]
+             ["condition"]["values"][0]["userEnteredValue"]
+             for r in reqs if "addConditionalFormatRule" in r]
+    assert st.LEGEND_MARKER in order[0]
+    assert all(st.LEGEND_MARKER not in f for f in order[1:])

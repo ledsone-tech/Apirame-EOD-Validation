@@ -114,6 +114,16 @@ STATUS_COLOURS: dict[str, str] = {
     "NO_ACTIONABLE_WORK": GREY, "SYSTEM_CLOSED": GREY,
     "NO ACTIONABLE TASK": GREY,
     "CLOSED_BEFORE_DELIVERY": GREY,
+    # escalation triggers (Escalation History, column Trigger). A feed
+    # fault stays grey: it is never a finding about an employee.
+    "CRITICAL_OVERDUE_P0": RED,
+    "PARTIAL_OR_BLOCKED_1500": ORANGE,
+    "NOT_DONE_1500": ORANGE,
+    "NO_UPDATE_1500": AMBER,
+    "DONE_WITHOUT_PROOF": AMBER,
+    "UNSTRUCTURED_TASK_0900": AMBER,
+    "MISSING_ASSIGNMENT_0900": AMBER,
+    "SOURCE_FAILURE": GREY,
     # recorded but deliberately not sent
     "SUPPRESSED_UNAPPROVED": GREY_NEUTRAL,
     "SUPPRESSED_DUPLICATE": GREY_NEUTRAL,
@@ -196,7 +206,11 @@ COLUMN_SPEC: dict[str, tuple[int, str, bool]] = {
     "Task ID": (115, C, False),
     "BP Ref (Phase 2)": (110, C, False),
     "Ref": (110, C, False),
-    "Escalation ID": (235, L, False),
+    # A 40-character hash: no width makes it readable, so it gets just
+    # enough to recognise ("2026-11-17:CRITICAL_OV...") and gives the rest
+    # of its old width back to the frozen pane. The full value is still
+    # there on click.
+    "Escalation ID": (150, L, False),
     "Run Key": (235, L, False),
     "Checkpoint": (145, C, False),
     "Priority": (95, C, False),
@@ -282,6 +296,7 @@ STATUS_COLUMNS = {
     "Decision", "Status", "Status (col A)", "Status Read As",
     "Evidence State", "Priority", "Highest Priority", "Current Status",
     "Sync Status", "Required Fields", "State", "Category", "Evidence",
+    "Trigger",
 }
 #: Deliberately NOT coloured: "Update Time" and "When". Update Time holds
 #: the same AS_OF_TIME_NOT_VERIFIABLE on every row, and When holds free
@@ -309,6 +324,15 @@ FROZEN_COLUMNS = {
 
 #: Tabs this script will not touch, whatever is asked.
 SKIP_TABS: set[str] = set()
+
+#: Rows that are reference material rather than records. Escalation History
+#: carries five "(tier reference)" rows describing the escalation ladder;
+#: they are deliberately kept (they are the tab's legend) but they are not
+#: escalations, and left looking like data they invite someone to read them
+#: as five suppressed escalations. They get their own faint, italic band.
+#: This is the one case where colouring a whole row earns its keep.
+LEGEND_MARKER = "(tier reference)"
+LEGEND_BG = "#F0F2F5"
 
 
 # ---------------------------------------------------------------------------
@@ -396,7 +420,11 @@ def managed_rule(cf: dict) -> bool:
     if cond.get("type") == "CUSTOM_FORMULA":
         # One of ours: the bucket formula shape, carrying our own tokens.
         f = values[0]
-        return f.startswith('=AND($') and "OR(" in f and any(
+        if not f.startswith("=AND($"):
+            return False
+        if f'"{LEGEND_MARKER}"' in f:
+            return True
+        return "OR(" in f and any(
             f'"{tok}"' in f for tok in STATUS_COLOURS)
     # The legacy rules written by the xlsx import: one token per rule, and
     # typed NUMBER_EQ against text, which never matches anything.
@@ -608,10 +636,28 @@ def plan_tab(sheet_meta: dict, values: list[list[str]]) -> tuple[list, dict]:
         else:
             report["kept_foreign_rules"] += 1
 
-    status_cols = [j for j, h in enumerate(headers) if h in STATUS_COLUMNS]
     rule_rows = {"sheetId": gid, "startRowIndex": FIRST_DATA_ROW - 1,
                  "endRowIndex": total_rows}
     added = 0
+
+    # Legend rows, if this tab has any. Added before the status rules so
+    # that a status cell on a legend row still shows its own colour.
+    if any((r[0] or "").strip() == LEGEND_MARKER for r in data if r):
+        reqs.append({"addConditionalFormatRule": {"index": 0, "rule": {
+            "ranges": [dict(rule_rows, startColumnIndex=0,
+                            endColumnIndex=width)],
+            "booleanRule": {
+                "condition": {"type": "CUSTOM_FORMULA", "values": [
+                    {"userEnteredValue":
+                     f'=AND($A{FIRST_DATA_ROW}="{LEGEND_MARKER}")'}]},
+                "format": {"backgroundColor": rgb(LEGEND_BG),
+                           "textFormat": {"italic": True,
+                                          "foregroundColor": rgb(MUTED)}}}}}})
+        added += 1
+        report["legend_rows"] = sum(
+            1 for r in data if r and (r[0] or "").strip() == LEGEND_MARKER)
+
+    status_cols = [j for j, h in enumerate(headers) if h in STATUS_COLUMNS]
     for j in status_cols:
         rng = dict(rule_rows, startColumnIndex=j, endColumnIndex=j + 1)
         letter = a1_col(j + 1)
