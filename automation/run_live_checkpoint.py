@@ -587,6 +587,9 @@ def main(argv=None) -> int:
                     help="re-run a key that already ran (the tab is "
                          "rewritten; the archive row is not duplicated)")
     ap.add_argument("--allow-weekend", action="store_true")
+    ap.add_argument("--no-style", action="store_true",
+                    help="skip reapplying the sheet formatting after the "
+                         "write")
     ap.add_argument("--allow-early", action="store_true",
                     help="write a checkpoint's report before its cutoff. "
                          "The banner still says how early it was read.")
@@ -740,6 +743,28 @@ def main(argv=None) -> int:
     results[TAB_ESC] = writer.append_escalations(esc_rows)
     esc_summary = engine.summary()
 
+    # --- formatting ------------------------------------------------------
+    # Reapply the styling to the shape that was just written. Without this,
+    # a layout change - the 15:00 tab going from 13 columns to 23 - would
+    # leave the new columns at a default width with no header styling, and
+    # the sheet would decay a little every day. Formatting never decides
+    # anything, so a failure here is reported and does not fail the run.
+    styled: str | None = None
+    if args.live and not args.no_style:
+        try:
+            import style_team18_workbook as style
+            # The two append-only tabs are included as well: they grow by
+            # rows rather than being rewritten, so their banding, borders
+            # and filter range would otherwise stop at yesterday's last
+            # row and the new rows would sit outside the table.
+            touched = list(dict.fromkeys(
+                writer.written + [TAB_ESC, TAB_ARCHIVE]))
+            out = style.style_workbook(book, tabs=touched,
+                                       apply=True, log=lambda *a: None)
+            styled = f"{out['requests']} requests"
+        except Exception as exc:                        # noqa: BLE001
+            styled = f"FAILED: {type(exc).__name__}: {str(exc)[:160]}"
+
     totals = snap.totals()
     status = OK if all(results.values()) else FAILED
     archive_row = [
@@ -747,6 +772,7 @@ def main(argv=None) -> int:
         len(collected["today_rows"]), len(collected["update_rows"]),
         len(collected["qa_rows"]), status,
         f"live={args.live}; db={collected['db_state']}; late={late}; "
+        f"styled={styled or 'skipped'}; "
         f"tabs={','.join(writer.written)}",
     ]
     results[TAB_ARCHIVE] = writer.append_archive(archive_row)
@@ -777,6 +803,8 @@ def main(argv=None) -> int:
           f"suppressed")
     print(f"totals                   {totals}")
     print()
+    if styled:
+        print(f"formatting               {styled}")
     for tab, ok in results.items():
         mark = "ok" if ok else "READ-BACK MISMATCH"
         print(f"  {tab:<24} {'written' if args.live else 'would write'} "
