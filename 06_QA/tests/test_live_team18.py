@@ -593,6 +593,93 @@ def test_an_employee_claim_is_carried_but_never_credited():
     assert tasks[325][0]["evidence_url"] == ""
 
 
+def test_a_blank_column_a_reaches_the_eod_tab_as_no_update():
+    """Blank column A -> ASSIGNED -> NO_UPDATE -> NO_UPDATE_FOUND, counted
+    both employee-wise and task-wise."""
+    from collector import checks_1500 as c15
+    sheet = mw.parse_csv(live.values_to_csv(sheet_values([
+        task_row("BP-1", update=""), task_row("BP-2", update="")])),
+        staff_id=325, employee="Jathisha", source_sheet_id="s")
+    assert all(t.employee_update == mw.A_NONE for t in sheet.tasks)
+    tasks = runner.eod_tasks(_collected([_post(1), _post(2)], [sheet]),
+                             cutoff=CUTOFF)
+    assert {t["current_status"] for t in tasks[325]} == {tq.ASSIGNED}
+    health = runner.feed_health_map([sheet], observed_at=NOW, cfg=None)
+    report = c15.reconcile(tasks, _cfg(), work_date="2026-11-17",
+                           cutoff=CUTOFF, health=health)
+    r = [x for x in report.results if x.staff_id == 325][0]
+    assert [o.category for o in r.outcomes] == [c15.NO_UPDATE] * 2
+    rows = runner.eod_rows(report, work_date="2026-11-17", cutoff=CUTOFF,
+                           collected_at=NOW, tasks_by_staff=tasks,
+                           roster={325: "Jathisha"})
+    mine = [row for row in rows if row["Staff ID"] == 325][0]
+    assert mine["Decision"] == "NO_UPDATE_FOUND"
+    assert mine["No update"] == 2
+    assert mine["Tasks in scope"] == 2
+    assert "not evidence that no work was done" not in mine["Reason"]
+
+
+def test_no_task_in_scope_is_not_reported_as_a_missing_update():
+    """`decide_person` returns NO_UPDATE_FOUND for an empty scope too. The
+    tab must not show a person with no work as a person who did not report
+    - the Apps Script separates them and so does this."""
+    from collector import checks_1500 as c15
+    report = c15.reconcile({}, _cfg(), work_date="2026-11-17",
+                           cutoff=CUTOFF, health={
+                               s: __import__("collector.feed_health",
+                                             fromlist=["x"]).FeedHealth(
+                                   staff_id=s, state="OK", detail="ok")
+                               for s in _cfg().roster})
+    rows = runner.eod_rows(report, work_date="2026-11-17", cutoff=CUTOFF,
+                           collected_at=NOW, tasks_by_staff={}, roster={})
+    assert {r["Decision"] for r in rows} == {"NO_TASK_IN_SCOPE"}
+    assert all(r["Tasks in scope"] == 0 for r in rows)
+    # the engine's own contract is untouched
+    assert all(x.decision == c15.D_NO_UPDATE for x in report.results)
+
+
+def test_a_task_not_on_the_sheet_is_called_a_delivery_gap_in_the_reason():
+    from collector import checks_1500 as c15
+    sheet = mw.parse_csv(live.values_to_csv(sheet_values([
+        task_row("BP-1", update="")])),
+        staff_id=325, employee="Jathisha", source_sheet_id="s")
+    # BP-2 is open in the database but absent from the sheet.
+    tasks = runner.eod_tasks(_collected([_post(1), _post(2)], [sheet]),
+                             cutoff=CUTOFF)
+    health = runner.feed_health_map([sheet], observed_at=NOW, cfg=None)
+    report = c15.reconcile(tasks, _cfg(), work_date="2026-11-17",
+                           cutoff=CUTOFF, health=health)
+    rows = runner.eod_rows(report, work_date="2026-11-17", cutoff=CUTOFF,
+                           collected_at=NOW, tasks_by_staff=tasks,
+                           roster={325: "Jathisha"})
+    mine = [row for row in rows if row["Staff ID"] == 325][0]
+    assert mine["On Employee Sheet"] == 1
+    assert mine["Not On Sheet"] == 1
+    assert "delivery gap, not a finding about the employee" in mine["Reason"]
+
+
+def test_an_employee_ok_is_a_claim_and_never_a_verification():
+    from collector import checks_1500 as c15
+    sheet = mw.parse_csv(live.values_to_csv(sheet_values([
+        task_row("BP-1", update="OK")])),
+        staff_id=325, employee="J", source_sheet_id="s")
+    tasks = runner.eod_tasks(_collected([_post(1)], [sheet]), cutoff=CUTOFF)
+    assert tasks[325][0]["current_status"] == tq.DONE_CLAIMED
+    assert tasks[325][0]["current_status"] != tq.VERIFIED_COMPLETED
+
+
+def test_the_status_map_uses_task_queue_statuses_not_eod_categories():
+    """classify_task compares current_status against tq.*. The two sets
+    share their strings today, so the wrong one would work by coincidence
+    until somebody renamed either - and a DONE claim would silently become
+    NO_UPDATE."""
+    source = (ROOT / "automation" / "run_live_checkpoint.py").read_text(
+        encoding="utf-8")
+    body = source.split("def eod_tasks(")[1].split("\ndef ")[0]
+    assert "tq.DONE_CLAIMED" in body
+    assert "c15.DONE_CLAIMED" not in body
+
+
 def test_feed_health_marks_an_unreadable_feed_unavailable():
     from collector import feed_health as fh
     down = mw.MyWorkSheet(staff_id=1, employee="A", source_sheet_id="s",

@@ -273,12 +273,24 @@ def eod_tasks(collected: dict, *, cutoff: datetime) -> dict:
         evidence_url = ""
         if task is not None:
             evidence_url = task.proof_link
+            # These must be `task_queue` statuses, not `checks_1500`
+            # categories: `classify_task` compares `current_status` against
+            # tq.*. The two sets happen to share their strings today, so
+            # using the wrong one works by coincidence - and a rename of
+            # either would silently turn a DONE claim into NO_UPDATE.
+            #
+            # An employee's "OK"/"validated" is A_VALIDATED, and it maps to
+            # DONE_CLAIMED, never VERIFIED_COMPLETED: the person doing the
+            # work cannot verify it.
             status = {
-                mw.A_DONE: c15.DONE_CLAIMED,
-                mw.A_PARTIAL: c15.PARTIAL,
-                mw.A_STARTED: c15.IN_PROGRESS,
-                mw.A_BLOCKED: c15.BLOCKED,
-                mw.A_VALIDATED: c15.DONE_CLAIMED,
+                mw.A_DONE: tq.DONE_CLAIMED,
+                mw.A_PARTIAL: tq.PARTIAL,
+                mw.A_STARTED: tq.IN_PROGRESS,
+                mw.A_BLOCKED: tq.BLOCKED,
+                mw.A_VALIDATED: tq.DONE_CLAIMED,
+                # A_CHALLENGE and A_UNREADABLE deliberately fall through to
+                # ASSIGNED, which classifies as NO_UPDATE: neither is a
+                # report of progress.
             }.get(task.employee_update, tq.ASSIGNED)
         by_staff.setdefault(staff_id, []).append({
             "external_bp_ref": ref,
@@ -309,6 +321,35 @@ def eod_rows(report, *, work_date: str, cutoff: datetime,
         mine = tasks_by_staff.get(r.staff_id, [])
         overdue = sum(1 for t in mine if t.get("overdue"))
         on_sheet = sum(1 for t in mine if t.get("on_employee_sheet"))
+        off_sheet = len(mine) - on_sheet
+
+        # `decide_person` returns NO_UPDATE_FOUND for two different states:
+        # "every task in scope is unupdated" and "there was no task at all".
+        # Only the reason text tells them apart, and a reader scanning the
+        # Decision column would read a person with no work as a person who
+        # did not report. The Apps Script already separates them
+        # (team18_1500_eod.gs: 'NO TASK IN SCOPE'), so the tab does too.
+        # The engine's own contract is left alone: tests pin D_NO_UPDATE for
+        # the empty case, and the distinction belongs to the report.
+        decision = base["Decision"]
+        if decision == c15.D_NO_UPDATE and r.tasks_in_scope == 0:
+            decision = "NO_TASK_IN_SCOPE"
+
+        reason = base["Reason"]
+        if off_sheet:
+            # A task that never reached the employee's sheet cannot carry
+            # their update, so counting it as a missing update would be a
+            # finding about the person for a delivery failure. The count is
+            # stated here as well as in its own column; see
+            # 11_Closure/BLOCKERS.md for the open decision on giving these
+            # tasks their own category.
+            reason = (f"{reason} {off_sheet} of these "
+                      f"{'tasks were' if off_sheet != 1 else 'task was'} not "
+                      f"on their My Work sheet, so no update could be "
+                      f"expected for "
+                      f"{'them' if off_sheet != 1 else 'it'}: that is a "
+                      f"delivery gap, not a finding about the employee.")
+
         out.append({
             "Work Date": work_date,
             "Cutoff At": cutoff.isoformat(timespec="seconds"),
@@ -317,7 +358,7 @@ def eod_rows(report, *, work_date: str, cutoff: datetime,
             "Staff ID": r.staff_id,
             "Tasks in scope": base["Tasks in scope"],
             "On Employee Sheet": on_sheet,
-            "Not On Sheet": len(mine) - on_sheet,
+            "Not On Sheet": off_sheet,
             "Overdue": overdue,
             "Claimed done": base["Claimed done"],
             "Evidence provided": base["Evidence provided"],
@@ -331,8 +372,8 @@ def eod_rows(report, *, work_date: str, cutoff: datetime,
             "System closed": base["System closed"],
             "Unresolved high-priority (feed band)": base["Unresolved P0/P1"],
             "Feed": base["Feed"],
-            "Decision": base["Decision"],
-            "Reason": base["Reason"],
+            "Decision": decision,
+            "Reason": reason,
         })
     return out
 
