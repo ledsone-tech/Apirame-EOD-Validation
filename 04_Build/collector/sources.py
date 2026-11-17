@@ -27,8 +27,23 @@ import psycopg2.extras
 
 # --- credential locations (values are never printed) -----------------------
 
-OMC_SCRIPT = Path(r"C:\Users\LED 222\Downloads\temp_user new-Server.py")
-LEDSONE_CRED = Path(r"C:\Users\LED 222\Downloads\credintials.txt")
+#: Kept outside the repo. Each file can be pointed at with its own variable;
+#: the default folder is under the user's profile, never inside the project.
+_SECRETS_DIR = Path(os.environ.get("EOD_SECRETS_DIR",
+                                   Path.home() / ".eod_secrets"))
+OMC_SCRIPT = Path(os.environ.get("EOD_OMC_CRED_FILE",
+                                 _SECRETS_DIR / "omc_connection.py"))
+LEDSONE_CRED = Path(os.environ.get("EOD_LEDSONE_CRED_FILE",
+                                   _SECRETS_DIR / "ledsone_credentials.txt"))
+
+
+def _read_credential_file(path: Path, env_var: str) -> str:
+    """Read a credential file, naming the variable (never a value) on failure."""
+    if not path.is_file():
+        raise RuntimeError(
+            f"credential file not found: {path}. Create it, or set "
+            f"{env_var} to its location (see SETUP_AND_DEPLOYMENT.md).")
+    return path.read_text(encoding="utf-8", errors="replace")
 
 #: Mutating keywords, matched as whole words so that identifiers such as
 #: created_at, updated_at or close_note are not false positives.
@@ -82,7 +97,7 @@ def _omc_config() -> dict:
     Environment variables are deliberately ignored so that a pilot run is
     reproducible and always targets the server the operator pointed us at.
     """
-    src = OMC_SCRIPT.read_text(encoding="utf-8")
+    src = _read_credential_file(OMC_SCRIPT, "EOD_OMC_CRED_FILE")
     block = re.search(r"DB_CONFIG\s*=\s*\{(.*?)\n\}", src, re.S)
     if not block:
         raise RuntimeError(f"DB_CONFIG not found in {OMC_SCRIPT}")
@@ -100,8 +115,8 @@ def _omc_config() -> dict:
 def _ledsone_config() -> dict:
     cfg = {}
     wanted = {"host", "port", "database", "user", "password", "sslmode"}
-    for line in LEDSONE_CRED.read_text(encoding="utf-8",
-                                       errors="replace").splitlines():
+    text = _read_credential_file(LEDSONE_CRED, "EOD_LEDSONE_CRED_FILE")
+    for line in text.splitlines():
         parts = line.split()
         if len(parts) >= 2 and parts[0].lower() in wanted:
             key = parts[0].lower()
