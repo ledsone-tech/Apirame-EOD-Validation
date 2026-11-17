@@ -322,6 +322,68 @@ def assignment_source(row: dict) -> str:
     return bot or by or "UNKNOWN_SOURCE"
 
 
+# --- who assigned it -------------------------------------------------------
+#
+# Verified against the live schema on 2026-11-17. The ONLY columns anywhere
+# in staging_ai that could name an actor are
+# `person_board_post.created_by` / `.owner_bot` / `.author_llm`, the same two
+# on `task_gate_log`, and `person_board_post_data.added_by`. There is no
+# `assigned_by`, no publisher staff id, and `person_board_event` records no
+# actor at all.
+#
+# And `created_by` is never a person: across every Team 18 post ever made it
+# holds a job or a bot - "PG job CONTENT_DELIVERY v2", "EOD Bot",
+# "PH Bot daily portfolio (PH_DAILY_TO_BOARD)" - and for a Central Queue
+# submission it holds "TEAM18_QUEUE via fn_task_submit", which is the door,
+# not the manager who walked through it.
+#
+# So a human actor exists in exactly one place: the Publisher cell of the
+# Central Task Queue row, reachable from the post by source_ref. That is a
+# cell a human typed on a sheet, not a database fact, so it is reported as
+# recorded rather than verified, and the attribution kind says which.
+
+ATTRIB_HUMAN = "HUMAN"
+ATTRIB_SYSTEM = "SYSTEM"
+ATTRIB_NONE = "NOT_VERIFIABLE"
+
+#: `TEAM18-QUEUE-TMP-18-0001` -> `TMP-18-0001`
+QUEUE_REF_PREFIX = "TEAM18-QUEUE-"
+
+
+def queue_task_id(row: dict) -> str | None:
+    ref = (row.get("source_ref") or "").strip()
+    if ref.startswith(QUEUE_REF_PREFIX):
+        return ref[len(QUEUE_REF_PREFIX):] or None
+    return None
+
+
+def assigned_by(row: dict, publishers: dict | None = None) -> tuple[str, str]:
+    """(what to show, attribution kind) for one post.
+
+    `publishers` maps a Central Task Queue `Task ID` to the Publisher name
+    recorded on that row. It is the only source of a human actor; without it
+    a queue task still reports its system attribution rather than guessing.
+
+    The employee who RECEIVES the task is never used: `staff_id` is the
+    assignee, and reading it as the assigner would credit people with
+    assigning work to themselves.
+    """
+    task_id = queue_task_id(row)
+    if task_id and publishers:
+        name = (publishers.get(task_id) or "").strip()
+        if name:
+            return (f"{name} (publisher recorded on Central Task Queue row "
+                    f"{task_id})", ATTRIB_HUMAN)
+    by = (row.get("created_by") or "").strip()
+    bot = (row.get("owner_bot") or "").strip()
+    if by:
+        return (f"SYSTEM: {by}" + (f" (via {bot})" if bot and bot not in by
+                                   else ""), ATTRIB_SYSTEM)
+    if bot:
+        return (f"SYSTEM: {bot}", ATTRIB_SYSTEM)
+    return (ATTRIB_NONE, ATTRIB_NONE)
+
+
 def is_central_queue(row: dict) -> bool:
     """Path B: a manager's submission through the Central Task Queue."""
     ref = (row.get("source_ref") or "")
@@ -382,13 +444,15 @@ def iso(value, *, tz=SL) -> str:
 TODAYS_HEADERS = [
     "Work Date", "Assigned At", "Actual Collected At", "Employee",
     "Staff ID", "BP Task ID", "Task Title / Description", "Priority",
-    "Deadline", "Assignment Source", "Publisher / Created By",
-    "PostgreSQL Status", "Employee Sheet Visibility", "Verification Result",
+    "Deadline", "Assignment Source", "Assigned By", "Attribution",
+    "Publisher / Created By", "PostgreSQL Status",
+    "Employee Sheet Visibility", "Verification Result",
 ]
 
 
 def todays_assignments(posts: list[dict], sheets: list, *, work_date: str,
-                       collected_at: datetime, roster: dict) -> list[dict]:
+                       collected_at: datetime, roster: dict,
+                       publishers: dict | None = None) -> list[dict]:
     """One row per task genuinely created today, from either path.
 
     Deduplicated on `post_id`, which is the authoritative identity: the same
@@ -409,6 +473,7 @@ def todays_assignments(posts: list[dict], sheets: list, *, work_date: str,
         vis = visibility(ref, sheet)
         title = (row.get("text") or "").strip() or (
             row.get("detail") or "").strip()
+        actor, kind = assigned_by(row, publishers)
         out.append({
             "Work Date": work_date,
             "Assigned At": iso(row.get("created_at")),
@@ -421,8 +486,13 @@ def todays_assignments(posts: list[dict], sheets: list, *, work_date: str,
             "Priority": (row.get("priority") or "").upper(),
             "Deadline": (row["due_on"].isoformat()
                          if row.get("due_on") else NOT_VERIFIABLE),
+            # The system the assignment came FROM - kept separate from who
+            # did it, which is the next column. `owner_bot` is the system of
+            # record; the job or bot that acted is the actor.
             "Assignment Source": f"{path_label(row)} | "
-                                 f"{assignment_source(row)}",
+                                 f"{(row.get('owner_bot') or '').strip() or 'UNKNOWN_SOURCE'}",
+            "Assigned By": actor,
+            "Attribution": kind,
             "Publisher / Created By": (row.get("created_by") or "").strip()
                                       or NOT_VERIFIABLE,
             "PostgreSQL Status": pg_status(row) + (

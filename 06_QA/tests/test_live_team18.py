@@ -338,11 +338,31 @@ def test_todays_assignments_names_the_employee_and_the_source():
     assert rows[0]["Verification Result"] == live.V_DELIVERED
 
 
-def test_todays_assignments_has_the_fourteen_agreed_columns():
+def test_todays_assignments_rows_match_the_header_contract():
     rows = live.todays_assignments([_post(1)], [], work_date="2026-11-17",
                                    collected_at=NOW, roster={})
     assert list(rows[0]) == live.TODAYS_HEADERS
-    assert len(live.TODAYS_HEADERS) == 14
+    assert len(live.TODAYS_HEADERS) == 16
+
+
+def test_the_three_assignment_concepts_stay_separate():
+    """Assigned To is the employee, Assignment Source is the system it came
+    from, Assigned By is the actor. Mixing them is how an employee ends up
+    credited with assigning their own work."""
+    h = live.TODAYS_HEADERS
+    assert h.index("Assignment Source") < h.index("Assigned By")
+    assert h.index("Assigned By") < h.index("Publisher / Created By")
+    rows = live.todays_assignments(
+        [_post(1, staff_id=325, created_by="PG job CONTENT_DELIVERY v2",
+               owner_bot="PH")],
+        [], work_date="2026-11-17", collected_at=NOW,
+        roster={325: "Jathisha"})
+    r = rows[0]
+    assert r["Employee"] == "Jathisha"
+    assert r["Assignment Source"] == "PATH_A_EXISTING_SYSTEM | PH"
+    assert r["Assigned By"] == "SYSTEM: PG job CONTENT_DELIVERY v2 (via PH)"
+    assert r["Attribution"] == live.ATTRIB_SYSTEM
+    assert "Jathisha" not in r["Assigned By"]
 
 
 # ---------------------------------------------------------------------------
@@ -766,3 +786,118 @@ def test_no_escalation_is_raised_for_having_no_task_at_09_00():
     snap = chk.run([empty], work_date="2026-11-17", snapshot_at=CUTOFF)
     engine = esc.EscalationEngine(_cfg(), work_date="2026-11-17", now=NOW)
     assert esc.route_mywork_snapshot(snap, engine) == []
+
+
+# ---------------------------------------------------------------------------
+# Assigned By
+# ---------------------------------------------------------------------------
+
+PUBS = {"TMP-18-0001": "Utharsika"}
+
+
+def test_a_queue_submission_is_attributed_to_the_recorded_publisher():
+    row = _post(254178, source_ref="TEAM18-QUEUE-TMP-18-0001",
+                created_by="TEAM18_QUEUE via fn_task_submit",
+                owner_bot="TEAM18_QUEUE")
+    text, kind = live.assigned_by(row, PUBS)
+    assert kind == live.ATTRIB_HUMAN
+    assert text.startswith("Utharsika (publisher recorded on")
+    assert "TMP-18-0001" in text
+
+
+def test_a_bot_task_is_attributed_to_the_bot_not_to_a_person():
+    text, kind = live.assigned_by(
+        _post(1, created_by="PH Bot daily portfolio (PH_DAILY_TO_BOARD)",
+              owner_bot="PH"), PUBS)
+    assert kind == live.ATTRIB_SYSTEM
+    assert text.startswith("SYSTEM: PH Bot daily portfolio")
+
+
+def test_a_queue_ref_with_no_publisher_row_falls_back_to_the_system():
+    """Never invent a manager: an unmatched queue ref reports the door it
+    came through, not a guess at who opened it."""
+    row = _post(2, source_ref="TEAM18-QUEUE-TMP-18-0099",
+                created_by="TEAM18_QUEUE via fn_task_submit",
+                owner_bot="TEAM18_QUEUE")
+    text, kind = live.assigned_by(row, PUBS)
+    assert kind == live.ATTRIB_SYSTEM
+    assert text == "SYSTEM: TEAM18_QUEUE via fn_task_submit"
+
+
+def test_no_actor_at_all_is_not_verifiable():
+    text, kind = live.assigned_by(
+        {"created_by": None, "owner_bot": None, "source_ref": None}, PUBS)
+    assert (text, kind) == (live.ATTRIB_NONE, live.ATTRIB_NONE)
+    assert kind == "NOT_VERIFIABLE"
+
+
+def test_the_assignee_is_never_used_as_the_assigner():
+    row = _post(3, staff_id=325, created_by=None, owner_bot=None)
+    text, _ = live.assigned_by(row, PUBS)
+    assert "325" not in text and text == live.ATTRIB_NONE
+
+
+def test_the_queue_task_id_is_read_off_the_source_ref():
+    assert live.queue_task_id(
+        {"source_ref": "TEAM18-QUEUE-TMP-18-0001"}) == "TMP-18-0001"
+    assert live.queue_task_id({"source_ref": "PHP:12379"}) is None
+    assert live.queue_task_id({"source_ref": None}) is None
+    assert live.queue_task_id({"source_ref": "TEAM18-QUEUE-"}) is None
+
+
+def test_the_publisher_map_is_optional():
+    text, kind = live.assigned_by(
+        _post(4, source_ref="TEAM18-QUEUE-TMP-18-0001",
+              created_by="TEAM18_QUEUE via fn_task_submit",
+              owner_bot="TEAM18_QUEUE"), None)
+    assert kind == live.ATTRIB_SYSTEM
+
+
+# ---------------------------------------------------------------------------
+# The links tab
+# ---------------------------------------------------------------------------
+
+import build_sheet_links_tab as links                   # noqa: E402
+
+
+def test_the_links_tab_is_not_a_name_the_checkpoint_writes():
+    """If it were, every 09:00 run would erase it - which is the whole
+    reason the links are not a sixteenth column on the QA tab."""
+    reserved = {runner.TAB_QA, runner.TAB_TODAY, runner.TAB_UPDATES,
+                runner.TAB_EOD, runner.TAB_ESC, runner.TAB_ARCHIVE,
+                runner.TAB_QUEUE}
+    assert links.TAB not in reserved
+
+
+def test_the_links_tab_has_the_six_asked_for_columns():
+    assert links.HEADERS == [
+        "Employee Name", "Staff ID", "Team", "My Work Sheet Link",
+        "Access / Verification Status", "Last Verified At"]
+
+
+def test_every_url_comes_from_the_registry_and_none_is_composed_by_hand():
+    sources = links.load_sources()
+    assert len(sources) == 5
+    assert {s["staff_id"] for s in sources} == {85, 122, 136, 325, 356}
+    rows = links.build_rows(None, sources, when=NOW, probe_access=False)
+    for row, src in zip(rows, sorted(sources, key=lambda s: s["staff_id"])):
+        assert src["sheet_id"] in row[3], "the link must carry its registry id"
+        assert row[3].startswith('=HYPERLINK("')
+
+
+def test_the_status_never_claims_the_employee_can_reach_their_sheet():
+    for value in (links.OK_READ, links.OK_NO_TABLE,
+                  links.CANNOT_OPEN.format(reason="x")):
+        assert "employee access NOT tested" in value or "CANNOT OPEN" in value
+    assert "NOT the employee's access" in links.NOTE
+
+
+def test_a_sheet_that_cannot_be_opened_says_so_rather_than_passing():
+    class Boom:
+        def open_by_key(self, key):
+            raise RuntimeError("permission denied")
+
+    status = links.probe(Boom(), {"sheet_id": "x", "staff_id": 1,
+                                  "employee": "A"})
+    assert status.startswith("AUTOMATION CANNOT OPEN")
+    assert "permission denied" in status

@@ -136,6 +136,11 @@ STATUS_COLOURS: dict[str, str] = {
     "UNSTRUCTURED_TASK_0900": AMBER,
     "MISSING_ASSIGNMENT_0900": AMBER,
     "SOURCE_FAILURE": GREY,
+    # who assigned a task (Today's Assignments, column Attribution).
+    # A named human is the strongest attribution there is here; a system is
+    # ordinary and expected; nothing at all is grey.
+    "HUMAN": GREEN,
+    "SYSTEM": YELLOW,
     # recorded but deliberately not sent
     "SUPPRESSED_UNAPPROVED": GREY_NEUTRAL,
     "SUPPRESSED_DUPLICATE": GREY_NEUTRAL,
@@ -253,7 +258,14 @@ COLUMN_SPEC: dict[str, tuple[int, str, bool]] = {
     "Proof Link (col K)": (260, L, False),
     "Evidence State": (200, C, False),
     "Proof Links (updates)": (125, C, False),
-    "Assignment Source": (265, L, True),
+    "Assignment Source": (230, L, True),
+    "Assigned By": (300, L, True),
+    "Attribution": (120, C, False),
+    "Employee Name": (185, L, False),
+    "Team": (95, C, False),
+    "My Work Sheet Link": (300, L, False),
+    "Access / Verification Status": (420, L, True),
+    "Last Verified At": (170, C, False),
     "Employee Sheet Visibility": (185, C, False),
     "PostgreSQL Status": (215, L, True),
     "Verification Result": (210, C, True),
@@ -310,7 +322,7 @@ STATUS_COLUMNS = {
     "Decision", "Status", "Status (col A)", "Status Read As",
     "Evidence State", "Priority", "Highest Priority", "Current Status",
     "Sync Status", "Required Fields", "State", "Category", "Evidence",
-    "Trigger",
+    "Trigger", "Attribution",
 }
 #: Deliberately NOT coloured: "Update Time" and "When". Update Time holds
 #: the same AS_OF_TIME_NOT_VERIFIABLE on every row, and When holds free

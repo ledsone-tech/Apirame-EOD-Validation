@@ -75,6 +75,7 @@ CHECKPOINTS = {
     "1500": ("EOD_1500", time(15, 0)),
 }
 
+TAB_QUEUE = "Central Task Queue"
 TAB_QA = "09-00 Assignment QA"
 TAB_TODAY = "Today's Assignments"
 TAB_UPDATES = "Employee Task Updates"
@@ -186,9 +187,42 @@ def is_working_day(iso_date: str) -> bool:
 # Collection
 # ---------------------------------------------------------------------------
 
+def queue_publishers(book) -> dict:
+    """`Task ID` -> the Publisher recorded on that Central Task Queue row.
+
+    The only place a human actor exists for a queue submission: the database
+    records the door it came through ("TEAM18_QUEUE via fn_task_submit"), not
+    the manager. Read-only, and the columns are found by header text.
+    """
+    try:
+        ws = retry(lambda: book.worksheet(TAB_QUEUE))
+        values = retry(lambda: ws.get_all_values())
+    except Exception:                                   # noqa: BLE001
+        return {}
+    header_i = None
+    for i, row in enumerate(values[:12]):
+        if any(str(c).strip() == "Task ID" for c in row):
+            header_i = i
+            break
+    if header_i is None:
+        return {}
+    headers = [str(c).strip() for c in values[header_i]]
+    if "Task ID" not in headers or "Publisher" not in headers:
+        return {}
+    ti, pi = headers.index("Task ID"), headers.index("Publisher")
+    out = {}
+    for row in values[header_i + 1:]:
+        if len(row) <= max(ti, pi):
+            continue
+        task_id, publisher = row[ti].strip(), row[pi].strip()
+        if task_id and publisher:
+            out[task_id] = publisher
+    return out
+
+
 def collect(*, work_date: str, cutoff: datetime, read_at: datetime,
             client, sources: list[dict], db: live.LiveDb | None,
-            cfg) -> dict:
+            cfg, publishers: dict | None = None) -> dict:
     """Read every source once and build every dataset from that one read."""
     sheets = live.read_mywork_live(client, sources)
     staff_ids = [s["staff_id"] for s in sources]
@@ -228,9 +262,11 @@ def collect(*, work_date: str, cutoff: datetime, read_at: datetime,
         "db_detail": db_detail,
         "snapshot": snap,
         "qa_rows": snap.rows(),
+        "publishers": dict(publishers or {}),
         "today_rows": live.todays_assignments(
             posts_today, sheets, work_date=work_date,
-            collected_at=read_at, roster=roster),
+            collected_at=read_at, roster=roster,
+            publishers=publishers),
         "update_rows": live.employee_updates(
             sheets, work_date=work_date, collected_at=read_at),
     }
@@ -587,6 +623,11 @@ def main(argv=None) -> int:
                     help="re-run a key that already ran (the tab is "
                          "rewritten; the archive row is not duplicated)")
     ap.add_argument("--allow-weekend", action="store_true")
+    ap.add_argument("--only", nargs="*", default=None, metavar="TAB",
+                    help="write ONLY these tabs. A partial run: it records "
+                         "no run key, appends no archive row and raises no "
+                         "escalation, so it cannot be mistaken for a "
+                         "checkpoint and cannot spend the real one's key.")
     ap.add_argument("--no-style", action="store_true",
                     help="skip reapplying the sheet formatting after the "
                          "write")
@@ -624,7 +665,7 @@ def main(argv=None) -> int:
     # and - worse - the run key would then be spent, so the real run at the
     # cutoff would skip and leave the projection standing. Dry runs are
     # free: they write nothing.
-    if args.live and now < cutoff:
+    if args.live and now < cutoff and not args.only:
         early = int(round((cutoff - now).total_seconds() / 60.0))
         print(f"REFUSED: it is {now.strftime('%H:%M')}, which is {early} min "
               f"BEFORE the {cutoff_time.strftime('%H:%M')} cutoff. A "
@@ -638,7 +679,7 @@ def main(argv=None) -> int:
 
     ledger = load_ledger()
     already = ledger["runs"].get(key)
-    if already and not args.force:
+    if already and not args.force and not args.only:
         print(f"{key} already ran at {already.get('executed_at')} "
               f"({already.get('status')}). Use --force to re-run.")
         return 0
@@ -655,8 +696,11 @@ def main(argv=None) -> int:
     db.connect()
 
     cfg = tq.load_pilot_config()
+    book = client.open_by_key(sheet_id)
+    publishers = queue_publishers(book)
     collected = collect(work_date=work_date, cutoff=cutoff, read_at=now,
-                        client=client, sources=sources, db=db, cfg=cfg)
+                        client=client, sources=sources, db=db, cfg=cfg,
+                        publishers=publishers)
 
     late = now > cutoff
     stamp = now.isoformat(timespec="seconds")
@@ -675,28 +719,33 @@ def main(argv=None) -> int:
     banner_tail = (f"cutoff {cutoff.isoformat(timespec='seconds')} | "
                    f"read {stamp}{gap}")
 
-    book = client.open_by_key(sheet_id)
     writer = SheetWriter(book, dry_run=not args.live)
+    only = set(args.only) if args.only else None
+
+    def wanted(tab: str) -> bool:
+        return only is None or tab in only
 
     results: dict[str, bool] = {}
     snap = collected["snapshot"]
 
-    if args.checkpoint == "0900":
+    if args.checkpoint == "0900" and wanted(TAB_QA):
         writer.archive_if_other_date(TAB_QA, work_date)
         results[TAB_QA] = writer.write_block(
             TAB_QA, list(QA_HEADERS), collected["qa_rows"],
             banner=f"Yarl PH - Team 18 | {TAB_QA} | work date {work_date} | "
                    f"{banner_tail}")
 
-    writer.archive_if_other_date(TAB_TODAY, work_date)
-    results[TAB_TODAY] = writer.write_block(
+    if wanted(TAB_TODAY):
+        writer.archive_if_other_date(TAB_TODAY, work_date)
+        results[TAB_TODAY] = writer.write_block(
         TAB_TODAY, live.TODAYS_HEADERS, collected["today_rows"],
         banner=f"Yarl PH - Team 18 | {TAB_TODAY} | work date {work_date} | "
                f"{banner_tail} | both assignment paths, deduplicated on "
                f"post_id")
 
-    writer.archive_if_other_date(TAB_UPDATES, work_date)
-    results[TAB_UPDATES] = writer.write_block(
+    if wanted(TAB_UPDATES):
+        writer.archive_if_other_date(TAB_UPDATES, work_date)
+        results[TAB_UPDATES] = writer.write_block(
         TAB_UPDATES, live.UPDATES_HEADERS, collected["update_rows"],
         banner=f"Yarl PH - Team 18 | {TAB_UPDATES} | work date {work_date} | "
                f"{banner_tail} | columns A, J and K as the employee left "
@@ -704,7 +753,7 @@ def main(argv=None) -> int:
 
     eod_report = None
     eod_out: list[dict] = []
-    if args.checkpoint == "1500":
+    if args.checkpoint == "1500" and wanted(TAB_EOD):
         tasks = eod_tasks(collected, cutoff=cutoff)
         health = feed_health_map(collected["sheets"], observed_at=now,
                                  cfg=cfg)
@@ -725,10 +774,16 @@ def main(argv=None) -> int:
     # nothing is transmitted, because no recipient, channel or SLA is
     # approved. The tab's own ids seed the engine, so a repeat run of the
     # same cause on the same work date raises nothing.
-    seen = writer.existing_escalation_keys()
+    raised = []
+    esc_summary = {"raised": 0, "skipped": "partial run (--only)"}
+    seen = set()
+    if not only:
+        seen = writer.existing_escalation_keys()
     engine = esc.EscalationEngine(cfg, work_date=work_date, now=now,
                                   existing_keys=seen)
-    if args.checkpoint == "0900":
+    if only:
+        pass
+    elif args.checkpoint == "0900":
         raised = esc.route_mywork_snapshot(snap, engine)
     else:
         raised = esc.route_eod_report(eod_report, engine) \
@@ -740,8 +795,9 @@ def main(argv=None) -> int:
         r.created_at or stamp, r.acknowledged_at or "",
         r.resolved_at or "", r.blocker or "",
     ] for r in raised]
-    results[TAB_ESC] = writer.append_escalations(esc_rows)
-    esc_summary = engine.summary()
+    if not only:
+        results[TAB_ESC] = writer.append_escalations(esc_rows)
+        esc_summary = engine.summary()
 
     # --- formatting ------------------------------------------------------
     # Reapply the styling to the shape that was just written. Without this,
@@ -775,7 +831,8 @@ def main(argv=None) -> int:
         f"styled={styled or 'skipped'}; "
         f"tabs={','.join(writer.written)}",
     ]
-    results[TAB_ARCHIVE] = writer.append_archive(archive_row)
+    if not only:
+        results[TAB_ARCHIVE] = writer.append_archive(archive_row)
     if not all(results.values()):
         status = FAILED
 
@@ -794,6 +851,10 @@ def main(argv=None) -> int:
     print()
     print(f"09:00 QA rows            {len(collected['qa_rows'])}")
     print(f"Today's Assignments rows {len(collected['today_rows'])}")
+    from collections import Counter as _C
+    print(f"  attribution            "
+          f"{dict(_C(r['Attribution'] for r in collected['today_rows']))}"
+          f"  (publishers on the queue: {len(collected['publishers'])})")
     print(f"Employee Updates rows    {len(collected['update_rows'])}")
     if eod_out:
         print(f"15:00 EOD rows           {len(eod_out)}")
@@ -811,7 +872,7 @@ def main(argv=None) -> int:
               f"- {mark}")
     print(f"\nstatus {status}")
 
-    if args.live:
+    if args.live and not only:
         ledger["runs"][key] = {"executed_at": stamp, "status": status,
                                "late": late, "tabs": writer.written}
         save_ledger(ledger)
