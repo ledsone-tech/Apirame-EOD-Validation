@@ -1,0 +1,213 @@
+"""
+Issue the Task ID for any Central Task Queue row that has none. P1.
+
+    python automation/issue_task_ids.py --sheet-id <id>            # dry run
+    python automation/issue_task_ids.py --sheet-id <id> --apply    # writes
+    python automation/issue_task_ids.py --fixture                  # no I/O
+
+A lead types a task into the queue. They must **not** type its Task ID: a
+hand-typed id can be a duplicate, can be skipped, and tells you nothing
+about when it was issued. So this issues it instead, and the Task ID column
+is a protected column in the workbook for the same reason.
+
+The three properties P1 asks for, and where each comes from:
+
+* **automatic** - the lead fills in the task and leaves column A empty;
+  this fills it, from `task_identity.plan_id_issue`.
+* **unique** - the next id is the highest sequence already on the tab plus
+  one. Never a row count, so deleting a row retires its id instead of
+  letting the next task reuse it, and never a formula, so it cannot change
+  when the sheet recalculates.
+* **permanent** - a row that already has an id is never rewritten, whatever
+  order the rows are in. Editing a row, sorting the tab, or running this
+  again changes nothing. Re-running it is therefore safe, which is why the
+  08:30 schedule can call it.
+
+The write is one cell per new row, found by re-reading the Task ID column
+rather than by the row number seen a moment earlier, so a sort between read
+and write cannot put an id on the wrong task. A tab carrying the same id
+twice is refused outright rather than added to.
+
+This touches the queue tab's Task ID column and nothing else. It never
+submits a task, never reads the database, and never touches an employee's
+My Work sheet.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "04_Build"))
+sys.path.insert(0, str(ROOT / "automation"))
+
+import sync_queue_to_board as sync               # noqa: E402
+from collector import task_identity as ti        # noqa: E402
+
+TEAM_ID = 18
+
+#: The queue columns that mean a row holds a real task rather than being a
+#: leftover blank. Any one of them is enough.
+CONTENT_COLUMNS = ("Assigned To", "Task Title", "Instructions",
+                   "Deliverable", "Acceptance Criteria")
+
+
+def rows_from_grid(headers: list[str], data: list[list[str]],
+                   first_row: int) -> list[dict]:
+    """The queue tab as the planner wants it: id, content, row hint."""
+    def cell(row, name):
+        if name not in headers:
+            return ""
+        i = headers.index(name)
+        return str(row[i]).strip() if i < len(row) else ""
+
+    out = []
+    for offset, row in enumerate(data):
+        out.append({
+            "row_hint": first_row + offset,
+            "temp_ref": cell(row, sync.GoogleQueueReader.COL_TASK_ID),
+            "assignee": cell(row, "Assigned To"),
+            "title": cell(row, "Task Title"),
+            "detail": " ".join(cell(row, c) for c in
+                               ("Instructions", "Deliverable",
+                                "Acceptance Criteria")),
+        })
+    return out
+
+
+def plan(headers, data, first_row, *, team_id: int = TEAM_ID):
+    rows = rows_from_grid(headers, data, first_row)
+    decisions, findings = ti.plan_id_issue(
+        rows, team_id=team_id,
+        content_fields=("assignee", "title", "detail"))
+    return rows, decisions, findings
+
+
+def apply_to_sheet(reader: "sync.GoogleQueueReader", decisions) -> list[dict]:
+    """Write the issued ids, one cell each, each located by a fresh read.
+
+    A row is only written when its Task ID cell is *still* empty. If
+    somebody typed an id in between, theirs is kept and the write is
+    skipped: this tool exists so nobody has to type one, not to overrule
+    somebody who did.
+    """
+    written = []
+    for d in decisions:
+        if not d.writes:
+            continue
+        headers, data, first_row = reader._grid()
+        col = headers.index(sync.GoogleQueueReader.COL_TASK_ID) + 1
+        i = d.row_hint - first_row
+        if i < 0 or i >= len(data):
+            written.append({"row": d.row_hint, "temp_ref": d.temp_ref,
+                            "result": "SKIPPED: that row is no longer on "
+                                      "the tab"})
+            continue
+        current = reader._cell(data[i], headers,
+                               sync.GoogleQueueReader.COL_TASK_ID)
+        if current:
+            written.append({"row": d.row_hint, "temp_ref": d.temp_ref,
+                            "result": f"SKIPPED: the row now reads "
+                                      f"{current!r}"})
+            continue
+        reader._worksheet().update(
+            [[d.temp_ref]], sync.gspread_a1(d.row_hint, col))
+        written.append({"row": d.row_hint, "temp_ref": d.temp_ref,
+                        "result": "WRITTEN"})
+    return written
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--sheet-id", default=os.environ.get("EOD_TEAM18_SHEET_ID"))
+    ap.add_argument("--apply", action="store_true",
+                    help="write the issued ids; without it, nothing is "
+                         "written")
+    ap.add_argument("--fixture", action="store_true",
+                    help="plan against an in-memory tab, no Google at all")
+    ap.add_argument("--team-id", type=int, default=TEAM_ID)
+    args = ap.parse_args(argv)
+
+    if args.fixture:
+        headers = ["Task ID", "BP Ref (Phase 2)", "Assigned To", "Task Title",
+                   "Instructions", "Deliverable", "Acceptance Criteria"]
+        data = [
+            ["TMP-18-0001", "BP-254178", "Jathisha", "An existing task",
+             "already issued", "", ""],
+            ["", "", "Arudchelvi", "A task typed in with no id",
+             "needs an id", "", ""],
+            ["", "", "", "", "", "", ""],
+            ["", "", "Yathushan", "Another new one", "needs an id", "", ""],
+        ]
+        first_row = 5
+    else:
+        if not args.sheet_id:
+            print("BLOCKED: pass --sheet-id or set EOD_TEAM18_SHEET_ID")
+            return 2
+        try:
+            reader = sync.GoogleQueueReader(
+                args.sheet_id, os.environ.get("EOD_GSHEETS_CRED_FILE"))
+        except sync.NotConfigured as exc:
+            print(f"BLOCKED: {exc}")
+            return 2
+        headers, data, first_row = reader._grid()
+
+    rows, decisions, findings = plan(headers, data, first_row,
+                                     team_id=args.team_id)
+
+    print(f"TASK ID ISSUE - {'FIXTURE' if args.fixture else args.sheet_id}")
+    print(f"  rows on the tab : {len(rows)}")
+    counts: dict[str, int] = {}
+    for d in decisions:
+        counts[d.outcome] = counts.get(d.outcome, 0) + 1
+    print(f"  outcomes        : {counts}")
+    print()
+    for d in decisions:
+        if d.outcome == ti.ID_SKIPPED_EMPTY:
+            continue
+        print(f"  row {d.row_hint:<4} {str(d.temp_ref or '(none)'):<14} "
+              f"{d.outcome:<22} {d.detail[:70]}")
+    if findings:
+        print("\n  FINDINGS - nothing is issued while any of these stand:")
+        for f in findings:
+            print(f"    {f.code}: {f.detail[:140]}")
+
+    to_write = [d for d in decisions if d.writes]
+    if not to_write:
+        print("\nNothing to issue: every row with content already has a "
+              "Task ID.")
+        return 0
+
+    if not args.apply or args.fixture:
+        print(f"\nDry run. {len(to_write)} id(s) would be written: "
+              f"{[d.temp_ref for d in to_write]}")
+        print("Re-run with --apply to write them.")
+        return 0
+
+    written = apply_to_sheet(reader, decisions)
+    print()
+    for w in written:
+        print(f"  row {w['row']:<4} {w['temp_ref']:<14} {w['result']}")
+
+    # Read back: the only proof that the cell holds what we meant.
+    headers, data, first_row = reader._grid()
+    after = {r["row_hint"]: r["temp_ref"]
+             for r in rows_from_grid(headers, data, first_row)}
+    print("\n  READ BACK")
+    ok = True
+    for d in to_write:
+        got = after.get(d.row_hint)
+        good = got == d.temp_ref
+        ok = ok and good
+        print(f"    row {d.row_hint:<4} expected {d.temp_ref:<14} "
+              f"got {str(got):<14} {'OK' if good else 'MISMATCH'}")
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

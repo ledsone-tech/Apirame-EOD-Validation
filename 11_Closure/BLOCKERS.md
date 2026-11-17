@@ -321,3 +321,64 @@ Bot's own 04 Nov dry run: 136 PARTIAL (6 of 39 updated, **0 done with proof**);
 122, 85, 325 and 356 all MISSING (**0 updated, 0 with proof**). Two
 independent systems now agree that no pilot member completed anything with
 proof on 04 Nov, and that only the lead has any sheet activity at all.
+
+---
+
+## B-13 — an undelivered task has no category of its own at 15:00
+**Raised 2026-11-17. Needs a rules decision, not code.**
+
+A task can be open in `person_board_post` and absent from its owner's My Work
+sheet: the gate held it, or the feed has not carried it yet. The employee
+cannot update a task they cannot see, but `checks_1500.classify_task` has no
+category for that state, so such a task falls to `NO_UPDATE` - a finding about
+the person for what is a delivery failure. `route_eod_report` then raises a
+`NO_UPDATE_1500` escalation against them for it.
+
+**Not firing today.** All 96 tasks in the 15:00 scope on 2026-11-17 are on
+their owner's sheet (`Not On Sheet` = 0 for all five). The path is live code,
+not a live fault.
+
+**Mitigated, not fixed.** `15-00 EOD Validation` carries `On Employee Sheet`
+and `Not On Sheet`, and the reason line says in words that an off-sheet task
+is a delivery gap and not a finding about the employee. The classification and
+the escalation are unchanged.
+
+**The decision needed:** should an open task that is not on the employee's
+sheet (a) get its own 15:00 category, excluded from `No update` and from any
+escalation against the employee, and (b) raise a delivery escalation against
+the feed instead? That changes the approved 15:00 category set, which is why it
+is not being taken unilaterally. Ask Suman.
+
+---
+
+## B-14 — live Central Queue publishing is not approved (HIGH)
+**Raised 2026-11-17.**
+
+**Blocks:** P3 in substance. `Team18_Central_Queue_Publisher_1745` is
+registered and will run, but it is installed **dry run**: its action carries
+no `--live`, so it reports what it would publish and submits nothing.
+
+**Evidence.** Three independent switches are all off, and a `--live` pass
+prints which:
+
+- `~/.eod_secrets/team18_delivery.json`: `enabled: false`,
+  `approved_by: null`. Its own `_approval_history` records that the account
+  owner approved **one** task on 2026-11-16 (TMP-18-0001 to Jathisha 325,
+  submitted as post 254178, gate verdict SENT) and that *"approval withdrawn
+  afterwards"*.
+- `config/team18_pilot.json`: **0 of 3 publishers authorised**. Utharsika is
+  named but refused — B-07, `confirmed_at` is NULL, so there is no standing
+  human sign-off on the identity mapping.
+- the `--live` flag is absent from both installed actions.
+
+**Consequence now.** The 17:45 schedule exists, runs on time and proves the
+whole path except the write. The 08:30 schedule is fully live because it is
+read-only. Delivery is proven for one employee (Jathisha) and cannot be
+proven for the other four, because no task has been published to them —
+that is an absence of work to deliver, **not** a delivery failure and not a
+finding about anybody.
+
+**Required to clear:** Suman's explicit approval for continuous publishing,
+then `approved_by` and `enabled` set in the config and the installer re-run
+with `-Live`. No code change. Clearing B-07 for at least one publisher is
+part of it. **Owner:** Suman.

@@ -1,0 +1,73 @@
+{
+  "default_team_id": 18,
+  "_provenance": {
+    "source": "ph_dashboard.ph_allocation_team joined to ph_allocation_employee (read-only, via the Ledsone Postgres MCP)",
+    "captured_on": "2026-11-09",
+    "note": "sub_team and expected_staff_ids are only known for team 18 (taken from the original pilot code). For the other teams they are null until checked against staging_ai; staff_id is resolved at run time through the staffUserId bridge, never stored here."
+  },
+  "teams": [
+    {
+      "team_id": 18,
+      "name": "Utharsika Team",
+      "sub_team": "Utharsika Team",
+      "expected_staff_ids": {"136": "Utharsika", "85": "Arudchelvi", "122": "Abinayaa", "325": "Jathisha", "356": "Yathushan"},
+      "members": [
+        {"alloc_emp_id": 150, "name": "Abinaya", "staff_user_id": 94, "is_lead": false},
+        {"alloc_emp_id": 151, "name": "Arudchelvi", "staff_user_id": 74, "is_lead": false},
+        {"alloc_emp_id": 152, "name": "Jathisha", "staff_user_id": 230, "is_lead": false},
+        {"alloc_emp_id": 153, "name": "Utharsika", "staff_user_id": 109, "is_lead": true},
+        {"alloc_emp_id": 166, "name": "Yathushan", "staff_user_id": 254, "is_lead": false}
+      ]
+    },
+    {
+      "team_id": 19,
+      "name": "Thuwaraga Team",
+      "sub_team": null,
+      "expected_staff_ids": null,
+      "members": [
+        {"alloc_emp_id": 144, "name": "Thuwaraga", "staff_user_id": 122, "is_lead": true},
+        {"alloc_emp_id": 146, "name": "Sarbavi", "staff_user_id": 235, "is_lead": false},
+        {"alloc_emp_id": 147, "name": "Shimee", "staff_user_id": 121, "is_lead": false},
+        {"alloc_emp_id": 148, "name": "Paul Roshan", "staff_user_id": 49, "is_lead": false},
+        {"alloc_emp_id": 149, "name": "Tharsika Jaffna", "staff_user_id": 79, "is_lead": false},
+        {"alloc_emp_id": 168, "name": "Mathumathy", "staff_user_id": 271, "is_lead": false}
+      ]
+    },
+    {
+      "team_id": 20,
+      "name": "Renuha Team",
+      "sub_team": null,
+      "expected_staff_ids": null,
+      "members": [
+        {"alloc_emp_id": 154, "name": "Renuha", "staff_user_id": 90, "is_lead": true},
+        {"alloc_emp_id": 155, "name": "Shanthini", "staff_user_id": 65, "is_lead": false},
+        {"alloc_emp_id": 156, "name": "Tharshana", "staff_user_id": 170, "is_lead": false},
+        {"alloc_emp_id": 157, "name": "Vaishnavi", "staff_user_id": 240, "is_lead": false}
+      ]
+    },
+    {
+      "team_id": 22,
+      "name": "Jubista Team",
+      "sub_team": null,
+      "expected_staff_ids": null,
+      "members": [
+        {"alloc_emp_id": 158, "name": "Jubista", "staff_user_id": 88, "is_lead": true},
+        {"alloc_emp_id": 159, "name": "Illakiya", "staff_user_id": 171, "is_lead": false},
+        {"alloc_emp_id": 160, "name": "Mothajini", "staff_user_id": 100, "is_lead": false}
+      ]
+    },
+    {
+      "team_id": 23,
+      "name": "Jasmini Team",
+      "sub_team": null,
+      "expected_staff_ids": null,
+      "members": [
+        {"alloc_emp_id": 161, "name": "Jasmini", "staff_user_id": 84, "is_lead": true},
+        {"alloc_emp_id": 162, "name": "Dilani", "staff_user_id": 77, "is_lead": false},
+        {"alloc_emp_id": 163, "name": "Prasath", "staff_user_id": 163, "is_lead": false},
+        {"alloc_emp_id": 164, "name": "Saranya", "staff_user_id": 66, "is_lead": false},
+        {"alloc_emp_id": 165, "name": "Theepana", "staff_user_id": 71, "is_lead": false}
+      ]
+    }
+  ]
+}

@@ -252,8 +252,10 @@ def build_queue(wb, cfg, names, publishers, sample):
         ws.cell(r, QUEUE_HEADERS.index("Required Fields") + 1,
                 f'=IF({anyfill}=0,"",'
                 f'IF({Q["Missing"]}{r}="","OK","INCOMPLETE"))')
-        # Task ID is issued by formula from the row's own creation, but kept
-        # as a value once typed; the default proposes the next number.
+        # Task ID is a value, not a formula: a formula would recalculate
+        # and an id must never change. It is issued by
+        # automation/issue_task_ids.py and shaded below as generated, so
+        # nobody types one.
         ws.cell(r, QUEUE_HEADERS.index("Created At") + 1).number_format = \
             "yyyy-mm-dd hh:mm"
         ws.cell(r, QUEUE_HEADERS.index("Assignment Date") + 1).number_format \
@@ -261,7 +263,8 @@ def build_queue(wb, cfg, names, publishers, sample):
         ws.cell(r, QUEUE_HEADERS.index("Deadline") + 1).number_format = \
             "yyyy-mm-dd hh:mm"
 
-    _lock(ws, [QUEUE_HEADERS.index("Required Fields") + 1,
+    _lock(ws, [QUEUE_HEADERS.index("Task ID") + 1,
+               QUEUE_HEADERS.index("Required Fields") + 1,
                QUEUE_HEADERS.index("Missing") + 1,
                QUEUE_HEADERS.index("BP Ref (Phase 2)") + 1], last)
 

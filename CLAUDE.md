@@ -1,0 +1,101 @@
+# Yarl PH EOD Validation, team-configurable
+
+A read-only, evidence-based end-of-day (EOD) checker for PH Dashboard teams 18, 19, 20, 22 and 23
+(23 people). It reads task records and each person's updates, judges what can be evidenced, and
+publishes one private Google Sheet per team for the team lead.
+
+## Start of every session
+
+1. Read `memory/RESUME.md` (where we are, next step, blockers). Read `memory/DECISIONS.md` if you
+   need the reasoning behind a choice.
+2. After each finished task or milestone, update `memory/RESUME.md` and today's file in
+   `memory/sessions/`. Keep them short. Rules for the folder: `memory/README.md`.
+
+## Rules that must not be broken
+
+- **Read-only against every database.** All queries go through `collector.sources.assert_read_only`.
+  Never write to a source system.
+- **Missing data is `NOT VERIFIED`, never zero.** No score, rank or PASS is issued: management has
+  not approved a scoring policy.
+- **Never commit** credentials, spreadsheet ids, staff names, snapshots or previews. These are
+  git-ignored: `03_Data/mcp_snapshot_*.json`, `03_Data/mywork_links.json`,
+  `03_Data/sheets_preview_*`, `config/sheets.json`. Credential files live outside the repo.
+- **Do not publish to Google (`--live`) without the user's go-ahead.** Leads read those sheets.
+  Dry runs are always safe.
+- Report only what was verified. If something was not tested (for example against the real
+  database), say so plainly.
+
+## Commands (Windows, run from the repo root)
+
+```
+python -m pytest 06_QA/tests -q                              # all tests (1011 on 2026-11-17)
+python 06_QA/verify_google_access.py --sheet-id <id>         # real Google read test, read-only
+python 06_QA/verify_sheet_structure.py --sheet-id <id>       # has setupTeam18Sheet run?
+python automation/google_credentials.py --check               # which Google credential is configured
+python automation/google_credentials.py --authorize           # one-time browser consent (OAuth client only)
+python automation/publish_to_sheets.py --all-teams --dry-run # preview sheets locally, no Google
+python automation/publish_to_sheets.py --all-teams --live    # write the 5 sheets (needs go-ahead)
+python automation/publish_to_sheets.py --all-teams --live --layout classic   # ROLLBACK to old format
+python automation/capture_snapshot.py                        # capture data (needs DB connection script)
+python automation/run_scheduled.py --dry-run                 # what the scheduled task runs, no Google write
+python automation/run_live_checkpoint.py --status             # Team 18: what is configured, incl. the DB
+python automation/run_live_checkpoint.py --checkpoint 0900    # Team 18 09:00 QA, DRY RUN (nothing written)
+python automation/run_live_checkpoint.py --checkpoint 1500 --live   # the real 15:00 run (refuses before 15:00)
+powershell -ExecutionPolicy Bypass -File automation\install_live_checkpoint_tasks.ps1   # register the 2 jobs
+python automation/run_queue_publisher.py --status             # the 17:45 / 08:30 queue schedules
+python automation/run_queue_publisher.py --checkpoint 0830    # reconcile: recover BP Refs, check delivery (read-only)
+python automation/run_queue_publisher.py --checkpoint 1745 --force   # evening publish, DRY RUN
+python automation/issue_task_ids.py --sheet-id <id>           # issue a Task ID for any queue row with none (dry run)
+powershell -ExecutionPolicy Bypass -File automation\install_central_queue_publisher_tasks.ps1   # register the 2 queue jobs, dry-run only
+powershell -ExecutionPolicy Bypass -File automation\schedule_task.ps1   # PRINTS the schedule commands only
+```
+
+## Where things are
+
+| What | Where |
+|---|---|
+| Teams and people | `config/teams.json` |
+| Spreadsheet ids, layout per team | `config/sheets.json` (git-ignored; template `config/sheets.example.json`) |
+| Collector and rules engine | `04_Build/collector/` |
+| Sheet publisher, capture, scheduled run | `automation/` |
+| Tests | `06_QA/tests/` |
+| Setup, scheduling, rollback | `09_Documentation/SETUP_AND_DEPLOYMENT.md` |
+| Guide for team leads | `09_Documentation/LEAD_GUIDE.md` |
+| Capture SQL | `04_Build/collector/mcp_snapshot_queries.sql` |
+| Original blockers (dated 2026-11-05, may be stale) | `11_Closure/BLOCKERS.md` |
+
+## Environment facts
+
+- Timezone Asia/Colombo. EOD deadline 15:00 on working days. The 15:30 update is the one to trust.
+- Google key: path in the user environment variable `EOD_GSHEETS_CRED_FILE` (file kept outside the repo).
+  It may be **either** a service-account key **or** an OAuth installed-app client
+  (`client_secret_*.json`); `automation/google_credentials.py` detects which and authorises
+  accordingly. An OAuth client needs one browser consent (`--authorize`); the token is stored at
+  `~/.eod_secrets/gsheets_token.json`, outside the repo. Scope: `auth/spreadsheets` only.
+  On this PC the OAuth consent **is done**: the token exists at `~/.eod_secrets/gsheets_token.json`
+  and real Google reads work. `EOD_GSHEETS_CRED_FILE` is still **not set permanently** — set it as a
+  user environment variable, or pass it per command.
+- Task-database connection script: `~/.eod_secrets/omc_connection.py` (or `EOD_OMC_CRED_FILE`). It is
+  **not present on the current PC**, so `capture_snapshot.py` cannot run. The Team 18 checkpoints do
+  not need it: `collector.live_team18` reads the DSN from `~/.eod_secrets/team18_delivery.json`
+  (override `EOD_TEAM18_DSN_FILE`) and opens the session READ ONLY.
+- `EOD_GSHEETS_CRED_FILE` **is** now set as a user environment variable on this PC, so the two
+  scheduled Team 18 jobs can authorise without a browser.
+- Four Team 18 jobs are registered with Windows Task Scheduler, Mon-Fri. The two Central Queue
+  jobs are **installed dry-run only** (their actions carry no `--live`), because live task
+  publishing needs Suman's approval: `Team18_Central_Queue_Publisher_1745` (17:45, publish) and
+  `Team18_Central_Queue_Publisher_0830` (08:30, reconcile + recover BP Ref write-backs). Install
+  with `automation/install_central_queue_publisher_tasks.ps1`; evidence is
+  `~/.eod_secrets/team18_delivery_audit.jsonl`. Details:
+  `09_Documentation/TEAM18_CENTRAL_QUEUE_SCHEDULES.md`.
+- **One idempotency key, shared by both queue schedules**: `source_ref = TEAM18-QUEUE-<TMP id>`,
+  built only by `queue_reconcile.source_ref_for` and looked up in `person_board_post` by
+  `task_delivery.existing_submission` **before every submission**. One post found -> recover the
+  reference, submit nothing. Two -> report for a human. Lookup unavailable -> refuse to submit;
+  an unknown answer is never read as "nothing exists".
+- Team 18 checkpoints are registered with Windows Task Scheduler, Mon-Fri 09:00 and 15:00:
+  `Team18_Assignment_QA_0900`, `Team18_EOD_Validation_1500`. Execution evidence (the thing to check,
+  not the trigger's existence) is `%LOCALAPPDATA%\team18_live_checkpoint.log` plus the workbook's
+  `Daily Archive Index` tab.
+- Rollback to the original sheet layout: `--layout classic`, or `git checkout sheets-classic-v1`.
+- Large quoted shell heredocs can fail in this environment; create big files with the file tools.

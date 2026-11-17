@@ -323,16 +323,26 @@ def test_a_delivered_row_is_not_offered_again(cfg, audit, lock, tmp_path):
     assert not any(r.temp_ref == "TMP-18-0001" for r in second.results)
 
 
+class CrashOnWrite(sync.FakeQueue):
+    """A queue whose Google write always fails, after the insert succeeded."""
+
+    def write_back(self, temp_ref, *, bp_ref, sync_status):
+        raise OSError("crashed before the sheet could be updated")
+
+    def rows(self):
+        return [dict(r) for r in self._rows
+                if r.get("sync_status") == ti.PENDING_SYNC]
+
+
 def test_a_crash_before_write_back_leaves_the_row_pending(cfg, audit, lock):
-    """The safe direction: it is retried, and the duplicate is findable."""
-    class CrashOnWrite(sync.FakeQueue):
-        def write_back(self, temp_ref, *, bp_ref, sync_status):
-            raise OSError("crashed before the sheet could be updated")
+    """Database success, sheet write-back failure.
 
-        def rows(self):
-            return [dict(r) for r in self._rows
-                    if r.get("sync_status") == ti.PENDING_SYNC]
-
+    The pass must not lose the post id and must not end as an unexplained
+    error: the task is really there, so the failure is reported per task,
+    with the reference, and the row stays PENDING_SYNC for the 08:30
+    reconciliation to recover. The next pass must NOT submit it again -
+    `test_a_failed_write_back_is_never_submitted_twice` proves that half.
+    """
     rows = sync.fixture_rows()
     q = CrashOnWrite(_rows=rows)
     b = sync.FakeBoard()
@@ -340,9 +350,47 @@ def test_a_crash_before_write_back_leaves_the_row_pending(cfg, audit, lock):
         res = dw.run_pass(cfg=cfg, queue=q, board=b,
                           sheets=sync.FakeSheets(board=b), live=True,
                           audit=audit, lock=lock, now=NOW)
-    assert res.error or any(r.state == td.FAILED for r in res.results)
+
+    failed = [r for r in res.results if r.writeback == sync.WRITEBACK_FAILED]
+    assert failed, "a failed sheet write-back must be reported per task"
+    for r in failed:
+        assert r.bp_ref, "the post id must survive a failed write-back"
+        assert any(f["code"] == "WRITEBACK_FAILED" for f in r.findings)
     # the row is still pending, so the next pass sees it
     assert any(r["sync_status"] == ti.PENDING_SYNC for r in rows)
+
+
+def test_a_failed_write_back_is_never_submitted_twice(cfg, audit, lock,
+                                                      tmp_path):
+    """The other half of the same failure: no duplicate on the retry.
+
+    Pass 1 inserts and then cannot write the sheet. Pass 2 sees the same
+    PENDING_SYNC row, finds the post by `source_ref`, and recovers the
+    reference instead of calling fn_task_submit again.
+    """
+    rows = sync.fixture_rows()
+    q = CrashOnWrite(_rows=rows)
+    b = sync.FakeBoard()
+    with _patched_pilot(fx.approved_config(tq.load_pilot_config())):
+        first = dw.run_pass(cfg=cfg, queue=q, board=b,
+                            sheets=sync.FakeSheets(board=b), live=True,
+                            audit=audit, lock=lock, now=NOW)
+        after_first = len(b.submitted)
+        second = dw.run_pass(cfg=cfg, queue=q, board=b,
+                             sheets=sync.FakeSheets(board=b), live=True,
+                             audit=audit,
+                             lock=dw.SingleInstanceLock(tmp_path / "b.lock"),
+                             now=NOW)
+
+    assert len(b.submitted) == after_first, (
+        "the second pass submitted again: that is a duplicate task for a "
+        "real person")
+    recovered = [r for r in second.results if r.recovered]
+    assert recovered, "the second pass should recover the earlier reference"
+    firsts = {r.temp_ref: r.bp_ref for r in first.results if r.bp_ref}
+    for r in recovered:
+        assert r.bp_ref == firsts[r.temp_ref], (
+            "recovery must return the SAME reference, not a new one")
 
 
 def test_every_submission_carries_a_traceable_source_ref():
