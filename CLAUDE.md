@@ -38,6 +38,10 @@ python automation/publish_to_sheets.py --all-teams --live    # write the 5 sheet
 python automation/publish_to_sheets.py --all-teams --live --layout classic   # ROLLBACK to old format
 python automation/capture_snapshot.py                        # capture data (needs DB connection script)
 python automation/run_scheduled.py --dry-run                 # what the scheduled task runs, no Google write
+python automation/run_live_checkpoint.py --status             # Team 18: what is configured, incl. the DB
+python automation/run_live_checkpoint.py --checkpoint 0900    # Team 18 09:00 QA, DRY RUN (nothing written)
+python automation/run_live_checkpoint.py --checkpoint 1500 --live   # the real 15:00 run (refuses before 15:00)
+powershell -ExecutionPolicy Bypass -File automation\install_live_checkpoint_tasks.ps1   # register the 2 jobs
 powershell -ExecutionPolicy Bypass -File automation\schedule_task.ps1   # PRINTS the schedule commands only
 ```
 
@@ -67,6 +71,14 @@ powershell -ExecutionPolicy Bypass -File automation\schedule_task.ps1   # PRINTS
   and real Google reads work. `EOD_GSHEETS_CRED_FILE` is still **not set permanently** — set it as a
   user environment variable, or pass it per command.
 - Task-database connection script: `~/.eod_secrets/omc_connection.py` (or `EOD_OMC_CRED_FILE`). It is
-  **not present on the current PC**, so the unattended capture cannot run yet.
+  **not present on the current PC**, so `capture_snapshot.py` cannot run. The Team 18 checkpoints do
+  not need it: `collector.live_team18` reads the DSN from `~/.eod_secrets/team18_delivery.json`
+  (override `EOD_TEAM18_DSN_FILE`) and opens the session READ ONLY.
+- `EOD_GSHEETS_CRED_FILE` **is** now set as a user environment variable on this PC, so the two
+  scheduled Team 18 jobs can authorise without a browser.
+- Team 18 checkpoints are registered with Windows Task Scheduler, Mon-Fri 09:00 and 15:00:
+  `Team18_Assignment_QA_0900`, `Team18_EOD_Validation_1500`. Execution evidence (the thing to check,
+  not the trigger's existence) is `%LOCALAPPDATA%\team18_live_checkpoint.log` plus the workbook's
+  `Daily Archive Index` tab.
 - Rollback to the original sheet layout: `--layout classic`, or `git checkout sheets-classic-v1`.
 - Large quoted shell heredocs can fail in this environment; create big files with the file tools.

@@ -642,6 +642,36 @@ def test_the_same_cause_is_never_escalated_twice_in_a_work_date():
     assert second.summary()["suppressed_duplicates"] == 1
 
 
+def test_the_live_reader_calls_no_gspread_write_method():
+    """Static guard: `live_team18` reads employees' sheets and must never
+    gain a write. Mirrors test_verify_google_access.py's guard."""
+    import ast
+
+    source = (ROOT / "04_Build" / "collector" / "live_team18.py").read_text(
+        encoding="utf-8")
+    forbidden = {
+        "update", "update_cell", "update_cells", "update_acell",
+        "append_row", "append_rows", "insert_row", "insert_rows",
+        "batch_update", "batch_clear", "clear", "add_worksheet",
+        "del_worksheet", "update_title", "update_index", "resize",
+        "delete_rows", "delete_columns", "format", "share",
+    }
+    found = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Call) and isinstance(node.func,
+                                                     ast.Attribute):
+            if node.func.attr in forbidden:
+                found.add(node.func.attr)
+    assert not found, f"live_team18 calls a write method: {sorted(found)}"
+
+
+def test_the_live_reader_opens_sheets_read_only_by_value():
+    source = (ROOT / "04_Build" / "collector" / "live_team18.py").read_text(
+        encoding="utf-8")
+    assert "get_all_values" in source
+    assert "open_by_key" in source
+
+
 def test_no_escalation_is_raised_for_having_no_task_at_09_00():
     from collector import checks_0900_mywork as chk
     empty = mw.MyWorkSheet(staff_id=325, employee="J", source_sheet_id="s",
