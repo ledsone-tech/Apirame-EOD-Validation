@@ -1,7 +1,56 @@
 # RESUME: read this first
 
-**Last updated:** 2026-11-16, about 12:00 (Asia/Colombo). Overwrite this file at every checkpoint. A fuller handoff for a new session:
+**Last updated:** 2026-11-17, about 09:20 (Asia/Colombo). Overwrite this file at every checkpoint. A fuller handoff for a new session:
 `memory/handoff-2026-11-11.md` (older but still valid for background).
+
+## Update 2026-11-17 09:20 — THE CHECKPOINTS NOW RUN THEMSELVES (newest)
+
+**867 tests pass, 4 skipped.** Branch `dev/team18-central-task-queue`.
+
+**USE THIS WORKBOOK:** the one in `~/.eod_secrets/team18_delivery.json`
+(`spreadsheet_id`), i.e. the OPERATIONAL v2 sheet named in the 16 and 17 Nov briefs.
+The RESUME note below pointing at "OPERATIONAL v4 `1tcAZTQu...`" is **superseded** —
+the brief, the real TMP-18-0001 queue row and yesterday's delivery all live in v2.
+
+- **`automation/run_live_checkpoint.py` is the unattended runner.** It reads the five My
+  Work sheets live (gspread → `mywork_sheet.parse_csv`, same parser as the CSV path) and
+  `staging_ai` READ ONLY (`collector/live_team18.py`), then writes four tabs with a
+  read-back: `09-00 Assignment QA` (the 15 approved columns), **`Today's Assignments`**
+  (new), **`Employee Task Updates`** (new) and `15-00 EOD Validation`. Dry run is the
+  default; `--live` writes.
+- **Today's 09:00 ran for real at 09:10:55** (3 tabs + archive row, read-back OK). All
+  five feeds `OK` for the first time — Abinayaa's included. Scope 35/16/44/8/5, overdue
+  21/5/14/5/2, New Assignments Today 1/9/10/1/1 **from the database**, not a literal.
+- **Both assignment paths are unified** in `person_board_post`, deduplicated on `post_id`,
+  and each row keeps its origin (`PATH_A_EXISTING_SYSTEM` / `PATH_B_CENTRAL_QUEUE`).
+  31 tasks made today, 22 delivered and visible, **9 held by the gate** (`QUALITY_HOLD
+  (MD-094) Q20`) — the hold rate is down from 34/37 yesterday but not gone.
+- **Scheduler is REAL and proven to execute**, not just registered:
+  `Team18_Assignment_QA_0900` (09:00) and `Team18_EOD_Validation_1500` (15:00), Mon-Fri,
+  Interactive/LeastPrivilege, launched hidden through `run_live_checkpoint_hidden.vbs` →
+  `run_live_checkpoint.cmd`. Both were started by hand and left log lines in
+  `%LOCALAPPDATA%\team18_live_checkpoint.log`. Install with
+  `automation/install_live_checkpoint_tasks.ps1`.
+- **Two guards worth knowing.** A retry of a spent run key rewrites nothing and adds no
+  second archive row (proved by the 09:06 task run). `--live` **refuses** before a
+  cutoff, because a 15:00 report written at 09:14 would be a projection *and* would spend
+  the key so the real run would skip (proved by the 09:14 task run, rc=3, nothing
+  written).
+- **Workbook time zone fixed**: `America/Los_Angeles` → `Asia/Colombo`, read back. Every
+  `TODAY()` formula was ~13.5 h out.
+- **Escalation**: `escalation.route_mywork_snapshot` is the 09:00 router for this source
+  (`route_assignment_report` only speaks the Route A queue's shape). 47 overdue
+  escalations recorded on `Escalation History`, all `SUPPRESSED_UNAPPROVED`, nothing
+  transmitted, the tab's own ids as the duplicate guard. The trigger constant is called
+  `CRITICAL_OVERDUE_P0` but the band comes from the feed colour, **not** the unapproved
+  P0-P3 taxonomy.
+- **Apps Script is still NOT installed and cannot be checked from here.** The stored token
+  holds one scope, `auth/spreadsheets`; the Apps Script API needs its own and a browser.
+  The automation above is the Windows-scheduler path instead, and it does the same job.
+  The three `.gs` files remain the in-sheet alternative.
+- **Still disabled, deliberately:** Central Queue submission. `team18_delivery.json` has
+  `enabled: false`, no publisher is approved, and nothing in this runner calls
+  `fn_task_submit`.
 
 ## Update 2026-11-16 late — 09:00 tab cut to ONE question; pushed to Apirame repo
 

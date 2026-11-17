@@ -35,6 +35,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from . import checks_0900 as c09
+from . import checks_0900_mywork as c09m
 from . import checks_1500 as c15
 from . import task_queue as tq
 
@@ -316,6 +317,49 @@ def route_assignment_report(report: c09.AssignmentCheckReport,
                            f"{f['detail']}")
                 if e:
                     out.append(e)
+    return out
+
+
+def route_mywork_snapshot(snapshot, engine: EscalationEngine
+                          ) -> list[Escalation]:
+    """Escalations arising from the 09:00 check run on the My Work feeds.
+
+    `route_assignment_report` reads a `checks_0900.AssignmentCheckReport`,
+    which is the Route A queue's shape. The live 09:00 check produces a
+    `checks_0900_mywork.AssignmentSnapshot` instead, so it needs its own
+    routing - the same triggers, from the findings that source actually has.
+
+    MISSING_ASSIGNMENT is deliberately absent: the compliance rule that
+    would make "no task by 09:00" an escalation is not approved, exactly as
+    in `route_assignment_report`.
+    """
+    out = []
+    for r in snapshot.results:
+        if r.result == c09m.SOURCE_UNAVAILABLE:
+            e = engine.raise_for(
+                trigger=T_SOURCE_FAILURE, subject_staff_id=r.staff_id,
+                reason=f"{r.employee}'s task feed could not be read: "
+                       f"{r.feed_detail or r.reason}")
+            if e:
+                out.append(e)
+            continue
+        for f in r.findings:
+            code = f.get("code")
+            if code == c09m.C_UNSTRUCTURED:
+                trigger = T_UNSTRUCTURED
+                reason = (f"{f.get('bp_ref')} for {r.employee} is "
+                          f"unstructured: {f['detail']}")
+            elif code == c09m.C_OVERDUE:
+                trigger = T_P0_OVERDUE
+                reason = (f"{f.get('bp_ref')} for {r.employee} is overdue: "
+                          f"{f['detail']}")
+            else:
+                continue
+            e = engine.raise_for(trigger=trigger, reason=reason,
+                                 subject_staff_id=r.staff_id,
+                                 task_ref=f.get("bp_ref"))
+            if e:
+                out.append(e)
     return out
 
 
