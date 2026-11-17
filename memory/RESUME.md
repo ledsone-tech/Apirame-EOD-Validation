@@ -5,7 +5,7 @@
 
 ## Update 2026-11-17 ~17:40 — THE 17:45 / 08:30 QUEUE SCHEDULES, AND A REAL IDEMPOTENCY GATE (newest)
 
-**1004 tests pass, 4 skipped** (was 938 at the start of this session; 66 added).
+**1011 tests pass, 4 skipped** (was 938 at the start of this session; 73 added).
 Branch `dev/team18-central-task-queue`.
 
 Independent verification of the six priorities, against live sources. What was already
@@ -66,6 +66,17 @@ done and what this session changed:
   publishers — B-07), and therefore P5 for the four employees with no task. The `claude.ai EOD`
   MCP server was down all session (404); the live DB reads above went through the project's own
   read-only path instead.
+- **DEFECT FOUND IN MY OWN WORK, fixed: the test suite was writing the operational audit
+  log.** `delivery_worker.AuditLog()` and `SingleInstanceLock()` defaulted to
+  `~/.eod_secrets/team18_delivery_audit.jsonl`, and any test calling a runner's `main()` got
+  that path. A frozen-clock test wrote **"not a working day" at a real 17:35 timestamp on a
+  Tuesday** - unreadable afterwards from a real pass. This was pre-existing
+  (`test_delivery_worker.py` has called `dw.main(["--once","--fixture",...])` for some time);
+  my two `rp.main()` tests made it worse. Both paths now honour `TEAM18_DELIVERY_AUDIT` /
+  `TEAM18_DELIVERY_LOCK`, and an autouse **session** fixture in `06_QA/conftest.py` redirects
+  them so no future test can forget. Proved: a full 1011-test run adds **0** lines to the real
+  log (279 before, 279 after). One `audit_correction` record is appended to the real log naming
+  the markers of the test lines; nothing was deleted from an append-only file.
 - Docs: `09_Documentation/TEAM18_CENTRAL_QUEUE_SCHEDULES.md`.
 
 ## Update 2026-11-17 09:20 — THE CHECKPOINTS NOW RUN THEMSELVES (newest)

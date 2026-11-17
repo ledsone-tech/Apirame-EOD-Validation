@@ -28,7 +28,7 @@ publishes one private Google Sheet per team for the team lead.
 ## Commands (Windows, run from the repo root)
 
 ```
-python -m pytest 06_QA/tests -q                              # all tests (1004 on 2026-11-17)
+python -m pytest 06_QA/tests -q                              # all tests (1011 on 2026-11-17)
 python 06_QA/verify_google_access.py --sheet-id <id>         # real Google read test, read-only
 python 06_QA/verify_sheet_structure.py --sheet-id <id>       # has setupTeam18Sheet run?
 python automation/google_credentials.py --check               # which Google credential is configured

@@ -808,3 +808,41 @@ def test_the_task_id_is_a_value_not_a_formula():
     src = (AUTOMATION / "build_team18_workbook.py").read_text(
         encoding="utf-8")
     assert "issued by formula" not in src
+
+
+# ===========================================================================
+# The audit log is evidence, so a test must never write the real one
+# ===========================================================================
+
+def test_the_audit_path_can_be_overridden_by_the_environment(monkeypatch,
+                                                             tmp_path):
+    monkeypatch.setenv(dw.AUDIT_ENV, str(tmp_path / "a.jsonl"))
+    assert dw.AuditLog().path == tmp_path / "a.jsonl"
+    monkeypatch.setenv(dw.LOCK_ENV, str(tmp_path / "a.lock"))
+    assert dw.SingleInstanceLock().path == tmp_path / "a.lock"
+
+
+def test_an_explicit_path_still_wins_over_the_environment(monkeypatch,
+                                                          tmp_path):
+    monkeypatch.setenv(dw.AUDIT_ENV, str(tmp_path / "env.jsonl"))
+    assert dw.AuditLog(tmp_path / "explicit.jsonl").path == \
+        tmp_path / "explicit.jsonl"
+
+
+def test_this_test_session_cannot_reach_the_operational_audit_log():
+    """The guard that keeps the evidence trail clean.
+
+    A frozen-clock test calling `main()` once wrote "not a working day" into
+    the real log, at a real timestamp, on a Tuesday. The session fixture in
+    conftest redirects both paths; this asserts it is in force.
+    """
+    assert dw.AuditLog().path != dw.DEFAULT_AUDIT
+    assert dw.SingleInstanceLock().path != dw.DEFAULT_LOCK
+    assert ".eod_secrets" not in str(dw.AuditLog().path)
+
+
+def test_a_runner_main_writes_only_the_redirected_log(tmp_path):
+    """The exact path that polluted it: main() builds its own AuditLog."""
+    rp.main(["--checkpoint", "1745", "--fixture", "--force"])
+    assert dw.AuditLog().path.exists()
+    assert not str(dw.AuditLog().path).startswith(str(Path.home()))
