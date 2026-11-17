@@ -137,6 +137,115 @@ def next_temp_ref(team_id: int, existing: list[str] | set[str]) -> str:
     return format_temp_ref(team_id, high + 1)
 
 
+#: Why a row was, or was not, given an id.
+ID_KEPT = "ID_KEPT"
+ID_ISSUED = "ID_ISSUED"
+ID_SKIPPED_EMPTY = "ID_SKIPPED_EMPTY"
+ID_REFUSED_AMBIGUOUS = "ID_REFUSED_AMBIGUOUS"
+
+
+@dataclass(frozen=True)
+class IdDecision:
+    """What should happen to one queue row's Task ID column.
+
+    `row_hint` is where the row was seen (a sheet row number). It is a hint
+    for the writer and for a human reading the log - never the identity.
+    """
+
+    row_hint: int
+    temp_ref: str | None
+    outcome: str
+    detail: str
+
+    @property
+    def writes(self) -> bool:
+        return self.outcome == ID_ISSUED
+
+    def as_dict(self) -> dict:
+        return {"row_hint": self.row_hint, "temp_ref": self.temp_ref,
+                "outcome": self.outcome, "detail": self.detail}
+
+
+def plan_id_issue(rows: list[dict], *, team_id: int,
+                  content_fields: tuple[str, ...] = (
+                      "assignee", "text", "detail", "title")) \
+        -> tuple[list[IdDecision], list[IntegrityFinding]]:
+    """Decide the Task ID of every queue row, without writing anything.
+
+    P1: a user must never type a Task ID, and an id already issued must
+    survive editing, sorting and retrying.
+
+    The three rules this enforces:
+
+    1. **A row that already carries a usable id keeps it.** Nothing is
+       rewritten, whatever order the rows arrive in, so sorting the tab or
+       re-running this plan changes no existing id. That is what makes an
+       id permanent.
+    2. **A row with content and no id is issued the next unused id**, taken
+       from the highest sequence already present on the tab - never from
+       how many rows there are. A deleted row therefore retires its id
+       instead of letting the next task reuse it.
+    3. **A blank row is left alone**, and a tab carrying the same id twice
+       is refused outright: issuing into an ambiguous tab could attach a
+       second task to a reference that already means another one.
+
+    `rows` carries, per row, `row_hint` (the sheet row number), `temp_ref`
+    (whatever is in the Task ID cell now) and the content fields.
+    """
+    findings: list[IntegrityFinding] = []
+
+    present = [str(r.get("temp_ref") or "").strip() for r in rows]
+    usable = [p for p in present if is_any_ref(p)]
+    seen: dict[str, int] = {}
+    for p in usable:
+        key = normalise_ref(p)
+        seen[key] = seen.get(key, 0) + 1
+    duplicates = {ref for ref, n in seen.items() if n > 1}
+    for ref in sorted(duplicates):
+        findings.append(IntegrityFinding(
+            code=DUPLICATE_BP_REF, bp_ref=ref, staff_id=None,
+            detail=f"{seen[ref]} rows on the queue tab carry {ref}; no id "
+                   f"is issued while a reference is ambiguous"))
+
+    # Unreadable, non-empty Task ID cells: reported, never overwritten. A
+    # human typed something there and it is not this tool's to discard.
+    for r, raw in zip(rows, present):
+        if raw and not is_any_ref(raw):
+            findings.append(IntegrityFinding(
+                code=MISSING_BP_REF, bp_ref=None, staff_id=r.get("staff_id"),
+                detail=f"row {r.get('row_hint')} has {raw!r} in the Task ID "
+                       f"column, which is neither a BP nor a TMP reference; "
+                       f"it is left exactly as it is"))
+
+    issued = set(usable)
+    decisions: list[IdDecision] = []
+    for r, raw in zip(rows, present):
+        hint = int(r.get("row_hint") or 0)
+        if raw:
+            decisions.append(IdDecision(
+                hint, raw, ID_KEPT,
+                "the row already has a Task ID; it is never rewritten"))
+            continue
+        has_content = any(str(r.get(f) or "").strip() for f in content_fields)
+        if not has_content:
+            decisions.append(IdDecision(
+                hint, None, ID_SKIPPED_EMPTY,
+                "the row is empty, so there is nothing to identify"))
+            continue
+        if duplicates:
+            decisions.append(IdDecision(
+                hint, None, ID_REFUSED_AMBIGUOUS,
+                "the tab carries a duplicate Task ID; fix that first"))
+            continue
+        ref = next_temp_ref(team_id, issued)
+        issued.add(ref)
+        decisions.append(IdDecision(
+            hint, ref, ID_ISSUED,
+            f"issued {ref}: the next sequence after the highest already on "
+            f"the tab"))
+    return decisions, findings
+
+
 def normalise_ref(ref: str | None) -> str:
     """Upper-cased canonical form of either reference kind."""
     if is_ref(ref):

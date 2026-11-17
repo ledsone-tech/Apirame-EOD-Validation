@@ -28,7 +28,7 @@ publishes one private Google Sheet per team for the team lead.
 ## Commands (Windows, run from the repo root)
 
 ```
-python -m pytest 06_QA/tests -q                              # all tests (736 on 2026-11-16)
+python -m pytest 06_QA/tests -q                              # all tests (1004 on 2026-11-17)
 python 06_QA/verify_google_access.py --sheet-id <id>         # real Google read test, read-only
 python 06_QA/verify_sheet_structure.py --sheet-id <id>       # has setupTeam18Sheet run?
 python automation/google_credentials.py --check               # which Google credential is configured
@@ -42,6 +42,11 @@ python automation/run_live_checkpoint.py --status             # Team 18: what is
 python automation/run_live_checkpoint.py --checkpoint 0900    # Team 18 09:00 QA, DRY RUN (nothing written)
 python automation/run_live_checkpoint.py --checkpoint 1500 --live   # the real 15:00 run (refuses before 15:00)
 powershell -ExecutionPolicy Bypass -File automation\install_live_checkpoint_tasks.ps1   # register the 2 jobs
+python automation/run_queue_publisher.py --status             # the 17:45 / 08:30 queue schedules
+python automation/run_queue_publisher.py --checkpoint 0830    # reconcile: recover BP Refs, check delivery (read-only)
+python automation/run_queue_publisher.py --checkpoint 1745 --force   # evening publish, DRY RUN
+python automation/issue_task_ids.py --sheet-id <id>           # issue a Task ID for any queue row with none (dry run)
+powershell -ExecutionPolicy Bypass -File automation\install_central_queue_publisher_tasks.ps1   # register the 2 queue jobs, dry-run only
 powershell -ExecutionPolicy Bypass -File automation\schedule_task.ps1   # PRINTS the schedule commands only
 ```
 
@@ -76,6 +81,18 @@ powershell -ExecutionPolicy Bypass -File automation\schedule_task.ps1   # PRINTS
   (override `EOD_TEAM18_DSN_FILE`) and opens the session READ ONLY.
 - `EOD_GSHEETS_CRED_FILE` **is** now set as a user environment variable on this PC, so the two
   scheduled Team 18 jobs can authorise without a browser.
+- Four Team 18 jobs are registered with Windows Task Scheduler, Mon-Fri. The two Central Queue
+  jobs are **installed dry-run only** (their actions carry no `--live`), because live task
+  publishing needs Suman's approval: `Team18_Central_Queue_Publisher_1745` (17:45, publish) and
+  `Team18_Central_Queue_Publisher_0830` (08:30, reconcile + recover BP Ref write-backs). Install
+  with `automation/install_central_queue_publisher_tasks.ps1`; evidence is
+  `~/.eod_secrets/team18_delivery_audit.jsonl`. Details:
+  `09_Documentation/TEAM18_CENTRAL_QUEUE_SCHEDULES.md`.
+- **One idempotency key, shared by both queue schedules**: `source_ref = TEAM18-QUEUE-<TMP id>`,
+  built only by `queue_reconcile.source_ref_for` and looked up in `person_board_post` by
+  `task_delivery.existing_submission` **before every submission**. One post found -> recover the
+  reference, submit nothing. Two -> report for a human. Lookup unavailable -> refuse to submit;
+  an unknown answer is never read as "nothing exists".
 - Team 18 checkpoints are registered with Windows Task Scheduler, Mon-Fri 09:00 and 15:00:
   `Team18_Assignment_QA_0900`, `Team18_EOD_Validation_1500`. Execution evidence (the thing to check,
   not the trigger's existence) is `%LOCALAPPDATA%\team18_live_checkpoint.log` plus the workbook's

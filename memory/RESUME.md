@@ -1,7 +1,72 @@
 # RESUME: read this first
 
-**Last updated:** 2026-11-17, about 09:20 (Asia/Colombo). Overwrite this file at every checkpoint. A fuller handoff for a new session:
+**Last updated:** 2026-11-17, about 17:40 (Asia/Colombo). Overwrite this file at every checkpoint. A fuller handoff for a new session:
 `memory/handoff-2026-11-11.md` (older but still valid for background).
+
+## Update 2026-11-17 ~17:40 — THE 17:45 / 08:30 QUEUE SCHEDULES, AND A REAL IDEMPOTENCY GATE (newest)
+
+**1004 tests pass, 4 skipped** (was 938 at the start of this session; 66 added).
+Branch `dev/team18-central-task-queue`.
+
+Independent verification of the six priorities, against live sources. What was already
+done and what this session changed:
+
+- **P2 was already real and is now re-proved live.** The live Central Task Queue row 5 reads
+  `TMP-18-0001` / `BP Ref (Phase 2) = BP-254178` / `Sync Status = SYNCED`, assignee Jathisha.
+  Read back from Google this session.
+- **P5 proved end to end for Jathisha only.** The new 08:30 pass, run against the live sheet,
+  the live `order_management_copy` and Jathisha's own My Work sheet, reports
+  `TMP-18-0001 -> BP-254178 -> DELIVERED, on Jathisha's own My Work sheet at row 28`, feed OK,
+  22 tasks on her sheet. **The other four employees have no published queue task, so their
+  delivery is still unproven** — nothing to deliver, not a failure.
+- **P1 WAS MISSING and is now built.** Nothing issued a Task ID: `publish_pilot_task.py` had
+  `"Task ID": "TMP-18-0001"` hardcoded, so a lead would have typed it. New
+  `task_identity.plan_id_issue` + `automation/issue_task_ids.py`. Automatic (fills an empty
+  column A), unique (highest sequence on the tab + 1, **never a row count**, so a deleted row
+  retires its id), permanent (a row with an id is never rewritten — sorting, editing and
+  re-running change nothing; proved by test). A duplicate id on the tab refuses all issuing.
+  Dry run against the live tab: 1 row, `ID_KEPT`, nothing written.
+- **THE REAL DEFECT FOUND: there was no idempotency.** `delivery_worker`'s own docstring said a
+  crash between submitting and writing back "is the safe direction, because `fn_task_submit`
+  would then create a second task". It is not safe — that is a duplicate task on a real
+  person's sheet, and P4 forbids it. The guard was the sheet's `Sync Status` column, set
+  *after* the insert.
+  Fixed: `task_delivery.FIND_BY_SOURCE_REF_SQL` + `existing_submission`, called by `sync_one`
+  **before every submission**, keyed on `source_ref = TEAM18-QUEUE-<TMP id>`. One post found ->
+  recover that reference, submit nothing. Two -> `NEEDS_HUMAN`, nothing sent, no reference
+  written. Lookup unavailable -> `DUPLICATE_UNPROVEN`, refuse to submit. `BoardWriter.
+  find_by_source_ref` **raises** rather than returning `[]`, because `[]` reads as "not
+  submitted". One definition of the key (`queue_reconcile.source_ref_for`), asserted by test.
+- **Write-back failure no longer loses the post id.** `sync_queue_to_board._write_back` catches
+  it, reports `WRITEBACK_FAILED` with the reference, and the row stays `PENDING_SYNC` for the
+  morning to repair. Two tests: the reference survives, and the retry does **not** resubmit.
+- **P3 / P4 built: `automation/run_queue_publisher.py --checkpoint 1745|0830`**, plus
+  `04_Build/collector/queue_reconcile.py` (pure reconciliation logic) and
+  `automation/install_central_queue_publisher_tasks.ps1`.
+  Registered and read back from Windows Task Scheduler, Mon-Fri, Interactive/LeastPrivilege:
+  `Team18_Central_Queue_Publisher_1745` (17:45) and `Team18_Central_Queue_Publisher_0830`
+  (08:30). **Both installed DRY RUN — neither action carries `--live`** (rule 7: no live
+  publishing without Suman). `-Live` on the installer is the one switch that changes that, and
+  it only ever reaches the 17:45 job.
+  The 17:45 pass refuses `--live` before 17:45 (exit 4); the 08:30 pass has no cutoff, never
+  submits (its board's `submit()` raises, its PG session is `READ ONLY`), and only writes a
+  recovered BP Ref, with `--live`.
+- **Eligibility is spelled out** in `run_queue_publisher.eligible_rows`: usable Task ID, Team 18
+  member, queue row not closed, `PENDING_SYNC`, and an **explicitly approved** publisher. Every
+  skip prints its reason. Today all 4 fixture rows skip on "Utharsika is not approved (B-07)" —
+  the gate is working, not broken.
+- **Both existing QA schedules untouched and verified executing today.**
+  `Team18_Assignment_QA_0900` last ran 09:06:36 result 0 (archive row
+  `2026-11-17:ASSIGNMENT_0900:T18`, 09:10:55, 31 tasks / 184 updates / 5 people, OK);
+  `Team18_EOD_Validation_1500` last ran 15:00:30 result 0 (archive row
+  `2026-11-17:EOD_1500:T18`, 15:00:02, same counts, OK, `rc=0` in the checkpoint log).
+  A test asserts the new installer names neither of them and the new runner writes none of
+  their tabs.
+- **Still blocked, unchanged:** live publishing (`approved_by` null, `enabled` false, 0 approved
+  publishers — B-07), and therefore P5 for the four employees with no task. The `claude.ai EOD`
+  MCP server was down all session (404); the live DB reads above went through the project's own
+  read-only path instead.
+- Docs: `09_Documentation/TEAM18_CENTRAL_QUEUE_SCHEDULES.md`.
 
 ## Update 2026-11-17 09:20 — THE CHECKPOINTS NOW RUN THEMSELVES (newest)
 

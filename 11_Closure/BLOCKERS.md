@@ -348,3 +348,37 @@ sheet (a) get its own 15:00 category, excluded from `No update` and from any
 escalation against the employee, and (b) raise a delivery escalation against
 the feed instead? That changes the approved 15:00 category set, which is why it
 is not being taken unilaterally. Ask Suman.
+
+---
+
+## B-14 — live Central Queue publishing is not approved (HIGH)
+**Raised 2026-11-17.**
+
+**Blocks:** P3 in substance. `Team18_Central_Queue_Publisher_1745` is
+registered and will run, but it is installed **dry run**: its action carries
+no `--live`, so it reports what it would publish and submits nothing.
+
+**Evidence.** Three independent switches are all off, and a `--live` pass
+prints which:
+
+- `~/.eod_secrets/team18_delivery.json`: `enabled: false`,
+  `approved_by: null`. Its own `_approval_history` records that the account
+  owner approved **one** task on 2026-11-16 (TMP-18-0001 to Jathisha 325,
+  submitted as post 254178, gate verdict SENT) and that *"approval withdrawn
+  afterwards"*.
+- `config/team18_pilot.json`: **0 of 3 publishers authorised**. Utharsika is
+  named but refused — B-07, `confirmed_at` is NULL, so there is no standing
+  human sign-off on the identity mapping.
+- the `--live` flag is absent from both installed actions.
+
+**Consequence now.** The 17:45 schedule exists, runs on time and proves the
+whole path except the write. The 08:30 schedule is fully live because it is
+read-only. Delivery is proven for one employee (Jathisha) and cannot be
+proven for the other four, because no task has been published to them —
+that is an absence of work to deliver, **not** a delivery failure and not a
+finding about anybody.
+
+**Required to clear:** Suman's explicit approval for continuous publishing,
+then `approved_by` and `enabled` set in the config and the installer re-run
+with `-Live`. No code change. Clearing B-07 for at least one publisher is
+part of it. **Owner:** Suman.
