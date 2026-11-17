@@ -7,8 +7,9 @@ this file and computes nothing of its own, so any number on screen can be
 traced back to a source row.
 
 Usage
-    python -m collector.extract                 # today, Asia/Colombo
+    python -m collector.extract                 # default team, today
     python -m collector.extract --date 2026-11-04
+    python -m collector.extract --team 19       # any team in config/teams.json
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ import json
 from datetime import datetime, time, timedelta
 from pathlib import Path
 
-from . import rules, sources, verify_listing
+from . import rules, sources, team_config, verify_listing
 from .rules import SL
 
 #: collector/ lives at <project>/04_Build/collector, so the project root
@@ -27,14 +28,6 @@ ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / "03_Data"
 VALIDATION = ROOT / "05_Validation"
 EVIDENCE = ROOT / "07_Evidence"
-
-TEAM_NAME = "Utharsika Team"
-PH_TEAM_ID = 18
-
-# Historical roster supplied in the handover. Treated as a hypothesis to be
-# checked against the PH Dashboard slice, never as truth.
-HANDOVER_ROSTER = {136: "Utharsika", 85: "Arudchelvi", 122: "Abinayaa",
-                   325: "Jathisha", 356: "Yathushan"}
 
 
 # ---------------------------------------------------------------------------
@@ -224,16 +217,21 @@ def _clean(rows):
     return [{k: _jsonable(v) for k, v in row.items()} for row in rows]
 
 
-def build_roster(omc, slice_data) -> tuple[list[dict], list[dict]]:
-    """Reconcile the PH Dashboard roster with the staff_id namespace."""
-    ph_roster = slice_data["roster"]
+def build_roster(omc, team) -> tuple[list[dict], list[dict]]:
+    """Reconcile the team's PH Dashboard roster with the staff_id namespace."""
+    ph_roster = [{"alloc_name": m.name, "staff_user_id": m.staff_user_id,
+                  "alloc_emp_id": m.alloc_emp_id, "is_lead": m.is_lead}
+                 for m in team.members]
     staff_user_ids = [r["staff_user_id"] for r in ph_roster]
 
     identity = {r["ph_staff_user_id"]: r
                 for r in omc.query(Q_IDENTITY,
                                    {"staff_user_ids": staff_user_ids})}
-    subteam = {r["staff_id"]: r
-               for r in omc.query(Q_SUBTEAM, {"team_name": TEAM_NAME})}
+    # A team whose sub_team name is not configured cannot be checked against
+    # sub_team_member; that is reported, never read as "absent".
+    subteam = ({r["staff_id"]: r
+                for r in omc.query(Q_SUBTEAM, {"team_name": team.sub_team})}
+               if team.sub_team else {})
 
     roster, exceptions = [], []
     for entry in ph_roster:
@@ -258,7 +256,9 @@ def build_roster(omc, slice_data) -> tuple[list[dict], list[dict]]:
         staff_id = ident["staff_id"]
         member = subteam.get(staff_id)
 
-        if entry["is_lead"]:
+        if not team.sub_team:
+            membership = "SUB_TEAM_NOT_CONFIGURED"
+        elif entry["is_lead"]:
             membership = "LEAD (referenced as sub_team_member.lead_staff_id)"
         elif member is not None:
             membership = "MEMBER (sub_team_member row present)"
@@ -302,15 +302,48 @@ def build_roster(omc, slice_data) -> tuple[list[dict], list[dict]]:
             "mapping_status": mapping_status,
             "team_membership": membership,
             "subteam_source": member["source"] if member else None,
-            "handover_id_agrees": HANDOVER_ROSTER.get(staff_id) is not None,
+            "handover_id_agrees": (
+                staff_id in team.expected_staff_ids
+                if team.expected_staff_ids else None),
         })
 
     return roster, exceptions
 
 
-def collect(work_date) -> dict:
+def _team_slice(slice_data, team) -> dict:
+    """The part of the manual PH Dashboard slice that belongs to `team`.
+
+    The slice is a point-in-time capture and may not cover this team at all.
+    `covered` says so, so the caller reports NOT VERIFIED instead of zeros.
+    """
+    uids = set(team.staff_user_ids)
+    names = {m.name.lower() for m in team.members}
+    lcd = slice_data["listing_change_detection"]
+    zsar = slice_data["zsar_actor_linked_activity"]
+    return {
+        "covered": any(r.get("team_id") == team.team_id
+                       for r in slice_data["roster"]),
+        "listing_change_detection": {
+            **lcd,
+            "aggregates": [a for a in lcd["aggregates"]
+                           if a["staff_user_id"] in uids]},
+        "evidence_samples": {
+            **slice_data["evidence_samples"],
+            "rows": [r for r in slice_data["evidence_samples"]["rows"]
+                     if r.get("staff_user_id") in uids]},
+        "zsar_actor_linked_activity": {
+            **zsar,
+            "draft_edits": [x for x in zsar["draft_edits"]
+                            if str(x.get("actor", "")).lower() in names],
+            "section_reviews": [x for x in zsar["section_reviews"]
+                                if str(x.get("actor", "")).lower() in names]},
+    }
+
+
+def collect(work_date, team) -> dict:
     slice_path = DATA / "ph_dashboard_slice.json"
     slice_data = json.loads(slice_path.read_text(encoding="utf-8"))
+    team_slice = _team_slice(slice_data, team)
 
     # Optional authoritative row-level sheet read (direct Drive read, captured
     # out-of-band because the collector itself stays DB-only / unattended-safe).
@@ -352,8 +385,10 @@ def collect(work_date) -> dict:
 
     pilot_lead_cfg = (cfg.get("eod_pilot_lead_staff_id") or {}).get("config_value")
 
-    roster, identity_exceptions = build_roster(omc, slice_data)
+    roster, identity_exceptions = build_roster(omc, team)
     staff_ids = [r["staff_id"] for r in roster if r["staff_id"] is not None]
+    lead_staff_id = next((r["staff_id"] for r in roster
+                          if r["is_lead"] and r["staff_id"] is not None), None)
     by_staff = {r["staff_id"]: r for r in roster if r["staff_id"]}
 
     tasks = omc.query(Q_TASKS, {"staff_ids": staff_ids,
@@ -518,26 +553,43 @@ def collect(work_date) -> dict:
                                 if t["validation"] == rules.V_NOT_VERIFIED),
         }
 
-        agg = [a for a in slice_data["listing_change_detection"]["aggregates"]
+        agg = [a for a in team_slice["listing_change_detection"]["aggregates"]
                if a["staff_user_id"] == person["staff_user_id"]]
         content_fields = set(
-            slice_data["listing_change_detection"]["content_fields"])
-        listing = {
-            "content_changes_detected": sum(
-                a["changes"] for a in agg if a["field"] in content_fields),
-            "content_skus": sum(
-                a["skus"] for a in agg if a["field"] in content_fields),
-            "status_changes_detected": sum(
-                a["changes"] for a in agg if a["field"] == "Listing status"),
-            "price_changes_detected": sum(
-                a["changes"] for a in agg if a["field"] == "Price"),
-            "attribution": "PORTFOLIO_OWNER_NOT_ACTOR",
-            "verification": "PARTIAL",
-            "caveat": (
-                "Detected by a nightly batch diff that attributes changes to "
-                "the listing's portfolio owner. It does not prove this person "
-                "performed the change, and it cannot be timed within the day."),
-        }
+            team_slice["listing_change_detection"]["content_fields"])
+        if team_slice["covered"]:
+            listing = {
+                "content_changes_detected": sum(
+                    a["changes"] for a in agg if a["field"] in content_fields),
+                "content_skus": sum(
+                    a["skus"] for a in agg if a["field"] in content_fields),
+                "status_changes_detected": sum(
+                    a["changes"] for a in agg
+                    if a["field"] == "Listing status"),
+                "price_changes_detected": sum(
+                    a["changes"] for a in agg if a["field"] == "Price"),
+                "attribution": "PORTFOLIO_OWNER_NOT_ACTOR",
+                "verification": "PARTIAL",
+                "caveat": (
+                    "Detected by a nightly batch diff that attributes changes "
+                    "to the listing's portfolio owner. It does not prove this "
+                    "person performed the change, and it cannot be timed "
+                    "within the day."),
+            }
+        else:
+            # Missing data is NOT VERIFIED, never zero.
+            listing = {
+                "content_changes_detected": None,
+                "content_skus": None,
+                "status_changes_detected": None,
+                "price_changes_detected": None,
+                "attribution": "PORTFOLIO_OWNER_NOT_ACTOR",
+                "verification": "NOT_VERIFIED",
+                "caveat": (
+                    f"The PH Dashboard slice has no capture for team "
+                    f"{team.team_id} ({team.name}), so listing changes are "
+                    "unknown, not zero."),
+            }
 
         st = sheet_state.get(sid)
         rl = (rowlevel or {}).get("members", {}).get(str(sid))
@@ -615,10 +667,12 @@ def collect(work_date) -> dict:
         jobs.append({**{k: _jsonable(v) for k, v in j.items()},
                      "health": health})
 
-    audit_rows = omc.query(Q_BOT_AUDIT, {
-        "scopes": [f"LIST:{pilot_lead_cfg or 136}",
-                   f"SUBTEAM:{pilot_lead_cfg or 136}"],
+    # Bot audit rows are scoped by the team lead's staff_id. A team whose lead
+    # has no staff_id bridge has no scope to look up.
+    audit_rows = (omc.query(Q_BOT_AUDIT, {
+        "scopes": [f"LIST:{lead_staff_id}", f"SUBTEAM:{lead_staff_id}"],
         "since_date": (work_date - timedelta(days=1)).isoformat()})
+        if lead_staff_id is not None else [])
 
     excl = omc.query(Q_ROSTER_EXCLUSION, {"staff_ids": staff_ids})
 
@@ -655,14 +709,18 @@ def collect(work_date) -> dict:
         "pilot_lead_matches_roster": any(
             e["is_lead"] and str(e["staff_id"]) == str(pilot_lead_cfg)
             for e in roster),
+        "team_lead_staff_id": lead_staff_id,
+        "engine_pilot_lead_applies": (
+            lead_staff_id is not None
+            and str(lead_staff_id) == str(pilot_lead_cfg)),
         "entries": _clean(cfg_rows),
     }
 
     # --- reconciliation -----------------------------------------------------
     own_all = [t for t in validated if not t["is_lead_mirror"]]
-    team = {
-        "team_name": TEAM_NAME,
-        "ph_team_id": PH_TEAM_ID,
+    summary = {
+        "team_name": team.name,
+        "ph_team_id": team.team_id,
         "tasks_in_scope": len(validated),
         "lead_mirror_tasks_excluded": len(validated) - len(own_all),
         "assigned_today": sum(1 for t in own_all if t["assigned_today"]),
@@ -693,20 +751,21 @@ def collect(work_date) -> dict:
     by_validation: dict[str, int] = {}
     for t in own_all:
         by_validation[t["validation"]] = by_validation.get(t["validation"], 0) + 1
-    team["validation_breakdown"] = by_validation
-    team["reconciles"] = sum(by_validation.values()) == len(own_all)
+    summary["validation_breakdown"] = by_validation
+    summary["reconciles"] = sum(by_validation.values()) == len(own_all)
 
     by_closure: dict[str, int] = {}
     for t in own_all:
         key = t["closure"]["closure_class"]
         by_closure[key] = by_closure.get(key, 0) + 1
-    team["closure_breakdown"] = by_closure
+    summary["closure_breakdown"] = by_closure
 
     coverage = {
         "task_records": "VERIFIED",
         "employee_claims": ("PARTIAL" if any(
             e["claim_channel_readable"] for e in employees) else "NOT_VERIFIED"),
-        "listing_optimisation": "PARTIAL",
+        "listing_optimisation": ("PARTIAL" if team_slice["covered"]
+                                 else "NOT_VERIFIED"),
         "correction_quality": "NOT_VERIFIED",
         "eod_timeliness": "PENDING" if now_sl < deadline else "PARTIAL",
         "employees_with_no_claim_channel": [
@@ -733,8 +792,10 @@ def collect(work_date) -> dict:
             "collected_at_sl": now_sl.isoformat(),
             "eod_deadline_sl": deadline.isoformat(),
             "deadline_passed": now_sl >= deadline,
-            "team": TEAM_NAME,
-            "pilot_scope": "Utharsika Team only",
+            "team": team.name,
+            "team_id": team.team_id,
+            "sub_team": team.sub_team,
+            "pilot_scope": f"{team.name} only",
             "scoring_policy_approved": rules.SCORING_POLICY_APPROVED,
             "generator": "collector/extract.py",
         },
@@ -742,15 +803,15 @@ def collect(work_date) -> dict:
         "roster": employees,
         "identity_exceptions": identity_exceptions,
         "tasks": validated,
-        "team_summary": team,
+        "team_summary": summary,
         "coverage": coverage,
         "existing_engine_outputs": existing,
         "data_integrity": integrity,
         "eod_pipeline": eod_pipeline,
         "config_provenance": config_provenance,
-        "listing_change_slice": slice_data["listing_change_detection"],
-        "listing_evidence_samples": slice_data["evidence_samples"],
-        "zsar_actor_activity": slice_data["zsar_actor_linked_activity"],
+        "listing_change_slice": team_slice["listing_change_detection"],
+        "listing_evidence_samples": team_slice["evidence_samples"],
+        "zsar_actor_activity": team_slice["zsar_actor_linked_activity"],
     }
 
 
@@ -770,20 +831,33 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--date", help="work date (YYYY-MM-DD), Asia/Colombo")
     ap.add_argument("--out", help="output path override")
+    ap.add_argument("--team", type=int,
+                    help="PH team id from config/teams.json "
+                         "(default: the config's default_team_id)")
     args = ap.parse_args()
+
+    team_id = args.team if args.team else team_config.default_team_id()
+    team = team_config.get_team(team_id)
 
     work_date = (datetime.fromisoformat(args.date).date() if args.date
                  else datetime.now(SL).date())
 
-    dataset = collect(work_date)
+    dataset = collect(work_date, team)
+    payload = json.dumps(dataset, indent=2, default=str)
 
     DATA.mkdir(exist_ok=True)
     out = Path(args.out) if args.out else (
-        DATA / f"dataset_{work_date.isoformat()}.json")
-    out.write_text(json.dumps(dataset, indent=2, default=str),
-                   encoding="utf-8")
-    (DATA / "dataset_latest.json").write_text(
-        json.dumps(dataset, indent=2, default=str), encoding="utf-8")
+        DATA / f"dataset_t{team.team_id}_{work_date.isoformat()}.json")
+    out.write_text(payload, encoding="utf-8")
+    (DATA / f"dataset_t{team.team_id}_latest.json").write_text(
+        payload, encoding="utf-8")
+    # Transitional: run_pilot.py and run_qa.py still read the un-stamped names
+    # until they take --team (plan steps 5 and 6). Only the default team may
+    # write them, so another team can never overwrite its results.
+    if team.team_id == team_config.default_team_id():
+        (DATA / f"dataset_{work_date.isoformat()}.json").write_text(
+            payload, encoding="utf-8")
+        (DATA / "dataset_latest.json").write_text(payload, encoding="utf-8")
 
     s = dataset["team_summary"]
     print(f"work date {dataset['meta']['work_date_sl']} (Asia/Colombo)")

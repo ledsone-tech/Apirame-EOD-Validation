@@ -29,6 +29,10 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "04_Build"))
+
+from collector import team_config  # noqa: E402
+
 QA = ROOT / "06_QA"
 DATA = ROOT / "03_Data"
 SL = ZoneInfo("Asia/Colombo")
@@ -50,8 +54,11 @@ def run_pytest() -> dict:
     }
 
 
-def live_checks(ds: dict) -> list[dict]:
-    """Invariants that must hold for any dataset, with exact failures."""
+def live_checks(ds: dict, team) -> list[dict]:
+    """Invariants that must hold for any dataset, with exact failures.
+
+    `team` is the configured team the dataset was collected for.
+    """
     out: list[dict] = []
     s = ds["team_summary"]
     tasks = ds["tasks"]
@@ -170,10 +177,11 @@ def live_checks(ds: dict) -> list[dict]:
         "0 leaks", f"{len(leak)} leaks", not leak, severity="CRITICAL",
         evidence="outcome_check.results[].feed_predates_task")
 
-    # L12 every employee in the PH roster is represented
-    add("L12", "All five approved Utharsika Team members are present",
-        "5", str(len(ds["roster"])), len(ds["roster"]) == 5,
-        evidence="roster")
+    # L12 every employee in the team's configured roster is represented
+    expected_n = len(team.members)
+    add("L12", f"All {expected_n} configured {team.name} members are present",
+        str(expected_n), str(len(ds["roster"])),
+        len(ds["roster"]) == expected_n, evidence="roster, config/teams.json")
 
     # L13 regression: a claim must come from the task owner, never from a
     # lead or bot updating someone else's task.
@@ -213,10 +221,22 @@ def live_checks(ds: dict) -> list[dict]:
         evidence="staging_ai.engine_config.eod_deadline_sl")
 
     # --- category B: pilot scope agrees with source configuration ---------
-    add("L17", "Configured pilot lead matches the roster lead",
-        "match", "match" if cfg.get("pilot_lead_matches_roster") else "MISMATCH",
-        bool(cfg.get("pilot_lead_matches_roster")), severity="CRITICAL",
-        evidence="engine_config.eod_pilot_lead_staff_id vs roster[].is_lead")
+    # engine_config holds ONE pilot lead. It must match the roster lead for
+    # the pilot team (the team that carries handover staff ids); any other
+    # team has a different lead by design, so the check does not apply.
+    if team.expected_staff_ids:
+        add("L17", "Configured pilot lead matches the roster lead",
+            "match",
+            "match" if cfg.get("pilot_lead_matches_roster") else "MISMATCH",
+            bool(cfg.get("pilot_lead_matches_roster")), severity="CRITICAL",
+            evidence="engine_config.eod_pilot_lead_staff_id vs roster[].is_lead")
+    else:
+        add("L17", f"Engine pilot lead check does not apply to {team.name} "
+                   "(not the pilot team); its own lead is on the roster",
+            "one lead on roster",
+            f"{sum(1 for e in ds['roster'] if e['is_lead'])} lead on roster",
+            sum(1 for e in ds["roster"] if e["is_lead"]) == 1,
+            severity="HIGH", evidence="roster[].is_lead")
 
     # --- category B: nobody in scope is on the roster exclusion list ------
     pipeline = ds.get("eod_pipeline") or {}
@@ -270,16 +290,20 @@ def live_checks(ds: dict) -> list[dict]:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--date")
+    ap.add_argument("--team", type=int,
+                    help="PH team id (default: config default_team_id)")
     args = ap.parse_args()
 
-    name = f"dataset_{args.date}.json" if args.date else "dataset_latest.json"
+    team = team_config.get_team(args.team or team_config.default_team_id())
+    stem = f"dataset_t{team.team_id}"
+    name = f"{stem}_{args.date}.json" if args.date else f"{stem}_latest.json"
     path = DATA / name
     if not path.exists():
         raise SystemExit(f"no dataset at {path}; run the collector first")
 
     ds = json.loads(path.read_text(encoding="utf-8"))
     unit = run_pytest()
-    checks = live_checks(ds)
+    checks = live_checks(ds, team)
 
     failed = [c for c in checks if c["result"] == "FAIL"]
     critical = [c for c in failed if c["severity"] == "CRITICAL"]
@@ -287,6 +311,7 @@ def main() -> None:
     log = {
         "generated_at_sl": datetime.now(SL).isoformat(),
         "work_date_sl": ds["meta"]["work_date_sl"],
+        "team": {"team_id": team.team_id, "name": team.name},
         "rules_engine_tests": {
             "suite": "06_QA/tests/test_qa_matrix.py",
             "covers": "QA matrix TC01-TC12 plus the read-only guard",
@@ -308,8 +333,13 @@ def main() -> None:
             "that are currently unavailable."),
     }
 
-    out = QA / "qa_log.json"
+    out = QA / f"qa_log_t{team.team_id}.json"
     out.write_text(json.dumps(log, indent=2), encoding="utf-8")
+    # Transitional: the dashboard and run_pilot.py still read qa_log.json.
+    # Only the default team writes it, so another team cannot overwrite it.
+    if team.team_id == team_config.default_team_id():
+        (QA / "qa_log.json").write_text(json.dumps(log, indent=2),
+                                        encoding="utf-8")
 
     print(f"rules-engine tests : {unit['summary']}")
     print(f"live checks        : {log['totals']['live_passed']}/"
