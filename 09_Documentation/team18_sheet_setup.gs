@@ -124,10 +124,17 @@ function namedRanges_(ss) {
 function protectGeneratedColumns_(ss) {
   var done = [];
 
-  // Central Task Queue: BP Ref (B), Required Fields (O), Missing (P).
+  // Central Task Queue: Task ID (A), BP Ref (B), Required Fields (O),
+  // Missing (P).
+  //
+  // Task ID is protected because P1 says a user must never type one. It is
+  // issued by automation/issue_task_ids.py, which takes the next sequence
+  // after the highest already on the tab and never rewrites an id that is
+  // already there. A hand-typed id can repeat an existing one, and a
+  // repeated id means a BP reference that no longer names one task.
   var queue = ss.getSheetByName(TAB.QUEUE);
   if (queue) {
-    [[2, 'BP Ref'], [15, 'Required Fields'], [16, 'Missing']]
+    [[1, 'Task ID'], [2, 'BP Ref'], [15, 'Required Fields'], [16, 'Missing']]
       .forEach(function (c) {
         var p = queue.getRange(DATA_ROW, c[0], QUEUE_ROWS, 1).protect()
           .setDescription('Generated - ' + c[1]);

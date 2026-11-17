@@ -783,3 +783,28 @@ def test_the_publisher_runner_writes_only_the_queue_rows_two_cells():
     for method in ("append_row", "clear(", "delete_row", "insert_row",
                    "resize("):
         assert method not in writer
+
+
+def test_the_task_id_column_is_marked_generated_in_the_workbook():
+    """P1: a user must not type a Task ID, so the column reads generated."""
+    src = (AUTOMATION / "build_team18_workbook.py").read_text(
+        encoding="utf-8")
+    lock = src.split("    _lock(ws, [", 1)[1].split("], last)", 1)[0]
+    assert 'QUEUE_HEADERS.index("Task ID")' in lock
+
+
+def test_the_setup_script_protects_the_task_id_column():
+    gs = (ROOT / "09_Documentation" / "team18_sheet_setup.gs").read_text(
+        encoding="utf-8")
+    block = gs.split("function protectGeneratedColumns_", 1)[1]
+    queue = block.split("TAB.UPDATES", 1)[0]
+    assert "[1, 'Task ID']" in queue, (
+        "column A must be protected, or a lead can type an id over an "
+        "issued one")
+
+
+def test_the_task_id_is_a_value_not_a_formula():
+    """A formula would recalculate; an issued id must never change."""
+    src = (AUTOMATION / "build_team18_workbook.py").read_text(
+        encoding="utf-8")
+    assert "issued by formula" not in src
