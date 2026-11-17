@@ -321,3 +321,30 @@ Bot's own 04 Nov dry run: 136 PARTIAL (6 of 39 updated, **0 done with proof**);
 122, 85, 325 and 356 all MISSING (**0 updated, 0 with proof**). Two
 independent systems now agree that no pilot member completed anything with
 proof on 04 Nov, and that only the lead has any sheet activity at all.
+
+---
+
+## B-13 — an undelivered task has no category of its own at 15:00
+**Raised 2026-11-17. Needs a rules decision, not code.**
+
+A task can be open in `person_board_post` and absent from its owner's My Work
+sheet: the gate held it, or the feed has not carried it yet. The employee
+cannot update a task they cannot see, but `checks_1500.classify_task` has no
+category for that state, so such a task falls to `NO_UPDATE` - a finding about
+the person for what is a delivery failure. `route_eod_report` then raises a
+`NO_UPDATE_1500` escalation against them for it.
+
+**Not firing today.** All 96 tasks in the 15:00 scope on 2026-11-17 are on
+their owner's sheet (`Not On Sheet` = 0 for all five). The path is live code,
+not a live fault.
+
+**Mitigated, not fixed.** `15-00 EOD Validation` carries `On Employee Sheet`
+and `Not On Sheet`, and the reason line says in words that an off-sheet task
+is a delivery gap and not a finding about the employee. The classification and
+the escalation are unchanged.
+
+**The decision needed:** should an open task that is not on the employee's
+sheet (a) get its own 15:00 category, excluded from `No update` and from any
+escalation against the employee, and (b) raise a delivery escalation against
+the feed instead? That changes the approved 15:00 category set, which is why it
+is not being taken unilaterally. Ask Suman.
