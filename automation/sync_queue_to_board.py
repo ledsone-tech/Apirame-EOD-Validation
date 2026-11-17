@@ -158,12 +158,31 @@ class GoogleQueueReader(QueueReader):
     COL_DEADLINE = "Deadline"
     COL_SYNC = "Sync Status"
 
-    #: P0-P3 is the sheet's own ladder and does not exist in production.
-    #: The gate only knows URGENT / TASK / NOTICE / INFO, so the ladder is
-    #: folded onto it: P0 is the only level that becomes URGENT. This is a
+    #: The sheet's own ladder does not exist in production. The gate only
+    #: knows URGENT / TASK / NOTICE / INFO, so the ladder is folded onto
+    #: it: the red band is the only level that becomes URGENT. This is a
     #: documented mapping, not an approved policy - Phase 0 Q5 is open.
-    PRIORITY_MAP = {"P0": "URGENT", "P1": "TASK", "P2": "TASK",
-                    "P3": "TASK"}
+    #:
+    #: Both vocabularies are listed. The dropdown now offers the coloured
+    #: bands the employee actually sees on their My Work sheet (set by
+    #: `set_queue_dropdowns.py`), and the old P0-P3 codes stay valid so a
+    #: row typed before that change still maps the way it always did.
+    #:
+    #: Every label the dropdown can produce MUST appear here. `rows()` reads
+    #: this with `.get(sheet_priority, "TASK")`, so an unknown label does
+    #: not fail - it quietly publishes as an ordinary task. A red band
+    #: missing from this table would mean urgent work delivered as routine,
+    #: with nothing in any log to say so. `test_sync_queue_to_board.py`
+    #: asserts the two stay in step.
+    PRIORITY_MAP = {
+        # the coloured bands, as the dropdown writes them
+        "\U0001f534 URGENT": "URGENT",
+        "\U0001f7e0 DUE SOON": "TASK",
+        "\U0001f7e1 NEEDS TO BE DONE": "TASK",
+        "\U0001f7e2 LATER": "TASK",
+        # the legacy ladder, still accepted
+        "P0": "URGENT", "P1": "TASK", "P2": "TASK", "P3": "TASK",
+    }
 
     def _client(self):
         if getattr(self, "_gc_client", None) is None:

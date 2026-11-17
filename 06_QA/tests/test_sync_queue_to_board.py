@@ -302,3 +302,42 @@ def test_the_cli_refuses_live(capsys):
     assert "REFUSED" in out
     assert "EOD_GSHEETS_CRED_FILE" in out
     assert "fn_task_submit" in out
+
+
+# ---------------------------------------------------------------------------
+# The dropdown and the gate mapping must never drift apart
+# ---------------------------------------------------------------------------
+
+def test_every_priority_the_dropdown_offers_is_in_the_gate_mapping():
+    """`rows()` reads PRIORITY_MAP with a TASK fallback, so a label missing
+    from it is not an error - it is urgent work published as routine, with
+    nothing in any log to say so."""
+    import set_queue_dropdowns as sd
+    from sync_queue_to_board import GoogleQueueReader
+    missing = [o for o in sd.PRIORITY_OPTIONS
+               if o not in GoogleQueueReader.PRIORITY_MAP]
+    assert not missing, f"the dropdown can produce {missing}, the gate map cannot"
+
+
+def test_only_the_red_band_becomes_urgent_at_the_gate():
+    import set_queue_dropdowns as sd
+    from sync_queue_to_board import GoogleQueueReader
+    m = GoogleQueueReader.PRIORITY_MAP
+    red, amber, yellow, green = sd.PRIORITY_OPTIONS
+    assert m[red] == "URGENT"
+    assert m[amber] == m[yellow] == m[green] == "TASK"
+
+
+def test_the_legacy_codes_still_map_the_way_they_always_did():
+    from sync_queue_to_board import GoogleQueueReader
+    m = GoogleQueueReader.PRIORITY_MAP
+    assert m["P0"] == "URGENT"
+    assert m["P1"] == m["P2"] == m["P3"] == "TASK"
+
+
+def test_a_band_and_its_legacy_code_reach_the_gate_identically():
+    import set_queue_dropdowns as sd
+    from sync_queue_to_board import GoogleQueueReader
+    m = GoogleQueueReader.PRIORITY_MAP
+    for code, band in sd.LEGACY_EQUIVALENT.items():
+        assert m[code] == m[band], code

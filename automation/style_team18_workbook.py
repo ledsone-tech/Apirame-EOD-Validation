@@ -71,6 +71,7 @@ GREEN = "#E6F4EA"
 GREEN_STRONG = "#CDEAD8"
 RED = "#FCE8E6"
 AMBER = "#FFF4CE"
+YELLOW = "#FFF7B2"             # clearly yellow, distinct from the amber
 ORANGE = "#FFE5CC"
 GREY = "#EFF1F3"
 GREY_NEUTRAL = "#E6E8EB"
@@ -100,20 +101,31 @@ STATUS_COLOURS: dict[str, str] = {
     # xlsx import left behind (NUMBER_EQ against text, which never matches)
     # are recognised as ours and replaced by rules that work.
     "PENDING_SYNC": AMBER,
-    "LINK_PRESENT_NOT_INSPECTED": AMBER, "P2": AMBER, "TASK": AMBER,
+    "LINK_PRESENT_NOT_INSPECTED": AMBER, "TASK": AMBER,
+    # The Central Task Queue priority bands, in the words the employee sees
+    # on their own sheet. Red is urgent, amber is due soon, yellow is the
+    # ordinary one, green is later. The legacy P-codes keep the same colour
+    # as the band they stand for, so an old row and a new one read alike.
+    "🔴 URGENT": RED,
+    "🟠 DUE SOON": ORANGE,
+    "🟡 NEEDS TO BE DONE": YELLOW,
+    "🟢 LATER": GREEN,
+    "P2": YELLOW,
     # blocked / late
     "BLOCKED": ORANGE, "OVERDUE": ORANGE, "NOT_DONE": ORANGE,
     "IN_PROGRESS": ORANGE, "STARTED": ORANGE, "P1": ORANGE,
+    "DUE SOON": ORANGE,
     # nothing can be concluded
     "NOT_VERIFIABLE": GREY, "SOURCE_UNAVAILABLE": GREY,
     "UNKNOWN_FEED_UNREADABLE": GREY, "LOADING": GREY, "EMPTY": GREY,
     "NO_UPDATE": GREY, "NO_UPDATE_FOUND": GREY, "NO UPDATE FOUND": GREY,
     "NO_TASK_IN_SCOPE": GREY, "NO TASK IN SCOPE": GREY,
     "NO_PROOF_LINK": GREY, "AS_OF_TIME_NOT_VERIFIABLE": GREY,
-    "NOT_A_LINK": GREY, "P3": GREY, "UNSTRUCTURED": AMBER,
+    "NOT_A_LINK": GREY, "UNSTRUCTURED": AMBER,
     "NO_ACTIONABLE_WORK": GREY, "SYSTEM_CLOSED": GREY,
     "NO ACTIONABLE TASK": GREY,
     "CLOSED_BEFORE_DELIVERY": GREY,
+    "P3": GREEN,
     # escalation triggers (Escalation History, column Trigger). A feed
     # fault stays grey: it is never a finding about an employee.
     "CRITICAL_OVERDUE_P0": RED,
@@ -149,6 +161,7 @@ COLOUR_BUCKETS: tuple[tuple[str, str, bool], ...] = (
     ("good", GREEN, False),
     ("bad", RED, False),
     ("review", AMBER, False),
+    ("ordinary", YELLOW, False),
     ("late", ORANGE, False),
     ("unknown", GREY, False),
     ("suppressed", GREY_NEUTRAL, False),
@@ -157,7 +170,8 @@ COLOUR_BUCKETS: tuple[tuple[str, str, bool], ...] = (
 BUCKET_OF: dict[str, str] = {}
 for _tok, _col in STATUS_COLOURS.items():
     BUCKET_OF[_tok] = {GREEN_STRONG: "verified", GREEN: "good", RED: "bad",
-                       AMBER: "review", ORANGE: "late", GREY: "unknown",
+                       AMBER: "review", YELLOW: "ordinary",
+                       ORANGE: "late", GREY: "unknown",
                        GREY_NEUTRAL: "suppressed"}[_col]
 
 

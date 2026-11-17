@@ -503,3 +503,37 @@ def test_the_status_rules_sit_above_the_legend_rule():
              for r in reqs if "addConditionalFormatRule" in r]
     assert st.LEGEND_MARKER in order[0]
     assert all(st.LEGEND_MARKER not in f for f in order[1:])
+
+
+# ---------------------------------------------------------------------------
+# The Central Task Queue priority bands
+# ---------------------------------------------------------------------------
+
+def test_the_priority_bands_are_red_amber_yellow_green():
+    import set_queue_dropdowns as sd
+    red, amber, yellow, green = sd.PRIORITY_OPTIONS
+    assert st.STATUS_COLOURS[red] == st.RED
+    assert st.STATUS_COLOURS[amber] == st.ORANGE
+    assert st.STATUS_COLOURS[yellow] == st.YELLOW
+    assert st.STATUS_COLOURS[green] == st.GREEN
+    assert len({st.RED, st.ORANGE, st.YELLOW, st.GREEN}) == 4
+
+
+def test_every_dropdown_option_has_a_colour():
+    import set_queue_dropdowns as sd
+    for option in sd.PRIORITY_OPTIONS:
+        assert option in st.STATUS_COLOURS, option
+        assert st.BUCKET_OF[option] in {b[0] for b in st.COLOUR_BUCKETS}
+
+
+def test_a_legacy_p_code_keeps_the_colour_of_the_band_it_stands_for():
+    import set_queue_dropdowns as sd
+    for code, band in sd.LEGACY_EQUIVALENT.items():
+        assert st.STATUS_COLOURS[code] == st.STATUS_COLOURS[band], code
+
+
+def test_the_priority_column_is_coloured_on_the_queue_tab():
+    headers = ["Task ID", "Assigned To", "Priority", "Deadline"]
+    _, rep = plan(title="Central Task Queue",
+                  values=values(headers=headers))
+    assert "Priority" in rep["status_columns"]
