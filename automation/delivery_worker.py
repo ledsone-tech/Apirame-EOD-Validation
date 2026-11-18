@@ -79,6 +79,26 @@ DEFAULT_CONFIG = SECRETS_DIR / "team18_delivery.json"
 DEFAULT_LOCK = SECRETS_DIR / "team18_delivery.lock"
 DEFAULT_AUDIT = SECRETS_DIR / "team18_delivery_audit.jsonl"
 
+#: Environment overrides for the two paths above.
+#:
+#: These exist because the audit log is the evidence trail, and anything
+#: that writes to it without being a real pass corrupts that evidence. A
+#: test calling `main()` got the production path by default and wrote real
+#: timestamps into it - including, from a frozen-clock test, a line saying
+#: a Tuesday was "not a working day". `06_QA/conftest.py` now points both
+#: paths at a temporary directory for the whole test session, so no test
+#: can reach the real files whatever it calls.
+AUDIT_ENV = "TEAM18_DELIVERY_AUDIT"
+LOCK_ENV = "TEAM18_DELIVERY_LOCK"
+
+
+def audit_path(explicit: str | Path | None = None) -> Path:
+    return Path(explicit or os.environ.get(AUDIT_ENV) or DEFAULT_AUDIT)
+
+
+def lock_path(explicit: str | Path | None = None) -> Path:
+    return Path(explicit or os.environ.get(LOCK_ENV) or DEFAULT_LOCK)
+
 #: A lock older than this is treated as abandoned by a crashed pass.
 LOCK_STALE_SECONDS = 1800
 
@@ -160,7 +180,7 @@ class SingleInstanceLock:
 
     def __init__(self, path: Path | None = None,
                  stale_seconds: int = LOCK_STALE_SECONDS, now=None):
-        self.path = Path(path or DEFAULT_LOCK)
+        self.path = lock_path(path)
         self.stale_seconds = stale_seconds
         self._now = now or time.time
         self.held = False
@@ -212,7 +232,7 @@ class AuditLog:
     """Append-only JSONL. One line per task and one per pass."""
 
     def __init__(self, path: Path | None = None):
-        self.path = Path(path or DEFAULT_AUDIT)
+        self.path = audit_path(path)
         self.lines: list[dict] = []
 
     def write(self, record: dict) -> dict:

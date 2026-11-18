@@ -1,0 +1,12 @@
+{
+  "_source": "staging_ai.person_board_post via collector/assignment_facts.ASSIGNMENT_COUNTS_SQL",
+  "_captured_read_only": "2026-11-16 Asia/Colombo",
+  "work_date": "2026-11-16",
+  "rows": [
+    {"staff_id": 85,  "created_today_raw": 1, "new_today": 0, "new_before_0900": 0, "new_after_0900": 0, "held_by_gate_today": 1, "open_from_earlier_days": 41},
+    {"staff_id": 122, "created_today_raw": 2, "new_today": 1, "new_before_0900": 1, "new_after_0900": 0, "held_by_gate_today": 1, "open_from_earlier_days": 16},
+    {"staff_id": 136, "created_today_raw": 3, "new_today": 0, "new_before_0900": 0, "new_after_0900": 0, "held_by_gate_today": 3, "open_from_earlier_days": 52},
+    {"staff_id": 325, "created_today_raw": 3, "new_today": 1, "new_before_0900": 1, "new_after_0900": 0, "held_by_gate_today": 2, "open_from_earlier_days": 16},
+    {"staff_id": 356, "created_today_raw": 0, "new_today": 0, "new_before_0900": 0, "new_after_0900": 0, "held_by_gate_today": 0, "open_from_earlier_days": 13}
+  ]
+}

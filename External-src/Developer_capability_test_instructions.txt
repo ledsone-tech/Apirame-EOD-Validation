@@ -1,0 +1,60 @@
+Message 1-
+"Dear Developers,
+As already communicated, this week we will be conducting a Developer Capability Test to evaluate individual technical capabilities, problem-solving skills, and the ability to improve existing tools and deliver better user value.
+For this purpose, you will be assigned another developer's existing work to work on.
+Important – Please Follow This Approach:
+Do Not Completely Swap or Transfer the Existing Work
+You should not directly take over or replace another developer's work.
+Instead, identify the responsible developer's existing tool and clone it.
+Set up the cloned tool in your own database/environment.
+Work independently to improve, develop, and test the tool.
+Developer Pair Assignments
+Developer	Assigned Developer's Work
+Narthanan	Sivatharani
+Sivatharani	Narthanan
+Jemi	Priya
+Priya	Jemi
+K. Tharsika	Vithusali
+Vithusali	K. Tharsika
+Abiraj	Dilakshan
+Dilakshan	Abiraj
+Peries	Apirame
+Apirame	Peries
+Ramakrishnan	No change required
+Main Objective:
+Evaluate each developer's individual capabilities.
+Check whether you can understand and independently work on another developer's existing tool.
+Identify opportunities to improve the existing solution.
+Deliver better functionality, performance, and user value.
+Build the company's overall technical capability.
+Important: The purpose is not simply to copy another developer's work. You must demonstrate your own technical understanding, independent implementation, improvements, and measurable results.
+Please follow the assigned pairs and proceed with the capability test throughout this week.
+ 
+ New User Assignment – Do Not Repeat Previous Work
+Developers must not simply repeat the same task or build the same tool for the same user that their paired developer has already completed.
+Instead, you must take the existing work from this week's task allocation and develop or adapt it for a different user based on their requirements.
+Example:
+Abiraj has already developed a tool for Thuvaraga.
+Dilakshan should clone and understand Abiraj's existing tool.
+Instead of repeating the same implementation for Thuvaraga, Dilakshan must develop and adapt the tool for Utharshika based on her requirements.
+4. Expected Outcome
+By the end of this capability-testing exercise, we should be able to evaluate:
+How effectively each developer understands another developer's work.
+Their ability to clone and independently manage tools and databases.
+Their ability to adapt existing solutions for different users.
+Whether they can deliver better functionality and user value.
+How much individual developer capability and overall company capability have improved.
+Please ensure that you understand the assignment and follow the above requirements throughout this week's work.
+The main objective is not just to transfer tasks, but to build independent developer capabilities and increase the company's overall technical capability.
+ 
+Regards,
+HR"
+
+Message2- 
+"-------------New User Assignment – Do Not Repeat Previous Work
+Developers must not simply repeat the same task or build the same tool for the same user that their paired developer has already completed.
+Instead, you must take the existing work from this week's task allocation and develop or adapt it for a different user based on their requirements.
+Example:
+Abiraj has already developed a tool for Thuvaraga.
+Dilakshan should clone and understand Abiraj's existing tool.
+Instead of repeating the same implementation for Thuvaraga, Dilakshan must develop and adapt the tool for Utharshika based on her requirements."

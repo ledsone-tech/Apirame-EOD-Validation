@@ -360,6 +360,104 @@ SELECT p.post_id,
 """
 
 
+# ---------------------------------------------------------------------------
+# Idempotency: has this queue row already been submitted?
+# ---------------------------------------------------------------------------
+#
+# `fn_task_submit` has no idempotency of its own. Call it twice with the same
+# arguments and it writes two rows, and the employee sees the same task
+# twice. The only thing tying a post back to the queue row that created it is
+# `source_ref`, which this project sets to `TEAM18-QUEUE-<TMP id>`.
+#
+# So that column is the idempotency key, and this is the query that reads it.
+# Both scheduled passes run it *before* submitting, which is what makes
+# "never insert the same task twice" true rather than hoped for.
+
+#: Read-only. Every post this queue row has ever created, oldest first.
+FIND_BY_SOURCE_REF_SQL = """
+SELECT p.post_id,
+       p.staff_id,
+       p.closed_at IS NULL                                   AS still_open,
+       coalesce(p.close_note, '')                            AS close_note,
+       -- Doubled: this statement binds a parameter, so a single percent
+       -- sign would be read as a placeholder. See VERIFY_SAVED_SQL.
+       (coalesce(p.close_note,'') LIKE 'QUALITY_HOLD%%'
+        OR coalesce(p.close_note,'') LIKE 'HELD_BY_PRIME_GATE%%') AS held,
+       p.created_at,
+       p.source_ref
+  FROM staging_ai.person_board_post p
+ WHERE p.source_ref = %(source_ref)s
+ ORDER BY p.post_id
+"""
+
+#: Outcomes of the duplicate check.
+NOT_SUBMITTED = "NOT_SUBMITTED"
+ALREADY_SUBMITTED = "ALREADY_SUBMITTED"
+ALREADY_DUPLICATED = "ALREADY_DUPLICATED"
+DUPLICATE_UNPROVEN = "DUPLICATE_UNPROVEN"
+
+
+@dataclass
+class DuplicateCheck:
+    """Whether a queue row has already reached `person_board_post`."""
+
+    state: str
+    reason: str
+    post_id: int | None = None
+    bp_ref: str | None = None
+    post_ids: tuple[int, ...] = ()
+    row: dict | None = None
+
+    @property
+    def may_submit(self) -> bool:
+        """Only one answer permits a submission, and it is the negative one.
+
+        An unprovable answer is never treated as "no row exists". A lookup
+        that could not run means we do not know, and submitting on a guess
+        is exactly the duplicate this check exists to prevent.
+        """
+        return self.state == NOT_SUBMITTED
+
+
+def existing_submission(rows: list[dict] | None, *,
+                        source_ref: str | None = None,
+                        lookup_failed: str | None = None) -> DuplicateCheck:
+    """Interpret what FIND_BY_SOURCE_REF_SQL returned.
+
+    `lookup_failed` carries the reason the query could not be run at all -
+    no connection, no such column, a writer that cannot search. It takes
+    precedence over everything, because an unknown answer must block.
+    """
+    label = source_ref or "this queue row"
+    if lookup_failed:
+        return DuplicateCheck(
+            DUPLICATE_UNPROVEN,
+            f"cannot prove {label} has not already been submitted "
+            f"({lookup_failed}); refusing to submit rather than risk a "
+            f"second task for the same queue row")
+    rows = list(rows or [])
+    if not rows:
+        return DuplicateCheck(
+            NOT_SUBMITTED,
+            f"no person_board_post row carries source_ref {label}")
+    ids = tuple(int(r["post_id"]) for r in rows if r.get("post_id") is not None)
+    if len(ids) > 1:
+        return DuplicateCheck(
+            ALREADY_DUPLICATED,
+            f"{label} has already produced {len(ids)} posts "
+            f"({', '.join(f'BP-{i}' for i in ids)}). This needs a human: "
+            f"nothing further is submitted and no reference is written "
+            f"back, because the queue row cannot name one task.",
+            post_ids=ids)
+    first = rows[0]
+    pid = int(first["post_id"])
+    return DuplicateCheck(
+        ALREADY_SUBMITTED,
+        f"{label} was already submitted as BP-{pid}; recovering that "
+        f"reference instead of submitting again",
+        post_id=pid, bp_ref=f"BP-{pid}", post_ids=ids, row=first)
+
+
 @dataclass
 class DeliveryCheck:
     state: str

@@ -1,0 +1,25 @@
+{
+  "_status": "TEMPLATE. Copy to ~/.eod_secrets/team18_delivery.json and fill it in. Never commit the real file: it holds a spreadsheet id and a database connection string.",
+
+  "_three_switches": "The worker writes nothing unless ALL of these agree: enabled is true, approved_by names whoever authorised production writes, and the command line carries --live. One stray flag or config edit should never be enough to start posting tasks to real people.",
+
+  "_how_to_check": "python automation/delivery_worker.py --status",
+
+  "spreadsheet_id": "PASTE_THE_CENTRAL_TASK_QUEUE_SPREADSHEET_ID_HERE",
+
+  "dsn": "PASTE_THE_TASK_DATABASE_CONNECTION_STRING_HERE",
+  "_dsn_note": "The same database the read-only capture uses. The worker reads with collector.sources.assert_read_only and writes through exactly one statement, SELECT staging_ai.fn_task_submit(...). It never INSERTs into person_board_post directly.",
+
+  "approved_by": null,
+  "approved_at": null,
+  "_approval_note": "Who authorised writing to production person_board_post through fn_task_submit, and when. Leave null until that approval is real. A publisher must also be approved in config/team18_pilot.json, which is a separate decision about who may assign work.",
+
+  "enabled": false,
+  "_enabled_note": "Set true only when the pilot is meant to deliver. Setting it back to false stops deliveries on the next pass without unregistering the scheduled job.",
+
+  "poll_seconds": 900,
+  "_poll_note": "Informational. The real cadence is the Windows scheduled task's. The feed job PERSON_SHEET_FEED runs about every 40 minutes, so a task will not appear on an employee's sheet immediately however often this polls.",
+
+  "max_attempts": 3,
+  "_attempts_note": "Retries for a transient queue read, with backoff. A configuration error is never retried: it will not fix itself."
+}

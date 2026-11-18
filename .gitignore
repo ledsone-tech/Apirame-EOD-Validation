@@ -5,3 +5,29 @@
 04_Build/webapp/.next/
 __pycache__/
 .pytest_cache/
+
+# Aggregated colleague data from the MCP bridge and the report built from it
+03_Data/mcp_snapshot_*.json
+03_Data/team_report_*.html
+03_Data/sheet_rows_*
+03_Data/sheets_preview_*
+03_Data/team18_*.html
+03_Data/team18_checkpoint_runs.json
+03_Data/team18_*.xlsx
+03_Data/_*
+
+# Real Google spreadsheet ids (the committed template is sheets.example.json)
+config/sheets.json
+
+# Personal My Work sheet ids (see automation/publish_to_sheets.py)
+03_Data/mywork_links.json
+
+# Local database credentials, never commit
+.env
+06_QA/fixtures/mywork/
+config/team18_mywork_sources.json
+
+# Google OAuth token, if ever pointed inside the repo by mistake
+gsheets_token.json
+config/team18_delivery.json
+03_Data/team18_live_runs.json

@@ -61,6 +61,7 @@ sys.path.insert(0, str(ROOT / "04_Build"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from collector import task_delivery as td        # noqa: E402
 from collector import task_identity as ti        # noqa: E402
+from collector import queue_reconcile as qr      # noqa: E402
 from collector import task_queue as tq           # noqa: E402
 
 
@@ -90,6 +91,15 @@ class BoardWriter:
         raise NotImplementedError
 
     def read_task(self, post_id: int) -> dict | None:
+        raise NotImplementedError
+
+    def find_by_source_ref(self, source_ref: str) -> list[dict]:
+        """Every post this queue row has already created.
+
+        The idempotency key. A writer that cannot answer this must say so
+        by raising, never by returning an empty list: `sync_one` reads an
+        empty list as "not submitted yet" and goes on to submit.
+        """
         raise NotImplementedError
 
 
@@ -157,6 +167,7 @@ class GoogleQueueReader(QueueReader):
     COL_VALUE = "Value £/week"
     COL_DEADLINE = "Deadline"
     COL_SYNC = "Sync Status"
+    COL_STATUS = "Current Status"
 
     #: The sheet's own ladder does not exist in production. The gate only
     #: knows URGENT / TASK / NOTICE / INFO, so the ladder is folded onto
@@ -221,7 +232,7 @@ class GoogleQueueReader(QueueReader):
         i = headers.index(name)
         return str(row[i]).strip() if i < len(row) else ""
 
-    def rows(self) -> list[dict]:
+    def rows(self, *, pending_only: bool = True) -> list[dict]:
         """Every PENDING_SYNC row, shaped for the gate.
 
         The sheet's own fields are folded into what fn_task_submit needs:
@@ -229,6 +240,11 @@ class GoogleQueueReader(QueueReader):
         `detail`, because MD-067 Q1 wants at least 80 characters of real
         reasoning and throwing the other two away would both lose the
         content and risk failing the gate.
+
+        `pending_only=False` returns every identified row instead, which is
+        what the 08:30 reconciliation needs: a row whose write-back failed
+        reads PENDING_SYNC, but a row that was held or misrouted does not,
+        and the morning has to see both.
         """
         headers, data, first_row = self._grid()
         roster = {name: sid for sid, name in self._roster().items()}
@@ -237,7 +253,8 @@ class GoogleQueueReader(QueueReader):
             temp_ref = self._cell(row, headers, self.COL_TASK_ID)
             if not temp_ref:
                 continue
-            if self._cell(row, headers, self.COL_SYNC) != ti.PENDING_SYNC:
+            sync_status = self._cell(row, headers, self.COL_SYNC)
+            if pending_only and sync_status != ti.PENDING_SYNC:
                 continue
 
             assignee = self._cell(row, headers, self.COL_ASSIGNEE)
@@ -277,8 +294,15 @@ class GoogleQueueReader(QueueReader):
                     self._cell(row, headers, self.COL_OBJECTIVE_HOW)
                     or None),
                 "bot": "TEAM18_QUEUE",
-                "source_ref": f"TEAM18-QUEUE-{temp_ref}",
-                "sync_status": ti.PENDING_SYNC,
+                # One definition of the idempotency key, shared with the
+                # morning reconciliation. If these drifted apart, the
+                # morning would not find the evening's work.
+                "source_ref": qr.source_ref_for(temp_ref),
+                "sync_status": sync_status or ti.PENDING_SYNC,
+                # What the sheet holds now, for the reconciliation to
+                # compare against the database.
+                "bp_ref": self._cell(row, headers, self.COL_BP_REF) or None,
+                "queue_status": self._cell(row, headers, self.COL_STATUS),
             })
         return out
 
@@ -454,6 +478,18 @@ class PostgresBoardWriter(BoardWriter):
             cols = [d[0] for d in cur.description]
         return dict(zip(cols, row))
 
+    def find_by_source_ref(self, source_ref: str) -> list[dict]:
+        """The idempotency lookup, read-only."""
+        from collector import sources
+        sql = td.FIND_BY_SOURCE_REF_SQL
+        sources.assert_read_only(sql)
+        conn = self.connection()
+        with conn.cursor() as cur:
+            cur.execute(sql, {"source_ref": str(source_ref)})
+            rows = cur.fetchall()
+            cols = [d[0] for d in cur.description]
+        return [dict(zip(cols, r)) for r in rows]
+
 
 # ---------------------------------------------------------------------------
 # The fakes, which make every decision testable
@@ -464,9 +500,10 @@ class FakeQueue(QueueReader):
     _rows: list[dict]
     written: list[dict] = field(default_factory=list)
 
-    def rows(self):
+    def rows(self, *, pending_only: bool = True):
         return [dict(r) for r in self._rows
-                if r.get("sync_status") == ti.PENDING_SYNC]
+                if not pending_only
+                or r.get("sync_status") == ti.PENDING_SYNC]
 
     def write_back(self, temp_ref, *, bp_ref, sync_status):
         for r in self._rows:
@@ -487,6 +524,9 @@ class FakeBoard(BoardWriter):
     behaviour: dict = field(default_factory=dict)
     next_post_id: int = 17000
     submitted: list[td.Submission] = field(default_factory=list)
+    #: True makes the idempotency lookup fail, to prove a pass then refuses
+    #: to submit instead of guessing that nothing was submitted before.
+    search_broken: bool = False
     _tasks: dict = field(default_factory=dict)
 
     def submit(self, sub):
@@ -509,12 +549,37 @@ class FakeBoard(BoardWriter):
             "close_note": ("QUALITY_HOLD (MD-067): Q1 no real WHY"
                            if held else ""),
             "held": held, "priority": sub.priority,
+            "source_ref": sub.source_ref,
         }
         return {"post_id": pid, "outcome": "QUALITY_HOLD" if held else "SENT",
                 "rule": "MD-067" if held else None}
 
     def read_task(self, post_id):
         return self._tasks.get(int(post_id))
+
+    def find_by_source_ref(self, source_ref):
+        """Same contract as the real writer: what this queue row created."""
+        if self.search_broken:
+            raise RuntimeError("the idempotency lookup is unavailable")
+        return [dict(t) for _, t in sorted(self._tasks.items())
+                if t.get("source_ref") == source_ref]
+
+    def seed(self, *, source_ref: str, staff_id: int, held: bool = False,
+             still_open: bool = True, post_id: int | None = None) -> int:
+        """Pretend an earlier pass already submitted this queue row.
+
+        This is how the "submitted, then the sheet write-back failed" case
+        is set up in a test without touching anything real.
+        """
+        self.next_post_id += 1
+        pid = int(post_id or self.next_post_id)
+        self._tasks[pid] = {
+            "post_id": pid, "staff_id": staff_id,
+            "still_open": still_open and not held,
+            "close_note": ("QUALITY_HOLD (MD-094) Q20" if held else ""),
+            "held": held, "priority": "TASK", "source_ref": source_ref,
+        }
+        return pid
 
 
 @dataclass
@@ -564,6 +629,12 @@ class FakeSheets(SheetChecker):
 # The sync
 # ---------------------------------------------------------------------------
 
+#: What happened to the queue row's own two cells.
+WRITEBACK_NONE = "NONE"           # nothing to write (not submitted)
+WRITEBACK_OK = "OK"
+WRITEBACK_FAILED = "FAILED"       # the database has the task, the sheet does not
+
+
 @dataclass
 class SyncResult:
     temp_ref: str
@@ -572,13 +643,40 @@ class SyncResult:
     reason: str
     bp_ref: str | None = None
     findings: list[dict] = field(default_factory=list)
+    #: True when the reference came from an earlier submission this pass
+    #: found rather than from one it made. Nothing was inserted.
+    recovered: bool = False
+    writeback: str = WRITEBACK_NONE
 
     def as_row(self) -> dict:
         return {"Queue Task ID": self.temp_ref,
                 "Staff ID": self.staff_id or "",
                 "BP Ref": self.bp_ref or "",
                 "Furthest State": self.state,
+                "Recovered": "yes" if self.recovered else "",
+                "Write-back": self.writeback,
                 "Reason": self.reason[:160]}
+
+
+def _write_back(queue: QueueReader, temp_ref: str, *, bp_ref: str,
+                sync_status: str) -> tuple[str, str | None]:
+    """Write the reference to the queue row, and survive a failure.
+
+    The dangerous case this exists for: `fn_task_submit` succeeded, so a
+    real task now exists for a real person, and then the Google write
+    fails. Letting that exception escape would lose the post id from the
+    only place a later pass could read it, and leave the row PENDING_SYNC
+    so the next pass submits a **second** task.
+
+    So the failure is caught and returned. The caller reports it, the audit
+    log records the post id, and the 08:30 reconciliation recovers the
+    write-back from `source_ref` - no second submission anywhere.
+    """
+    try:
+        queue.write_back(temp_ref, bp_ref=bp_ref, sync_status=sync_status)
+        return WRITEBACK_OK, None
+    except Exception as exc:                                  # noqa: BLE001
+        return WRITEBACK_FAILED, f"{type(exc).__name__}: {exc}"
 
 
 def sync_one(row: dict, *, cfg: tq.PilotConfig, board: BoardWriter,
@@ -618,40 +716,102 @@ def sync_one(row: dict, *, cfg: tq.PilotConfig, board: BoardWriter,
             "would be submitted: passes the publisher check and the gate "
             "pre-flight. Dry run, so nothing was sent.")
 
-    # 3. submit
     sub = pf.submission
-    outcome = td.read_submit_result(board.submit(sub))
-    if outcome.state == td.FAILED:
-        return SyncResult(temp_ref, staff_id, td.FAILED,
-                          f"fn_task_submit refused it: {outcome.outcome} "
-                          f"{outcome.reason or ''}".strip(),
-                          findings=[{"code": "SUBMIT_REFUSED"}])
 
-    # 4. saved, but was it held or misrouted?
+    # 3. THE IDEMPOTENCY GATE. Has this queue row already made a task?
+    #
+    # This runs before every submission, in both scheduled passes, and it
+    # is the whole of "never insert the same task twice". The previous
+    # version relied on the sheet's own Sync Status column, which is set
+    # *after* the insert - so a crash, a dropped connection or a failed
+    # Google write in between left the row PENDING_SYNC and the next pass
+    # submitted the task again.
+    try:
+        prior = td.existing_submission(
+            board.find_by_source_ref(sub.source_ref),
+            source_ref=sub.source_ref)
+    except NotImplementedError:
+        prior = td.existing_submission(
+            None, source_ref=sub.source_ref,
+            lookup_failed="this board writer cannot search by source_ref")
+    except Exception as exc:                                  # noqa: BLE001
+        prior = td.existing_submission(
+            None, source_ref=sub.source_ref,
+            lookup_failed=f"{type(exc).__name__}: {exc}")
+
+    if prior.state == td.ALREADY_DUPLICATED:
+        return SyncResult(temp_ref, staff_id, td.FAILED, prior.reason,
+                          findings=[{"code": "ALREADY_DUPLICATED",
+                                     "detail": prior.reason}])
+    if prior.state == td.DUPLICATE_UNPROVEN:
+        return SyncResult(temp_ref, staff_id, td.CREATED, prior.reason,
+                          findings=[{"code": "DUPLICATE_UNPROVEN",
+                                     "detail": prior.reason}])
+
+    recovered = prior.state == td.ALREADY_SUBMITTED
+    if recovered:
+        outcome = td.SubmitOutcome(td.SAVED, prior.post_id, prior.bp_ref,
+                                   "RECOVERED", None, prior.reason)
+    else:
+        # 4. submit - the only path that writes to person_board_post
+        outcome = td.read_submit_result(board.submit(sub))
+        if outcome.state == td.FAILED:
+            return SyncResult(temp_ref, staff_id, td.FAILED,
+                              f"fn_task_submit refused it: {outcome.outcome} "
+                              f"{outcome.reason or ''}".strip(),
+                              findings=[{"code": "SUBMIT_REFUSED"}])
+
+    # 5. saved, but was it held or misrouted?
     check = td.verify_saved(board.read_task(outcome.post_id),
                             intended_staff_id=staff_id,
                             bp_ref=outcome.bp_ref)
+    prefix = (f"recovered {outcome.bp_ref} from an earlier submission "
+              f"(nothing was inserted). " if recovered else "")
     if check.state == td.FAILED:
         # The row exists, so record the reference rather than losing it.
-        queue.write_back(temp_ref, bp_ref=outcome.bp_ref,
-                         sync_status=ti.SYNC_FAILED)
-        return SyncResult(temp_ref, staff_id, td.FAILED, check.reason,
-                          bp_ref=outcome.bp_ref, findings=check.findings)
+        wb, wb_err = _write_back(queue, temp_ref, bp_ref=outcome.bp_ref,
+                                 sync_status=ti.SYNC_FAILED)
+        findings = list(check.findings)
+        reason = prefix + check.reason
+        if wb == WRITEBACK_FAILED:
+            findings.append({"code": "WRITEBACK_FAILED", "detail": wb_err})
+            reason += (f" The queue row could not be updated either "
+                       f"({wb_err}), so it still reads PENDING_SYNC; the "
+                       f"08:30 reconciliation recovers it from source_ref "
+                       f"and will not submit it again.")
+        return SyncResult(temp_ref, staff_id, td.FAILED, reason,
+                          bp_ref=outcome.bp_ref, findings=findings,
+                          recovered=recovered, writeback=wb)
 
-    # 5. write the reference back, keyed on the temp id
-    queue.write_back(temp_ref, bp_ref=outcome.bp_ref,
-                     sync_status=ti.SYNCED)
+    # 6. write the reference back, keyed on the temp id
+    wb, wb_err = _write_back(queue, temp_ref, bp_ref=outcome.bp_ref,
+                             sync_status=ti.SYNCED)
+    findings: list[dict] = []
+    suffix = ""
+    if wb == WRITEBACK_FAILED:
+        findings.append({"code": "WRITEBACK_FAILED", "detail": wb_err})
+        suffix = (f" WARNING: the task is saved in the database but the "
+                  f"queue row's BP Ref could not be written ({wb_err}). "
+                  f"The row still reads PENDING_SYNC. It will NOT be "
+                  f"submitted twice: the 08:30 reconciliation finds "
+                  f"{outcome.bp_ref} by source_ref and writes the "
+                  f"reference back instead.")
 
-    # 6. is it actually on the person's sheet?
+    # 7. is it actually on the person's sheet?
     if sheets is None:
         return SyncResult(temp_ref, staff_id, td.SAVED,
-                          f"{check.reason}. Delivery not checked: no My "
-                          f"Work sheet was read.", bp_ref=outcome.bp_ref)
+                          f"{prefix}{check.reason}. Delivery not checked: "
+                          f"no My Work sheet was read.{suffix}",
+                          bp_ref=outcome.bp_ref, findings=findings,
+                          recovered=recovered, writeback=wb)
     seen = td.verify_sheet_visible(sheets.sheet_for(staff_id),
                                    bp_ref=outcome.bp_ref,
                                    intended_staff_id=staff_id)
-    return SyncResult(temp_ref, staff_id, seen.state, seen.reason,
-                      bp_ref=outcome.bp_ref, findings=seen.findings)
+    return SyncResult(temp_ref, staff_id, seen.state,
+                      f"{prefix}{seen.reason}{suffix}",
+                      bp_ref=outcome.bp_ref,
+                      findings=list(seen.findings) + findings,
+                      recovered=recovered, writeback=wb)
 
 
 def sync_all(rows, *, cfg, board, queue, sheets=None, dry_run=True,
