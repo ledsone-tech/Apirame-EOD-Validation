@@ -22,10 +22,21 @@
              through staging_ai.fn_task_submit, captures the real post_id
              and writes BP-<post_id> back to that queue row.
 
-      08:30  read-only. Reconciles the previous evening's submissions,
-             finds any BP Ref write-back that did not land, reports whether
-             each task reached its employee's My Work sheet, and lists
-             approved tasks still awaiting submission.
+      08:30  never submits. First it reviews EVERY row on the tab,
+             including a row typed in with no Task ID, which the publish
+             reader drops - that skip is why an URGENT task once went a
+             whole day unreported. It names: rows needing a Task ID,
+             missing required fields, a blank or invalid Sync Status, rows
+             marked ready while incomplete, pending approvals, failed
+             submissions, BP Ref write-back failures and unreadable
+             employee feeds. Then it reconciles the previous evening's
+             submissions. A row owed an action makes the job exit 3, so
+             Task Scheduler's Last Run Result shows it.
+
+             With -MorningSheetWrites it also writes three bookkeeping
+             columns: a Task ID for a row that has none, PENDING_SYNC for
+             a row whose required fields are ALL present, and a recovered
+             BP Ref. It still cannot submit a task.
 
     Both passes check the same idempotency key before submitting anything -
     source_ref = TEAM18-QUEUE-<TMP id>, looked up in person_board_post - so
@@ -51,7 +62,15 @@ param(
     [switch]$Remove,
     # Only pass this once Suman has approved live publishing AND
     # ~/.eod_secrets/team18_delivery.json names the approver.
-    [switch]$Live
+    [switch]$Live,
+    # Adds --live to the 08:30 job ONLY. That pass cannot submit a task in
+    # any mode (its board's submit() raises and its PG session is READ
+    # ONLY); --live lets it write three bookkeeping columns of the queue
+    # tab: a Task ID for a row typed in with none, PENDING_SYNC for a row
+    # whose required fields are all present, and a recovered BP Ref. It is
+    # separate from -Live because it needs no production approval: nothing
+    # it writes reaches an employee.
+    [switch]$MorningSheetWrites
 )
 
 $ErrorActionPreference = 'Stop'
@@ -92,9 +111,12 @@ foreach ($job in $jobs) {
     }
 
     $argLine = "`"$runner`" --checkpoint $($job.Arg)"
-    # The 08:30 pass is read-only whatever it is given, so -Live only ever
-    # reaches the evening publish.
+    # The 08:30 pass never submits, so -Live only ever reaches the evening
+    # publish. -MorningSheetWrites is the one way the morning gets --live,
+    # and it buys sheet columns only: a Task ID, a Sync Status, a
+    # recovered BP Ref.
     if ($Live -and $job.Arg -eq '1745') { $argLine += ' --live' }
+    if ($MorningSheetWrites -and $job.Arg -eq '0830') { $argLine += ' --live' }
 
     $action = New-ScheduledTaskAction -Execute $pythonPath `
         -Argument $argLine -WorkingDirectory (Split-Path $here -Parent)

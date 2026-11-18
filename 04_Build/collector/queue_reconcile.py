@@ -120,7 +120,8 @@ def source_ref_for(temp_ref: str) -> str:
 
 
 def reconcile_row(row: dict, *, posts: list[dict] | None,
-                  sheet=None, lookup_failed: str | None = None) -> RowFinding:
+                  sheet=None, lookup_failed: str | None = None,
+                  missing_fields: list[str] | None = None) -> RowFinding:
     """Work out what became of one queue row.
 
     `row`     the queue row, with `temp_ref`, `staff_id`, `sync_status`,
@@ -130,6 +131,12 @@ def reconcile_row(row: dict, *, posts: list[dict] | None,
               as `task_delivery.FIND_BY_SOURCE_REF_SQL` returns them.
     `sheet`   the assignee's `mywork_sheet.MyWorkSheet`, or None if it was
               not read.
+    `missing_fields`
+              the required fields this row leaves empty, from
+              `collector.queue_intake`. Given, a row with nothing
+              submitted is reported as out of scope rather than
+              "validated and still waiting", which would be a false
+              claim about a row the gate would refuse.
     """
     temp_ref = str(row.get("temp_ref") or "").strip()
     staff_id = row.get("staff_id")
@@ -180,6 +187,15 @@ def reconcile_row(row: dict, *, posts: list[dict] | None,
                 f"confirmed and must not be trusted.",
                 sheet_bp_ref=sheet_ref,
                 findings=[{"code": "UNCONFIRMED_BP_REF"}])
+        if missing_fields:
+            return RowFinding(
+                temp_ref, staff_id, NOT_ELIGIBLE,
+                f"not submitted, and not yet submittable: "
+                f"{len(missing_fields)} required field(s) empty "
+                f"({', '.join(missing_fields)}). The lead who entered the "
+                f"row has to fill them in.", sheet_bp_ref=sheet_ref,
+                findings=[{"code": "REQUIRED_FIELDS_MISSING",
+                           "detail": ", ".join(missing_fields)}])
         return RowFinding(
             temp_ref, staff_id, AWAITING_SUBMISSION,
             "validated and still waiting: no task has been created for this "
@@ -256,9 +272,15 @@ def feed_summary(sheets: dict) -> list[dict]:
 
 def reconcile(rows: list[dict], *, posts_by_source_ref: dict,
               sheets: dict | None = None,
-              lookup_failed: str | None = None) -> ReconcileReport:
-    """Reconcile every queue row. Order of the rows carries no meaning."""
+              lookup_failed: str | None = None,
+              incomplete: dict[str, list[str]] | None = None
+              ) -> ReconcileReport:
+    """Reconcile every queue row. Order of the rows carries no meaning.
+
+    `incomplete` maps a Task ID to the required fields it is missing.
+    """
     sheets = sheets or {}
+    incomplete = incomplete or {}
     findings = []
     for row in rows:
         temp_ref = str(row.get("temp_ref") or "").strip()
@@ -266,6 +288,7 @@ def reconcile(rows: list[dict], *, posts_by_source_ref: dict,
         staff_id = row.get("staff_id")
         sheet = sheets.get(staff_id) if staff_id is not None else None
         findings.append(reconcile_row(row, posts=posts, sheet=sheet,
-                                      lookup_failed=lookup_failed))
+                                      lookup_failed=lookup_failed,
+                                      missing_fields=incomplete.get(temp_ref)))
     findings.sort(key=lambda f: (f.temp_ref, f.staff_id or 0))
     return ReconcileReport(rows=findings, feeds=feed_summary(sheets))

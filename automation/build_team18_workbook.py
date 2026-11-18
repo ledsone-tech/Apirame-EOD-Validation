@@ -50,6 +50,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SL = ZoneInfo("Asia/Colombo")
 
 sys.path.insert(0, str(ROOT / "04_Build"))
+from collector import queue_validation as qv     # noqa: E402
 from collector import task_identity as ti        # noqa: E402
 from collector import task_queue as tq           # noqa: E402
 
@@ -227,31 +228,16 @@ def build_queue(wb, cfg, names, publishers, sample):
         prompt="PENDING_SYNC until Phase 2 writes the task to PostgreSQL.")
 
     # Required-field check and the list of what is missing. Both are
-    # formulas, so they cannot be talked out of.
-    required = [("Assigned To", "assignee"), ("Publisher", "publisher"),
-                ("Task Title", "title"), ("Instructions", "instructions"),
-                ("Deliverable", "deliverable"),
-                ("Acceptance Criteria", "acceptance criteria"),
-                ("Priority", "priority"),
-                ("Objective", "objective (OBJ-1/OBJ-2/BOTH)"),
-                ("Objective How", "objective how"),
-                ("Assignment Date", "assigned date"),
-                ("Deadline", "deadline")]
+    # formulas, so they cannot be talked out of. The fields they check are
+    # `collector.queue_validation.REQUIRED` and nothing else: that list is
+    # also what the scheduled passes check in Python, and sharing it is
+    # what stops a column being added to the tab (as the three gate
+    # columns were) without the formula learning about it.
     for r in range(R_DATA, last + 1):
-        anyfill = "COUNTA(" + ",".join(
-            f"{Q[h]}{r}" for h, _ in required) + ")"
-        missing = ",".join(
-            f'IF({Q[h]}{r}="","{label}","")' for h, label in required)
-        deadline_bad = (f'IF(AND({Q["Deadline"]}{r}<>"",'
-                        f'{Q["Assignment Date"]}{r}<>"",'
-                        f'{Q["Deadline"]}{r}<{Q["Assignment Date"]}{r}),'
-                        f'"deadline before assignment","")')
-        ws.cell(r, QUEUE_HEADERS.index("Missing") + 1,
-                f'=IF({anyfill}=0,"",'
-                f'TEXTJOIN(", ",TRUE,{missing},{deadline_bad}))')
-        ws.cell(r, QUEUE_HEADERS.index("Required Fields") + 1,
-                f'=IF({anyfill}=0,"",'
-                f'IF({Q["Missing"]}{r}="","OK","INCOMPLETE"))')
+        ws.cell(r, QUEUE_HEADERS.index(qv.MISSING_COLUMN) + 1,
+                qv.missing_formula(QUEUE_HEADERS, r))
+        ws.cell(r, QUEUE_HEADERS.index(qv.RESULT_COLUMN) + 1,
+                qv.result_formula(QUEUE_HEADERS, r))
         # Task ID is a value, not a formula: a formula would recalculate
         # and an id must never change. It is issued by
         # automation/issue_task_ids.py and shaded below as generated, so

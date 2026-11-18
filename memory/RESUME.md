@@ -1,7 +1,44 @@
 # RESUME: read this first
 
-**Last updated:** 2026-11-17, about 17:40 (Asia/Colombo). Overwrite this file at every checkpoint. A fuller handoff for a new session:
+**Last updated:** 2026-11-18, about 09:30 (Asia/Colombo). Overwrite this file at every checkpoint. A fuller handoff for a new session:
 `memory/handoff-2026-11-11.md` (older but still valid for background).
+
+## Update 2026-11-18 — THE SKIP THAT HID AN URGENT TASK, AND A FORMULA THAT CHECKED 9 OF 12 (newest)
+
+**1058 tests pass, 4 skipped** (1011 yesterday; 47 added). Branch `dev/team18-central-task-queue`.
+Full account: `memory/sessions/2026-11-18.md`.
+
+Row 6 of the live Central Task Queue — Jathisha (325), URGENT, 18/11, three VintageLite
+product ids, publisher Utharsika — had been entered and nothing had happened to it.
+
+- **`TMP-18-0002` issued** and read back into row 6. It was the next free sequence; no post
+  carries `TEAM18-QUEUE-TMP-18-0002`, and **no post anywhere mentions any of the three product
+  ids**, so there is no duplicate to worry about.
+- **The validation formula checked nine of twelve fields.** `add_gate_columns.py` appended
+  `Objective`, `Objective How`, `Value £/week` at Q/R/S and nothing widened
+  `Required Fields` / `Missing`, which stayed `COUNTA(C..K)`. Row 6 therefore reported three
+  missing fields when six were empty — and **row 5 (`TMP-18-0001`, SYNCED, delivered as
+  BP-254178) read `OK` with `Value £/week` blank.** One definition now lives in
+  `collector/queue_validation.py` (12 fields); the builder builds the formulas from it and
+  `automation/repair_required_fields_formula.py` rewrote rows 5-204 of the live tab, 400 cells,
+  0 read-back mismatches.
+- **The 08:30 pass never saw row 6.** `GoogleQueueReader.rows()` opens with
+  `if not temp_ref: continue`, and a row a lead has just typed has no Task ID by design. The row
+  was dropped before any rule could refuse it. `QueueReader.intake_rows()` +
+  `collector/queue_intake.py` now judge the whole tab; both passes run intake first; the 08:30
+  pass prints a CONDITIONS block naming every P7 condition each time and **exits 3** when a row
+  is owed an action. Proved live: it now names TMP-18-0002 with all six missing fields.
+- **A blank `Sync Status` was being read as `PENDING_SYNC`** (`sync_status or ti.PENDING_SYNC`
+  in `rows()`), so an untouched row offered itself to the publisher as ready. `eligible_rows`
+  now takes `incomplete=` and refuses it, and intake promotes a row to `PENDING_SYNC` only when
+  all 12 fields are present — never an `INCOMPLETE` one.
+- **The six empty fields were NOT filled in**, by the user's instruction. Row 6 stays
+  `INCOMPLETE`; `Objective`, `Objective How` and `Value £/week` are management inputs.
+- **Nothing was submitted.** B-07 unchanged: `approved_by` null, `enabled: false`, 0 approved
+  publishers. Verdict **READY_AWAITING_APPROVAL**, and the required fields come first anyway.
+- The 08:30 job still carries no `--live`, so it reports but does not write the Task ID or
+  `PENDING_SYNC` itself. New installer switch for that: `-MorningSheetWrites` (08:30 only,
+  asserted by test; that pass cannot submit in any mode).
 
 ## Update 2026-11-17 ~17:40 — THE 17:45 / 08:30 QUEUE SCHEDULES, AND A REAL IDEMPOTENCY GATE (newest)
 

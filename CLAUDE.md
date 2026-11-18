@@ -46,6 +46,7 @@ python automation/run_queue_publisher.py --status             # the 17:45 / 08:3
 python automation/run_queue_publisher.py --checkpoint 0830    # reconcile: recover BP Refs, check delivery (read-only)
 python automation/run_queue_publisher.py --checkpoint 1745 --force   # evening publish, DRY RUN
 python automation/issue_task_ids.py --sheet-id <id>           # issue a Task ID for any queue row with none (dry run)
+python automation/repair_required_fields_formula.py --sheet-id <id>   # rewrite Required Fields/Missing so they check all 12 (dry run)
 powershell -ExecutionPolicy Bypass -File automation\install_central_queue_publisher_tasks.ps1   # register the 2 queue jobs, dry-run only
 powershell -ExecutionPolicy Bypass -File automation\schedule_task.ps1   # PRINTS the schedule commands only
 ```
@@ -88,6 +89,19 @@ powershell -ExecutionPolicy Bypass -File automation\schedule_task.ps1   # PRINTS
   with `automation/install_central_queue_publisher_tasks.ps1`; evidence is
   `~/.eod_secrets/team18_delivery_audit.jsonl`. Details:
   `09_Documentation/TEAM18_CENTRAL_QUEUE_SCHEDULES.md`.
+- **One definition of "required field"**: `collector.queue_validation.REQUIRED`, 12 fields. The
+  sheet formula (`Required Fields` / `Missing`) is *built* from it, and the schedules check the
+  same list in Python rather than trusting the cell. The three Prime-gate columns (`Objective`,
+  `Objective How`, `Value £/week`) were appended to the live tab's right-hand end by
+  `add_gate_columns.py` and the formula was never widened, so it checked 9 of 12: row 6 reported
+  3 missing fields when 6 were empty, and row 5 read `OK` with `Value £/week` blank. Repaired on
+  the live tab 2026-11-18 (rows 5-204) by `automation/repair_required_fields_formula.py`.
+- **Every queue row is looked at, not just the ones with a Task ID.** `GoogleQueueReader.rows()`
+  drops an id-less row, which is the shape of a row a lead just typed; that skip hid an URGENT
+  task for a whole day. `QueueReader.intake_rows()` + `collector.queue_intake` now classify the
+  whole tab and both passes run it first. The 08:30 pass exits 3 when any row is owed an action.
+  A blank `Sync Status` is blank — only a row with all 12 fields present is promoted to
+  `PENDING_SYNC`, never an `INCOMPLETE` one.
 - **One idempotency key, shared by both queue schedules**: `source_ref = TEAM18-QUEUE-<TMP id>`,
   built only by `queue_reconcile.source_ref_for` and looked up in `person_board_post` by
   `task_delivery.existing_submission` **before every submission**. One post found -> recover the
