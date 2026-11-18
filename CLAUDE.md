@@ -17,6 +17,10 @@ publishes one private Google Sheet per team for the team lead.
   Never write to a source system.
 - **Missing data is `NOT VERIFIED`, never zero.** No score, rank or PASS is issued: management has
   not approved a scoring policy.
+- **A source that did not answer has no rows, and no rows is not zero rows.** If a required source
+  fails, the tabs built from it are **not written at all** - not written empty, not written with a
+  warning row in place of the data. The last verified reading stays on them and their note row says
+  why. The rule is `collector.source_gate`; see the incident below.
 - **Never commit** credentials, spreadsheet ids, staff names, snapshots or previews. These are
   git-ignored: `03_Data/mcp_snapshot_*.json`, `03_Data/mywork_links.json`,
   `03_Data/sheets_preview_*`, `config/sheets.json`. Credential files live outside the repo.
@@ -28,7 +32,7 @@ publishes one private Google Sheet per team for the team lead.
 ## Commands (Windows, run from the repo root)
 
 ```
-python -m pytest 06_QA/tests -q                              # all tests (1160 on 2026-11-18)
+python -m pytest 06_QA/tests -q                              # all tests (1204 on 2026-11-18)
 python 06_QA/verify_google_access.py --sheet-id <id>         # real Google read test, read-only
 python 06_QA/verify_sheet_structure.py --sheet-id <id>       # has setupTeam18Sheet run?
 python automation/google_credentials.py --check               # which Google credential is configured
@@ -65,6 +69,7 @@ node 06_QA/tests/gs/test_queue_validation_gs.js               # run the Apps Scr
 | Setup, scheduling, rollback | `09_Documentation/SETUP_AND_DEPLOYMENT.md` |
 | Guide for team leads | `09_Documentation/LEAD_GUIDE.md` |
 | Task validation menu: code, install steps, guide for Utharsika | `09_Documentation/TEAM18_QUEUE_VALIDATION.md` |
+| The 15:00 zero-assignment incident: cause, fix, recovery steps | `09_Documentation/TEAM18_INCIDENT_2026-11-18_1500.md` |
 | Capture SQL | `04_Build/collector/mcp_snapshot_queries.sql` |
 | Original blockers (dated 2026-11-05, may be stale) | `11_Closure/BLOCKERS.md` |
 
@@ -138,6 +143,20 @@ node 06_QA/tests/gs/test_queue_validation_gs.js               # run the Apps Scr
   otherwise), so `Task ID`, `BP Ref`, `Sync Status`, `Current Status` and the
   `O`/`P` formulas are out of its reach. It is **not installed on the live
   sheet**; installing it is a human act, written up in the doc above.
+- **A failed login must never read as an empty team.** On 2026-11-18 at 15:00:02 the task
+  database refused the `postgres` password (changed server-side some time after 09:00:02, when
+  the same credential worked). The run caught it, recorded `db=UNAVAILABLE`, and carried on with
+  `posts_today = []`: `write_block` clears the grid before writing, so the six assignments the
+  09:00 run had verified were **deleted**, the 15:00 tab reported five employees as having no
+  task in scope, and the run exited `OK` rc=0 because "OK" only ever meant "Google accepted what
+  we sent". The tab's date still read 2026-11-18, so `archive_if_other_date` kept no copy.
+  Now: `collector.source_gate` holds the states, `DB_DERIVED_TABS` names the three tabs at risk
+  (`Today's Assignments`, `15-00 EOD Validation`, `Late Arrival Reconciliation`),
+  `SheetWriter.preserve` touches one cell and clears nothing, the status is `DB_UNAVAILABLE` /
+  `COLLECTION_FAILED` with **exit 4**, and `key_is_spent` means only a successful run spends its
+  run key, so the recovery run needs no `--force`. A rejected password is not retried; a refused
+  socket is. Recovery is still owed and needs a credential:
+  `09_Documentation/TEAM18_INCIDENT_2026-11-18_1500.md`.
 - **One idempotency key, shared by both queue schedules**: `source_ref = TEAM18-QUEUE-<TMP id>`,
   built only by `queue_reconcile.source_ref_for` and looked up in `person_board_post` by
   `task_delivery.existing_submission` **before every submission**. One post found -> recover the

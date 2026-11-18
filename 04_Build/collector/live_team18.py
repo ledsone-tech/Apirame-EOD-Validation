@@ -174,19 +174,44 @@ class LiveDb:
         self.status = "NOT_CONNECTED"
         self.blocker: str | None = None
         self.queries_run = 0
+        self.attempts = 0
 
-    def connect(self, timeout: int = 30) -> bool:
-        try:
-            import psycopg2
-            self._conn = psycopg2.connect(self._dsn, connect_timeout=timeout)
-            self._conn.set_session(readonly=True, autocommit=True)
-            self.status = "CONNECTED"
-            return True
-        except Exception as exc:                        # noqa: BLE001
-            # The message only. A DSN carries a password.
-            self.status = "UNAVAILABLE"
-            self.blocker = f"{type(exc).__name__}: {str(exc).strip()[:200]}"
-            return False
+    def connect(self, timeout: int = 30, *, attempts: int = 3,
+                base: float = 2.0, sleep=None) -> bool:
+        """Open the read-only session, trying again where that can help.
+
+        A checkpoint runs unattended against a server over the internet, so
+        a refused socket or a timeout is worth a second attempt. A rejected
+        password is not: it will be rejected identically in five seconds,
+        and the run has a cutoff to meet, so `source_gate.is_transient`
+        decides and a permanent failure is reported at once.
+
+        `self.attempts` records how many were made, so the log can show
+        that the failure was not a single unlucky packet.
+        """
+        import time as _time
+        from . import source_gate as sg
+        snooze = sleep or _time.sleep
+        self.attempts = 0
+        for i in range(max(1, attempts)):
+            self.attempts = i + 1
+            try:
+                import psycopg2
+                self._conn = psycopg2.connect(self._dsn,
+                                              connect_timeout=timeout)
+                self._conn.set_session(readonly=True, autocommit=True)
+                self.status = "CONNECTED"
+                self.blocker = None
+                return True
+            except Exception as exc:                    # noqa: BLE001
+                # The message only. A DSN carries a password.
+                self.status = "UNAVAILABLE"
+                self.blocker = f"{type(exc).__name__}: {str(exc).strip()[:200]}"
+                if not sg.is_transient(self.blocker):
+                    return False
+                if i + 1 < max(1, attempts):
+                    snooze(base * (2 ** i))
+        return False
 
     def query(self, sql: str, params=None) -> list[dict]:
         src.assert_read_only(sql)

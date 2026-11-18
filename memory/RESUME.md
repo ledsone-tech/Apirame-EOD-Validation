@@ -1,9 +1,48 @@
 # RESUME: read this first
 
-**Last updated:** 2026-11-18, about 12:15 (Asia/Colombo). Overwrite this file at every checkpoint. A fuller handoff for a new session:
+**Last updated:** 2026-11-18, about 15:25 (Asia/Colombo). Overwrite this file at every checkpoint. A fuller handoff for a new session:
 `memory/handoff-2026-11-11.md` (older but still valid for background).
 
-## Update 2026-11-18 — VALIDATION IN THE SHEET, BEFORE PUBLISHING (newest)
+## Update 2026-11-18 — THE 15:00 RUN PUBLISHED ZERO ASSIGNMENTS (newest)
+
+**1204 tests pass, 4 skipped** (1160 earlier today; 44 added). Branch `dev/team18-central-task-queue`.
+Full account: `09_Documentation/TEAM18_INCIDENT_2026-11-18_1500.md`.
+
+**Still owed, and blocked on a credential:** the task database at `178.18.248.100:5435` refuses the
+`postgres` password. It worked at 09:00:02 and was refused at 15:00:02 the same day, from an
+unchanged `~/.eod_secrets/team18_delivery.json` (last modified 2026-11-16, identical to the
+`PGPASSWORD` env var). TCP and TLS are fine; the server rejects the password, so it was **changed
+server-side**. Nobody here can fix that. Ask for a read-only credential — `apirame_ro` has a
+`hostssl` rule and this pipeline is read-only by construction, so it should not hold `postgres`
+at all. Check its grants on `staging_ai` first.
+
+**What the failure cost, before the fix:** the run caught the refusal, recorded `db=UNAVAILABLE`,
+and carried on with `posts_today = []`. `write_block` clears the grid before writing, so
+`Today's Assignments` lost the six assignments the 09:00 run had verified — and the tab's own date
+still read 2026-11-18, so `archive_if_other_date` kept no copy. `15-00 EOD Validation` then
+reported all five employees with `Tasks in scope = 0`. It exited `status OK` rc=0, because "OK"
+only ever meant "Google accepted what we sent".
+
+- **`collector/source_gate.py`** is the one definition of "a required source did not answer":
+  `COLLECTED` / `DB_UNAVAILABLE` / `COLLECTION_FAILED` / `NOT_CONSULTED`, `may_write` keyed by tab,
+  and `is_transient` (a rejected password is not retried, a refused socket is).
+- **`DB_DERIVED_TABS`** names the three tabs built from `person_board_post`. When the source is
+  silent they are **held**: `SheetWriter.preserve` writes the reason into the note row, touches one
+  cell, clears nothing, and leaves row 1 alone because row 1 dates the surviving rows. The two
+  sheet-derived tabs still write — the employees' feeds were read fine (196 rows).
+- **Status and exit code**: `DB_UNAVAILABLE` / `COLLECTION_FAILED`, **exit 4**, `NOT COLLECTED`
+  instead of any row count, and `key_is_spent` means only a successful run spends its key.
+- **Verified by a live dry run at 15:16** with the database still refusing: three tabs HELD,
+  nothing written, exit 4.
+
+**Two tabs on the live workbook are false right now** (`Today's Assignments` empty, five people
+shown with no task in scope) and stay false until the recovery run. The recovery command is in the
+incident doc; it needs `--force` **only this once**, because the failed run recorded itself `OK`
+before the fix existed. BP-294281 for Jathisha is verified delivered from the two surviving tabs
+(`MISSING_AT_0900 → DELIVERED`, her own status `50%` → `PARTIAL`), which is also the plainest
+proof that "no task in scope" was false. **FULL_PIPELINE_PASS is not declared.**
+
+## Update 2026-11-18 — VALIDATION IN THE SHEET, BEFORE PUBLISHING
 
 **1160 tests pass, 4 skipped** (1079 earlier today; 81 added). Branch `dev/team18-central-task-queue`.
 Full account: `memory/sessions/2026-11-18.md`. Install steps and Utharsika's guide:

@@ -39,8 +39,19 @@ Honesty rules enforced in code
 * One archive row per run key, so a retry cannot double-report.
 * A read-back follows every live write, and the run fails if what came back
   is not what was sent.
+* **A source that did not answer has no rows, and no rows is not zero.** If
+  the task database cannot be read, the tabs derived from it
+  (`DB_DERIVED_TABS`) are not written at all: the last verified reading
+  stays on them, their note row says why, the run reports `DB_UNAVAILABLE`
+  or `COLLECTION_FAILED` rather than OK, and the run key is not spent, so
+  the checkpoint can be taken properly once the source is back. The rule
+  lives in `collector.source_gate`. This is the 2026-11-18 15:00 incident:
+  a rejected password became `posts_today = []`, which rewrote
+  `Today's Assignments` down to its headers and reported five employees as
+  having no tasks, with status OK and rc=0.
 
-Exit codes: 0 ok, 1 run failed, 2 setup or usage error, 3 skipped.
+Exit codes: 0 ok, 1 run failed, 2 setup or usage error, 3 skipped,
+4 a required source was unavailable so nothing was published.
 """
 
 from __future__ import annotations
@@ -69,6 +80,7 @@ from collector import feed_health as fh               # noqa: E402
 from collector import late_arrivals as la             # noqa: E402
 from collector import live_team18 as live             # noqa: E402
 from collector import mywork_sheet as mw              # noqa: E402
+from collector import source_gate as sg               # noqa: E402
 from collector import task_queue as tq                # noqa: E402
 
 CHECKPOINTS = {
@@ -89,6 +101,16 @@ R_BANNER = 1
 R_NOTE = 2
 R_HEAD = 4
 R_DATA = 5
+
+#: The tabs whose rows come out of the task database. If it did not answer,
+#: these are not written: not written empty, not written with a warning row
+#: in place of the data. The last verified reading stays where it is and the
+#: note row says why. `Employee Task Updates` and `09-00 Assignment QA` are
+#: deliberately absent - they are read from the employees' own My Work
+#: sheets, which were read successfully, and the one figure on the QA tab
+#: that does come from the database already reads NOT_VERIFIABLE when it is
+#: missing (`assignment_facts.unknown`) instead of 0.
+DB_DERIVED_TABS = (TAB_TODAY, TAB_EOD, TAB_LATE)
 
 #: The fifteen approved 09:00 columns, in the approved order. Held here so
 #: the tab keeps its shape on a day when a row cannot be produced for
@@ -222,6 +244,22 @@ def queue_publishers(book) -> dict:
     return out
 
 
+def key_is_spent(already: dict | None, *, force: bool = False,
+                 only=None) -> bool:
+    """Has this checkpoint already been taken, so that it must not re-run?
+
+    Only a run that SUCCEEDED spends its key. A run that could not read its
+    source produced no report, so the checkpoint has not been taken, and the
+    retry after recovery must not need `--force` - least of all from a
+    scheduled job, which would never pass it. Before this rule, the failed
+    15:00 run of 2026-11-18 recorded itself as OK and would have refused the
+    recovery run.
+    """
+    if not already or force or only:
+        return False
+    return already.get("status") == OK
+
+
 def collect(*, work_date: str, cutoff: datetime, read_at: datetime,
             client, sources: list[dict], db: live.LiveDb | None,
             cfg, publishers: dict | None = None) -> dict:
@@ -236,19 +274,38 @@ def collect(*, work_date: str, cutoff: datetime, read_at: datetime,
     db_state = "NOT_CONSULTED"
     db_detail = ("the task database was not consulted, so assignment counts "
                  "cannot be verified")
+    query_error: str | None = None
     if db is not None and db.status == "CONNECTED":
-        facts = live.assignment_facts_live(db, work_date=work_date,
-                                           staff_ids=staff_ids)
-        posts_today = db.query(live.POSTS_CREATED_SQL,
-                               {"work_date": work_date,
-                                "staff_ids": staff_ids})
-        posts_open = db.query(live.POSTS_OPEN_SQL, {"staff_ids": staff_ids})
-        db_state = "CONNECTED"
-        db_detail = (f"{len(posts_today)} posts made on {work_date}, "
-                     f"{len(posts_open)} still open")
+        try:
+            facts = live.assignment_facts_live(db, work_date=work_date,
+                                               staff_ids=staff_ids)
+            posts_today = db.query(live.POSTS_CREATED_SQL,
+                                   {"work_date": work_date,
+                                    "staff_ids": staff_ids})
+            posts_open = db.query(live.POSTS_OPEN_SQL,
+                                  {"staff_ids": staff_ids})
+            db_state = "CONNECTED"
+            db_detail = (f"{len(posts_today)} posts made on {work_date}, "
+                         f"{len(posts_open)} still open")
+        except Exception as exc:                        # noqa: BLE001
+            # A session that opened and then failed mid-read leaves a
+            # PARTIAL row set, which is more dangerous than none at all
+            # because it looks complete. Discard it and say so.
+            query_error = f"{type(exc).__name__}: {str(exc).strip()[:200]}"
+            facts, posts_today, posts_open = {}, [], []
+            db_state = db.status
+            db_detail = query_error
     elif db is not None:
         db_state = db.status
         db_detail = db.blocker or db_state
+
+    # The one judgement: did the task database answer? Everything derived
+    # from it is withheld when it did not, because an empty row list from
+    # an unread source is not a count of zero.
+    task_source = sg.task_source_state(
+        db.status if db is not None else None,
+        (db.blocker if db is not None else None) or db_detail,
+        query_error=query_error)
 
     snap = chk.run(sheets, work_date=work_date, snapshot_at=cutoff,
                    assignment_facts=facts, read_at=read_at)
@@ -265,10 +322,16 @@ def collect(*, work_date: str, cutoff: datetime, read_at: datetime,
         "snapshot": snap,
         "qa_rows": snap.rows(),
         "publishers": dict(publishers or {}),
+        "task_source": task_source,
+        # Both of these are derived from `posts_today`. When the database
+        # did not answer they are not computed at all, rather than computed
+        # from an empty list: a row set nobody read has no derivatives, and
+        # a `[]` sitting in this dict is one `len()` away from being
+        # printed as a fact.
         "today_rows": live.todays_assignments(
             posts_today, sheets, work_date=work_date,
             collected_at=read_at, roster=roster,
-            publishers=publishers),
+            publishers=publishers) if task_source.usable else [],
         "update_rows": live.employee_updates(
             sheets, work_date=work_date, collected_at=read_at),
         # Tasks created AFTER the 09:00 reading. Always computed against
@@ -280,7 +343,8 @@ def collect(*, work_date: str, cutoff: datetime, read_at: datetime,
             cutoff=datetime.combine(
                 datetime.fromisoformat(work_date).date(),
                 CHECKPOINTS["0900"][1], tzinfo=SL),
-            detected_at=read_at, roster=roster),
+            detected_at=read_at, roster=roster)
+        if task_source.usable else [],
     }
 
 
@@ -459,6 +523,7 @@ class SheetWriter:
         self.book = book
         self.dry_run = dry_run
         self.written: list[str] = []
+        self.preserved: list[str] = []
         self.read_back: dict[str, bool] = {}
 
     def tab(self, title: str, *, cols: int, rows: int = 400):
@@ -543,6 +608,46 @@ class SheetWriter:
                 for row in got]
         norm += [[""] * (cols + 1)] * (len(want) - len(norm))
         ok = norm == [[str(c) for c in row] for row in want]
+        self.read_back[title] = ok
+        return ok
+
+    def preserve(self, title: str, *, notice: str,
+                 headers: list[str] | None = None) -> bool:
+        """Leave a tab's rows exactly as they are, and say why.
+
+        This is the write path for a checkpoint whose source did not answer.
+        It touches one cell - the note row - and clears nothing, so the last
+        verified reading survives, including a reading taken earlier the
+        same day, which `archive_if_other_date` would not have kept a copy
+        of. Row 1 is left alone on purpose: it carries the cutoff and the
+        read time of the rows that are still there, which is the provenance
+        a reader needs in order to trust them.
+
+        A tab that does not exist yet has nothing to preserve, so it is
+        created with its headers and the notice, and no body: there is no
+        data to lose and an absent tab would be its own puzzle.
+        """
+        self.preserved.append(title)
+        if self.dry_run:
+            return True
+        try:
+            ws = retry(lambda: self.book.worksheet(title))
+        except gspread.exceptions.WorksheetNotFound:
+            if headers is None:
+                return True
+            cols = len(headers)
+            ws = retry(lambda: self.book.add_worksheet(
+                title=title, rows=40, cols=max(cols, 20)))
+            payload = [[notice] + [""] * (cols - 1),
+                       [NOTE] + [""] * (cols - 1),
+                       [""] * cols,
+                       list(headers)]
+            retry(lambda: ws.update(payload, "A1", value_input_option="RAW"))
+            return True
+        retry(lambda: ws.update([[notice]], f"A{R_NOTE}",
+                                value_input_option="RAW"))
+        got = retry(lambda: ws.get_values(f"A{R_NOTE}:A{R_NOTE}"))
+        ok = bool(got) and (got[0][0] if got[0] else "") == notice
         self.read_back[title] = ok
         return ok
 
@@ -748,10 +853,14 @@ def main(argv=None) -> int:
 
     ledger = load_ledger()
     already = ledger["runs"].get(key)
-    if already and not args.force and not args.only:
+    if key_is_spent(already, force=args.force, only=args.only):
         print(f"{key} already ran at {already.get('executed_at')} "
               f"({already.get('status')}). Use --force to re-run.")
         return 0
+    if already and already.get("status") != OK and not args.force:
+        print(f"{key} was attempted at {already.get('executed_at')} and "
+              f"ended {already.get('status')}, so the checkpoint was not "
+              f"taken. Running it again.")
 
     import google_credentials as gc
     try:
@@ -796,6 +905,20 @@ def main(argv=None) -> int:
 
     results: dict[str, bool] = {}
     snap = collected["snapshot"]
+    task_source = collected["task_source"]
+
+    def may_write(tab: str) -> bool:
+        """Both gates, in one place: did the caller ask for this tab, and is
+        there a source behind it? The second question is the one that was
+        never asked on 2026-11-18."""
+        return wanted(tab) and sg.may_write(tab, task_source,
+                                            db_derived=DB_DERIVED_TABS)
+
+    def hold(tab: str, headers: list[str] | None = None) -> None:
+        """Record that a tab was deliberately left alone, and say so on it."""
+        results[tab] = writer.preserve(
+            tab, headers=headers,
+            notice=task_source.notice(tab=tab, label=label, stamp=stamp))
 
     if args.checkpoint == "0900" and wanted(TAB_QA):
         writer.archive_if_other_date(TAB_QA, work_date)
@@ -804,13 +927,20 @@ def main(argv=None) -> int:
             banner=f"Yarl PH - Team 18 | {TAB_QA} | work date {work_date} | "
                    f"{banner_tail}")
 
-    if wanted(TAB_TODAY):
+    # Today's Assignments comes from the task database. If the database did
+    # not answer, the tab is held: the rows already on it are the last
+    # verified reading of what this team was given, and they are not
+    # replaced by the absence of an answer. This is the exact write that
+    # destroyed the 09:00 reading on 2026-11-18.
+    if may_write(TAB_TODAY):
         writer.archive_if_other_date(TAB_TODAY, work_date)
         results[TAB_TODAY] = writer.write_block(
         TAB_TODAY, live.TODAYS_HEADERS, collected["today_rows"],
         banner=f"Yarl PH - Team 18 | {TAB_TODAY} | work date {work_date} | "
                f"{banner_tail} | both assignment paths, deduplicated on "
                f"post_id")
+    elif wanted(TAB_TODAY):
+        hold(TAB_TODAY, live.TODAYS_HEADERS)
 
     if wanted(TAB_UPDATES):
         writer.archive_if_other_date(TAB_UPDATES, work_date)
@@ -827,7 +957,11 @@ def main(argv=None) -> int:
     # run on both checkpoints and on a partial run.
     late_new: list[dict] = []
     late_all: list[dict] = list(collected["late_rows"])
-    if wanted(TAB_LATE):
+    if wanted(TAB_LATE) and not may_write(TAB_LATE):
+        # Appending nothing would be indistinguishable from "nothing
+        # arrived late today", which is the same mistake in a quieter form.
+        hold(TAB_LATE)
+    elif may_write(TAB_LATE):
         pending = list(collected["late_rows"])
         # The 15:00 run is the last of the day, so a task created at 16:00
         # falls outside every run of its own work date. The 09:00 run
@@ -856,7 +990,14 @@ def main(argv=None) -> int:
 
     eod_report = None
     eod_out: list[dict] = []
-    if args.checkpoint == "1500" and wanted(TAB_EOD):
+    if (args.checkpoint == "1500" and wanted(TAB_EOD)
+            and not may_write(TAB_EOD)):
+        # Without the open-task set, every person would reconcile to zero
+        # tasks and read NO_UPDATE_FOUND - a finding about five employees
+        # manufactured out of a failed login. No report is built, so no
+        # escalation can be raised from one either.
+        hold(TAB_EOD, EOD_HEADERS)
+    elif args.checkpoint == "1500" and may_write(TAB_EOD):
         tasks = eod_tasks(collected, cutoff=cutoff)
         health = feed_health_map(collected["sheets"], observed_at=now,
                                  cfg=cfg)
@@ -926,13 +1067,21 @@ def main(argv=None) -> int:
 
     totals = snap.totals()
     status = OK if all(results.values()) else FAILED
+    # A checkpoint that could not read its source did not succeed, whatever
+    # Google said about the writes that were still safe to make.
+    if status == OK and not task_source.usable:
+        status = task_source.state
     archive_row = [
         key, work_date, label, stamp,
-        len(collected["today_rows"]), len(collected["update_rows"]),
+        len(collected["today_rows"]) if task_source.usable
+        else "NOT_COLLECTED",
+        len(collected["update_rows"]),
         len(collected["qa_rows"]), status,
         f"live={args.live}; db={collected['db_state']}; late={late}; "
         f"styled={styled or 'skipped'}; "
-        f"tabs={','.join(writer.written)}",
+        f"tabs={','.join(writer.written)}"
+        + (f"; HELD (not written, not cleared): "
+           f"{','.join(writer.preserved)}" if writer.preserved else ""),
     ]
     if not only:
         results[TAB_ARCHIVE] = writer.append_archive(archive_row)
@@ -946,23 +1095,36 @@ def main(argv=None) -> int:
     print(f"executed at  {stamp}"
           + ("   LATE (after the cutoff)" if late else "   on time"))
     print(f"mode         {'LIVE WRITE' if args.live else 'DRY RUN'}")
-    print(f"database     {collected['db_state']}: {collected['db_detail']}")
+    print(f"database     {collected['db_state']} after "
+          f"{getattr(db, 'attempts', 1)} attempt(s): "
+          f"{collected['db_detail']}")
     print()
     for s in collected["sheets"]:
         print(f"  feed {s.staff_id:>4} {s.employee[:22]:<22} "
               f"{s.read_state:<16} {len(s.tasks):>3} rows")
     print()
     print(f"09:00 QA rows            {len(collected['qa_rows'])}")
-    print(f"Today's Assignments rows {len(collected['today_rows'])}")
-    from collections import Counter as _C
-    print(f"  attribution            "
-          f"{dict(_C(r['Attribution'] for r in collected['today_rows']))}"
-          f"  (publishers on the queue: {len(collected['publishers'])})")
-    print(f"Employee Updates rows    {len(collected['update_rows'])}")
-    print(f"late arrivals (post 09:00) {len(late_all)}  "
-          f"{la.summary(late_all)}")
-    print(f"  appended this run      {len(late_new)} "
-          f"(the rest were already on {TAB_LATE})")
+    if not task_source.usable:
+        # Never print a figure for something that was not read. A "0" in
+        # this log is what made the 2026-11-18 run look survivable.
+        print(f"task source              {task_source.state}: "
+              f"{task_source.detail}")
+        print(f"Today's Assignments rows NOT COLLECTED (tab held, not "
+              f"cleared)")
+        print(f"late arrivals (post 09:00) NOT COLLECTED")
+        print(f"Employee Updates rows    {len(collected['update_rows'])}  "
+              f"(read from the employees' own sheets, unaffected)")
+    else:
+        print(f"Today's Assignments rows {len(collected['today_rows'])}")
+        from collections import Counter as _C
+        print(f"  attribution            "
+              f"{dict(_C(r['Attribution'] for r in collected['today_rows']))}"
+              f"  (publishers on the queue: {len(collected['publishers'])})")
+        print(f"Employee Updates rows    {len(collected['update_rows'])}")
+        print(f"late arrivals (post 09:00) {len(late_all)}  "
+              f"{la.summary(late_all)}")
+        print(f"  appended this run      {len(late_new)} "
+              f"(the rest were already on {TAB_LATE})")
     for r in late_all:
         print(f"    {r['Work Date']} {r['BP Ref']:<12} "
               f"{str(r['Queue Task ID'] or '-'):<12} "
@@ -981,13 +1143,24 @@ def main(argv=None) -> int:
         print(f"formatting               {styled}")
     for tab, ok in results.items():
         mark = "ok" if ok else "READ-BACK MISMATCH"
-        print(f"  {tab:<24} {'written' if args.live else 'would write'} "
-              f"- {mark}")
+        if tab in writer.preserved:
+            print(f"  {tab:<24} HELD - not written, not cleared - {mark}")
+        else:
+            print(f"  {tab:<24} {'written' if args.live else 'would write'} "
+                  f"- {mark}")
     print(f"\nstatus {status}")
+    if not task_source.usable:
+        print(f"The {label} reading was NOT taken: no figure above is a "
+              f"task figure for this checkpoint, and the tabs marked HELD "
+              f"still hold the last verified reading. Re-run this "
+              f"checkpoint once the source is back - the run key was not "
+              f"spent.")
 
     if args.live and not only:
         ledger["runs"][key] = {"executed_at": stamp, "status": status,
-                               "late": late, "tabs": writer.written}
+                               "late": late, "tabs": writer.written,
+                               "held": writer.preserved,
+                               "source": task_source.state}
         save_ledger(ledger)
 
     if args.json:
@@ -997,6 +1170,9 @@ def main(argv=None) -> int:
             "executed_at": stamp, "late": late, "live": args.live,
             "status": status, "db_state": collected["db_state"],
             "db_detail": collected["db_detail"],
+            "task_source": task_source.state,
+            "task_source_detail": task_source.detail,
+            "tabs_held": writer.preserved,
             "feeds": [{"staff_id": s.staff_id, "employee": s.employee,
                        "read_state": s.read_state, "tasks": len(s.tasks),
                        "detail": s.detail} for s in collected["sheets"]],
@@ -1015,7 +1191,12 @@ def main(argv=None) -> int:
         print(f"wrote {args.json}")
 
     db.close()
-    return 0 if status == OK else 1
+    if status == OK:
+        return 0
+    # 4 separates "the source was not there" from "the run itself failed",
+    # so the scheduler's own history distinguishes an incident in this
+    # pipeline from an incident in the database it reads.
+    return 4 if status in sg.UNUSABLE else 1
 
 
 def _status(args, now: datetime) -> int:
