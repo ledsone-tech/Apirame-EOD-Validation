@@ -32,10 +32,19 @@ product ids, publisher Utharsika — had been entered and nothing had happened t
   in `rows()`), so an untouched row offered itself to the publisher as ready. `eligible_rows`
   now takes `incomplete=` and refuses it, and intake promotes a row to `PENDING_SYNC` only when
   all 12 fields are present — never an `INCOMPLETE` one.
-- **The six empty fields were NOT filled in**, by the user's instruction. Row 6 stays
-  `INCOMPLETE`; `Objective`, `Objective How` and `Value £/week` are management inputs.
-- **Nothing was submitted.** B-07 unchanged: `approved_by` null, `enabled: false`, 0 approved
-  publishers. Verdict **READY_AWAITING_APPROVAL**, and the required fields come first anyway.
+- **The six empty fields were NOT filled in**, by the user's instruction. `Objective`,
+  `Objective How` and `Value £/week` are management inputs.
+- **FORCED SUBMISSION, on the account owner's instruction: post 294275, HELD, NOT delivered.**
+  `fn_task_submit` returned `outcome=HELD, rule=Q19` ("no objective ... Not sent to the
+  person"); `person_board_post` 294275 has `still_open=False, held=True,
+  objective='UNSTATED'`; `BP-294275` is **absent** from Jathisha's My Work sheet (23 rows,
+  feed OK). `BP-294275` + `SYNC_FAILED` written back to row 6 and read back.
+  **`TMP-18-0002` is now spent**: `TEAM18-QUEUE-TMP-18-0002` maps permanently to the held
+  post, so that row can never be submitted again — delivering the real task needs the six
+  fields **and a new Task ID**. Done through a one-off scratchpad script, deliberately not a
+  repo tool, with no production config file changed.
+- B-07 itself is unchanged in config: `approved_by` null, `enabled: false`, 0 approved
+  publishers.
 - The 08:30 job still carries no `--live`, so it reports but does not write the Task ID or
   `PENDING_SYNC` itself. New installer switch for that: `-MorningSheetWrites` (08:30 only,
   asserted by test; that pass cannot submit in any mode).

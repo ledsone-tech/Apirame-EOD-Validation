@@ -455,8 +455,12 @@ def print_intake(report: qi.IntakeReport, issued: list[dict],
     print("\n  CONDITIONS (P7 - none of these is ever skipped silently)")
     print(f"    new tasks with no Task ID   : "
           f"{', '.join(names(qi.NEEDS_TASK_ID))}")
-    print(f"    missing required fields     : "
-          f"{', '.join(names(qi.INCOMPLETE))}")
+    # Any row with empty required fields, not only the ones whose *state*
+    # is INCOMPLETE: a row can be SYNC_FAILED or HELD because of exactly
+    # those empty fields, and that is when naming them matters most.
+    short = [f"{f.temp_ref or f'row {f.row_hint}'} ({len(f.missing)})"
+             for f in report.rows() if f.missing]
+    print(f"    missing required fields     : {', '.join(short) or 'none'}")
     bad = [f"{f.temp_ref or f'row {f.row_hint}'} ({f.sync_status!r})"
            for f in report.rows() if f.state == qi.BAD_SYNC_STATUS]
     wrong = [f.temp_ref or f"row {f.row_hint}"
@@ -470,10 +474,10 @@ def print_intake(report: qi.IntakeReport, issued: list[dict],
     print(f"    last submission failed      : "
           f"{', '.join(names(qi.SYNC_FAILED))}")
     for f in report.rows():
-        if f.state == qi.INCOMPLETE:
+        if f.missing:
             print(f"\n    {f.temp_ref or f'row {f.row_hint}'} "
                   f"({f.assignee or 'nobody'}, {f.priority or 'no priority'})"
-                  f" needs: {', '.join(f.missing)}")
+                  f" [{f.state}] needs: {', '.join(f.missing)}")
 
 
 def print_reconcile(report: qr.ReconcileReport) -> None:
