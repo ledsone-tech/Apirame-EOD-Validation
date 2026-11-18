@@ -42,7 +42,11 @@ def complete(**over):
         "Instructions": "The three ids need review and competitor work.",
         "Deliverable": "All seven fields updated on each id.",
         "Acceptance Criteria": "Each id shows the seven fields updated.",
-        "Priority": "URGENT", "Objective": "OBJ-2",
+        # The band exactly as the dropdown writes it. A bare "URGENT" is
+        # not a label `GoogleQueueReader.PRIORITY_MAP` knows, so a task
+        # carrying one goes out as an ordinary TASK - which is why
+        # `queue_rules` now refuses it, and why this fixture was wrong.
+        "Priority": "\U0001f534 URGENT", "Objective": "OBJ-2",
         "Objective How": "Better copy converts traffic already paid for",
         "Value £/week": "40", "Assignment Date": "2026-11-18",
         "Deadline": "2026-11-19", "Current Status": "ASSIGNED",
@@ -224,3 +228,101 @@ def test_the_closed_statuses_are_the_reconcilers_own():
     """One definition: the morning pass and the intake must agree."""
     from collector import queue_reconcile as qr
     assert qi.CLOSED_STATUSES is qr.CLOSED_STATUSES
+
+
+# ===========================================================================
+# A filled-in field holding something nothing can act on
+# ===========================================================================
+
+def test_a_bad_objective_is_invalid_not_ready():
+    """The failure the presence formula cannot see.
+
+    Every required field is filled, so the tab reads a confident `OK`.
+    The task reaches `fn_task_submit`, trips MD-094 Q19, and is accepted
+    into `person_board_post` and closed the same instant with
+    QUALITY_HOLD. The employee never sees it and nothing fails loudly -
+    the BP-294275 delivery. So the intake refuses it here instead.
+    """
+    f = one(complete(Objective="OBJ-9"), publisher=APPROVED)
+    assert f.state == qi.INVALID
+    assert f.invalid == ["objective (OBJ-1/OBJ-2/BOTH)"]
+    assert f.missing == []
+    assert f.action is None          # nothing is promoted
+    assert f.needs_attention
+    assert "never reach the employee" in f.reason
+
+
+def test_a_deadline_before_the_assignment_is_invalid():
+    f = one(complete(**{"Assignment Date": "2026-11-18",
+                        "Deadline": "2026-11-17"}), publisher=APPROVED)
+    assert f.state == qi.INVALID
+    assert f.invalid == ["deadline before assignment"]
+
+
+def test_an_unmappable_priority_is_invalid():
+    """A label `PRIORITY_MAP` does not know publishes URGENT as TASK."""
+    f = one(complete(Priority="VERY URGENT"), publisher=APPROVED)
+    assert f.state == qi.INVALID
+    assert f.invalid == ["priority"]
+
+
+def test_an_empty_field_is_incomplete_and_not_also_invalid():
+    """One defect, named once. The value of an empty cell is not judged."""
+    f = one(complete(Objective=""), publisher=APPROVED)
+    assert f.state == qi.INCOMPLETE
+    assert f.invalid == []
+    assert "objective (OBJ-1/OBJ-2/BOTH)" in f.missing
+
+
+def test_missing_is_reported_before_invalid():
+    """A lead fills the empty fields first; the order says so."""
+    f = one(complete(**{"Task Title": "", "Objective": "OBJ-9"}),
+            publisher=APPROVED)
+    assert f.state == qi.INCOMPLETE
+    assert f.missing == ["title"]
+    assert f.invalid == ["objective (OBJ-1/OBJ-2/BOTH)"]
+    assert f.blockers == ["title", "objective (OBJ-1/OBJ-2/BOTH)"]
+
+
+def test_an_invalid_row_marked_pending_is_reported_as_wrongly_pending():
+    """The sheet asserting PENDING_SYNC does not make a task publishable."""
+    f = one(complete(Objective="OBJ-9", **{"Sync Status": ti.PENDING_SYNC}),
+            publisher=APPROVED)
+    assert f.state == qi.INVALID
+    assert f.wrongly_pending
+
+
+def test_blockers_feed_the_preflight_for_both_kinds_of_defect():
+    """One function answers it, so the three passes cannot disagree."""
+    report = qi.review([
+        {"row_hint": 5, "cells": complete(**{"Task ID": "TMP-18-0001"})},
+        {"row_hint": 6, "cells": complete(**{"Task ID": "TMP-18-0002",
+                                             "Task Title": ""})},
+        {"row_hint": 7, "cells": complete(**{"Task ID": "TMP-18-0003",
+                                             "Objective": "OBJ-9"})},
+    ], publisher_allowed=APPROVED)
+    assert report.blockers() == {
+        "TMP-18-0002": ["title"],
+        "TMP-18-0003": ["objective (OBJ-1/OBJ-2/BOTH)"],
+    }
+
+
+def test_blockers_leaves_a_sent_row_to_be_skipped_for_a_better_reason():
+    """A SYNCED row with an empty field is out of reach already.
+
+    The live TMP-18-0001 is exactly this: submitted, and still missing
+    `Value GBP/week`. Naming the field would bury the real reason, which
+    is that it has already been sent.
+    """
+    report = qi.review([
+        {"row_hint": 5, "cells": complete(**{"Task ID": "TMP-18-0001",
+                                             "Sync Status": ti.SYNCED,
+                                             "Value \u00a3/week": ""})},
+    ], publisher_allowed=APPROVED)
+    assert report.blockers() == {}
+    assert report.rows()[0].state == qi.SYNCED
+    assert report.rows()[0].missing == ["value \u00a3/week"]
+
+
+def test_the_invalid_state_needs_attention():
+    assert qi.INVALID in qi.NEEDS_ATTENTION

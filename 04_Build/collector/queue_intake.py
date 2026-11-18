@@ -42,6 +42,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from . import queue_reconcile as qr
+from . import queue_rules as qrules
 from . import queue_validation as qv
 from . import task_identity as ti
 
@@ -55,6 +56,7 @@ BLANK = "BLANK"                       #: no required field filled; not a row
 CLOSED = "CLOSED"                     #: the queue row is finished
 NEEDS_TASK_ID = "NEEDS_TASK_ID"       #: content, no Task ID -> issue one
 INCOMPLETE = "INCOMPLETE"             #: required fields missing
+INVALID = "INVALID"                   #: all present, a value is unusable
 READY_FOR_SYNC = "READY_FOR_SYNC"     #: complete, Sync Status blank
 AWAITING_APPROVAL = "AWAITING_APPROVAL"   #: ready, publisher not approved
 PENDING_SYNC = "PENDING_SYNC"         #: ready and approved; 17:45 will send
@@ -65,7 +67,7 @@ BAD_SYNC_STATUS = "BAD_SYNC_STATUS"   #: a value the vocabulary has no word for
 
 #: States that must be reported loudly: something or somebody is owed an
 #: action. Everything else is either finished or already in flight.
-NEEDS_ATTENTION = (NEEDS_TASK_ID, INCOMPLETE, READY_FOR_SYNC,
+NEEDS_ATTENTION = (NEEDS_TASK_ID, INCOMPLETE, INVALID, READY_FOR_SYNC,
                    AWAITING_APPROVAL, SYNC_FAILED, BAD_SYNC_STATUS)
 
 # --- actions ----------------------------------------------------------------
@@ -87,10 +89,20 @@ class Finding:
     wrongly_pending: bool = False
     priority: str = ""
     sync_status: str = ""
+    #: Required fields that are filled in but hold a value nothing can
+    #: act on - `collector.queue_rules`. Reported apart from `missing`
+    #: because the two are repaired differently: one is an input a lead
+    #: has not given yet, the other is one they have to correct.
+    invalid: list[str] = field(default_factory=list)
 
     @property
     def needs_attention(self) -> bool:
         return self.state in NEEDS_ATTENTION or self.wrongly_pending
+
+    @property
+    def blockers(self) -> list[str]:
+        """Everything that stops this row being published, in one list."""
+        return [*self.missing, *self.invalid]
 
     def as_row(self) -> dict:
         return {
@@ -100,6 +112,7 @@ class Finding:
             "State": self.state,
             "Action": self.action or "-",
             "Missing": ", ".join(self.missing),
+            "Invalid": ", ".join(self.invalid),
             "Reason": self.reason,
         }
 
@@ -126,12 +139,17 @@ def classify(cells: dict, *, row_hint: int, publisher_allowed: bool | None,
     queue_status = val("Current Status").upper()
     missing = qv.missing_labels(cells)
 
+    # The values that are there, judged. Not a roster check: who may be
+    # given work is `cfg.is_member` and who may send it is
+    # `task_queue.resolve_publisher`, and neither belongs here.
+    invalid = qrules.invalid_labels(cells)
+
     def found(state, reason, action=None, wrongly_pending=False):
         return Finding(row_hint=row_hint, temp_ref=temp_ref,
                        assignee=assignee, state=state, reason=reason,
                        missing=list(missing), action=action,
                        wrongly_pending=wrongly_pending, priority=priority,
-                       sync_status=sync_status)
+                       sync_status=sync_status, invalid=list(invalid))
 
     if not qv.has_content(cells) and not temp_ref:
         return found(BLANK, "no required field is filled; not a task row")
@@ -151,7 +169,8 @@ def classify(cells: dict, *, row_hint: int, publisher_allowed: bool | None,
     # A row marked ready while required fields are missing is reported on
     # its own: the sheet saying PENDING_SYNC does not make a task
     # publishable, and silently demoting a lead's own entry would hide it.
-    wrongly_pending = bool(missing) and sync_status == ti.PENDING_SYNC
+    wrongly_pending = (bool(missing) or bool(invalid)) \
+        and sync_status == ti.PENDING_SYNC
 
     if not temp_ref:
         return found(
@@ -181,6 +200,21 @@ def classify(cells: dict, *, row_hint: int, publisher_allowed: bool | None,
             f"{len(missing)} required field(s) empty: "
             f"{', '.join(missing)}. The task cannot be published and the "
             f"lead who entered it has to fill them in.",
+            wrongly_pending=wrongly_pending)
+
+    # Every field is filled and one of them cannot be acted on. This is
+    # the failure the presence formula cannot see and that costs a whole
+    # delivery: `Objective = OBJ-9` reads OK on the tab, reaches
+    # fn_task_submit, trips MD-094 Q19, and is accepted into
+    # person_board_post and closed the same instant with QUALITY_HOLD. The
+    # employee never sees the task and nothing fails loudly.
+    if invalid:
+        return found(
+            INVALID,
+            f"{len(invalid)} required field(s) hold a value the rest of "
+            f"the system cannot act on: {', '.join(invalid)}. The task "
+            f"would be held at the quality gate and never reach the "
+            f"employee, so it is not published.",
             wrongly_pending=wrongly_pending)
 
     if not sync_status:
@@ -225,6 +259,24 @@ class IntakeReport:
 
     def wrongly_pending(self) -> list[Finding]:
         return [f for f in self.rows() if f.wrongly_pending]
+
+    def blockers(self) -> dict[str, list[str]]:
+        """Task ID -> what stops it being published, for the pre-flight.
+
+        One function rather than a comprehension at each call site. The
+        17:45 pass, the 08:30 pass and the reconciliation all ask this
+        question, and the three of them answering it separately is how a
+        new state comes to be blocked in one and published by another.
+
+        Only the two states where publishing is still on the table. A
+        SYNCED or SYNC_FAILED row may also have an empty field - the live
+        TMP-18-0001 does - but it is already out of the pre-flight's reach
+        for a better reason than its fields, and naming the fields instead
+        would bury that reason.
+        """
+        return {f.temp_ref: f.blockers for f in self.rows()
+                if f.temp_ref and f.blockers
+                and f.state in (INCOMPLETE, INVALID)}
 
     @property
     def clean(self) -> bool:

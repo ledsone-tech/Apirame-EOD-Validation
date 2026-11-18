@@ -1,9 +1,98 @@
 # RESUME: read this first
 
-**Last updated:** 2026-11-18, about 09:30 (Asia/Colombo). Overwrite this file at every checkpoint. A fuller handoff for a new session:
+**Last updated:** 2026-11-18, about 15:25 (Asia/Colombo). Overwrite this file at every checkpoint. A fuller handoff for a new session:
 `memory/handoff-2026-11-11.md` (older but still valid for background).
 
-## Update 2026-11-18 — THE SKIP THAT HID AN URGENT TASK, AND A FORMULA THAT CHECKED 9 OF 12 (newest)
+## Update 2026-11-18 — THE 15:00 RUN PUBLISHED ZERO ASSIGNMENTS (newest)
+
+**1204 tests pass, 4 skipped** (1160 earlier today; 44 added). Branch `dev/team18-central-task-queue`.
+Full account: `09_Documentation/TEAM18_INCIDENT_2026-11-18_1500.md`.
+
+**Still owed, and blocked on a credential:** the task database at `178.18.248.100:5435` refuses the
+`postgres` password. It worked at 09:00:02 and was refused at 15:00:02 the same day, from an
+unchanged `~/.eod_secrets/team18_delivery.json` (last modified 2026-11-16, identical to the
+`PGPASSWORD` env var). TCP and TLS are fine; the server rejects the password, so it was **changed
+server-side**. Nobody here can fix that. Ask for a read-only credential — `apirame_ro` has a
+`hostssl` rule and this pipeline is read-only by construction, so it should not hold `postgres`
+at all. Check its grants on `staging_ai` first.
+
+**What the failure cost, before the fix:** the run caught the refusal, recorded `db=UNAVAILABLE`,
+and carried on with `posts_today = []`. `write_block` clears the grid before writing, so
+`Today's Assignments` lost the six assignments the 09:00 run had verified — and the tab's own date
+still read 2026-11-18, so `archive_if_other_date` kept no copy. `15-00 EOD Validation` then
+reported all five employees with `Tasks in scope = 0`. It exited `status OK` rc=0, because "OK"
+only ever meant "Google accepted what we sent".
+
+- **`collector/source_gate.py`** is the one definition of "a required source did not answer":
+  `COLLECTED` / `DB_UNAVAILABLE` / `COLLECTION_FAILED` / `NOT_CONSULTED`, `may_write` keyed by tab,
+  and `is_transient` (a rejected password is not retried, a refused socket is).
+- **`DB_DERIVED_TABS`** names the three tabs built from `person_board_post`. When the source is
+  silent they are **held**: `SheetWriter.preserve` writes the reason into the note row, touches one
+  cell, clears nothing, and leaves row 1 alone because row 1 dates the surviving rows. The two
+  sheet-derived tabs still write — the employees' feeds were read fine (196 rows).
+- **Status and exit code**: `DB_UNAVAILABLE` / `COLLECTION_FAILED`, **exit 4**, `NOT COLLECTED`
+  instead of any row count, and `key_is_spent` means only a successful run spends its key.
+- **Verified by a live dry run at 15:16** with the database still refusing: three tabs HELD,
+  nothing written, exit 4.
+
+**Two tabs on the live workbook are false right now** (`Today's Assignments` empty, five people
+shown with no task in scope) and stay false until the recovery run. The recovery command is in the
+incident doc; it needs `--force` **only this once**, because the failed run recorded itself `OK`
+before the fix existed. BP-294281 for Jathisha is verified delivered from the two surviving tabs
+(`MISSING_AT_0900 → DELIVERED`, her own status `50%` → `PARTIAL`), which is also the plainest
+proof that "no task in scope" was false. **FULL_PIPELINE_PASS is not declared.**
+
+## Update 2026-11-18 — VALIDATION IN THE SHEET, BEFORE PUBLISHING
+
+**1160 tests pass, 4 skipped** (1079 earlier today; 81 added). Branch `dev/team18-central-task-queue`.
+Full account: `memory/sessions/2026-11-18.md`. Install steps and Utharsika's guide:
+`09_Documentation/TEAM18_QUEUE_VALIDATION.md`.
+
+A row can be completely filled in and still wrong, and that is the expensive kind. The tab's
+formula judges emptiness only, so `Objective = OBJ-9` reads a confident `OK`, reaches
+`fn_task_submit`, trips MD-094 Q19, and is accepted into `person_board_post` and closed the same
+instant with `QUALITY_HOLD` — the employee never sees the task and nothing fails loudly. **That is
+how BP-294275 was lost this morning**, and the hold cannot be released.
+
+- **`collector/queue_rules.py`** is now the one definition of *valid* (next to `queue_validation`,
+  which defines *present*): allowed objective, 20-char `Objective How`, MD-067 Q2 on
+  `Value £/week`, a priority label `PRIORITY_MAP` can actually map, both dates readable
+  (year-first only; `03/04/2026` is refused, not guessed), deadline not before assignment. Every
+  constant is imported from `task_delivery` or asserted against its source. **Nothing invented:**
+  no minimum length and no placeholder rule for Instructions / Deliverable / Acceptance Criteria,
+  because none has been approved. The gate's 80-character rule on the *composed* detail is a
+  **warning**, so it never withholds `READY_TO_PUBLISH` on this project's authority.
+- **`09_Documentation/team18_queue_validation.gs`** gives Utharsika a `Task Queue` menu —
+  Validate Selected Task (dialog), Validate All Pending Tasks (sidebar), Clear Validation
+  Highlights, plus an optional `onEdit`. **It writes no cell value**: only cell backgrounds and
+  `[VALIDATION]` notes, and only in the 12 mandatory columns (`qvAssertWritable_` throws
+  otherwise), so Task ID, BP Ref, Current Status, Sync Status and the O/P formulas are out of
+  reach. Allowed assignees and publishers are read from the tab's **own dropdown** at run time, so
+  no roster and no real name is committed. A published row reads `ALREADY_PUBLISHED` and is never
+  called publishable.
+- **It is NOT installed on the live sheet.** Installing it is a human act: Extensions → Apps
+  Script, add two *new* files, delete nothing. Check first for an existing `onOpen`/`onEdit` — a
+  duplicate simple trigger silently replaces the first, which is why the triggers are in their own
+  file with a one-line alternative in the doc.
+- **The two validators cannot drift.** `06_QA/tests/test_queue_rules_gs_parity.py` parses the .gs
+  and fails if any rule differs, or if a rule is added to one side only. **Change the rule in
+  Python first.**
+- **Backend repeats it.** `queue_intake` has an `INVALID` state in `NEEDS_ATTENTION`, never
+  promotes such a row to `PENDING_SYNC`, and `IntakeReport.blockers()` is the single function all
+  three pre-flight call sites now use. The 08:30 CONDITIONS block gained an
+  `invalid field values` line. `task_delivery.preflight` still runs the real gate inside
+  `sync_one` before submission.
+- **The Apps Script is executed in tests, not just read**: `06_QA/tests/gs/` runs it in Node over
+  a fake sheet whose `setValue` throws — 87 checks, including all five cases the brief named and a
+  before/after snapshot proving no value changed. `node 06_QA/tests/gs/test_queue_validation_gs.js`.
+- **Two defects found on the way:** an existing fixture used `Priority: "URGENT"` (the bare word),
+  a label `PRIORITY_MAP` does not know, which would publish an urgent task as an ordinary one; and
+  my first parity test silently compared 8 of 12 rules because its brace counter did not skip
+  string literals. Both fixed and covered.
+- **Open for the task owners:** should any gate warning block instead, and is a placeholder rule
+  (`TBD`, `-`, `see above`) wanted. Both are business inputs; neither was guessed at.
+
+## Update 2026-11-18 — THE SKIP THAT HID AN URGENT TASK, AND A FORMULA THAT CHECKED 9 OF 12
 
 **1058 tests pass, 4 skipped** (1011 yesterday; 47 added). Branch `dev/team18-central-task-queue`.
 Full account: `memory/sessions/2026-11-18.md`.
