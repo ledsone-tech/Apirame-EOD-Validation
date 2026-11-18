@@ -43,6 +43,19 @@ product ids, publisher Utharsika — had been entered and nothing had happened t
   post, so that row can never be submitted again — delivering the real task needs the six
   fields **and a new Task ID**. Done through a one-off scratchpad script, deliberately not a
   repo tool, with no production config file changed.
+- **`TMP-18-0003` (row 7) PASSED the gate: post 294281, `outcome=SENT`, open, routed to 325.**
+  BP-294275 cannot be released — the hold is a BEFORE INSERT trigger and no release function
+  exists for a held `person_board_post` — so a new row was the only route. The composition that
+  worked, after reading the gates' SQL source: `Objective=OBJ-2`, `Objective How` 160 chars
+  (Q19 needs >= 20), and **`Value £/week = NOT_MEASURED`**, which MD-067's Q2 accepts by regex
+  (`value_gbp_week > 0` OR text/detail matching `NOT_MEASURED|...|time sav|saves you`) — so no
+  financial figure was invented. Q20 is clear for `TEAM18-QUEUE-%`: the only live
+  `task_objective_map` holds are `^PH-STOP` and `^PHP`. `BP-294281` + `SYNCED` on row 7.
+  **Always read the gate source before composing a task** — every condition was verified
+  read-only against the live `engine_config` first, including running Postgres' own Q2 regex.
+- Delivery to the employee's sheet waits on `PERSON_SHEET_FEED` (30 min, 06:00-19:00) and
+  `TASKS_TO_SHEET` (10 min, 05:30-18:30), both ~20 min behind `next_run_at` at submit time.
+  Proof is `person_sheet_position` + her own sheet, never the post row.
 - B-07 itself is unchanged in config: `approved_by` null, `enabled: false`, 0 approved
   publishers.
 - The 08:30 job still carries no `--live`, so it reports but does not write the Task ID or
