@@ -66,6 +66,7 @@ from collector import checks_0900_mywork as chk       # noqa: E402
 from collector import checks_1500 as c15              # noqa: E402
 from collector import escalation as esc               # noqa: E402
 from collector import feed_health as fh               # noqa: E402
+from collector import late_arrivals as la             # noqa: E402
 from collector import live_team18 as live             # noqa: E402
 from collector import mywork_sheet as mw              # noqa: E402
 from collector import task_queue as tq                # noqa: E402
@@ -82,6 +83,7 @@ TAB_UPDATES = "Employee Task Updates"
 TAB_EOD = "15-00 EOD Validation"
 TAB_ESC = "Escalation History"
 TAB_ARCHIVE = "Daily Archive Index"
+TAB_LATE = "Late Arrival Reconciliation"
 
 R_BANNER = 1
 R_NOTE = 2
@@ -269,6 +271,16 @@ def collect(*, work_date: str, cutoff: datetime, read_at: datetime,
             publishers=publishers),
         "update_rows": live.employee_updates(
             sheets, work_date=work_date, collected_at=read_at),
+        # Tasks created AFTER the 09:00 reading. Always computed against
+        # the 09:00 cutoff, whichever checkpoint is running, because the
+        # question is "what did the 09:00 tab not have", and the answer
+        # must not change depending on when it is asked.
+        "late_rows": la.late_rows(
+            posts_today, sheets, work_date=work_date,
+            cutoff=datetime.combine(
+                datetime.fromisoformat(work_date).date(),
+                CHECKPOINTS["0900"][1], tzinfo=SL),
+            detected_at=read_at, roster=roster),
     }
 
 
@@ -569,6 +581,63 @@ class SheetWriter:
         self.read_back[TAB_ESC] = ok
         return ok
 
+    def existing_late_arrival_ids(self) -> set[str]:
+        """The Arrival IDs already on the reconciliation tab.
+
+        The tab is the duplicate guard, exactly as it is for escalations:
+        whatever machine ran the reconciliation, its ids are here, so the
+        same late task cannot be logged twice for the same work date.
+        """
+        try:
+            ws = retry(lambda: self.book.worksheet(TAB_LATE))
+        except gspread.exceptions.WorksheetNotFound:
+            return set()
+        return {line[0].strip()
+                for line in ws.get_all_values()[R_DATA - 1:]
+                if line and line[0].strip()}
+
+    def append_late_arrivals(self, rows: list[dict]) -> bool:
+        """Append late-arrival rows. Nothing already there is touched.
+
+        Append, never `write_block`: this tab is a log of what arrived after
+        a reading was taken, and rewriting it would destroy the very history
+        it exists to keep. The 09:00 tab is not touched by this method at
+        all - that is the point of having a second tab.
+        """
+        headers = la.LATE_HEADERS
+        ws = self.tab(TAB_LATE, cols=len(headers))
+        body = [[("" if r.get(h) is None else str(r.get(h, "")))
+                 for h in headers] for r in rows]
+        self.written.append(TAB_LATE)
+        if self.dry_run or ws is None:
+            return True
+
+        before = ws.get_all_values()
+        fresh = len(before) < R_HEAD or not any(
+            (before[R_HEAD - 1][i] if i < len(before[R_HEAD - 1]) else "")
+            for i in range(len(headers))) if before else True
+        if fresh:
+            banner = (f"Yarl PH - Team 18 | {TAB_LATE} | append-only. Tasks "
+                      f"created AFTER a checkpoint's reading. The 09:00 tab "
+                      f"is never rewritten from here.")
+            ws.update([[banner] + [""] * (len(headers) - 1),
+                       [NOTE] + [""] * (len(headers) - 1),
+                       [""] * len(headers),
+                       list(headers)], "A1", value_input_option="RAW")
+            before = ws.get_all_values()
+
+        if not body:
+            self.read_back[TAB_LATE] = True
+            return True
+
+        ws.append_rows(body, value_input_option="RAW",
+                       table_range=f"A{max(len(before), R_HEAD)}")
+        after = ws.get_all_values()
+        ids = {line[0].strip() for line in after[R_DATA - 1:] if line}
+        ok = all(str(r[0]) in ids for r in body)
+        self.read_back[TAB_LATE] = ok
+        return ok
+
     def append_archive(self, row: list) -> bool:
         ws = self.tab(TAB_ARCHIVE, cols=len(ARCHIVE_HEADERS))
         if self.dry_run or ws is None:
@@ -751,6 +820,40 @@ def main(argv=None) -> int:
                f"{banner_tail} | columns A, J and K as the employee left "
                f"them")
 
+    # Late arrivals. Appended, never written as a block, and the 09:00 tab
+    # above is left exactly as the 09:00 reading wrote it: a task created
+    # at 09:27 was not missed by the 09:00 report, it did not exist yet.
+    # The tab's own Arrival IDs are the duplicate guard, so this is safe to
+    # run on both checkpoints and on a partial run.
+    late_new: list[dict] = []
+    late_all: list[dict] = list(collected["late_rows"])
+    if wanted(TAB_LATE):
+        pending = list(collected["late_rows"])
+        # The 15:00 run is the last of the day, so a task created at 16:00
+        # falls outside every run of its own work date. The 09:00 run
+        # therefore sweeps up the previous working day as well - otherwise
+        # an evening arrival is never reported at all, which is the exact
+        # class of silence this tab exists to end.
+        if args.checkpoint == "0900" and collected["db_state"] == "CONNECTED":
+            prev = la.previous_workday(work_date)
+            try:
+                prev_posts = db.query(
+                    live.POSTS_CREATED_SQL,
+                    {"work_date": prev, "staff_ids": collected["staff_ids"]})
+                pending += la.late_rows(
+                    prev_posts, collected["sheets"], work_date=prev,
+                    cutoff=datetime.combine(
+                        datetime.fromisoformat(prev).date(),
+                        CHECKPOINTS["0900"][1], tzinfo=SL),
+                    detected_at=now, roster=collected["roster"])
+            except Exception as exc:                # noqa: BLE001
+                print(f"  previous-day sweep skipped: "
+                      f"{type(exc).__name__}: {str(exc)[:120]}")
+        late_all = pending
+        late_new = la.new_rows(pending,
+                               writer.existing_late_arrival_ids())
+        results[TAB_LATE] = writer.append_late_arrivals(late_new)
+
     eod_report = None
     eod_out: list[dict] = []
     if args.checkpoint == "1500" and wanted(TAB_EOD):
@@ -856,6 +959,16 @@ def main(argv=None) -> int:
           f"{dict(_C(r['Attribution'] for r in collected['today_rows']))}"
           f"  (publishers on the queue: {len(collected['publishers'])})")
     print(f"Employee Updates rows    {len(collected['update_rows'])}")
+    print(f"late arrivals (post 09:00) {len(late_all)}  "
+          f"{la.summary(late_all)}")
+    print(f"  appended this run      {len(late_new)} "
+          f"(the rest were already on {TAB_LATE})")
+    for r in late_all:
+        print(f"    {r['Work Date']} {r['BP Ref']:<12} "
+              f"{str(r['Queue Task ID'] or '-'):<12} "
+              f"{r['Employee'][:12]:<12} +{r['Minutes After 09:00']:>3} min "
+              f"{r['At 09:00 Checkpoint']} -> {r['Reconciliation']}"
+              f"  sheet row {r['Sheet Row'] or '-'}")
     if eod_out:
         print(f"15:00 EOD rows           {len(eod_out)}")
         print(f"15:00 decisions          {eod_report.counts()}")

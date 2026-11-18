@@ -237,6 +237,49 @@ the way to the sheet:
 Decisions: `REVIEW_NEEDED` / `NO_UPDATE_FOUND` / `NOTHING_TO_REVIEW` /
 `SOURCE_UNAVAILABLE`. Never PASS, never FAIL, never a score.
 
+### Late arrivals — the third reading
+
+Added 2026-11-18. A task created at 09:27 was **not missed** by the 09:00
+report: it did not exist when that reading was taken. So the 09:00 tab is
+never re-run to "correct" it — that would destroy the record of what was
+true at 09:00, which is the only thing that tab is for.
+
+Instead `collector/late_arrivals.py` produces rows for an **append-only**
+tab, `Late Arrival Reconciliation`, each saying what was true at 09:00 and
+what became true afterwards:
+
+```
+  At 09:00 Checkpoint   MISSING_AT_0900
+  Reconciliation        DELIVERED | HELD_BY_GATE_NOT_DELIVERED
+                        | CREATED_NOT_YET_VISIBLE | FEED_UNREADABLE
+                        | SYSTEM_CLOSED
+```
+
+Rules that hold it together:
+
+* **late is measured, never inferred**: `created_at > cutoff`, from the
+  database. An undated post is `NOT_VERIFIABLE` and is never called late,
+  because dating it from the run clock would invent the one fact the row
+  exists to state;
+* **a held late task is reported too.** It arrived and never reached the
+  person — the failure a reconciliation exists to catch. Listing only the
+  successful arrival would repeat it;
+* **the tab is the duplicate guard**, as it is for escalations:
+  `Arrival ID = <work date>:LATE:<BP ref>`, one per task per work date, so
+  re-running appends nothing;
+* **both checkpoints run it**, and `--only "Late Arrival Reconciliation"`
+  runs it alone without spending either checkpoint's run key;
+* the **09:00 run also sweeps the previous working day**
+  (`late_arrivals.previous_workday`, Monday steps back to Friday). The
+  15:00 run is the last of the day, so a task created at 16:00 falls
+  outside every run of its own work date and would otherwise never be
+  reported at all.
+
+The 15:00 EOD set is built from `posts_open`, so a late arrival is
+collected there automatically with its real status — `ASSIGNED` /
+`NO_UPDATE` until the employee writes one. No progress or proof is ever
+inferred from the fact of delivery.
+
 ---
 
 ## 8. Escalation

@@ -63,7 +63,19 @@ product ids, publisher Utharsika — had been entered and nothing had happened t
   sheet. No duplicates: one open post per Task ID (254178 open, 294275 held, 294281 open).
 - Timing trap: both feed jobs showed `last_run_at` *earlier* than the submit instant while
   the row was already on the sheet, so `job_registry` stamps — like `first_shown_at` — prove
-  nothing about when a delivery happened. Read the sheet.
+  nothing about when a delivery happened. Read the sheet. (`first_shown_at` for BP-294281 is
+  **09:08:01**, before its own `created_at` of 09:27:10. There is no evidenced 09:54.)
+- **Workbook reconciled WITHOUT rewriting the 09:00 snapshot.** New `collector/late_arrivals.py`
+  and an append-only **`Late Arrival Reconciliation`** tab: `MISSING_AT_0900` → `DELIVERED` /
+  `HELD_BY_GATE_NOT_DELIVERED`, guarded by `Arrival ID = <work date>:LATE:<BP ref>`. Written
+  with `--only` (no run key spent, so the real 15:00 run still proceeds). Readback verified:
+  `09-00 Assignment QA` still reads `Snapshot At 09:00:02` with BP-294281 absent;
+  `Late Arrival Reconciliation` rows 5-6 (BP-294275 +15 held, BP-294281 +27 delivered, sheet
+  row 23); `Today's Assignments` row 11 `DELIVERED_AND_VISIBLE`; `Employee Task Updates`
+  row 165 `NO_UPDATE`/`NO_PROOF_LINK`. 15:00 collection proved: BP-294281 is in `eod_tasks`
+  with `current_status=ASSIGNED`.
+- The 09:00 run now also sweeps the **previous working day** for late arrivals, because the
+  15:00 run is the last of the day and a 16:00 arrival would otherwise never be reported.
 - B-07 itself is unchanged in config: `approved_by` null, `enabled: false`, 0 approved
   publishers.
 - The 08:30 job still carries no `--live`, so it reports but does not write the Task ID or

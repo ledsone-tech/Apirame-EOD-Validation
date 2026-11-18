@@ -41,6 +41,7 @@ python automation/run_scheduled.py --dry-run                 # what the schedule
 python automation/run_live_checkpoint.py --status             # Team 18: what is configured, incl. the DB
 python automation/run_live_checkpoint.py --checkpoint 0900    # Team 18 09:00 QA, DRY RUN (nothing written)
 python automation/run_live_checkpoint.py --checkpoint 1500 --live   # the real 15:00 run (refuses before 15:00)
+python automation/run_live_checkpoint.py --checkpoint 1500 --live --only "Today's Assignments" "Employee Task Updates" "Late Arrival Reconciliation"   # refresh today's tabs only: no run key spent, 09:00 snapshot untouched
 powershell -ExecutionPolicy Bypass -File automation\install_live_checkpoint_tasks.ps1   # register the 2 jobs
 python automation/run_queue_publisher.py --status             # the 17:45 / 08:30 queue schedules
 python automation/run_queue_publisher.py --checkpoint 0830    # reconcile: recover BP Refs, check delivery (read-only)
@@ -89,6 +90,14 @@ powershell -ExecutionPolicy Bypass -File automation\schedule_task.ps1   # PRINTS
   with `automation/install_central_queue_publisher_tasks.ps1`; evidence is
   `~/.eod_secrets/team18_delivery_audit.jsonl`. Details:
   `09_Documentation/TEAM18_CENTRAL_QUEUE_SCHEDULES.md`.
+- **A late task never rewrites the 09:00 snapshot.** A task created at 09:27 was not missed by
+  the 09:00 reading — it did not exist yet. `collector/late_arrivals.py` appends to the
+  **`Late Arrival Reconciliation`** tab instead (`MISSING_AT_0900` → `DELIVERED` /
+  `HELD_BY_GATE_NOT_DELIVERED` / …). Late is measured (`created_at > cutoff`), an undated post
+  is never called late, a **held** late task is reported too, and the tab's own
+  `Arrival ID = <work date>:LATE:<BP ref>` is the duplicate guard. The 09:00 run also sweeps
+  the previous working day, because the 15:00 run is the last of the day and a 16:00 arrival
+  would otherwise never be seen. Details: `09_Documentation/TEAM18_ARCHITECTURE.md` §7.
 - **One definition of "required field"**: `collector.queue_validation.REQUIRED`, 12 fields. The
   sheet formula (`Required Fields` / `Missing`) is *built* from it, and the schedules check the
   same list in Python rather than trusting the cell. The three Prime-gate columns (`Objective`,
