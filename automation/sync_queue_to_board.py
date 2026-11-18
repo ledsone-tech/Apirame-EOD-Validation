@@ -79,6 +79,18 @@ class QueueReader:
     def rows(self) -> list[dict]:
         raise NotImplementedError
 
+    def intake_rows(self) -> list[dict]:
+        """Every row on the tab as `{"row_hint": n, "cells": {...}}`.
+
+        `rows()` answers "what may be submitted", and to do that it drops
+        every row with no Task ID - which is exactly the shape a row a lead
+        has just typed has. That skip is why an urgent task could sit on
+        the tab for a day without any schedule naming it. This answers the
+        other question, "what is on the tab", and judges nothing: the cells
+        come back as read, for `collector.queue_intake` to classify.
+        """
+        raise NotImplementedError
+
     def write_back(self, temp_ref: str, *, bp_ref: str,
                    sync_status: str) -> None:
         raise NotImplementedError
@@ -231,6 +243,38 @@ class GoogleQueueReader(QueueReader):
             return ""
         i = headers.index(name)
         return str(row[i]).strip() if i < len(row) else ""
+
+    def intake_rows(self) -> list[dict]:
+        """Every row on the tab, cells as read, nothing dropped."""
+        headers, data, first_row = self._grid()
+        out = []
+        for offset, row in enumerate(data):
+            cells = {h: self._cell(row, headers, h) for h in headers if h}
+            out.append({"row_hint": first_row + offset, "cells": cells})
+        return out
+
+    def write_cell(self, row_no: int, header: str, value: str) -> None:
+        """Write one cell of one row, located by a fresh read of the tab.
+
+        Used for the two intake write-backs (a Task ID, a Sync Status).
+        The header is resolved from the header row each time rather than
+        from a remembered letter, because the gate columns were appended
+        to this tab once already.
+        """
+        headers, _, _ = self._grid()
+        if header not in headers:
+            raise NotConfigured(f"the {header!r} column is not on the "
+                                f"{self.WORKSHEET!r} tab")
+        col = headers.index(header) + 1
+        self._worksheet().update([[value]], gspread_a1(row_no, col))
+
+    def read_cell(self, row_no: int, header: str) -> str:
+        """What that cell holds now - the only proof a write landed."""
+        headers, data, first_row = self._grid()
+        i = row_no - first_row
+        if i < 0 or i >= len(data):
+            raise KeyError(f"row {row_no} is no longer on the tab")
+        return self._cell(data[i], headers, header)
 
     def rows(self, *, pending_only: bool = True) -> list[dict]:
         """Every PENDING_SYNC row, shaped for the gate.
@@ -499,11 +543,78 @@ class PostgresBoardWriter(BoardWriter):
 class FakeQueue(QueueReader):
     _rows: list[dict]
     written: list[dict] = field(default_factory=list)
+    #: Raw `{"row_hint": n, "cells": {...}}` rows for the intake pass. Set
+    #: it to model a tab exactly, including rows with no Task ID, which
+    #: `_rows` cannot express because it is already gate-shaped.
+    intake: list[dict] | None = None
+    cells_written: list[dict] = field(default_factory=list)
 
     def rows(self, *, pending_only: bool = True):
         return [dict(r) for r in self._rows
                 if not pending_only
                 or r.get("sync_status") == ti.PENDING_SYNC]
+
+    def intake_rows(self):
+        if self.intake is not None:
+            return [{"row_hint": r["row_hint"], "cells": dict(r["cells"])}
+                    for r in self.intake]
+        return [{"row_hint": 5 + i, "cells": self._as_cells(r)}
+                for i, r in enumerate(self._rows)]
+
+    @staticmethod
+    def _as_cells(row: dict) -> dict:
+        """A gate-shaped fixture row, back in the sheet's own words.
+
+        A gate-shaped row carries staff ids, not the names a lead types,
+        so the two identity cells fall back to the id. The fake tab only
+        needs them to be *filled*, and a fixture must not carry a real
+        person's name.
+        """
+        value = row.get("value_gbp_week")
+
+        def text(*keys):
+            for k in keys:
+                v = row.get(k)
+                if v not in (None, ""):
+                    return str(v)
+            return ""
+
+        return {
+            "Task ID": text("temp_ref"),
+            "BP Ref (Phase 2)": text("bp_ref"),
+            "Assigned To": text("assignee_name", "staff_id"),
+            "Publisher": text("publisher_label", "publisher_staff_id"),
+            "Task Title": text("text"),
+            "Instructions": text("detail"),
+            "Deliverable": text("deliverable", "detail"),
+            "Acceptance Criteria": text("acceptance", "detail"),
+            "Priority": text("sheet_priority", "priority"),
+            "Assignment Date": text("assigned_on"),
+            "Deadline": text("due_on"),
+            "Current Status": text("queue_status"),
+            "Sync Status": text("sync_status"),
+            "Objective": text("objective"),
+            "Objective How": text("objective_how"),
+            "Value £/week": "" if value in (None, "") else str(value),
+        }
+
+    def write_cell(self, row_no: int, header: str, value: str) -> None:
+        rows = self.intake if self.intake is not None else None
+        if rows is None:
+            raise NotConfigured("this fake queue has no intake rows to write")
+        for r in rows:
+            if r["row_hint"] == row_no:
+                r["cells"][header] = value
+                self.cells_written.append({"row": row_no, "header": header,
+                                           "value": value})
+                return
+        raise KeyError(f"row {row_no} is not on this fake tab")
+
+    def read_cell(self, row_no: int, header: str) -> str:
+        for r in self.intake_rows():
+            if r["row_hint"] == row_no:
+                return str(r["cells"].get(header, "") or "")
+        raise KeyError(f"row {row_no} is not on this fake tab")
 
     def write_back(self, temp_ref, *, bp_ref, sync_status):
         for r in self._rows:
@@ -838,6 +949,10 @@ def fixture_rows() -> list[dict]:
         "objective_how": "Correct titles raise conversion on traffic we "
                          "already pay for",
         "bot": "TEAM18_QUEUE", "sync_status": ti.PENDING_SYNC,
+        # The sheet has an Assignment Date column and the gate does not,
+        # so a gate-shaped fixture row has to carry it for the intake
+        # check to see a complete row.
+        "assigned_on": "2026-11-16",
     }
     return [
         {**base, "temp_ref": "TMP-18-0001", "staff_id": 325,

@@ -1,7 +1,86 @@
 # RESUME: read this first
 
-**Last updated:** 2026-11-17, about 17:40 (Asia/Colombo). Overwrite this file at every checkpoint. A fuller handoff for a new session:
+**Last updated:** 2026-11-18, about 09:30 (Asia/Colombo). Overwrite this file at every checkpoint. A fuller handoff for a new session:
 `memory/handoff-2026-11-11.md` (older but still valid for background).
+
+## Update 2026-11-18 — THE SKIP THAT HID AN URGENT TASK, AND A FORMULA THAT CHECKED 9 OF 12 (newest)
+
+**1058 tests pass, 4 skipped** (1011 yesterday; 47 added). Branch `dev/team18-central-task-queue`.
+Full account: `memory/sessions/2026-11-18.md`.
+
+Row 6 of the live Central Task Queue — Jathisha (325), URGENT, 18/11, three VintageLite
+product ids, publisher Utharsika — had been entered and nothing had happened to it.
+
+- **`TMP-18-0002` issued** and read back into row 6. It was the next free sequence; no post
+  carries `TEAM18-QUEUE-TMP-18-0002`, and **no post anywhere mentions any of the three product
+  ids**, so there is no duplicate to worry about.
+- **The validation formula checked nine of twelve fields.** `add_gate_columns.py` appended
+  `Objective`, `Objective How`, `Value £/week` at Q/R/S and nothing widened
+  `Required Fields` / `Missing`, which stayed `COUNTA(C..K)`. Row 6 therefore reported three
+  missing fields when six were empty — and **row 5 (`TMP-18-0001`, SYNCED, delivered as
+  BP-254178) read `OK` with `Value £/week` blank.** One definition now lives in
+  `collector/queue_validation.py` (12 fields); the builder builds the formulas from it and
+  `automation/repair_required_fields_formula.py` rewrote rows 5-204 of the live tab, 400 cells,
+  0 read-back mismatches.
+- **The 08:30 pass never saw row 6.** `GoogleQueueReader.rows()` opens with
+  `if not temp_ref: continue`, and a row a lead has just typed has no Task ID by design. The row
+  was dropped before any rule could refuse it. `QueueReader.intake_rows()` +
+  `collector/queue_intake.py` now judge the whole tab; both passes run intake first; the 08:30
+  pass prints a CONDITIONS block naming every P7 condition each time and **exits 3** when a row
+  is owed an action. Proved live: it now names TMP-18-0002 with all six missing fields.
+- **A blank `Sync Status` was being read as `PENDING_SYNC`** (`sync_status or ti.PENDING_SYNC`
+  in `rows()`), so an untouched row offered itself to the publisher as ready. `eligible_rows`
+  now takes `incomplete=` and refuses it, and intake promotes a row to `PENDING_SYNC` only when
+  all 12 fields are present — never an `INCOMPLETE` one.
+- **The six empty fields were NOT filled in**, by the user's instruction. `Objective`,
+  `Objective How` and `Value £/week` are management inputs.
+- **FORCED SUBMISSION, on the account owner's instruction: post 294275, HELD, NOT delivered.**
+  `fn_task_submit` returned `outcome=HELD, rule=Q19` ("no objective ... Not sent to the
+  person"); `person_board_post` 294275 has `still_open=False, held=True,
+  objective='UNSTATED'`; `BP-294275` is **absent** from Jathisha's My Work sheet (23 rows,
+  feed OK). `BP-294275` + `SYNC_FAILED` written back to row 6 and read back.
+  **`TMP-18-0002` is now spent**: `TEAM18-QUEUE-TMP-18-0002` maps permanently to the held
+  post, so that row can never be submitted again — delivering the real task needs the six
+  fields **and a new Task ID**. Done through a one-off scratchpad script, deliberately not a
+  repo tool, with no production config file changed.
+- **`TMP-18-0003` (row 7) PASSED the gate: post 294281, `outcome=SENT`, open, routed to 325.**
+  BP-294275 cannot be released — the hold is a BEFORE INSERT trigger and no release function
+  exists for a held `person_board_post` — so a new row was the only route. The composition that
+  worked, after reading the gates' SQL source: `Objective=OBJ-2`, `Objective How` 160 chars
+  (Q19 needs >= 20), and **`Value £/week = NOT_MEASURED`**, which MD-067's Q2 accepts by regex
+  (`value_gbp_week > 0` OR text/detail matching `NOT_MEASURED|...|time sav|saves you`) — so no
+  financial figure was invented. Q20 is clear for `TEAM18-QUEUE-%`: the only live
+  `task_objective_map` holds are `^PH-STOP` and `^PHP`. `BP-294281` + `SYNCED` on row 7.
+  **Always read the gate source before composing a task** — every condition was verified
+  read-only against the live `engine_config` first, including running Postgres' own Q2 regex.
+- **DELIVERED AND VERIFIED: `BP-294281` is on row 23 of `My Work - Jathisha`** (tab
+  `Untitled`), colour `LIGHT RED 🔴 URGENT – AFTER RED`, `from the TEAM18_QUEUE bot`, due
+  Thu 19 Nov, status `👉 NEW`. Two independent reads agree (raw tab: 24 task rows,
+  `BP-294281` once; `mywork_sheet` parser via poll: feed OK, 24 tasks, 1 occurrence);
+  `person_sheet_position` corroborates at pos 6. The **three product IDs live in the task
+  detail**, verified present in post 294281's 1059-char `detail`, served by column G's
+  `🔗 Details & data` link — column F holds the task line only, as for every task on that
+  sheet. No duplicates: one open post per Task ID (254178 open, 294275 held, 294281 open).
+- Timing trap: both feed jobs showed `last_run_at` *earlier* than the submit instant while
+  the row was already on the sheet, so `job_registry` stamps — like `first_shown_at` — prove
+  nothing about when a delivery happened. Read the sheet. (`first_shown_at` for BP-294281 is
+  **09:08:01**, before its own `created_at` of 09:27:10. There is no evidenced 09:54.)
+- **Workbook reconciled WITHOUT rewriting the 09:00 snapshot.** New `collector/late_arrivals.py`
+  and an append-only **`Late Arrival Reconciliation`** tab: `MISSING_AT_0900` → `DELIVERED` /
+  `HELD_BY_GATE_NOT_DELIVERED`, guarded by `Arrival ID = <work date>:LATE:<BP ref>`. Written
+  with `--only` (no run key spent, so the real 15:00 run still proceeds). Readback verified:
+  `09-00 Assignment QA` still reads `Snapshot At 09:00:02` with BP-294281 absent;
+  `Late Arrival Reconciliation` rows 5-6 (BP-294275 +15 held, BP-294281 +27 delivered, sheet
+  row 23); `Today's Assignments` row 11 `DELIVERED_AND_VISIBLE`; `Employee Task Updates`
+  row 165 `NO_UPDATE`/`NO_PROOF_LINK`. 15:00 collection proved: BP-294281 is in `eod_tasks`
+  with `current_status=ASSIGNED`.
+- The 09:00 run now also sweeps the **previous working day** for late arrivals, because the
+  15:00 run is the last of the day and a 16:00 arrival would otherwise never be reported.
+- B-07 itself is unchanged in config: `approved_by` null, `enabled: false`, 0 approved
+  publishers.
+- The 08:30 job still carries no `--live`, so it reports but does not write the Task ID or
+  `PENDING_SYNC` itself. New installer switch for that: `-MorningSheetWrites` (08:30 only,
+  asserted by test; that pass cannot submit in any mode).
 
 ## Update 2026-11-17 ~17:40 — THE 17:45 / 08:30 QUEUE SCHEDULES, AND A REAL IDEMPOTENCY GATE (newest)
 

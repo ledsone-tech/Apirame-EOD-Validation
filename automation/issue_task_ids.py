@@ -78,12 +78,48 @@ def rows_from_grid(headers: list[str], data: list[list[str]],
     return out
 
 
+#: The row fields `task_identity` reads to decide a row has content.
+CONTENT_FIELDS = ("assignee", "title", "detail")
+
+
 def plan(headers, data, first_row, *, team_id: int = TEAM_ID):
     rows = rows_from_grid(headers, data, first_row)
     decisions, findings = ti.plan_id_issue(
-        rows, team_id=team_id,
-        content_fields=("assignee", "title", "detail"))
+        rows, team_id=team_id, content_fields=CONTENT_FIELDS)
     return rows, decisions, findings
+
+
+def rows_from_intake(intake_rows: list[dict]) -> list[dict]:
+    """`QueueReader.intake_rows()` shaped for the planner.
+
+    The same shape `rows_from_grid` produces, so the scheduled pass issues
+    ids by exactly the rule this CLI does rather than a second one that
+    could drift from it.
+    """
+    out = []
+    for row in intake_rows:
+        cells = row.get("cells") or {}
+
+        def cell(name, _cells=cells):
+            return str(_cells.get(name, "") or "").strip()
+
+        out.append({
+            "row_hint": int(row["row_hint"]),
+            "temp_ref": cell(sync.GoogleQueueReader.COL_TASK_ID),
+            "assignee": cell("Assigned To"),
+            "title": cell("Task Title"),
+            "detail": " ".join(cell(c) for c in
+                               ("Instructions", "Deliverable",
+                                "Acceptance Criteria")),
+        })
+    return out
+
+
+def plan_from_intake(intake_rows: list[dict], *, team_id: int = TEAM_ID):
+    """(decisions, findings) for the rows a scheduled pass just read."""
+    rows = rows_from_intake(intake_rows)
+    return ti.plan_id_issue(rows, team_id=team_id,
+                            content_fields=CONTENT_FIELDS)
 
 
 def apply_to_sheet(reader: "sync.GoogleQueueReader", decisions) -> list[dict]:

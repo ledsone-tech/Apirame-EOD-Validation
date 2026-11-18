@@ -36,6 +36,7 @@ import issue_task_ids as iti                     # noqa: E402
 import run_queue_publisher as rp                 # noqa: E402
 import sync_queue_to_board as sync               # noqa: E402
 from collector import dev_fixture as fx          # noqa: E402
+from collector import queue_intake as qi         # noqa: E402
 from collector import queue_reconcile as qr      # noqa: E402
 from collector import task_delivery as td        # noqa: E402
 from collector import task_identity as ti        # noqa: E402
@@ -494,8 +495,23 @@ def test_the_installer_defaults_to_dry_run():
         "the default argument list must not carry --live")
     for line in builds:
         if "--live" in line:
-            assert "$Live" in line, (
-                f"--live is added without the -Live switch guard: {line}")
+            assert ("$Live" in line or "$MorningSheetWrites" in line), (
+                f"--live is added without an explicit switch guard: {line}")
+
+
+def test_only_the_evening_job_can_ever_be_given_live_publishing():
+    """-MorningSheetWrites must not become a way to submit tasks.
+
+    The 08:30 pass cannot submit in any mode, but the switch that gives it
+    --live must still be unable to reach the 17:45 job, or an operator
+    wanting a Task ID written would quietly authorise production writes.
+    """
+    ps = INSTALLER.read_text(encoding="utf-8")
+    for line in (l for l in ps.splitlines() if "$argLine +=" in l):
+        if "$MorningSheetWrites" in line:
+            assert "'0830'" in line, line
+        if "$Live " in line or "$Live)" in line:
+            assert "'1745'" in line, line
 
 
 def test_the_installer_does_not_touch_the_two_existing_qa_schedules():
@@ -602,6 +618,166 @@ def test_an_already_synced_row_is_not_published_again(approved_pilot):
                      bp_ref="BP-254178")
     keep, _ = rp.eligible_rows([row], cfg=approved_pilot)
     assert keep == []
+
+
+def test_an_incomplete_row_is_not_eligible_even_when_it_says_pending(
+        approved_pilot):
+    """The hole a blank Sync Status left open.
+
+    `GoogleQueueReader.rows()` reads a blank Sync Status as PENDING_SYNC
+    (`sync_status or ti.PENDING_SYNC`), so an untouched row arrived here
+    looking ready. Eligibility now asks the required-field question
+    itself rather than leaving it to the gate pre-flight.
+    """
+    row = _queue_row("TMP-18-0002", 325)
+    assert row["sync_status"] == ti.PENDING_SYNC
+    keep, skip = rp.eligible_rows(
+        [row], cfg=approved_pilot,
+        incomplete={"TMP-18-0002": ["title", "value £/week"]})
+    assert keep == []
+    assert "required field(s) missing: title, value £/week" \
+        in skip[0]["_skip_reason"]
+
+
+# ===========================================================================
+# P1 / P3 / P7 - intake: the pass that looks at every row
+# ===========================================================================
+
+def _tab(*rows):
+    """A fake Central Task Queue tab: (row number, cells) per row."""
+    return [{"row_hint": 5 + i, "cells": dict(c)} for i, c in enumerate(rows)]
+
+
+def _cells(**over):
+    cells = {
+        "Task ID": "TMP-18-0001", "BP Ref (Phase 2)": "",
+        "Assigned To": "Jathisha", "Publisher": "136",
+        "Task Title": "Optimise three product pages",
+        "Instructions": "The three ids need review and competitor work.",
+        "Deliverable": "All seven fields updated on each id.",
+        "Acceptance Criteria": "Each id shows the seven fields updated.",
+        "Priority": "URGENT", "Assignment Date": "2026-11-18",
+        "Deadline": "2026-11-19", "Current Status": "ASSIGNED",
+        "Sync Status": "", "Objective": "OBJ-2",
+        "Objective How": "Better copy converts traffic already paid for",
+        "Value £/week": "40",
+    }
+    cells.update(over)
+    return cells
+
+
+def _intake_queue(*rows):
+    return sync.FakeQueue(_rows=[], intake=_tab(*rows))
+
+
+def test_the_intake_issues_an_id_for_a_row_that_has_none(audit,
+                                                         approved_pilot):
+    queue = _intake_queue(_cells(**{"Task ID": "TMP-18-0001",
+                                    "Sync Status": ti.SYNCED}),
+                          _cells(**{"Task ID": ""}))
+    report, issued, promoted = rp.run_intake(
+        queue=queue, audit=audit, now=datetime(2026, 11, 18, 8, 30, tzinfo=SL),
+        live=True, pilot=approved_pilot)
+    assert [i["temp_ref"] for i in issued] == ["TMP-18-0002"]
+    assert issued[0]["result"] == "WRITTEN"
+    # Read back from the tab, not from the plan.
+    assert queue.read_cell(6, "Task ID") == "TMP-18-0002"
+    assert report.counts().get(qi.NEEDS_TASK_ID) is None
+
+
+def test_the_intake_writes_nothing_in_a_dry_pass(audit, approved_pilot):
+    queue = _intake_queue(_cells(**{"Task ID": ""}))
+    _, issued, promoted = rp.run_intake(
+        queue=queue, audit=audit, now=datetime(2026, 11, 18, 8, 30, tzinfo=SL),
+        live=False, pilot=approved_pilot)
+    assert "dry run" in issued[0]["result"]
+    assert queue.cells_written == []
+    assert queue.read_cell(5, "Task ID") == ""
+
+
+def test_the_intake_promotes_a_validated_row_to_pending_sync(audit,
+                                                             approved_pilot):
+    queue = _intake_queue(_cells(**{"Sync Status": ""}))
+    report, _, promoted = rp.run_intake(
+        queue=queue, audit=audit, now=datetime(2026, 11, 18, 8, 30, tzinfo=SL),
+        live=True, pilot=approved_pilot)
+    assert promoted[0]["result"] == ti.PENDING_SYNC
+    assert queue.read_cell(5, "Sync Status") == ti.PENDING_SYNC
+    assert report.rows()[0].state == qi.PENDING_SYNC
+
+
+def test_the_intake_never_promotes_an_incomplete_row(audit, approved_pilot):
+    """P3's one rule: an incomplete task is not made ready for publication."""
+    queue = _intake_queue(_cells(**{"Value £/week": "", "Objective": ""}))
+    report, _, promoted = rp.run_intake(
+        queue=queue, audit=audit, now=datetime(2026, 11, 18, 8, 30, tzinfo=SL),
+        live=True, pilot=approved_pilot)
+    assert promoted == []
+    assert queue.cells_written == []
+    assert queue.read_cell(5, "Sync Status") == ""
+    assert report.rows()[0].state == qi.INCOMPLETE
+
+
+def test_a_new_row_is_issued_an_id_and_still_reported_incomplete(
+        audit, approved_pilot):
+    """Row 6 on 18 Nov: it needed an id *and* six fields."""
+    queue = _intake_queue(_cells(**{
+        "Task ID": "", "Task Title": "", "Deliverable": "",
+        "Acceptance Criteria": "", "Objective": "", "Objective How": "",
+        "Value £/week": "", "Priority": "URGENT"}))
+    report, issued, promoted = rp.run_intake(
+        queue=queue, audit=audit, now=datetime(2026, 11, 18, 8, 30, tzinfo=SL),
+        live=True, pilot=approved_pilot)
+    assert issued[0]["result"] == "WRITTEN"
+    assert promoted == []
+    assert report.rows()[0].state == qi.INCOMPLETE
+    assert len(report.rows()[0].missing) == 6
+    assert not report.clean
+
+
+def test_the_intake_sees_a_row_the_publisher_reader_would_skip():
+    """The defect itself: `rows()` drops it, `intake_rows()` does not."""
+    queue = _intake_queue(_cells(**{"Task ID": ""}))
+    assert queue.rows(pending_only=False) == []
+    assert len(queue.intake_rows()) == 1
+
+
+def test_the_intake_issues_ids_by_the_same_rule_as_the_cli():
+    """One definition of the id, not two."""
+    tab = _tab(_cells(**{"Task ID": "TMP-18-0009"}), _cells(**{"Task ID": ""}))
+    decisions, findings = iti.plan_from_intake(tab)
+    assert findings == []
+    assert [d.temp_ref for d in decisions if d.writes] == ["TMP-18-0010"]
+
+
+def test_a_duplicate_id_on_the_tab_stops_the_intake_issuing(audit,
+                                                            approved_pilot):
+    queue = _intake_queue(_cells(**{"Task ID": "TMP-18-0001"}),
+                          _cells(**{"Task ID": "TMP-18-0001"}),
+                          _cells(**{"Task ID": ""}))
+    _, issued, _ = rp.run_intake(
+        queue=queue, audit=audit, now=datetime(2026, 11, 18, 8, 30, tzinfo=SL),
+        live=True, pilot=approved_pilot)
+    assert issued == []
+    assert queue.read_cell(7, "Task ID") == ""
+
+
+def test_the_reconciliation_does_not_call_an_incomplete_row_validated():
+    """It used to read "validated and still waiting" for row 6."""
+    row = _queue_row("TMP-18-0002", 325, sync_status="", bp_ref=None)
+    report = qr.reconcile([row], posts_by_source_ref={},
+                          incomplete={"TMP-18-0002": ["title",
+                                                      "value £/week"]})
+    f = report.rows[0]
+    assert f.state == qr.NOT_ELIGIBLE
+    assert "not yet submittable" in f.reason
+    assert report.awaiting_submission() == []
+
+
+def test_a_complete_unsubmitted_row_is_still_awaiting_submission():
+    row = _queue_row("TMP-18-0002", 325, sync_status=ti.PENDING_SYNC)
+    report = qr.reconcile([row], posts_by_source_ref={})
+    assert report.rows[0].state == qr.AWAITING_SUBMISSION
 
 
 # ===========================================================================
