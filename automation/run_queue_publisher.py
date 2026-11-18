@@ -116,11 +116,20 @@ def eligible_rows(rows: list[dict], *, cfg,
     * its Publisher is explicitly approved - `task_queue.resolve_publisher`,
       which refuses a publisher whose identity mapping is unconfirmed
       (B-07) as well as one who is not named at all;
-    * every required field is present. `incomplete` maps a Task ID to the
-      fields it is missing, from `collector.queue_intake`. This test is
-      here and not only in the gate pre-flight because `rows()` reads a
+    * every required field is present **and holds a usable value**.
+      `incomplete` is `IntakeReport.blockers()`: a Task ID mapped to what
+      stops it, whether a field is empty (`queue_validation`) or filled
+      with something nothing can act on (`queue_rules` - an objective
+      outside the three MD-094 accepts, a deadline before the assignment
+      date, a priority label the map does not know). This test is here
+      and not only in the gate pre-flight because `rows()` reads a
       *blank* Sync Status as PENDING_SYNC, so an untouched row used to
       present itself to this function as ready to publish.
+
+      It is also the same list of rules the Apps Script menu applies in
+      the spreadsheet before a lead publishes
+      (`09_Documentation/team18_queue_validation.gs`), which is what lets
+      her verdict predict this one.
 
     The gate pre-flight (`task_delivery.preflight`) is the sixth test and
     runs inside `sync_one`, where its findings can be reported per task.
@@ -136,7 +145,7 @@ def eligible_rows(rows: list[dict], *, cfg,
         if not ti.is_temp_ref(temp_ref):
             reason = "no usable Task ID"
         elif temp_ref in incomplete:
-            reason = (f"required field(s) missing: "
+            reason = (f"required field(s) missing or invalid: "
                       f"{', '.join(incomplete[temp_ref])}")
         elif staff_id is None or not cfg.is_member(staff_id):
             reason = (f"{row.get('assignee_name') or 'the assignee'} is not a "
@@ -173,8 +182,7 @@ def run_publish(*, cfg: dw.WorkerConfig, queue, board, sheets, live: bool,
     # this morning can go out this evening instead of waiting a night.
     intake, issued, promoted = run_intake(queue=queue, audit=audit, now=now,
                                           live=live, pilot=pilot)
-    incomplete = {f.temp_ref: f.missing for f in intake.rows()
-                  if f.state == qi.INCOMPLETE and f.temp_ref}
+    incomplete = intake.blockers()
     all_rows = queue.rows()
     keep, skip = eligible_rows(all_rows, cfg=pilot, incomplete=incomplete)
     for row in skip:
@@ -461,6 +469,13 @@ def print_intake(report: qi.IntakeReport, issued: list[dict],
     short = [f"{f.temp_ref or f'row {f.row_hint}'} ({len(f.missing)})"
              for f in report.rows() if f.missing]
     print(f"    missing required fields     : {', '.join(short) or 'none'}")
+    # Filled in, and holding something nothing can act on. Reported on its
+    # own line because it is the failure the sheet's own formula cannot
+    # see: the row reads a confident OK and is held at the gate.
+    unusable = [f"{f.temp_ref or f'row {f.row_hint}'} ({len(f.invalid)})"
+                for f in report.rows() if f.invalid]
+    print(f"    invalid field values        : "
+          f"{', '.join(unusable) or 'none'}")
     bad = [f"{f.temp_ref or f'row {f.row_hint}'} ({f.sync_status!r})"
            for f in report.rows() if f.state == qi.BAD_SYNC_STATUS]
     wrong = [f.temp_ref or f"row {f.row_hint}"
@@ -474,10 +489,14 @@ def print_intake(report: qi.IntakeReport, issued: list[dict],
     print(f"    last submission failed      : "
           f"{', '.join(names(qi.SYNC_FAILED))}")
     for f in report.rows():
-        if f.missing:
+        if f.blockers:
             print(f"\n    {f.temp_ref or f'row {f.row_hint}'} "
                   f"({f.assignee or 'nobody'}, {f.priority or 'no priority'})"
-                  f" [{f.state}] needs: {', '.join(f.missing)}")
+                  f" [{f.state}]")
+            if f.missing:
+                print(f"      empty  : {', '.join(f.missing)}")
+            if f.invalid:
+                print(f"      invalid: {', '.join(f.invalid)}")
 
 
 def print_reconcile(report: qr.ReconcileReport) -> None:
@@ -640,8 +659,7 @@ def main(argv=None) -> int:
         report = run_reconcile(
             queue=queue, board=board, sheets=sheets, audit=audit, now=now,
             repair=bool(args.live),
-            incomplete={f.temp_ref: f.missing for f in intake.rows()
-                        if f.state == qi.INCOMPLETE and f.temp_ref})
+            incomplete=intake.blockers())
         print_reconcile(report)
         print(f"\n  audit: {audit.path}")
         if not args.live:

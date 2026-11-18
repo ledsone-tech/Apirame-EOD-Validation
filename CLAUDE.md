@@ -28,7 +28,7 @@ publishes one private Google Sheet per team for the team lead.
 ## Commands (Windows, run from the repo root)
 
 ```
-python -m pytest 06_QA/tests -q                              # all tests (1011 on 2026-11-17)
+python -m pytest 06_QA/tests -q                              # all tests (1160 on 2026-11-18)
 python 06_QA/verify_google_access.py --sheet-id <id>         # real Google read test, read-only
 python 06_QA/verify_sheet_structure.py --sheet-id <id>       # has setupTeam18Sheet run?
 python automation/google_credentials.py --check               # which Google credential is configured
@@ -50,6 +50,7 @@ python automation/issue_task_ids.py --sheet-id <id>           # issue a Task ID 
 python automation/repair_required_fields_formula.py --sheet-id <id>   # rewrite Required Fields/Missing so they check all 12 (dry run)
 powershell -ExecutionPolicy Bypass -File automation\install_central_queue_publisher_tasks.ps1   # register the 2 queue jobs, dry-run only
 powershell -ExecutionPolicy Bypass -File automation\schedule_task.ps1   # PRINTS the schedule commands only
+node 06_QA/tests/gs/test_queue_validation_gs.js               # run the Apps Script validator against a fake sheet
 ```
 
 ## Where things are
@@ -63,6 +64,7 @@ powershell -ExecutionPolicy Bypass -File automation\schedule_task.ps1   # PRINTS
 | Tests | `06_QA/tests/` |
 | Setup, scheduling, rollback | `09_Documentation/SETUP_AND_DEPLOYMENT.md` |
 | Guide for team leads | `09_Documentation/LEAD_GUIDE.md` |
+| Task validation menu: code, install steps, guide for Utharsika | `09_Documentation/TEAM18_QUEUE_VALIDATION.md` |
 | Capture SQL | `04_Build/collector/mcp_snapshot_queries.sql` |
 | Original blockers (dated 2026-11-05, may be stale) | `11_Closure/BLOCKERS.md` |
 
@@ -111,6 +113,31 @@ powershell -ExecutionPolicy Bypass -File automation\schedule_task.ps1   # PRINTS
   whole tab and both passes run it first. The 08:30 pass exits 3 when any row is owed an action.
   A blank `Sync Status` is blank — only a row with all 12 fields present is promoted to
   `PENDING_SYNC`, never an `INCOMPLETE` one.
+- **A filled-in field can still be wrong, and that is the expensive kind.**
+  `collector.queue_validation` judges presence; `collector.queue_rules` judges
+  the value. `Objective = OBJ-9` reads a confident `OK` on the tab, reaches
+  `fn_task_submit`, trips MD-094 Q19, and is accepted into `person_board_post`
+  and closed the same instant with `QUALITY_HOLD` - the employee never sees the
+  task and nothing fails loudly. That is how BP-294275 was lost. Every rule in
+  `queue_rules` is imported from `collector.task_delivery` (the live engine
+  config) or asserted against its source by the tests; **nothing there is
+  invented**, and no minimum length or placeholder rule is enforced for
+  `Instructions`/`Deliverable`/`Acceptance Criteria` because none has been
+  approved. `queue_intake` has an `INVALID` state, never promotes such a row to
+  `PENDING_SYNC`, and `IntakeReport.blockers()` is the one function all three
+  pre-flight call sites use. Details:
+  `09_Documentation/TEAM18_QUEUE_VALIDATION.md`.
+- **The Apps Script menu and the Python pre-flight must never drift.**
+  `09_Documentation/team18_queue_validation.gs` gives Utharsika a
+  `Task Queue` menu that validates a row before she publishes; its `QV_RULES`
+  block is a mirror of `collector.queue_rules`, and
+  `06_QA/tests/test_queue_rules_gs_parity.py` fails if any value differs or if a
+  rule is added to one side only. Change the rule in **Python** first. The Apps
+  Script **writes no cell value** - only cell backgrounds and `[VALIDATION]`
+  notes, and only in the twelve mandatory columns (`qvAssertWritable_` throws
+  otherwise), so `Task ID`, `BP Ref`, `Sync Status`, `Current Status` and the
+  `O`/`P` formulas are out of its reach. It is **not installed on the live
+  sheet**; installing it is a human act, written up in the doc above.
 - **One idempotency key, shared by both queue schedules**: `source_ref = TEAM18-QUEUE-<TMP id>`,
   built only by `queue_reconcile.source_ref_for` and looked up in `person_board_post` by
   `task_delivery.existing_submission` **before every submission**. One post found -> recover the

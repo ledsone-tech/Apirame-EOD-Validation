@@ -635,7 +635,7 @@ def test_an_incomplete_row_is_not_eligible_even_when_it_says_pending(
         [row], cfg=approved_pilot,
         incomplete={"TMP-18-0002": ["title", "value £/week"]})
     assert keep == []
-    assert "required field(s) missing: title, value £/week" \
+    assert "required field(s) missing or invalid: title, value £/week" \
         in skip[0]["_skip_reason"]
 
 
@@ -656,7 +656,10 @@ def _cells(**over):
         "Instructions": "The three ids need review and competitor work.",
         "Deliverable": "All seven fields updated on each id.",
         "Acceptance Criteria": "Each id shows the seven fields updated.",
-        "Priority": "URGENT", "Assignment Date": "2026-11-18",
+        # The band as the dropdown writes it. A bare "URGENT" is not a
+        # label `PRIORITY_MAP` knows, so a row carrying one is published
+        # as an ordinary TASK - which `queue_rules` now refuses.
+        "Priority": "\U0001f534 URGENT", "Assignment Date": "2026-11-18",
         "Deadline": "2026-11-19", "Current Status": "ASSIGNED",
         "Sync Status": "", "Objective": "OBJ-2",
         "Objective How": "Better copy converts traffic already paid for",

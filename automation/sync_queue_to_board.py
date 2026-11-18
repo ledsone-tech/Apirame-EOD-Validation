@@ -949,6 +949,13 @@ def fixture_rows() -> list[dict]:
         "objective_how": "Correct titles raise conversion on traffic we "
                          "already pay for",
         "bot": "TEAM18_QUEUE", "sync_status": ti.PENDING_SYNC,
+        # The gate's word for the priority is TASK; the *sheet's* word is
+        # one of the four coloured bands, and a fixture that carried only
+        # the gate's would present the fake tab with a label
+        # `PRIORITY_MAP` cannot map - which `queue_rules` now refuses, and
+        # rightly: on a real tab that label publishes an urgent task as an
+        # ordinary one.
+        "sheet_priority": "\U0001f7e1 NEEDS TO BE DONE",
         # The sheet has an Assignment Date column and the gate does not,
         # so a gate-shaped fixture row has to carry it for the intake
         # check to see a complete row.
