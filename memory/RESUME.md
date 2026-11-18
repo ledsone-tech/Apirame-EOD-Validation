@@ -53,9 +53,17 @@ product ids, publisher Utharsika — had been entered and nothing had happened t
   `task_objective_map` holds are `^PH-STOP` and `^PHP`. `BP-294281` + `SYNCED` on row 7.
   **Always read the gate source before composing a task** — every condition was verified
   read-only against the live `engine_config` first, including running Postgres' own Q2 regex.
-- Delivery to the employee's sheet waits on `PERSON_SHEET_FEED` (30 min, 06:00-19:00) and
-  `TASKS_TO_SHEET` (10 min, 05:30-18:30), both ~20 min behind `next_run_at` at submit time.
-  Proof is `person_sheet_position` + her own sheet, never the post row.
+- **DELIVERED AND VERIFIED: `BP-294281` is on row 23 of `My Work - Jathisha`** (tab
+  `Untitled`), colour `LIGHT RED 🔴 URGENT – AFTER RED`, `from the TEAM18_QUEUE bot`, due
+  Thu 19 Nov, status `👉 NEW`. Two independent reads agree (raw tab: 24 task rows,
+  `BP-294281` once; `mywork_sheet` parser via poll: feed OK, 24 tasks, 1 occurrence);
+  `person_sheet_position` corroborates at pos 6. The **three product IDs live in the task
+  detail**, verified present in post 294281's 1059-char `detail`, served by column G's
+  `🔗 Details & data` link — column F holds the task line only, as for every task on that
+  sheet. No duplicates: one open post per Task ID (254178 open, 294275 held, 294281 open).
+- Timing trap: both feed jobs showed `last_run_at` *earlier* than the submit instant while
+  the row was already on the sheet, so `job_registry` stamps — like `first_shown_at` — prove
+  nothing about when a delivery happened. Read the sheet.
 - B-07 itself is unchanged in config: `approved_by` null, `enabled: false`, 0 approved
   publishers.
 - The 08:30 job still carries no `--live`, so it reports but does not write the Task ID or
