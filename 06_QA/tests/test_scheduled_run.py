@@ -329,14 +329,31 @@ def test_dry_run_never_calls_google(scheduled):
 # time, so a report for a past date absorbed events created after it.
 # ---------------------------------------------------------------------------
 
-_EVENT_BOUND = ("e.at < (DATE '<WORK_DATE>' + TIME '15:00') "
-                "AT TIME ZONE 'Asia/Colombo'")
+#: The bound as it is WRITTEN: the work date the caller asks for, and the
+#: two configured windows as placeholders `fill` substitutes.
+_EVENT_BOUND = ("e.at < (DATE '<WORK_DATE>' + TIME '<EOD_CUTOFF>') "
+                "AT TIME ZONE '<TZ>'")
+
+#: The same bound as it is RUN, with today's approved configuration. This is
+#: the pair that matters: the first proves the statement is parameterised,
+#: the second proves the parameters still resolve to the 15:00 Colombo rule
+#: the historical snapshots were taken under.
+_EVENT_BOUND_FILLED = ("e.at < (DATE '2026-11-10' + TIME '15:00') "
+                       "AT TIME ZONE 'Asia/Colombo'")
 
 
 def test_event_lookup_is_bounded_to_the_work_date_cutoff():
     assert _EVENT_BOUND in cap.GROUPS_SQL, (
         "the event LATERAL join lost its work-date bound; a historical "
         "snapshot would stop being reproducible")
+
+
+def test_the_filled_event_bound_is_still_the_approved_cutoff_and_zone():
+    """Parameterising the bound must not have moved it."""
+    filled = cap.fill(cap.GROUPS_SQL, [85], "2026-11-10")
+    assert _EVENT_BOUND_FILLED in filled, (
+        "the configured EOD cutoff or zone no longer produces the 15:00 "
+        "Colombo bound every stored snapshot was taken under")
 
 
 def test_documented_sql_carries_the_same_event_bound():

@@ -8,7 +8,27 @@
 **1204 tests pass, 4 skipped** (1160 earlier today; 44 added). Branch `dev/team18-central-task-queue`.
 Full account: `09_Documentation/TEAM18_INCIDENT_2026-11-18_1500.md`.
 
-**Still owed, and blocked on a credential:** the task database at `178.18.248.100:5435` refuses the
+**RECOVERED 15:52, verified.** The user supplied the `ops_admin` credential
+(`Downloads\ordermanagement.txt`); it is now the `dsn` in `~/.eod_secrets/team18_delivery.json`
+(old file kept as `team18_delivery.json.bak_2026-11-18_1500incident`, only the `dsn` key changed).
+The 15:00 checkpoint was re-run live with approval: `Today's Assignments` **12 rows** (was 0),
+`15-00 EOD Validation` scope **34/12/31/9/5** (was 0 for all five), `09-00 Assignment QA`
+untouched, banners labelled `read 15:52:38 | LATE VERIFICATION`. **BP-294281 is on the tab**,
+verified `SENT` in `task_gate_log`, and Jathisha is the one `REVIEW_NEEDED` because her `50%` is
+the only update against 9 in-scope tasks. **`ops_admin` is not least privilege** - it holds
+INSERT/UPDATE/DELETE on all four tables, so the read-only guarantee rests on our two code layers
+(both verified to hold under it). Swap to `apirame_ro` when WA / Rajiv hand over its password; it
+also needs SELECT on `person_board_event`, `person_sheet_position` and `task_gate_log`, and must
+**not** get EXECUTE on `fn_task_submit`.
+
+**Open, and NOT in this pipeline: every EOD-miss notice since 2026-11-10 is held by the gate.**
+227 notices, 70 people, 5 days, all `QUALITY_HOLD (MD-067) Q2 no value`. Clean on 11-09, then
+35/37/41/55/59 held. Nobody has been told they missed a deadline for five working days. The fix
+belongs in the bot that composes them (`EOD sheet deadline (MD-064)`): it must state a value or an
+honest `NOT_MEASURED`. Also new today: `BP-295487` held by **MD-094 Q20** - *"staff do not finish
+this sender's tasks: 11 of 399 closed with proof (2.8%)"*, which blocks that sender wholesale.
+
+**The original failure:** the task database at `178.18.248.100:5435` refused the
 `postgres` password. It worked at 09:00:02 and was refused at 15:00:02 the same day, from an
 unchanged `~/.eod_secrets/team18_delivery.json` (last modified 2026-11-16, identical to the
 `PGPASSWORD` env var). TCP and TLS are fine; the server rejects the password, so it was **changed

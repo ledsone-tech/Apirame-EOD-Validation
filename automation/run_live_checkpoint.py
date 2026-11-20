@@ -61,18 +61,17 @@ import json
 
 import gspread
 import sys
-from datetime import datetime, time
+from datetime import datetime
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "03_Data"
-SL = ZoneInfo("Asia/Colombo")
 
 sys.path.insert(0, str(ROOT / "04_Build"))
 sys.path.insert(0, str(ROOT / "automation"))
 
 from collector import assignment_facts as af          # noqa: E402
+from collector import checkpoints                     # noqa: E402
 from collector import checks_0900_mywork as chk       # noqa: E402
 from collector import checks_1500 as c15              # noqa: E402
 from collector import escalation as esc               # noqa: E402
@@ -83,9 +82,17 @@ from collector import mywork_sheet as mw              # noqa: E402
 from collector import source_gate as sg               # noqa: E402
 from collector import task_queue as tq                # noqa: E402
 
+#: The configured checkpoint times, read from `config/team18_pilot.json`.
+#:
+#: The TIMES are configuration. The KEYS are not: `ASSIGNMENT_0900` and
+#: `EOD_1500` are in the `Daily Archive Index` of every day already
+#: published, so they stay exactly as they are whatever the cutoff becomes.
+#: A run key identifies a run; it does not describe its clock.
+CFG = checkpoints.settings()
+SL = CFG.tz
 CHECKPOINTS = {
-    "0900": ("ASSIGNMENT_0900", time(9, 0)),
-    "1500": ("EOD_1500", time(15, 0)),
+    "0900": ("ASSIGNMENT_0900", CFG.assignment_cutoff),
+    "1500": ("EOD_1500", CFG.eod_deadline),
 }
 
 TAB_QUEUE = "Central Task Queue"
@@ -279,11 +286,12 @@ def collect(*, work_date: str, cutoff: datetime, read_at: datetime,
         try:
             facts = live.assignment_facts_live(db, work_date=work_date,
                                                staff_ids=staff_ids)
-            posts_today = db.query(live.POSTS_CREATED_SQL,
-                                   {"work_date": work_date,
-                                    "staff_ids": staff_ids})
-            posts_open = db.query(live.POSTS_OPEN_SQL,
-                                  {"staff_ids": staff_ids})
+            posts_today = db.query(
+                live.POSTS_CREATED_SQL,
+                live.query_params(work_date=work_date, staff_ids=staff_ids))
+            posts_open = db.query(
+                live.POSTS_OPEN_SQL,
+                live.query_params(staff_ids=staff_ids))
             db_state = "CONNECTED"
             db_detail = (f"{len(posts_today)} posts made on {work_date}, "
                          f"{len(posts_open)} still open")
@@ -973,7 +981,8 @@ def main(argv=None) -> int:
             try:
                 prev_posts = db.query(
                     live.POSTS_CREATED_SQL,
-                    {"work_date": prev, "staff_ids": collected["staff_ids"]})
+                    live.query_params(work_date=prev,
+                                      staff_ids=collected["staff_ids"]))
                 pending += la.late_rows(
                     prev_posts, collected["sheets"], work_date=prev,
                     cutoff=datetime.combine(

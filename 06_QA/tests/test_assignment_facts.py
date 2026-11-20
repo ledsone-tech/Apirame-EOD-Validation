@@ -243,12 +243,22 @@ def test_the_assignment_count_is_unaffected_by_feed_duplication():
 # 9. The day boundary
 # ===========================================================================
 
-def test_the_sql_uses_colombo_boundaries_and_an_exclusive_day_end():
+def test_the_sql_takes_its_boundaries_as_bound_parameters():
+    """The zone and the cutoff are parameters, and they still mean 09:00 SL.
+
+    Both were literals - `AT TIME ZONE 'Asia/Colombo'` and `TIME '09:00'`.
+    Pinning the literals would now pass a statement that ignored the
+    configuration, so the assertion moved: the statement must BIND them,
+    must not carry either as a literal, and `assignment_facts_live` must
+    bind the approved values.
+    """
     sql = af.ASSIGNMENT_COUNTS_SQL
-    assert "AT TIME ZONE 'Asia/Colombo'" in sql
+    assert "AT TIME ZONE %(tz)s" in sql
+    assert "%(cutoff_time)s::time" in sql
+    assert "'Asia/Colombo'" not in sql
+    assert "TIME '09:00'" not in sql
     assert "created_at >= day_start" in sql
     assert "created_at < day_end" in sql
-    assert "TIME '09:00'" in sql
 
 
 def test_the_sql_splits_strictly_on_the_cutoff():
