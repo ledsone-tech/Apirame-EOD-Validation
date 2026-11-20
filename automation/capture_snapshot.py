@@ -30,19 +30,26 @@ import json
 import os
 import re
 import sys
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[1]
-SL = ZoneInfo("Asia/Colombo")
-MORNING_CUTOFF = time(12, 0)
-DEADLINE = time(15, 0)
 LINKS_FILE = "mywork_links.json"
 _SHEET_ID = re.compile(r"^[A-Za-z0-9_-]{20,100}$")
 
 sys.path.insert(0, str(ROOT / "04_Build"))
+from collector import checkpoints  # noqa: E402
 from collector import mcp_summary, sources, team_config  # noqa: E402
+
+#: The zone, the EOD deadline and the hour an automatic work date flips from
+#: "yesterday's closing picture" to "today" all come from
+#: `config/team18_pilot.json`. They were three literals here; a capture that
+#: disagreed with the checkpoint about when 15:00 is would produce a
+#: snapshot the checkpoint could not reconcile.
+CFG = checkpoints.settings()
+SL = CFG.tz
+MORNING_CUTOFF = CFG.work_date_morning_cutoff
+DEADLINE = CFG.eod_deadline
 
 
 class CaptureError(RuntimeError):
@@ -85,13 +92,13 @@ WITH s AS (
    WHERE ph_staff_user_id = ANY('{<STAFF_USER_IDS>}'::int[])),
 sc AS (
   SELECT p.post_id, p.staff_id, p.close_note, p.closed_at, p.created_by,
-         (p.created_at AT TIME ZONE 'Asia/Colombo')::date AS cd,
-         (p.closed_at  AT TIME ZONE 'Asia/Colombo')::date AS xd
+         (p.created_at AT TIME ZONE '<TZ>')::date AS cd,
+         (p.closed_at  AT TIME ZONE '<TZ>')::date AS xd
     FROM staging_ai.person_board_post p
    WHERE p.staff_id IN (SELECT staff_id FROM s)
-     AND ((p.created_at AT TIME ZONE 'Asia/Colombo')::date = DATE '<WORK_DATE>'
-       OR (p.closed_at  AT TIME ZONE 'Asia/Colombo')::date = DATE '<WORK_DATE>'
-       OR ((p.created_at AT TIME ZONE 'Asia/Colombo')::date < DATE '<WORK_DATE>'
+     AND ((p.created_at AT TIME ZONE '<TZ>')::date = DATE '<WORK_DATE>'
+       OR (p.closed_at  AT TIME ZONE '<TZ>')::date = DATE '<WORK_DATE>'
+       OR ((p.created_at AT TIME ZONE '<TZ>')::date < DATE '<WORK_DATE>'
            AND p.closed_at IS NULL))),
 ev AS (
   SELECT sc.*, l.event_id, l.progress, l.proof
@@ -99,7 +106,7 @@ ev AS (
       SELECT e.event_id, e.progress, e.proof
         FROM staging_ai.person_board_event e
        WHERE e.item_id = 'BP-' || sc.post_id AND e.staff_id = sc.staff_id
-         AND e.at < (DATE '<WORK_DATE>' + TIME '15:00') AT TIME ZONE 'Asia/Colombo'
+         AND e.at < (DATE '<WORK_DATE>' + TIME '<EOD_CUTOFF>') AT TIME ZONE '<TZ>'
        ORDER BY e.at DESC LIMIT 1) l ON true),
 g AS (
   SELECT staff_id,
@@ -126,9 +133,9 @@ COUNT_SQL = r"""
 WITH s AS (SELECT staff_id FROM staging_ai.ph_holder_staff_map WHERE ph_staff_user_id = ANY('{<STAFF_USER_IDS>}'::int[]))
 SELECT count(*) AS tasks_in_scope FROM staging_ai.person_board_post p
  WHERE p.staff_id IN (SELECT staff_id FROM s)
-   AND ((p.created_at AT TIME ZONE 'Asia/Colombo')::date = DATE '<WORK_DATE>'
-     OR (p.closed_at AT TIME ZONE 'Asia/Colombo')::date = DATE '<WORK_DATE>'
-     OR ((p.created_at AT TIME ZONE 'Asia/Colombo')::date < DATE '<WORK_DATE>' AND p.closed_at IS NULL))
+   AND ((p.created_at AT TIME ZONE '<TZ>')::date = DATE '<WORK_DATE>'
+     OR (p.closed_at AT TIME ZONE '<TZ>')::date = DATE '<WORK_DATE>'
+     OR ((p.created_at AT TIME ZONE '<TZ>')::date < DATE '<WORK_DATE>' AND p.closed_at IS NULL))
 """
 
 LINKS_SQL = r"""
@@ -142,11 +149,24 @@ SELECT m.ph_staff_user_id AS uid, l.sheet_id
 
 
 def fill(sql: str, uids: list[int], work_date: str) -> str:
-    """Substitute the two placeholders, after checking they are plain values."""
+    """Substitute the placeholders, after checking they are plain values.
+
+    Four placeholders now: the two call-supplied ones (`<STAFF_USER_IDS>`,
+    `<WORK_DATE>`) and the two configured windows (`<EOD_CUTOFF>`, `<TZ>`),
+    which `collector.checkpoints.fill_windows` validates before it writes
+    them in. The configured values are re-checked there rather than trusted
+    because they end up as literals in the statement text - these queries
+    are also pasted into a psql or MCP session by hand, where a bind
+    parameter has nothing to bind to.
+    """
     if not all(isinstance(u, int) for u in uids) or not uids:
         raise CaptureError("The team list is missing or invalid.")
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", work_date):
         raise CaptureError("The work date is not a valid date.")
+    try:
+        sql = checkpoints.fill_windows(sql, CFG)
+    except checkpoints.CheckpointConfigError as exc:
+        raise CaptureError(f"The configured windows are unusable: {exc}") from exc
     return (sql.replace("<STAFF_USER_IDS>", ",".join(str(u) for u in sorted(set(uids))))
                .replace("<WORK_DATE>", work_date).strip())
 

@@ -407,10 +407,25 @@ def test_the_open_scope_excludes_closed_posts():
     assert "closed_at IS NULL" in live.POSTS_OPEN_SQL
 
 
-def test_the_today_scope_is_bounded_by_the_colombo_day():
-    assert "Asia/Colombo" in live.POSTS_CREATED_SQL
+def test_the_today_scope_is_bounded_by_the_configured_day():
+    """The day boundary is bound, not a literal - and it still means Colombo.
+
+    The zone used to be `'Asia/Colombo'` typed into the statement. Asserting
+    the literal is now the wrong test: it would pass a query that had been
+    stranded on Colombo while the configuration said otherwise. So this
+    asserts the two things that actually matter - the statement takes the
+    zone as a parameter, and the parameter the one builder supplies is the
+    approved zone.
+    """
+    assert "AT TIME ZONE %(tz)s" in live.POSTS_CREATED_SQL
+    assert "Asia/Colombo" not in live.POSTS_CREATED_SQL, (
+        "the zone is configuration; it must not be a literal in the SQL")
     assert "created_at >= b.day_start" in live.POSTS_CREATED_SQL
     assert "created_at <  b.day_end" in live.POSTS_CREATED_SQL
+
+    params = live.query_params(staff_ids=[85], work_date="2026-11-20")
+    assert params["tz"] == "Asia/Colombo"
+    assert params["work_date"] == "2026-11-20"
 
 
 # ---------------------------------------------------------------------------

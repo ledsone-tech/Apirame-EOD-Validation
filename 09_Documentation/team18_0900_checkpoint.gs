@@ -25,19 +25,33 @@
  *   5. Only after approval, run `installTrigger_` once.
  *
  * TIME
- *   The spreadsheet time zone must be Asia/Colombo; `team18_sheet_setup.gs`
- *   sets it. Two different times are kept apart throughout:
- *     - the LOGICAL CUTOFF, always 09:00 Asia/Colombo on the work date;
+ *   The spreadsheet time zone must be the configured zone (Asia/Colombo
+ *   today); `team18_sheet_setup.gs` sets it from
+ *   `team18_checkpoint_config.gs`, which is generated from
+ *   `config/team18_pilot.json`. Two different times are kept apart
+ *   throughout:
+ *     - the LOGICAL CUTOFF, always the configured checkpoint time (09:00)
+ *       in that zone on the work date;
  *     - the ACTUAL EXECUTION TIME, whenever Apps Script got round to it.
  *   A time-driven trigger fires within an hour-long window, not on the
  *   minute, so the report is pinned to the cutoff and the execution time is
  *   recorded beside it as evidence.
  */
 
-var TZ = 'Asia/Colombo';
-var TEAM_ID = 18;
-var CUTOFF_HOUR = 9;
-var CUTOFF_MIN = 0;
+// The checkpoint configuration, from config/team18_pilot.json via the
+// GENERATED team18_checkpoint_config.gs. These four were literals here, and
+// a literal in a spreadsheet script is the copy nobody remembers to change:
+// the Python checkpoint would move to 09:30 and this one would still pin its
+// snapshot to 09:00, with both claiming to be the 09:00 reading.
+//
+// Calling the function is safe at top level however the editor orders the
+// files - Apps Script hoists function declarations across the whole project
+// before any file's top-level statement runs.
+var TEAM18_CFG = TEAM18_CHECKPOINT_CONFIG_();
+var TZ = TEAM18_CFG.tz;
+var TEAM_ID = TEAM18_CFG.teamId;
+var CUTOFF_HOUR = TEAM18_CFG.cutoffHour;
+var CUTOFF_MIN = TEAM18_CFG.cutoffMin;
 
 var TAB_QA = '09-00 Assignment QA';
 var TAB_DETAIL = '09-00 Detail';
@@ -379,6 +393,16 @@ function finish_(dryRun, runKey, startedAt, outcome, detail, stats) {
  */
 function logicalWorkDate_(now) {
   return Utilities.formatDate(now, TZ, 'yyyy-MM-dd');
+}
+
+/** `09:00` from the configured hour and minute, for messages and labels. */
+function cutoffLabel_() {
+  return pad2_(CUTOFF_HOUR) + ':' + pad2_(CUTOFF_MIN);
+}
+
+/** `9` -> `09`. */
+function pad2_(n) {
+  return (n < 10 ? '0' : '') + n;
 }
 
 function cutoffFor_(isoDate) {
@@ -826,7 +850,7 @@ function installTrigger_() {
   ScriptApp.newTrigger('runAssignmentCheck')
     .timeBased().atHour(9).nearMinute(5).everyDays(1)
     .inTimezone(TZ).create();
-  return 'Daily trigger installed for ~09:00 ' + TZ +
+  return 'Daily trigger installed for ~' + cutoffLabel_() + ' ' + TZ +
          '. The weekend is skipped by isWorkingDay_.';
 }
 

@@ -45,9 +45,13 @@ sys.path.insert(0, str(ROOT / "04_Build"))
 sys.path.insert(0, str(ROOT / "automation"))
 
 import sync_queue_to_board as sync               # noqa: E402
+from collector import task_queue as tq           # noqa: E402
 from collector import task_identity as ti        # noqa: E402
 
-TEAM_ID = 18
+#: From `config/team18_pilot.json`, the same file the roster and the
+#: checkpoints come from. A `TMP-<team>-NNNN` id carries the team number, so
+#: a literal here would issue ids for team 18 whatever team was configured.
+TEAM_ID = tq.load_pilot_config().team_id
 
 #: The queue columns that mean a row holds a real task rather than being a
 #: leftover blank. Any one of them is enough.

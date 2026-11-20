@@ -39,8 +39,11 @@ var TAB_EOD = '15-00 EOD Validation';
 var TAB_EOD_TRACE = '15-00 Task Trace';
 var TAB_EOD_AUDIT = '15-00 Run Log';
 
-var EOD_HOUR = 15;
-var EOD_MIN = 0;
+// From the GENERATED team18_checkpoint_config.gs - see the note in
+// team18_0900_checkpoint.gs. TZ comes from there too: one Apps Script
+// project is one global namespace, however many files it holds.
+var EOD_HOUR = TEAM18_CHECKPOINT_CONFIG_().eodHour;
+var EOD_MIN = TEAM18_CHECKPOINT_CONFIG_().eodMin;
 
 var EOD_HEADERS = [
   'Work Date', 'Cutoff At', 'Employee', 'Staff ID', 'Tasks In Scope',
@@ -74,6 +77,29 @@ var EV_CHECKED = 'CHECKED';
 
 // ---------------------------------------------------------------------------
 
+/**
+ * The logical EOD cutoff on `isoDate`, in the configured zone.
+ *
+ * The mirror of `cutoffFor_` in team18_0900_checkpoint.gs, and separated
+ * out of `executeEod_` for the same reason: it is the one calculation in
+ * this file that a configuration change has to move, so it is the one a
+ * test has to be able to call. `pad2_` comes from the 09:00 script - one
+ * Apps Script project, one global namespace.
+ */
+function eodCutoffFor_(isoDate) {
+  var p = isoDate.split('-');
+  // Build the date in the sheet's zone by formatting a wall-clock string,
+  // exactly as the 09:00 script does.
+  return new Date(Utilities.formatDate(
+    new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]),
+             EOD_HOUR, EOD_MIN, 0), TZ, 'yyyy/MM/dd HH:mm:ss'));
+}
+
+/** `15:00` from the configured hour and minute. */
+function eodLabel_() {
+  return pad2_(EOD_HOUR) + ':' + pad2_(EOD_MIN);
+}
+
 function runEodCheck() { return executeEod_(false); }
 
 function runEodCheckDryRun() { return executeEod_(true); }
@@ -96,10 +122,7 @@ function executeEod_(dryRun, isoDateOpt) {
   }
 
   // The logical cutoff, never the moment the trigger happened to fire.
-  var p = workDate.split('-');
-  var cutoff = new Date(Utilities.formatDate(
-    new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]),
-             EOD_HOUR, EOD_MIN, 0), TZ, 'yyyy/MM/dd HH:mm:ss'));
+  var cutoff = eodCutoffFor_(workDate);
   var cutoffAt = Utilities.formatDate(cutoff, TZ,
                                       "yyyy-MM-dd'T'HH:mm:ssXXX");
 
@@ -406,7 +429,7 @@ function installEodTrigger_() {
   ScriptApp.newTrigger('runEodCheck')
     .timeBased().atHour(15).nearMinute(10).everyDays(1)
     .inTimezone(TZ).create();
-  return 'Daily trigger installed for ~15:00 ' + TZ
+  return 'Daily trigger installed for ~' + eodLabel_() + ' ' + TZ
        + '. The weekend is skipped by isWorkingDay_.';
 }
 

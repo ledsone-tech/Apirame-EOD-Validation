@@ -32,11 +32,13 @@ import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, time
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
+from . import checkpoints
 from .task_identity import TaskRecord, format_ref
 
-SL = ZoneInfo("Asia/Colombo")
+#: The one configured zone (config/team18_pilot.json), never a
+#: second opinion about where this team works.
+SL = checkpoints.settings().tz
 ROOT = Path(__file__).resolve().parents[2]
 PILOT_CONFIG = ROOT / "config" / "team18_pilot.json"
 
@@ -136,6 +138,12 @@ class PilotConfig:
     treat_loading_as_unavailable: bool
     escalation: dict
     event_cutoff_rule: str
+    #: The checkpoint times and reporting windows from the same file, so a
+    #: caller holding a `PilotConfig` never has to go looking for a second
+    #: object to find out when 09:00 is. `collector.checkpoints` is still
+    #: the only parser and validator of them.
+    windows: checkpoints.CheckpointConfig = field(
+        default_factory=checkpoints.settings, repr=False)
     raw: dict = field(default_factory=dict, repr=False)
 
     def priority(self, code: str | None) -> PriorityLevel | None:
@@ -179,7 +187,8 @@ def load_pilot_config(path: Path | None = None) -> PilotConfig:
         treat_loading_as_unavailable=bool(
             raw["feed_health"].get("treat_loading_as_unavailable", True)),
         escalation=raw["escalation"], raw=raw,
-        event_cutoff_rule=raw["event_cutoff_rule"]["rule"])
+        event_cutoff_rule=raw["event_cutoff_rule"]["rule"],
+        windows=checkpoints.load(path) if path else checkpoints.settings())
 
 
 # ---------------------------------------------------------------------------
@@ -696,4 +705,5 @@ def workday(d: date) -> bool:
 
 
 def cutoff(work_date: date, at: time) -> datetime:
+    """A wall-clock time on the work date, in the configured zone."""
     return datetime.combine(work_date, at, tzinfo=SL)

@@ -30,16 +30,14 @@ from __future__ import annotations
 
 import argparse
 import sys
-from datetime import datetime, time
+from datetime import datetime
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 from openpyxl import load_workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 ROOT = Path(__file__).resolve().parents[1]
-SL = ZoneInfo("Asia/Colombo")
 
 sys.path.insert(0, str(ROOT / "04_Build"))
 sys.path.insert(0, str(ROOT / "automation"))
@@ -47,7 +45,12 @@ sys.path.insert(0, str(ROOT / "automation"))
 import build_team18_workbook as bw               # noqa: E402
 import run_0900_mywork as runner                 # noqa: E402
 from collector import assignment_facts as af     # noqa: E402
+from collector import checkpoints                # noqa: E402
 from collector import checks_0900_mywork as chk  # noqa: E402
+
+#: The configured zone, from `config/team18_pilot.json` via
+#: `collector.checkpoints` - the one place it is written down.
+SL = checkpoints.settings().tz
 
 TAB_QA = "09-00 Assignment QA"
 
@@ -150,8 +153,8 @@ def main(argv=None) -> int:
 
     now = datetime.now(SL)
     work_date = args.date or now.date().isoformat()
-    cutoff = datetime.combine(
-        datetime.fromisoformat(work_date).date(), time(9, 0), tzinfo=SL)
+    cutoff = checkpoints.settings().assignment_cutoff_at(
+        datetime.fromisoformat(work_date).date())
 
     sheets = runner.read_all(args.from_dir, runner.load_sources())
     facts = af.load(args.facts)

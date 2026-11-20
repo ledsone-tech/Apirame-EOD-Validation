@@ -42,6 +42,7 @@ SL = ZoneInfo("Asia/Colombo")
 
 sys.path.insert(0, str(ROOT / "04_Build"))
 from collector import checks_0900 as c09           # noqa: E402
+from collector import checkpoints                  # noqa: E402
 from collector import checks_1500 as c15           # noqa: E402
 from collector import dev_fixture                  # noqa: E402
 from collector import escalation as esc            # noqa: E402
@@ -51,8 +52,11 @@ from collector import task_queue as tq             # noqa: E402
 from collector.task_identity import (              # noqa: E402
     TaskRecord, check_update_alignment, integrity_report)
 
-CHECKPOINTS = {"0900": ("ASSIGNMENT_0900", time(9, 0)),
-               "1500": ("EOD_1500", time(15, 0))}
+#: Times from `config/team18_pilot.json`; keys unchanged, because they are
+#: the run keys already written into every published archive row.
+CFG = checkpoints.settings()
+CHECKPOINTS = {"0900": ("ASSIGNMENT_0900", CFG.assignment_cutoff),
+               "1500": ("EOD_1500", CFG.eod_deadline)}
 
 LEDGER = DATA / "team18_checkpoint_runs.json"
 

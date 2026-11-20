@@ -49,13 +49,13 @@ WITH s AS (
    WHERE ph_staff_user_id = ANY('{<STAFF_USER_IDS>}'::int[])),
 sc AS (
   SELECT p.post_id, p.staff_id, p.close_note, p.closed_at, p.created_by,
-         (p.created_at AT TIME ZONE 'Asia/Colombo')::date AS cd,
-         (p.closed_at  AT TIME ZONE 'Asia/Colombo')::date AS xd
+         (p.created_at AT TIME ZONE '<TZ>')::date AS cd,
+         (p.closed_at  AT TIME ZONE '<TZ>')::date AS xd
     FROM staging_ai.person_board_post p
    WHERE p.staff_id IN (SELECT staff_id FROM s)
-     AND ((p.created_at AT TIME ZONE 'Asia/Colombo')::date = DATE '<WORK_DATE>'
-       OR (p.closed_at  AT TIME ZONE 'Asia/Colombo')::date = DATE '<WORK_DATE>'
-       OR ((p.created_at AT TIME ZONE 'Asia/Colombo')::date < DATE '<WORK_DATE>'
+     AND ((p.created_at AT TIME ZONE '<TZ>')::date = DATE '<WORK_DATE>'
+       OR (p.closed_at  AT TIME ZONE '<TZ>')::date = DATE '<WORK_DATE>'
+       OR ((p.created_at AT TIME ZONE '<TZ>')::date < DATE '<WORK_DATE>'
            AND p.closed_at IS NULL))),
 ev AS (
   SELECT sc.*, l.event_id, l.progress, l.proof
@@ -68,7 +68,7 @@ ev AS (
          -- report for a past date absorbed events created after it and was not
          -- reproducible. "At or before the cutoff" rather than "on the work
          -- date" so that a claim carried forward from an earlier day survives.
-         AND e.at < (DATE '<WORK_DATE>' + TIME '15:00') AT TIME ZONE 'Asia/Colombo'
+         AND e.at < (DATE '<WORK_DATE>' + TIME '<EOD_CUTOFF>') AT TIME ZONE '<TZ>'
        ORDER BY e.at DESC LIMIT 1) l ON true),
 g AS (
   SELECT staff_id,
@@ -96,9 +96,9 @@ SELECT concat_ws('|', staff_id, np, lk, wd, rj, ap, cl, ct, mi, asg, he, pr, hp,
 WITH s AS (SELECT staff_id FROM staging_ai.ph_holder_staff_map WHERE ph_staff_user_id = ANY('{<STAFF_USER_IDS>}'::int[]))
 SELECT count(*) AS tasks_in_scope FROM staging_ai.person_board_post p
  WHERE p.staff_id IN (SELECT staff_id FROM s)
-   AND ((p.created_at AT TIME ZONE 'Asia/Colombo')::date = DATE '<WORK_DATE>'
-     OR (p.closed_at AT TIME ZONE 'Asia/Colombo')::date = DATE '<WORK_DATE>'
-     OR ((p.created_at AT TIME ZONE 'Asia/Colombo')::date < DATE '<WORK_DATE>' AND p.closed_at IS NULL));
+   AND ((p.created_at AT TIME ZONE '<TZ>')::date = DATE '<WORK_DATE>'
+     OR (p.closed_at AT TIME ZONE '<TZ>')::date = DATE '<WORK_DATE>'
+     OR ((p.created_at AT TIME ZONE '<TZ>')::date < DATE '<WORK_DATE>' AND p.closed_at IS NULL));
 
 -- ---------------------------------------------------------------------------
 -- 4. Each person's own My Work sheet id (-> 03_Data/mywork_links.json).
