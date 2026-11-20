@@ -16,10 +16,20 @@
 -- left exactly as they are: the team-sheet pipeline still uses them, and
 -- nothing about this file changes that behaviour.
 --
--- Replace before running:
---   <STAFF_IDS>   staff_id list for the pilot roster, e.g. 85,122,136,325,356
---   <WORK_DATE>   the work date, YYYY-MM-DD (Asia/Colombo)
---   <CUTOFF>      the checkpoint time, HH:MM (09:00 or 15:00)
+-- Replace before running. The caller's two values are the staff list and
+-- the work date; the other three are CONFIGURED and must come from
+-- `collector.checkpoints.fill_windows`, which validates each one, rather
+-- than being typed in - that is the whole point of their being placeholders
+-- and not the literals they used to be.
+--   <STAFF_IDS>       staff_id list for the pilot roster, e.g. 85,122,136
+--   <WORK_DATE>       the work date, YYYY-MM-DD, in <TZ>
+--   <CUTOFF>          the checkpoint time, HH:MM  (config assignment_checkpoint
+--                     / eod_checkpoint)
+--   <TZ>              the IANA zone              (config timezone)
+--   <LOOKBACK_DAYS>   task-history window, days  (config
+--                     windows.task_history_lookback_days)
+--
+--     python -c "import sys; sys.path.insert(0,'04_Build'); --       from collector import checkpoints as c; --       print(c.fill_windows(open('04_Build/collector/task_grain_queries.sql').read()))"
 -- ===========================================================================
 
 -- ---------------------------------------------------------------------------
@@ -39,11 +49,11 @@ SELECT p.post_id,
        (coalesce(p.close_note,'') ~* 'LEAD_DECIDED APPROVED')
                                                       AS lead_approved,
        (p.closed_at IS NOT NULL)                      AS closed,
-       ((p.closed_at AT TIME ZONE 'Asia/Colombo')::date = DATE '<WORK_DATE>')
+       ((p.closed_at AT TIME ZONE '<TZ>')::date = DATE '<WORK_DATE>')
                                                       AS closed_today,
        (coalesce(p.created_by,'') LIKE '%LEAD_REVIEW_MIRROR%')
                                                       AS lead_mirror,
-       ((p.created_at AT TIME ZONE 'Asia/Colombo')::date = DATE '<WORK_DATE>')
+       ((p.created_at AT TIME ZONE '<TZ>')::date = DATE '<WORK_DATE>')
                                                       AS assigned_today,
        coalesce(p.created_by, '')                     AS created_by,
        (l.event_id IS NOT NULL)                       AS has_own_event,
@@ -52,7 +62,7 @@ SELECT p.post_id,
        coalesce(l.proof, '')                          AS proof,
        coalesce(l.note, '')                           AS note,
        l.at                                           AS event_at,
-       (p.created_at AT TIME ZONE 'Asia/Colombo')     AS assigned_at
+       (p.created_at AT TIME ZONE '<TZ>')     AS assigned_at
   FROM staging_ai.person_board_post p
   LEFT JOIN LATERAL (
        SELECT e.event_id, e.progress, e.proof, e.note, e.at
@@ -60,13 +70,13 @@ SELECT p.post_id,
         WHERE e.item_id = 'BP-' || p.post_id
           AND e.staff_id = p.staff_id
           AND e.at < (DATE '<WORK_DATE>' + TIME '<CUTOFF>')
-                     AT TIME ZONE 'Asia/Colombo'
+                     AT TIME ZONE '<TZ>'
         ORDER BY e.at DESC
         LIMIT 1) l ON true
  WHERE p.staff_id = ANY('{<STAFF_IDS>}'::int[])
-   AND ((p.created_at AT TIME ZONE 'Asia/Colombo')::date = DATE '<WORK_DATE>'
-     OR (p.closed_at  AT TIME ZONE 'Asia/Colombo')::date = DATE '<WORK_DATE>'
-     OR ((p.created_at AT TIME ZONE 'Asia/Colombo')::date < DATE '<WORK_DATE>'
+   AND ((p.created_at AT TIME ZONE '<TZ>')::date = DATE '<WORK_DATE>'
+     OR (p.closed_at  AT TIME ZONE '<TZ>')::date = DATE '<WORK_DATE>'
+     OR ((p.created_at AT TIME ZONE '<TZ>')::date < DATE '<WORK_DATE>'
          AND p.closed_at IS NULL))
  ORDER BY p.staff_id, p.post_id;
 
@@ -96,8 +106,8 @@ SELECT e.event_id, e.item_id, e.staff_id, e.at, e.progress,
   FROM staging_ai.person_board_event e
  WHERE e.staff_id = ANY('{<STAFF_IDS>}'::int[])
    AND e.at < (DATE '<WORK_DATE>' + TIME '<CUTOFF>')
-              AT TIME ZONE 'Asia/Colombo'
-   AND e.at >= (DATE '<WORK_DATE>' - INTERVAL '30 days')
+              AT TIME ZONE '<TZ>'
+   AND e.at >= (DATE '<WORK_DATE>' - INTERVAL '<LOOKBACK_DAYS> days')
  ORDER BY e.staff_id, e.at DESC;
 
 -- ---------------------------------------------------------------------------
@@ -107,9 +117,9 @@ SELECT e.event_id, e.item_id, e.staff_id, e.at, e.progress,
 SELECT count(*) AS tasks_in_scope
   FROM staging_ai.person_board_post p
  WHERE p.staff_id = ANY('{<STAFF_IDS>}'::int[])
-   AND ((p.created_at AT TIME ZONE 'Asia/Colombo')::date = DATE '<WORK_DATE>'
-     OR (p.closed_at  AT TIME ZONE 'Asia/Colombo')::date = DATE '<WORK_DATE>'
-     OR ((p.created_at AT TIME ZONE 'Asia/Colombo')::date < DATE '<WORK_DATE>'
+   AND ((p.created_at AT TIME ZONE '<TZ>')::date = DATE '<WORK_DATE>'
+     OR (p.closed_at  AT TIME ZONE '<TZ>')::date = DATE '<WORK_DATE>'
+     OR ((p.created_at AT TIME ZONE '<TZ>')::date < DATE '<WORK_DATE>'
          AND p.closed_at IS NULL));
 
 -- ---------------------------------------------------------------------------

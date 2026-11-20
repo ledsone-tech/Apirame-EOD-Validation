@@ -19,7 +19,7 @@ import json
 from datetime import datetime, time, timedelta
 from pathlib import Path
 
-from . import rules, sources, team_config, verify_listing
+from . import checkpoints, rules, sources, team_config, verify_listing
 from .rules import SL
 
 #: collector/ lives at <project>/04_Build/collector, so the project root
@@ -367,21 +367,41 @@ def collect(work_date, team) -> dict:
             f"can be read. Blocker: {omc.blocker}")
 
     # --- configuration that governs this report, read from source ---------
+    # `eod_deadline_sl` is the key this reader was written against and it
+    # does not exist in `staging_ai.engine_config`; the live engine writes
+    # the EOD cutoff as `eod_time_task_cutoff` (checked read-only
+    # 2026-11-20: 602 keys, no `eod_deadline_sl`). So both names are asked
+    # for, the explicit one wins if it is ever added, and the fallback is
+    # the APPROVED value in `config/team18_pilot.json` rather than a
+    # literal in this file. The source string records which one was used,
+    # because the report states its own provenance.
+    deadline_keys = ("eod_deadline_sl", "eod_time_task_cutoff")
     cfg_rows = omc.query(Q_ENGINE_CONFIG, {"keys": [
-        "eod_deadline_sl", "eod_pilot_lead_staff_id", "eod_deadline_departments",
+        *deadline_keys, "eod_pilot_lead_staff_id", "eod_deadline_departments",
         "eod_day_mark_enabled", "eod_day_mark_dm_enabled"]})
     cfg = {r["config_key"]: r for r in cfg_rows}
 
-    deadline_cfg = (cfg.get("eod_deadline_sl") or {}).get("config_value")
+    cp = checkpoints.settings()
+    deadline_key = next((k for k in deadline_keys
+                         if (cfg.get(k) or {}).get("config_value")), None)
+    deadline_cfg = ((cfg.get(deadline_key) or {}).get("config_value")
+                    if deadline_key else None)
     if deadline_cfg:
-        hh, mm = (int(x) for x in deadline_cfg.split(":")[:2])
+        hh, mm = (int(x) for x in str(deadline_cfg).split(":")[:2])
         deadline = datetime.combine(work_date, time(hh, mm), tzinfo=SL)
+        agrees = time(hh, mm) == cp.eod_deadline
         deadline_source = (
-            f"staging_ai.engine_config.eod_deadline_sl = {deadline_cfg} "
-            f"({(cfg['eod_deadline_sl'].get('note') or '')[:60]})")
+            f"staging_ai.engine_config.{deadline_key} = {deadline_cfg} "
+            f"({(cfg[deadline_key].get('note') or '')[:60]})"
+            + ("" if agrees else
+               f" - DISAGREES with the approved "
+               f"{cp.eod_deadline_hhmm} in {cp.source.name}"))
     else:
-        deadline_source = ("engine_config.eod_deadline_sl not found; "
-                           "falling back to the documented 15:00 rule")
+        deadline = cp.eod_deadline_at(work_date)
+        deadline_source = (
+            f"none of {', '.join(deadline_keys)} found in "
+            f"staging_ai.engine_config; using the approved "
+            f"{cp.eod_deadline_hhmm} from {cp.source.name}")
 
     pilot_lead_cfg = (cfg.get("eod_pilot_lead_staff_id") or {}).get("config_value")
 
@@ -622,7 +642,8 @@ def collect(work_date, team) -> dict:
         })
 
     # --- existing engine outputs (displayed, never trusted as approved) -----
-    from_date = work_date - timedelta(days=7)
+    from_date = work_date - timedelta(
+        days=cp.recent_engine_output_lookback_days)
     existing = {
         "_note": (
             "These are outputs of systems that already exist in staging_ai. "

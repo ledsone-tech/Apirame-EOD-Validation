@@ -35,9 +35,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from zoneinfo import ZoneInfo
 
-SL = ZoneInfo("Asia/Colombo")
+from . import checkpoints
+
+#: The one configured zone (config/team18_pilot.json), never a
+#: second opinion about where this team works.
+SL = checkpoints.settings().tz
 
 OK = "OK"
 SOURCE_UNAVAILABLE = "SOURCE_UNAVAILABLE"

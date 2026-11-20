@@ -51,15 +51,22 @@ from pathlib import Path
 VERIFIED = "VERIFIED"
 NOT_VERIFIABLE = "NOT_VERIFIABLE"
 
-#: Read-only. Bind :work_date and :staff_ids. Returns one row per person.
+#: Read-only. Bind :work_date, :staff_ids, :cutoff_time and :tz. Returns one
+#: row per person.
+#:
+#: The cutoff and the zone are BOUND PARAMETERS, not text substituted into
+#: the statement: they come from `collector.checkpoints`, which validates
+#: them, and they reach the server as values. `assignment_facts_live` is the
+#: one caller and fills them from the configuration, so moving the
+#: checkpoint in `config/team18_pilot.json` moves this split with it.
 ASSIGNMENT_COUNTS_SQL = """
 WITH b AS (
-  SELECT (DATE %(work_date)s)::timestamp AT TIME ZONE 'Asia/Colombo'
+  SELECT (DATE %(work_date)s)::timestamp AT TIME ZONE %(tz)s
            AS day_start,
-         ((DATE %(work_date)s) + 1)::timestamp AT TIME ZONE 'Asia/Colombo'
+         ((DATE %(work_date)s) + 1)::timestamp AT TIME ZONE %(tz)s
            AS day_end,
-         ((DATE %(work_date)s) + TIME '09:00')::timestamp
-           AT TIME ZONE 'Asia/Colombo' AS cutoff
+         ((DATE %(work_date)s) + %(cutoff_time)s::time)::timestamp
+           AT TIME ZONE %(tz)s AS cutoff
 ),
 scoped AS (
   SELECT p.staff_id, p.post_id, p.priority, p.created_at, p.closed_at,

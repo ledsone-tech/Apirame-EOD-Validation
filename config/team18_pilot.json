@@ -12,6 +12,13 @@
   "assignment_checkpoint": "09:00",
   "eod_checkpoint": "15:00",
 
+  "windows": {
+    "_note": "The reporting windows that used to be literals in the code. These are the APPROVED values and the defaults: changing one here changes Python, the Apps Script (via automation/generate_gs_checkpoint_config.py) and the SQL window placeholders together. `collector.checkpoints` is the only reader; it validates every value and refuses to load rather than fall back to a guess. See 09_Documentation/TEAM18_CHECKPOINT_CONFIG.md.",
+    "work_date_morning_cutoff": "12:00",
+    "task_history_lookback_days": 30,
+    "recent_engine_output_lookback_days": 7
+  },
+
   "roster": {
     "_note": "The five pilot members. staff_id values are read from ph_holder_staff_map; every row there has confirmed_at NULL, so B-07 is unresolved and mapping_confirmed is false for all five.",
     "members": [

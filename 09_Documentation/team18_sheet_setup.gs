@@ -49,7 +49,12 @@ var EDITORS = {
   leads: []         // subleader - may edit the escalation tab
 };
 
-var TZ = 'Asia/Colombo';
+// One Apps Script project is one global namespace, and this file and
+// team18_0900_checkpoint.gs both declare TZ. Whichever runs last wins, so
+// BOTH have to read the generated configuration or the zone the setup
+// applies to the spreadsheet could differ from the zone the checkpoints
+// compute their cutoffs in - which is a whole-day error, silently.
+var TZ = TEAM18_CHECKPOINT_CONFIG_().tz;
 
 var TAB = {
   QUEUE: 'Central Task Queue',

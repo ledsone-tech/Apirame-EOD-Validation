@@ -24,17 +24,20 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from datetime import datetime, time
+from datetime import datetime
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[1]
-SL = ZoneInfo("Asia/Colombo")
 SOURCES = ROOT / "config" / "team18_mywork_sources.json"
 
 sys.path.insert(0, str(ROOT / "04_Build"))
+from collector import checkpoints                 # noqa: E402
 from collector import checks_0900_mywork as chk   # noqa: E402
 from collector import mywork_sheet as mw          # noqa: E402
+
+#: The configured zone, from `config/team18_pilot.json` via
+#: `collector.checkpoints` - the one place it is written down.
+SL = checkpoints.settings().tz
 
 
 def load_sources(path: Path = SOURCES) -> list[dict]:
@@ -99,8 +102,8 @@ def main(argv=None) -> int:
     now = datetime.now(SL)
     work_date = args.date or now.date().isoformat()
     # The logical cutoff, not the moment the job happened to run.
-    cutoff = datetime.combine(datetime.fromisoformat(work_date).date(),
-                              time(9, 0), tzinfo=SL)
+    cutoff = checkpoints.settings().assignment_cutoff_at(
+        datetime.fromisoformat(work_date).date())
 
     sources = load_sources()
     sheets = read_all(args.from_dir, sources)

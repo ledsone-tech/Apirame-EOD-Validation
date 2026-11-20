@@ -17,11 +17,19 @@ Design rules enforced here (from the approved technical workflow plan):
 from __future__ import annotations
 
 import re
-from datetime import datetime, time, timedelta
-from zoneinfo import ZoneInfo
+from datetime import datetime, timedelta
 
-SL = ZoneInfo("Asia/Colombo")
-EOD_DEADLINE = time(15, 0)
+from . import checkpoints
+
+#: Read once at import from `config/team18_pilot.json`, the one place the
+#: zone and the deadline are written down. The functions below stay pure -
+#: they take these as module constants exactly as they did when they were
+#: literals, so every call site and every test reads the same way. A bad
+#: configuration raises `CheckpointConfigError` here rather than letting a
+#: checkpoint run against a deadline nobody approved.
+_CFG = checkpoints.settings()
+SL = _CFG.tz
+EOD_DEADLINE = _CFG.eod_deadline
 
 # The observed cadence of the My Work -> person_board_event poller.
 # event.at is the instant the poller SAW a value, so it is an UPPER BOUND
@@ -422,11 +430,13 @@ def classify_timeliness(*, last_update_sl: datetime | None, work_date,
             "reason": (
                 f"poller observed {last_update_sl:%H:%M}, within one "
                 f"{int(POLL_UNCERTAINTY.total_seconds() // 60)}-minute poll "
-                "interval of 15:00 - the true edit time cannot be resolved"),
+                f"interval of {EOD_DEADLINE:%H:%M} - the true edit time "
+                "cannot be resolved"),
         }
 
     return {"timeliness": T_LATE, "deadline_sl": deadline,
-            "reason": f"observed at {last_update_sl:%H:%M}, after 15:00"}
+            "reason": (f"observed at {last_update_sl:%H:%M}, after "
+                       f"{EOD_DEADLINE:%H:%M}")}
 
 
 # ---------------------------------------------------------------------------

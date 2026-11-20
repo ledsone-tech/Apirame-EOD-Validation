@@ -48,15 +48,16 @@ import io
 import json
 import os
 import re
-from datetime import datetime
+from datetime import datetime, time
 from pathlib import Path
-from zoneinfo import ZoneInfo
-
 from . import assignment_facts as af
+from . import checkpoints
 from . import mywork_sheet as mw
 from . import sources as src
 
-SL = ZoneInfo("Asia/Colombo")
+#: The one configured zone (config/team18_pilot.json), never a
+#: second opinion about where this team works.
+SL = checkpoints.settings().tz
 
 #: Where the task-database DSN lives. Outside the repository, like every
 #: other credential. The value is never printed or logged.
@@ -231,14 +232,16 @@ class LiveDb:
             self.status = "CLOSED"
 
 
-#: Every post made in the work date's Colombo day for a roster member, with
-#: the gate's own verdict and the feed's position row beside it.
-#: Bind %(staff_ids)s and %(work_date)s.
+#: Every post made in the work date's day for a roster member, with the
+#: gate's own verdict and the feed's position row beside it.
+#: Bind %(staff_ids)s, %(work_date)s and %(tz)s - `query_params` builds all
+#: three. The zone is bound, not pasted in, so the day boundary follows
+#: `config/team18_pilot.json` instead of a literal in this file.
 POSTS_CREATED_SQL = """
 WITH b AS (
-  SELECT (DATE %(work_date)s)::timestamp AT TIME ZONE 'Asia/Colombo'
+  SELECT (DATE %(work_date)s)::timestamp AT TIME ZONE %(tz)s
            AS day_start,
-         ((DATE %(work_date)s) + 1)::timestamp AT TIME ZONE 'Asia/Colombo'
+         ((DATE %(work_date)s) + 1)::timestamp AT TIME ZONE %(tz)s
            AS day_end
 ),
 g AS (
@@ -286,11 +289,37 @@ SELECT p.post_id, p.staff_id, p.priority, p.text, p.due_on,
 """
 
 
+def query_params(*, staff_ids: list[int], work_date: str | None = None,
+                 cutoff: time | None = None) -> dict:
+    """The bound parameters the queries in this module expect.
+
+    One place builds them so a call site cannot forget `tz` and leave a
+    query half-configured. `cutoff` is only needed by
+    `ASSIGNMENT_COUNTS_SQL` and defaults to the configured assignment
+    cutoff; the extra keys are harmless to a query that does not name them
+    only because psycopg ignores unused keys in a mapping.
+    """
+    cfg = checkpoints.settings()
+    at = cutoff if cutoff is not None else cfg.assignment_cutoff
+    params: dict = {"staff_ids": list(staff_ids), "tz": cfg.timezone_name,
+                    "cutoff_time": at.strftime("%H:%M")}
+    if work_date is not None:
+        params["work_date"] = work_date
+    return params
+
+
 def assignment_facts_live(db: LiveDb, *, work_date: str,
-                          staff_ids: list[int]) -> dict:
-    """The verified assignment counts, straight from the database."""
+                          staff_ids: list[int],
+                          cutoff: time | None = None) -> dict:
+    """The verified assignment counts, straight from the database.
+
+    `cutoff` is the checkpoint the `new_before` / `new_after` split is
+    measured against and defaults to the configured assignment cutoff. It
+    is passed as a bound parameter, never pasted into the statement.
+    """
     rows = db.query(af.ASSIGNMENT_COUNTS_SQL,
-                    {"work_date": work_date, "staff_ids": list(staff_ids)})
+                    query_params(staff_ids=staff_ids, work_date=work_date,
+                                 cutoff=cutoff))
     facts = af.from_rows(rows)
     # A person the query returned no row for genuinely had no post at all;
     # that is a measured zero, not an unknown, so record it as verified.

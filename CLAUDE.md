@@ -32,7 +32,7 @@ publishes one private Google Sheet per team for the team lead.
 ## Commands (Windows, run from the repo root)
 
 ```
-python -m pytest 06_QA/tests -q                              # all tests (1204 on 2026-11-18)
+python -m pytest 06_QA/tests -q                              # all tests (1550 on 2026-11-20)
 python 06_QA/verify_google_access.py --sheet-id <id>         # real Google read test, read-only
 python 06_QA/verify_sheet_structure.py --sheet-id <id>       # has setupTeam18Sheet run?
 python automation/google_credentials.py --check               # which Google credential is configured
@@ -55,6 +55,9 @@ python automation/repair_required_fields_formula.py --sheet-id <id>   # rewrite 
 powershell -ExecutionPolicy Bypass -File automation\install_central_queue_publisher_tasks.ps1   # register the 2 queue jobs, dry-run only
 powershell -ExecutionPolicy Bypass -File automation\schedule_task.ps1   # PRINTS the schedule commands only
 node 06_QA/tests/gs/test_queue_validation_gs.js               # run the Apps Script validator against a fake sheet
+node 06_QA/tests/gs/test_checkpoint_config_gs.js              # run the Apps Script cutoff calculation against a stub clock
+python automation/generate_gs_checkpoint_config.py --check     # is the Apps Script copy of the checkpoint config current?
+python -m collector.checkpoints                                # (from 04_Build) show the effective checkpoint settings
 ```
 
 ## Where things are
@@ -62,6 +65,7 @@ node 06_QA/tests/gs/test_queue_validation_gs.js               # run the Apps Scr
 | What | Where |
 |---|---|
 | Teams and people | `config/teams.json` |
+| Checkpoint times, zone, reporting windows | `config/team18_pilot.json` -> `09_Documentation/TEAM18_CHECKPOINT_CONFIG.md` |
 | Spreadsheet ids, layout per team | `config/sheets.json` (git-ignored; template `config/sheets.example.json`) |
 | Collector and rules engine | `04_Build/collector/` |
 | Sheet publisher, capture, scheduled run | `automation/` |
@@ -166,5 +170,27 @@ node 06_QA/tests/gs/test_queue_validation_gs.js               # run the Apps Scr
   `Team18_Assignment_QA_0900`, `Team18_EOD_Validation_1500`. Execution evidence (the thing to check,
   not the trigger's existence) is `%LOCALAPPDATA%\team18_live_checkpoint.log` plus the workbook's
   `Daily Archive Index` tab.
+- **The checkpoint times are configuration, and there is exactly one copy of them.**
+  `config/team18_pilot.json` holds `timezone`, `assignment_checkpoint` (09:00),
+  `eod_checkpoint` (15:00) and a `windows` block (`task_history_lookback_days` 30,
+  `recent_engine_output_lookback_days` 7, `work_date_morning_cutoff` 12:00).
+  `collector.checkpoints` is the only reader; it **validates and refuses** rather than
+  falling back to a guess, because a run that quietly used 09:00 when the file said
+  `"9am"` would publish a snapshot nobody could reproduce. The Apps Script copy
+  `09_Documentation/team18_checkpoint_config.gs` is **generated** by
+  `automation/generate_gs_checkpoint_config.py`; never edit it by hand, and a stale copy
+  fails `test_gs_checkpoint_config.py`. SQL takes the cutoff and zone as **bound
+  parameters** (`live.query_params` builds them) or, in the two files that are also
+  pasted into a psql/MCP session by hand, as `<CUTOFF>` / `<EOD_CUTOFF>` / `<TZ>` /
+  `<LOOKBACK_DAYS>` placeholders filled only by `checkpoints.fill_windows`, which writes
+  nothing a caller supplied. **Not configurable, deliberately:** the run keys
+  `ASSIGNMENT_0900` / `EOD_1500` (they identify every archived row) and the approved
+  column headings (`New By 09:00` and the rest are a published contract; the computation
+  behind them follows the config, their names do not). Moving a cutoff also needs the
+  Apps Script pasted in and the Windows trigger re-registered - both human production
+  acts. `staging_ai.engine_config` holds `eod_time_task_cutoff = 15:00` but has no key for
+  the 09:00 cutoff or the lookback, and a checkpoint must not need the database to learn
+  its own cutoff, so it stays a cross-check, not the source. Details:
+  `09_Documentation/TEAM18_CHECKPOINT_CONFIG.md`.
 - Rollback to the original sheet layout: `--layout classic`, or `git checkout sheets-classic-v1`.
 - Large quoted shell heredocs can fail in this environment; create big files with the file tools.
