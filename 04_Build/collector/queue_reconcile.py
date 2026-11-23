@@ -109,14 +109,37 @@ class ReconcileReport:
         return not (self.recoverable() or self.needs_human())
 
 
-def source_ref_for(temp_ref: str) -> str:
+def source_ref_for(temp_ref: str, *, team: str | None = None) -> str:
     """The idempotency key a queue row's submission carries.
 
     One definition, used by the evening pass and the morning pass alike. If
     these two ever disagreed, the morning would not find last night's work
     and would submit it again.
+
+    `team` selects the namespace (`collector.publish_profile`). Omitted,
+    it is Team 18 - so this returns exactly what it always returned, and
+    the prefix two teams must never share is decided in one place.
+
+    A MIRRORED row is refused outright. `TEAM18-QUEUE-BOT-BP-312076` would
+    look like a perfectly good idempotency token and match nothing in
+    `person_board_post`, so `existing_submission` would report "never
+    submitted" and a second task would be created for work the employee
+    already has. Raising here is the last of three guards - `eligible_rows`
+    rejects the identity and `queue_intake` classifies it IMPORTED - and
+    the only one that still holds if somebody calls this directly.
     """
-    return f"TEAM18-QUEUE-{temp_ref}"
+    if ti.is_imported_ref(temp_ref):
+        raise ti.TaskRefError(
+            f"{temp_ref} mirrors a task that already exists; it has no "
+            f"queue idempotency key and must never be submitted from the "
+            f"Central Task Queue")
+    # `team` omitted is Team 18, and returns byte-for-byte what this
+    # function returned before a second team existed. Every Team 18
+    # call site is therefore untouched, and
+    # test_publish_profile.py::test_team18_source_ref_is_unchanged
+    # fails if that stops being true.
+    from . import publish_profile as pp
+    return pp.get_profile(team).source_ref_for(temp_ref)
 
 
 def reconcile_row(row: dict, *, posts: list[dict] | None,

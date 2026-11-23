@@ -28,6 +28,7 @@ all of them today.
 from __future__ import annotations
 
 import json
+import os
 import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, time
@@ -41,6 +42,53 @@ from .task_identity import TaskRecord, format_ref
 SL = checkpoints.settings().tz
 ROOT = Path(__file__).resolve().parents[2]
 PILOT_CONFIG = ROOT / "config" / "team18_pilot.json"
+
+#: A STANDING publisher approval, kept outside the repository.
+#:
+#: `config/team18_pilot.json` is tracked, and
+#: `test_the_shipped_configuration_approves_nobody` exists so that cloning
+#: this repository never hands anyone the right to publish. That rule is
+#: right and stays. But a standing approval has to live somewhere, and
+#: until now the only way to grant one was to edit the tracked file,
+#: publish, and edit it back - which is why publishing one task took a
+#: human in the loop every time. The per-task friction was never a
+#: requirement; it was the absence of this file.
+#:
+#: So the approval goes where the DSN already goes: a protected file on the
+#: operator's own PC, never committed, never synced. The overlay may ONLY
+#: fill in `approved_by` and `approved_at` for a publisher the shipped
+#: config already names. It cannot introduce a publisher, cannot set a
+#: `staff_id`, and cannot turn a `candidate_staff_id` into a real one - so
+#: it can never be used to invent an identity, which is the actual content
+#: of finding B-07. An entry with no `staff_id` stays unauthorised however
+#: the overlay is written, because `Publisher.authorised` demands one.
+PUBLISHER_OVERLAY = Path(
+    os.environ.get("EOD_TEAM18_PUBLISHERS_FILE")
+    or Path.home() / ".eod_secrets" / "team18_publishers.json")
+
+
+def _overlay_approvals(path: Path | None = None) -> dict:
+    """label -> {approved_by, approved_at, note} from the protected file.
+
+    Missing or unreadable is not an error: the shipped configuration
+    approves nobody, and that is a safe state to fall back to.
+    """
+    p = Path(path or PUBLISHER_OVERLAY)
+    try:
+        raw = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    out = {}
+    for entry in raw.get("publishers", []):
+        label = entry.get("label")
+        if not label:
+            continue
+        if not entry.get("approved_by") or not entry.get("approved_at"):
+            continue
+        out[label] = {"approved_by": str(entry["approved_by"]),
+                      "approved_at": str(entry["approved_at"]),
+                      "note": entry.get("note", "")}
+    return out
 
 # ---------------------------------------------------------------------------
 # Statuses (requirements section 7)
@@ -127,7 +175,13 @@ class PriorityLevel:
 
 @dataclass(frozen=True)
 class PilotConfig:
-    team_id: int
+    #: The PH allocation team this queue belongs to, or None.
+    #:
+    #: Team 18 has 18. Digital Marketing has NONE:
+    #: `ph_dashboard.ph_allocation_team` holds five teams and DM is not
+    #: one of them, so a number here would be invented. The roster is
+    #: what identifies who may be assigned work, not this.
+    team_id: int | None
     roster: dict[int, str]
     subleader_staff_id: int | None
     publishers: tuple[Publisher, ...]
@@ -159,18 +213,43 @@ class PilotConfig:
         return self.roster.get(staff_id, f"staff {staff_id}")
 
 
-def load_pilot_config(path: Path | None = None) -> PilotConfig:
+def load_pilot_config(path: Path | None = None, *,
+                      overlay: Path | None = None,
+                      use_overlay: bool = True) -> PilotConfig:
+    """The pilot configuration, plus any standing approval on this PC.
+
+    `use_overlay=False` reads the shipped file alone. The guard tests use
+    it, because what must approve nobody is the file in the repository.
+    """
     raw = json.loads(Path(path or PILOT_CONFIG).read_text(encoding="utf-8"))
+    approvals = _overlay_approvals(overlay) if use_overlay else {}
     members = raw["roster"]["members"]
-    roster = {int(m["staff_id"]): m["label"] for m in members}
+    # `label` is a display name and is OPTIONAL. The Team 18 roster
+    # carries one for each of its five; the Digital Marketing roster
+    # deliberately carries none, because CLAUDE.md forbids committing
+    # staff names and DM's names live in the git-ignored sources file.
+    #
+    # Falling back to `staff <id>` rather than requiring the key keeps
+    # that rule and this loader compatible. Requiring it raised
+    # `KeyError: 'label'` the first time the worker was pointed at DM -
+    # on `--status`, which is the one command an operator runs to find
+    # out whether publishing is safe.
+    roster = {int(m["staff_id"]): (m.get("label")
+                                   or f"staff {int(m['staff_id'])}")
+              for m in members}
     sub = next((int(m["staff_id"]) for m in members
                 if m.get("is_subleader")), None)
+    # The overlay fills approved_by/approved_at and NOTHING else. staff_id
+    # still comes from the shipped file, so a standing approval can never
+    # conjure the identity it approves.
     pubs = tuple(
         Publisher(label=p["label"], staff_id=p.get("staff_id"),
                   candidate_staff_id=p.get("candidate_staff_id"),
                   resolution=p.get("resolution", ""),
-                  approved_by=p.get("approved_by"),
-                  approved_at=p.get("approved_at"),
+                  approved_by=(approvals.get(p["label"], {}).get("approved_by")
+                               or p.get("approved_by")),
+                  approved_at=(approvals.get(p["label"], {}).get("approved_at")
+                               or p.get("approved_at")),
                   blocker=p.get("blocker"))
         for p in raw["publishers"]["entries"])
     prio = tuple(
@@ -179,7 +258,9 @@ def load_pilot_config(path: Path | None = None) -> PilotConfig:
                           p.get("requires_justification")))
         for p in raw["priority"]["levels"])
     return PilotConfig(
-        team_id=int(raw["team_id"]), roster=roster, subleader_staff_id=sub,
+        team_id=(int(raw["team_id"])
+                 if raw.get("team_id") is not None else None),
+        roster=roster, subleader_staff_id=sub,
         publishers=pubs, priorities=prio,
         priority_approved=bool(raw["priority"].get("approved_by")),
         tie_break=tuple(raw["priority"].get("tie_break", [])),
@@ -338,7 +419,8 @@ def validate_task(draft: dict, cfg: PilotConfig, *,
     if assignee is not None and not cfg.is_member(assignee):
         errors.append(_err(
             "assignee_staff_id",
-            f"staff {assignee} is not a member of team {cfg.team_id}"))
+            f"staff {assignee} is not a member of "
+            f"{('team ' + str(cfg.team_id)) if cfg.team_id is not None else 'this roster'}"))
 
     # T01: the publisher must be authorised. Checked here too, so a draft
     # cannot reach storage by skipping the gate.

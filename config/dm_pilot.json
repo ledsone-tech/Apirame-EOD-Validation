@@ -140,6 +140,20 @@
     ]
   },
 
+  "priority": {
+    "_note": "The same taxonomy Team 18 uses, and the same approval state: approved_by is null, so production use is blocked while the ordering stays fully implemented and testable. The level codes are mirrored by collector.queue_rules.PRIORITY_VALUES, which is what the queue tab's Priority dropdown is built from.",
+    "approved_by": null,
+    "approved_at": null,
+    "levels": [
+      {"code": "P0", "rank": 0, "label": "Critical", "requires_justification": true},
+      {"code": "P1", "rank": 1, "label": "High",     "requires_justification": false},
+      {"code": "P2", "rank": 2, "label": "Normal",   "requires_justification": false},
+      {"code": "P3", "rank": 3, "label": "Low",      "requires_justification": false}
+    ],
+    "tie_break": ["due_at", "assigned_at", "task_id"],
+    "existing_kinds_untouched": ["URGENT", "TASK", "NOTICE", "INFO"]
+  },
+
   "escalation": {
     "_note": "Tier recipients are UNRESOLVED for Digital Marketing. send_enabled is false: the engine records what it would send and never transmits.",
     "send_enabled": false,

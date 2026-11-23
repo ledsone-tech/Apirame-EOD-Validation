@@ -75,13 +75,23 @@ TASK_ID_PREFIX = "DM-TSK-"
 
 
 def source_ref_for(task_id: str) -> str:
-    """`DM-QUEUE-DM-TSK-0001`. The one place this string is built."""
+    """`DM-QUEUE-DM-TSK-0001`, for building a SUBMISSION.
+
+    Strict, unlike `publish_profile.PublishProfile.source_ref_for`,
+    which has to stay tolerant because `queue_reconcile` calls it to
+    classify rows that may legitimately have no Task ID yet. Here an
+    empty key would be used as an idempotency token, and one that
+    matches every row guards none.
+
+    The prefix itself comes from the profile, so the two cannot drift.
+    """
     cleaned = (task_id or "").strip()
     if not cleaned:
         raise ValueError(
             "refusing to build a source_ref from an empty Task ID; an "
             "empty idempotency key matches every row and guards none")
-    return f"{QUEUE_REF_PREFIX}{cleaned}"
+    from . import publish_profile as pp
+    return pp.DM.source_ref_for(cleaned)
 
 
 # ---------------------------------------------------------------------------
