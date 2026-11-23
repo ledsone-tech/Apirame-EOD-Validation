@@ -1,9 +1,285 @@
 # RESUME: read this first
 
-**Last updated:** 2026-11-18, about 15:25 (Asia/Colombo). Overwrite this file at every checkpoint. A fuller handoff for a new session:
+**Last updated:** 2026-11-20, about 10:00 (Asia/Colombo). Overwrite this file at every checkpoint. A fuller handoff for a new session:
 `memory/handoff-2026-11-11.md` (older but still valid for background).
 
-## Update 2026-11-18 — THE 15:00 RUN PUBLISHED ZERO ASSIGNMENTS (newest)
+## Update 2026-11-23 — DIGITAL MARKETING ADDED; THE ENGINE IS NOW TEAM-CONFIGURABLE (newest)
+
+Full write-up: `memory/sessions/2026-11-23.md` and
+`09_Documentation/DM_SOURCE_INVESTIGATION.md`. Short version:
+
+- Branch `feature/digital-marketing-eod-validation`, **PR #7** on Apirame.
+  Commits `8e97a12`, `0c99e6a`. Suites **1550 -> 1685 passed**, 5 skipped.
+  **Team 18 is untouched**: `checkpoints.settings()` with no argument still
+  reads `config/team18_pilot.json`, the Team 18 profile reproduces today's
+  literals exactly with a test that fails on drift, and the live 09:00 job
+  ran normally at 09:00:30 today.
+- **The supplied "DM Summary endpoint" is the My Work task-detail page** we
+  already had in `07_Evidence/fetch_task_details.py`. Not a summary, not
+  DM-specific, keyed per employee. Not used as a source.
+- **DM is a department, not a PH team** (no `ph_allocation_team` row, no
+  `ph_holder_staff_map` row for any of the 16). Roster =
+  `staging_ai.v_staff_directory` department `Digital Marketing` = **16**, all
+  16 verified live against posts, sheet positions and readable sheets.
+- **The DB half needed no new query.** `live_team18`'s SQL is bound by
+  staff_ids; `read_mywork_live` took the DM roster unchanged.
+- **DM workbook created, structure only, 0 data rows.** Id lives in
+  `~/.eod_secrets/dm_delivery.json`, never the repo. `gspread`'s `create`
+  needs a DRIVE scope we do not have; the Sheets API's own
+  `spreadsheets.create` works under `auth/spreadsheets`.
+- **Cross-team isolation proven against the two real workbooks**, both
+  directions, refused by name.
+- **Still open, and both are management decisions:** the DM morning cutoff is
+  PROPOSED (arrivals peak 07:00/11:00/13:00/15:00/19:00, so 09:00 would call
+  most DM tasks late), and the DM lead is NOT VERIFIED.
+- **Nothing live:** no report row written to the DM book, no DM scheduled job,
+  no task published. `run_dm_checkpoint.py` has no `--live` flag at all.
+
+## Update 2026-11-20 ~10:00 — the 09:00 checkpoint was MISSED, then failed on the DB (newest)
+
+Full write-up: `memory/sessions/2026-11-20.md`. Short version:
+
+- **Why it missed 09:00:** the PC was asleep (woke 09:19:48) and
+  `Team18_Assignment_QA_0900` had **`WakeToRun=false`**. `StartWhenAvailable` caught the
+  run up at **09:22:46** (scheduler event 114 "Missed task started").
+- **Why it then failed:** the task DB answered
+  `FATAL: too many connections for role "ops_admin"` → `DB_UNAVAILABLE`, **rc=4**, the two
+  DB-derived tabs **HELD**, run key **not spent**. `source_gate` behaved correctly.
+- **Nothing was recovered, on purpose.** `new_today` is day-bounded, and a read-only probe
+  found **BP-337896 created 09:39:49** (Arudchelvi, TEAM18_QUEUE). A late re-run would have
+  published it as a morning assignment — the BP-314501 trap. The 09:00 reading for
+  2026-11-20 is **lost and correctly labelled as such**; `--recover-archive` does not apply
+  (exit 4, and the archive row was written: exactly one row for the key).
+- **Only change made:** `WakeToRun` False → True on the 09:00 job. Trigger/action
+  unchanged. 15:00 job, queue jobs and the publish worker untouched.
+- **Still open:** the `ops_admin` pool is **saturated and flapping** (refused again at
+  09:57) — **today's 15:00 run is exposed to the same failure**; `WakeToRun` is still false
+  on the 1500 and queue jobs; and every run logs a cosmetic
+  `addBanding` 400 (`styled=FAILED`) that needs the banding request made conditional.
+- **No run tomorrow (Sat 2026-11-21) by design** — trigger is Mon–Fri. Next:
+  **Mon 2026-11-23 09:00:30**.
+
+## Update 2026-11-19 ~15:15 — LIVE PUBLISHING IS ON, VIA A STANDING APPROVAL OVERLAY (newest)
+
+**I had B-07 wrong, and said so.** `Publisher.authorised` is
+`staff_id is not None and approved_by and approved_at`. It does **not** read
+`confirmed_at`, and nothing in the publishing path does. B-07 is a data-quality
+finding stored as a `blocker` *string* that no code consults. That is why the one-off
+publishes of TMP-18-0001 and TMP-18-0004 worked with `confirmed_at` NULL. Earlier
+sessions (mine included) reported it as a live-publishing blocker. It is not one.
+
+**The per-task friction was `publish_one_approved_task.py`, not the design.** That tool
+writes `approved_by`/`approved_at` into the tracked config, publishes one task, and
+*withdraws the approval*. Right for a one-off recovery; wrong as a daily workflow. The
+operator was correct to ask why it had become slow.
+
+**New: `task_queue.PUBLISHER_OVERLAY`**, a standing approval kept at
+`~/.eod_secrets/team18_publishers.json` (override `EOD_TEAM18_PUBLISHERS_FILE`), beside
+the DSN and outside the repo. It may fill in **only** `approved_by` / `approved_at`, and
+only for a publisher the shipped config already names. It **cannot** set a `staff_id`,
+promote a `candidate_staff_id`, or add a publisher — so it can never invent the identity
+B-07 is actually about. Missing, corrupt or half-filled approves nobody.
+`load_pilot_config(use_overlay=False)` reads the shipped file alone.
+
+**`06_QA/conftest.py` points the overlay at a nonexistent path for the whole session.**
+Without that, the many tests asserting "publishing is refused because nobody is approved"
+would silently start exercising the *approved* path and still pass — green while testing
+the opposite of their name. That is the real hazard, not the one guard test.
+
+**Authorisation recorded 2026-11-19** (the operator ran the grant script themselves; the
+sandbox classifier refused to let the tool write it, which is the right guard — granting
+publishing rights should be a deliberate human act). `approved_by` is
+**"Account owner (Yarl PH Team 18 operator)"**. Suman's name is NOT in `approved_by`: his
+agreement is relayed by the operator and was never confirmed to the tool, and the note
+says exactly that. `ph_holder_staff_map.confirmed_at` for staff 136 is untouched, still
+NULL. Withdraw by deleting the overlay file.
+
+**The worker is LIVE.** Confirmed four ways, not from the install arguments alone:
+process args `--interval 20 --live`; heartbeat file `"mode": "LIVE"` pid 25244 run
+`20261119T145829-ead134`; sheet cell `L1` ends `| LIVE`; log line
+`14:58:29 worker starting: ... mode=LIVE`. `--status` now exits **0** with
+`writes permitted True`, `approved publishers ['Utharsika']`, no blockers. The four
+pre-existing jobs are `Ready` and untouched. The tracked `config/team18_pilot.json` is
+unchanged and still approves nobody (`git status config/` empty).
+
+**Nothing was waived.** Mandatory-field validation, `queue_rules` value checks, the Prime
+gate, the publisher check and the `source_ref = TEAM18-QUEUE-<Task ID>` duplicate guard
+all still run on every task. The flag permits writing; it suspends no check.
+
+**Suites: 1403 passed, 5 skipped. Apps Script 112 checks, 0 failed.**
+
+### Still open
+
+- **No end-to-end live submission yet.** `eligible_rows` = 0: the queue holds three
+  SYNCED rows and `TMP-18-0002` SYNC_FAILED. Utharsika must add a row before the button
+  can do anything.
+- **Apps Script live install still NOT VERIFIED** — a bound script project is not
+  returned by Drive search and the token is `spreadsheets` scope only. `qvCheckMenuWiring()`
+  in the editor is the only proof.
+- **The workbook's conditional-format rules are STALE on the live sheet.** `DONE` renders
+  `#E6F4EA` (the pale "good" bucket) with dark text; the code has said
+  `GREEN_DONE = #1E8E3E` with white text for a while. The live rules also show `VERIFIED`
+  as `#CDEAD8` where the code says `#0B5A26`, and carry no `foregroundColor` at all — they
+  predate both palette changes and no checkpoint rewrites conditional formats. Fix is to
+  re-run `automation/style_team18_workbook.py --apply`. First attempt died on a Sheets
+  **429 read quota** (18 tabs of `get_all_values`, plus the live worker's own reads) —
+  the same quota class as the 09:00 incident. Apply it in smaller `--tabs` batches.
+
+## Update 2026-11-19 ~13:55 — STAGE 5 VERIFICATION: THE WORKER IS LIVE, AND THE SUITE WAS WRITING INTO ITS LOG (newest)
+
+The publish-request workflow was verified against the running system rather than against the
+tests. Two real defects turned up in the process and were fixed.
+
+**1. `pytest` was writing into the operational log and heartbeat.** `LOG` and `HEARTBEAT` were
+plain module constants with no override, so every suite run appended its fixtures to
+`%LOCALAPPDATA%\team18_publish_worker.log` and overwrote
+`~/.eod_secrets/team18_publish_worker_heartbeat.json`. The live log still carries
+`-> SUBMITTED  BP-777001`, `BP-777002`, a requester of `u@x` and a State of `WAT` — none of
+which ever existed. An operator reading that log to find out what the worker did would have
+seen submissions that never happened, and a suite run while the worker was up would have made
+a health check report the suite's state instead of the worker's. Both paths now honour
+`EOD_PUBLISH_WORKER_LOG` / `EOD_PUBLISH_WORKER_HEARTBEAT`, the test module redirects them
+autouse, and `test_the_suite_never_writes_the_operational_files` proves the redirect is real.
+A dated NOTICE block was appended to the live log marking everything above it as fixtures.
+
+**2. The tab heartbeat was spending three Sheets writes a minute to say nothing changed.**
+`RequestTab.heartbeat` ran once per pass; at a 20s interval that is 3 writes on top of the 3
+reads `one_pass` needs, all day, for a tab that is empty most of it. **The 09:00 checkpoint has
+already died on a Sheets 429, and the quota counts requests per minute**, so an idle worker
+burning budget beside a checkpoint is that incident waiting to repeat. Now throttled to
+`pr.HEARTBEAT_WRITE_SECONDS = 60`, far inside the 180s staleness threshold, with `force=True`
+on any pass that actually did something so real activity is still stamped at once. A failed
+write does not advance the clock, so one transient error does not buy a minute of silence.
+Measured on the live worker: local file every ~20s, `L1` once per ~60s.
+
+**Live state verified 13:55.** `Team18_Publish_Request_Worker` is registered at logon and
+**running** (pid 16404, run `20261119T134732-524708`, DRY RUN, 20s). All four pre-existing jobs
+are `Ready` with future next-run times and were not touched. The Apps Script heartbeat parser,
+run on the real `L1` string, yields "Worker connection OK", mode DRY RUN — so that is what
+`Test API Connection` will show, once the script is installed.
+
+**The Apps Script live installation is NOT VERIFIED and must not be claimed.** A
+container-bound script project is not returned by Drive search, and our OAuth token is
+`spreadsheets` scope only, so the bound project cannot be read with the access available.
+`qvCheckMenuWiring()` run in the editor is the only thing that proves it; its output was asked
+for rather than assumed.
+
+**Two blockers stop a live end-to-end test, not one.**
+
+- Standing publisher authorisation: `ph_holder_staff_map` staff 136 has `confirmed_at` **and**
+  `confirmed_by` NULL — and so do **all 24 rows in the table** (`COUNT(confirmed_at) = 0`), so
+  B-07 was never resolved for anyone, not only for Utharsika. `config/team18_pilot.json` and
+  `~/.eod_secrets/team18_delivery.json` both have `approved_by` null and `enabled` false.
+  `task_queue.authorised_publishers()` returns `[]`. `--status` exits 3 and names all three.
+- **There is no task to publish.** The Central Task Queue holds four rows: three SYNCED and
+  `TMP-18-0002` SYNC_FAILED. `eligible_rows` returns **0**. Nothing is PENDING_SYNC, so even
+  with authorisation there is nothing for the worker to submit until Utharsika adds a row.
+
+**`TMP-18-0002` SYNC_FAILED is honest, not an owed write-back.** Read-only: BP-294275 exists,
+gate verdict **HELD on rule Q19**, closed the same instant it was created — the documented
+BP-294275 loss. It is the row that latches exit 3 on the 08:30 pass, which confirms the earlier
+diagnosis. Duplicate protection verified live: four `TEAM18-QUEUE-*` source_refs, **exactly one
+post each**.
+
+**Suites: 1395 passed, 5 skipped** (1386 before; +9 for the two fixes). Apps Script **112
+checks, 0 failed**. No credential in the log, heartbeat or audit file — the single regex hit was
+my own 48-character test name.
+
+Column names learned the hard way, read from `information_schema` rather than guessed:
+`ph_holder_staff_map` has `ph_staff_user_id`, not `staff_user_id`; `person_board_post` has no
+`state` and no `ref_code` — BP Ref is `lt.bp_ref(row)` = `BP-<post_id>`, and delivery state
+comes from `lt.pg_status(row)`, which reads `close_note` and `closed_at`.
+
+## Update 2026-11-19 — TASK QUEUE MENU: `Publish Selected Task` CALLED A FUNCTION THAT DOES NOT EXIST (newest)
+
+Apps Script only; no sheet, no database and no API was touched, and nothing was published.
+
+**The live menu's `Publish Selected Task` was wired to `publishSelectedTask`, which is defined
+in no file of this project.** Every click of it raised "Script function publishSelectedTask
+could not be found". The publishing client's real entry point is `pubPublishSelected`. An
+`addItem` target is only a string and Apps Script does not resolve it when the menu is built,
+so the item looked healthy until somebody used it.
+
+The stale source is `Downloads\team18_queue_validation_updated.gs` — identical to the repo file
+except for the two lines that add that dangling item. **Do not paste from it again**; the
+canonical file is `09_Documentation/team18_queue_validation.gs`. It is left on disk untouched.
+
+**One menu now, seven items, built by `qvAddMenu`:** Validate Selected / Validate All Pending /
+Test API Connection / Check Selected Task (no publish) / Publish Selected Task / Clear
+Validation Highlights / About this validation. The safe actions precede the irreversible one.
+`pubOnOpen` is retired to an empty function rather than deleted, because an existing `onOpen`
+may call it and "could not be found" thrown from a simple trigger puts a red bar in front of
+whoever opened the sheet. Still exactly one `onOpen`/`onEdit`, both in the triggers file.
+
+**The three publishing items appear only when `team18_queue_publish.gs` is in the project**
+(`qvPublishClientPresent_`, a direct `typeof` — not a `globalThis` lookup, which is unreliable
+for a V8 top-level declaration). Without that file the menu falls back to the four validation
+items instead of offering three that cannot work. `qvCheckMenuWiring()` reports every target's
+existence; it is editor-only, not a menu item, and publishes nothing.
+
+**TEAM18_QUEUE_VALIDATION.md corrected on a security point:** it stated "no external request,
+no `UrlFetchApp`", which stopped being true once the publishing client is added. That file
+needs `script.external_request`, and the doc now says so, names it as the publishing client's
+scope rather than the validator's, and adds the step-C install plus the properties.
+
+**1291 tests pass, 5 skipped** (unchanged). The JS harness is **112 checks, 0 failed** (87
+before): the seven items in order, every target resolving, the degraded four-item menu, and
+`pubOnOpen` creating no second menu. `fake_sheet.js` gained the `Logger` stub it was missing —
+its absence made a script line throw ReferenceError and read as a fault in the script.
+
+**Owed:** install is still a human act — paste the corrected validator over the existing file
+in the editor, then test with `Test API Connection`, which touches `/health` only.
+
+## Update 2026-11-19 — BP-314501 DELIVERED; THE 09:00 JOB DIED ON A GOOGLE 429
+
+Full account: `memory/sessions/2026-11-19.md`. Nothing was published this session and no
+database was written to; the only writes were three Central Sheet tabs.
+
+**BP-314501 (= TMP-18-0004, Jathisha 325) is delivered and visible.** Gate `SENT`, `closed_at`
+NULL, one post for `source_ref TEAM18-QUEUE-TMP-18-0004`, `person_sheet_position` pos 7
+`first_shown_at 09:24:01`, and it is on her own My Work sheet at **row 24** (P0 URGENT, due
+TODAY, `employee_update = NO_UPDATE` — she has not answered yet). Published off-schedule at
+09:11:38. The 09:11 `AWAITING_FEED` reading was the feed job's 13-minute lag, not a failure.
+
+**The 09:00 scheduled run failed today and only the log says so.** `Last Result 1`; a Sheets
+**429 read-quota** error inside `append_archive` (`run_live_checkpoint.py:750`). Tabs are
+written before the archive row, so the four tabs hold the 09:00:01 reading, `Daily Archive
+Index` has **no 2026-11-19 row**, and the run key was never spent. A 429 is not in
+`source_gate` at all: it is a Google failure, not a source failure, and it lands *after* the
+writes, so the "held tabs" machinery never engages.
+
+**Reconciled with `--only`, deliberately not a full re-run.** The live QA tab has Jathisha at
+`New Assignments Today = 1` stamped 09:00:01; the dry run put her at **2** stamped 10:17,
+because `assignment_facts_live` counts the whole work date while `snapshot_at` is the cutoff.
+A full run would have absorbed a 09:11 arrival into the 09:00 snapshot. So the QA tab is
+byte-untouched and BP-314501 went where it belongs: `Late Arrival Reconciliation` row 11,
+`2026-11-19:LATE:BP-314501`, `MISSING_AT_0900 -> DELIVERED`, `Sheet Row 24`, `+12 min`.
+`Today's Assignments` row 17 = `DELIVERED_AND_VISIBLE`; `Employee Task Updates` row 168 =
+`NO_UPDATE` / `NO_PROOF_LINK`. Banners carry `read 10:17:53 | LATE VERIFICATION`.
+
+**The 429 guard is now built (code only, nothing published). 1291 tests pass, 5 skipped**
+(1243 before; 48 added in `06_QA/tests/test_archive_reliability.py`). The real defect was not
+the 429 but that **`save_ledger` ran after `append_archive`**, so the raise left `main()` and a
+run with four complete tabs recorded nothing anywhere. Now: ledger-first (storing
+`archive_pending` + the row), a transient failure there gives `PARTIAL_WRITE` and **exit 5**,
+`key_is_spent` treats `PARTIAL_WRITE` as spent so nothing re-reads the sources, and
+`--recover-archive` replays only the index row with the checkpoint's own `Generated At` and an
+`INDEX_RECOVERED` mark. Read budget cut: column-A guards use `col_values(1)`, `write_block`
+sizes its clear from `col_count`/`row_count`, and the styling pass is handed the blocks just
+written. Verified by mutation. Details: `memory/sessions/2026-11-19.md`.
+
+**Owed:** (1) **the live recovery for 2026-11-19, awaiting approval** —
+`--recover-archive --reconstruct --checkpoint 0900 --date 2026-11-19 --live`. Dry run verified:
+`Generated At 2026-11-19T09:00:01+05:30`, People 5, Tasks/Updates `NOT_RECOVERED` (the two tabs
+holding those figures were overwritten by the 10:17 refresh, so a number would be a guess).
+(2) Tests for `publish_one_approved_task.py` (from earlier today) are still owed.
+
+The queue needed **no repair**: row 8 already carries `TMP-18-0004` / `BP-314501` / `SYNCED`,
+no Task ID or BP Ref is duplicated. `Current Status` is blank on row 8 but it is a **human
+dropdown** (`build_team18_workbook.py:222`), written by no automation. Publishing is shut
+again: `enabled False`, `approved_by (nobody)`, no approved publisher.
+
+## Update 2026-11-18 — THE 15:00 RUN PUBLISHED ZERO ASSIGNMENTS
 
 **1204 tests pass, 4 skipped** (1160 earlier today; 44 added). Branch `dev/team18-central-task-queue`.
 Full account: `09_Documentation/TEAM18_INCIDENT_2026-11-18_1500.md`.
