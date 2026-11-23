@@ -346,6 +346,23 @@ def main() -> int:
         return 1
     print(f"banners       {len(data)} tabs")
 
+    # 3. Tab ORDER. `addSheet` honours an index for a tab it creates,
+    #    but tabs that already existed keep the order they were created
+    #    in - which is why the DM book read Queue, QA, Today's... while
+    #    the code said Queue, QA, Escalation, ... A reader comparing the
+    #    two workbooks side by side notices the tab strip first.
+    order = []
+    for want_index, title in enumerate(want):
+        order.append({"updateSheetProperties": {
+            "properties": {"sheetId": have[title], "index": want_index},
+            "fields": "index"}})
+    r = session.post(f"{SHEETS_API}/{target}:batchUpdate",
+                     json={"requests": order})
+    if r.status_code != 200:
+        print(f"FAILED reorder [{r.status_code}]: {r.text[:300]}")
+        return 1
+    print(f"ordered       {len(order)} tabs")
+
     # 3. Frozen rows and columns, on EVERY tab - including ones that
     #    already existed with the old three-row banner.
     freezes = []
@@ -365,7 +382,7 @@ def main() -> int:
         return 1
     print(f"frozen        {len(freezes)} tabs at row {dw.R_HEADER}")
 
-    # 4. The queue tab's design.
+    # 5. The queue tab's design.
     qid = have[dq.TAB_TITLE]
     roster = dm_roster.load(profile)
     reqs = queue_requests(qid)
@@ -378,7 +395,7 @@ def main() -> int:
         return 1
     print(f"queue design  {len(reqs)} requests")
 
-    # 5. The two generated columns, on empty rows only.
+    # 6. The two generated columns, on empty rows only.
     rf = dq.index_of("Required Fields") + 1
     mf = dq.index_of("Missing") + 1
     formulas = [[dq.required_fields_formula(r_),
