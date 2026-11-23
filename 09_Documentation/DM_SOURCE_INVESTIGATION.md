@@ -410,12 +410,98 @@ runner. Each needs an approval that has not been given.
 
 ---
 
+## 9b. The workbook is the Team 18 workbook, for a different team
+
+The project owner asked for the two workbooks to match. They did not, and
+the mismatch was not cosmetic.
+
+### The banner is four rows
+
+Team 18 reads **row 1 title, row 2 the NOT VERIFIED note, row 3 BLANK,
+row 4 the header, row 5 data.** `automation/style_team18_workbook.py` has
+`HEADER_ROW = 4` hard-coded and keys every rule on the text it reads
+there.
+
+The DM tabs had a three-row banner. So the styler was reading the header
+row as data, and every DM tab fell one row short of every width, wrap,
+freeze and conditional-format rule the styler owns. That is why the DM
+workbook looked nothing like the Utharsika one despite having the same
+tab names: **not a missing stylesheet — an off-by-one.**
+
+### The columns are the Team 18 columns
+
+Each tab's headers were read from the live Utharsika workbook on
+2026-11-23 and are reproduced in the same order with the same spelling.
+That includes `BP Ref (Phase 2)`, whose caption names a Team 18 project
+milestone and which a tidier mind would rename — the styler keys on that
+text, and a shared styler is worth more than a tidier caption.
+
+The queue changed most. It had been designed in three clean bands;
+Team 18's real order **interleaves** them — `Task ID` is generated, the
+next is system-written, then eight a human types. The Team 18 order wins,
+and `band_spans()` now returns several runs per band instead of three
+blocks. That is the honest picture: colouring `Task ID` as if a lead
+should fill it in would have been the lie, not the extra band.
+
+**Every DM addition is appended, never inserted**, so the first N columns
+of a DM tab are byte-for-byte the Team 18 tab:
+
+| Tab | Team 18 cols | DM appends |
+|---|---|---|
+| Central Task Queue | 20 | `Authority Ref` |
+| 09-00 Assignment QA | 15 | `Expected By 09:00`, `Missing At 09:00` |
+| Today's Assignments | 16 | `Post Class`, `Class Decided By`, `Arrival`, `Minutes After Cutoff`, `Employee Concern` |
+| Employee Task Updates | 14 | — |
+| 15-00 EOD Validation | 23 | — |
+| Late Arrival Reconciliation | 17 | `Employee Concern` |
+| Escalation History | 18 | — |
+| Daily Archive Index | 9 | — |
+| DM Sheet Links | 6 | — |
+| Source Health | *(no counterpart)* | 7 |
+
+`Authority Ref` began life beside `Publisher`, where it belongs
+semantically, and moved to the end because sitting it there shifted
+sixteen Team 18 columns.
+
+`DM Sheet Links` is the counterpart of `Team 18 Sheet Links` — same six
+columns, renamed only because the team is. Its link is a `HYPERLINK`
+formula, so the spreadsheet id is never text a reader can copy out of
+the cell. Team 18 does it the same way.
+
+### One banner definition
+
+The creator and the structure sync had each grown their own `banner()`,
+and only the second one got fixed. Both now call `dm_workbook.banner`.
+Two copies of a four-row banner is precisely the drift that caused the
+problem above.
+
+### Verified
+
+The **Team 18 styler runs against the DM workbook unchanged**, through
+`--sheet-id`. It finds all ten tabs and plans 626 formatting requests.
+Applied tab by tab — the Sheets read quota counts *requests per minute*
+and ten tabs in one pass trips 429, which it did — the tabs come back
+with the Team 18 geometry:
+
+| Tab | DM frozen | DM conditional formats | Team 18 |
+|---|---|---|---|
+| 09-00 Assignment QA | r4 / c4 | 27 | 27 |
+| Today's Assignments | r4 / c6 | 45 | 47 |
+| Employee Task Updates | r4 / c5 | 36 | 36 |
+| 15-00 EOD Validation | r4 / c5 | 18 | 18 |
+| Late Arrival Reconciliation | r4 / c0 | 27 | 27 |
+
+`06_QA/tests/test_dm_matches_team18_layout.py` pins the parity as facts
+rather than a feeling. The Team 18 column lists are **duplicated into the
+test on purpose**: a test that imported them from the module it checks
+would pass whatever either said.
+
 ## 10. Regression
 
 | Run | Result |
 |---|---|
 | Baseline, before any DM work | 1550 passed, 5 skipped |
-| After the DM work | **1685 passed, 5 skipped** (135 new tests, no regressions) |
+| After the DM work | **1777 passed, 5 skipped** (227 new tests, no regressions) |
 
 The four Team 18 scheduled jobs were untouched and
 `Team18_Assignment_QA_0900` completed normally at 09:00:30 on 2026-11-23
