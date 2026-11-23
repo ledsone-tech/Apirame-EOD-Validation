@@ -207,17 +207,6 @@ def queue_requests(sheet_id: int) -> list[dict]:
                 "verticalAlignment": "TOP"}},
             "fields": "userEnteredFormat(backgroundColor,wrapStrategy,"
                       "verticalAlignment)"}})
-        if col.choices:
-            reqs.append({"setDataValidation": {
-                "range": {"sheetId": sheet_id,
-                          "startRowIndex": dw.R_DATA - 1,
-                          "endRowIndex": QUEUE_FORMULA_ROWS + dw.R_DATA - 1,
-                          "startColumnIndex": i, "endColumnIndex": i + 1},
-                "rule": {
-                    "condition": {"type": "ONE_OF_LIST",
-                                  "values": [{"userEnteredValue": v}
-                                             for v in col.choices]},
-                    "strict": False, "showCustomUi": True}}})
 
     # Freeze the banner. NOT the first columns: Sheets refuses to freeze
     # a column range that cuts a merged cell in half, and the band
@@ -240,29 +229,93 @@ def _tint(colour: dict) -> dict:
     return {k: min(1.0, v + (1.0 - v) * 0.55) for k, v in colour.items()}
 
 
-def assignee_rule(sheet_id: int, names: list[str]) -> list[dict]:
-    """`Assigned To` becomes a dropdown of the sixteen."""
-    i = dq.index_of("Assigned To")
-    return [{"setDataValidation": {
-        "range": {"sheetId": sheet_id, "startRowIndex": dw.R_DATA - 1,
-                  "endRowIndex": QUEUE_FORMULA_ROWS + dw.R_DATA - 1,
-                  "startColumnIndex": i, "endColumnIndex": i + 1},
-        "rule": {"condition": {"type": "ONE_OF_LIST",
-                               "values": [{"userEnteredValue": n}
-                                          for n in names]},
-                 "strict": False, "showCustomUi": True}}}]
+#: How far down the queue a dropdown reaches.
+VALIDATION_ROWS = QUEUE_FORMULA_ROWS
+
+#: Columns that must carry NO data validation, ever, named so the
+#: intention is in the code rather than implied by their absence from
+#: the list above.
+#:
+#: `Task ID` is typed by a human and `BP Ref (Phase 2)` is written by
+#: the publish worker from what the database returned. A dropdown on
+#: either is not a cosmetic fault: an employee-name dropdown on Task ID
+#: invites someone to pick "Muguntha" as a task identifier, and a
+#: dropdown on BP Ref invites a hand-typed reference to a post that does
+#: not exist.
+NEVER_VALIDATED = ("Task ID", "BP Ref (Phase 2)", "Current Status",
+                   "Created At", "Sync Status", "Required Fields",
+                   "Missing", "Task Source")
 
 
-def publisher_rule(sheet_id: int, publishers: list[str]) -> list[dict]:
-    i = dq.index_of("Publisher")
-    return [{"setDataValidation": {
-        "range": {"sheetId": sheet_id, "startRowIndex": dw.R_DATA - 1,
-                  "endRowIndex": QUEUE_FORMULA_ROWS + dw.R_DATA - 1,
-                  "startColumnIndex": i, "endColumnIndex": i + 1},
-        "rule": {"condition": {"type": "ONE_OF_LIST",
-                               "values": [{"userEnteredValue": p}
-                                          for p in publishers]},
-                 "strict": False, "showCustomUi": True}}}]
+def validation_requests(sheet_id: int, *, roster_names: list[str],
+                        publishers: list[str]) -> list[dict]:
+    """CLEAR every rule on the grid, then apply the ones that belong.
+
+    Why clear first
+    ---------------
+    `setDataValidation` writes a rule to a RANGE. It does not remove a
+    rule anywhere else, so a run that only ever adds leaves yesterday's
+    rules exactly where they were. When the queue columns were reordered
+    to match Team 18, the dropdowns were re-applied at their new
+    positions and the old ones stayed at the old ones - which is how the
+    live sheet ended up offering employee names under `Task ID` and
+    publisher names under `BP Ref (Phase 2)`.
+
+    The stale rules were readable as a fossil of the previous layout:
+    `Assigned To` had been column A and `Publisher` column B, and the
+    old rules sat on rows 4-203 while the new ones sat on 5-204, because
+    the banner grew from three rows to four at the same time.
+
+    So this returns a clear across the whole grid first, and every rule
+    after it is positioned by HEADER, never by a remembered offset.
+    Running it twice changes nothing the second time.
+    """
+    width = len(dq.COLUMNS)
+    last_row = max(VALIDATION_ROWS + dw.R_DATA, 1000)
+
+    # One clear, over everything a rule could be hiding in - including
+    # the banner rows, where a stale rule had migrated to row 4.
+    reqs: list[dict] = [{"setDataValidation": {
+        "range": {"sheetId": sheet_id, "startRowIndex": 0,
+                  "endRowIndex": last_row,
+                  "startColumnIndex": 0, "endColumnIndex": width}}}]
+
+    def rule(heading: str, values: list[str]) -> None:
+        if not values:
+            return
+        i = dq.index_of(heading)          # header-resolved, never fixed
+        reqs.append({"setDataValidation": {
+            "range": {"sheetId": sheet_id,
+                      "startRowIndex": dw.R_DATA - 1,
+                      "endRowIndex": VALIDATION_ROWS + dw.R_DATA - 1,
+                      "startColumnIndex": i, "endColumnIndex": i + 1},
+            "rule": {"condition": {
+                "type": "ONE_OF_LIST",
+                "values": [{"userEnteredValue": v} for v in values]},
+                "strict": False, "showCustomUi": True}}})
+
+    rule("Assigned To", roster_names)
+    rule("Publisher", publishers)
+    for col in dq.COLUMNS:
+        if col.choices and col.heading not in NEVER_VALIDATED:
+            rule(col.heading, list(col.choices))
+    return reqs
+
+
+def validation_plan(roster_names: list[str],
+                    publishers: list[str]) -> list[tuple[str, str, int]]:
+    """`(column letter, heading, choice count)` for the dry run."""
+    out = []
+    for heading, values in (("Assigned To", roster_names),
+                            ("Publisher", publishers)):
+        if values:
+            out.append((_col(dq.index_of(heading) + 1), heading,
+                        len(values)))
+    for col in dq.COLUMNS:
+        if col.choices and col.heading not in NEVER_VALIDATED:
+            out.append((_col(dq.index_of(col.heading) + 1), col.heading,
+                        len(col.choices)))
+    return sorted(out)
 
 
 def publisher_names(profile: tp.TeamProfile) -> list[str]:
@@ -306,6 +359,24 @@ def main() -> int:
     print(f"tabs to add   {missing or 'none'}")
     print(f"left alone    {extra or 'none'}")
     if not args.apply:
+        from collector import dm_roster as _dr
+        roster = _dr.load(profile)
+        plan = validation_plan([m.label for m in roster.members],
+                               publisher_names(profile))
+        print("")
+        print("data validation that WOULD be applied to "
+              f"'{dq.TAB_TITLE}' rows {dw.R_DATA}-"
+              f"{VALIDATION_ROWS + dw.R_DATA - 1}:")
+        for letter, heading, n in plan:
+            print(f"    {letter:<3} {heading:<22} {n} choices")
+        print("")
+        print("  ... preceded by ONE clear over the whole grid, which is "
+              "what removes")
+        print("  stale rules left at a column's PREVIOUS position. "
+              "Columns that must")
+        print("  never carry a rule:")
+        for heading in NEVER_VALIDATED:
+            print(f"    {_col(dq.index_of(heading) + 1):<3} {heading}")
         print("")
         print("dry run; pass --apply to write the structure")
         return 0
@@ -388,8 +459,9 @@ def main() -> int:
     qid = have[dq.TAB_TITLE]
     roster = dm_roster.load(profile)
     reqs = queue_requests(qid)
-    reqs += assignee_rule(qid, [m.label for m in roster.members])
-    reqs += publisher_rule(qid, publisher_names(profile))
+    reqs += validation_requests(
+        qid, roster_names=[m.label for m in roster.members],
+        publishers=publisher_names(profile))
     r = session.post(f"{SHEETS_API}/{target}:batchUpdate",
                      json={"requests": reqs})
     if r.status_code != 200:

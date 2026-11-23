@@ -33,7 +33,7 @@ def test_the_runner_options_are_exactly_these():
     options = {s for action in rdm.build_parser()._actions
                for s in action.option_strings}
     assert options == {"-h", "--help", "--status", "--preview", "--live",
-                       "--force", "--checkpoint", "--out"}
+                       "--force", "--only", "--checkpoint", "--out"}
 
 
 def test_live_is_a_request_not_a_permission(tmp_path, monkeypatch):

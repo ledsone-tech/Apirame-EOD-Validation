@@ -64,6 +64,27 @@ PREVIEW_DIR = ROOT / "03_Data"
 #: naming the morning checkpoint whatever its cutoff becomes.
 CHECKPOINT_LABELS = {"0900": "ASSIGNMENT_0900", "1500": "EOD_1500"}
 
+#: Tabs whose figures are PINNED to a checkpoint's cutoff. `--only` may
+#: never rewrite one.
+#:
+#: `09-00 Assignment QA` counts what each employee had AT 09:00 and
+#: `15-00 EOD Validation` judges the day against the 15:00 deadline.
+#: Rebuilding either at 11:53 from 11:53 data produces a number that
+#: looks like a checkpoint reading and is not one - and on the Team 18
+#: workbook that is precisely how a task created at 09:11 would have
+#: walked into the morning snapshot.
+#:
+#: The other tabs are a picture of NOW and say so in their own
+#: `Collected At` column, so refreshing them claims nothing about a
+#: cutoff.
+SNAPSHOT_TABS = ("09-00 Assignment QA", "15-00 EOD Validation")
+
+#: What `--only` with no names refreshes: everything that is a picture
+#: of now.
+REFRESHABLE = ("Today's Assignments", "Employee Task Updates",
+               "Late Arrival Reconciliation", "DM Sheet Links",
+               "Source Health")
+
 
 def _profile() -> tp.TeamProfile:
     return tp.get_profile("dm")
@@ -626,6 +647,12 @@ def build_parser() -> argparse.ArgumentParser:
                          "team credential file, outside the repo")
     ap.add_argument("--force", action="store_true",
                     help="run even though this run key is already spent")
+    ap.add_argument("--only", nargs="*", default=None, metavar="TAB",
+                    help="refresh only these tabs. No run key is spent "
+                         "and no archive row is written, so the morning "
+                         "snapshot is untouched. This is how you refresh "
+                         "what is true NOW without claiming a checkpoint "
+                         "happened at a time it did not.")
     ap.add_argument("--checkpoint", choices=sorted(CHECKPOINT_LABELS),
                     default="0900")
     ap.add_argument("--out", type=Path, default=None,
@@ -634,7 +661,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def publish(profile: tp.TeamProfile, checkpoint: str, *,
-            dry_run: bool, force: bool) -> dict:
+            dry_run: bool, force: bool, only: list | None = None) -> dict:
     """Collect, then write the report into the DM workbook.
 
     The run key is checked BEFORE the sources are read, so a retry of a
@@ -652,8 +679,35 @@ def publish(profile: tp.TeamProfile, checkpoint: str, *,
     label = CHECKPOINT_LABELS[checkpoint]
     run_key = profile.run_key(label, work_date)
 
+    # `--only` is NOT a checkpoint. It refreshes what is true now, so
+    # it spends no run key, writes no archive row, and never touches the
+    # tabs that carry a pinned snapshot. A 09:00 Assignment QA rebuilt
+    # at 11:53 from 11:53 data would be a figure nobody could reproduce
+    # and would quietly absorb every task created after the cutoff -
+    # which is the exact trap `assignment_facts_live` was given a cutoff
+    # parameter to avoid.
+    refresh_only = [str(x) for x in (only or [])]
+    if refresh_only:
+        unknown = [x for x in refresh_only if x not in dw.TAB_TITLES]
+        if unknown:
+            return {"run_key": run_key, "status": "UNKNOWN_TAB",
+                    "wrote_to_google": False,
+                    "detail": f"not Digital Marketing tabs: {unknown}"}
+        pinned = [x for x in refresh_only if x in SNAPSHOT_TABS]
+        if pinned:
+            return {"run_key": run_key, "status": "REFUSED_PINNED_TAB",
+                    "wrote_to_google": False,
+                    "detail": f"{pinned} carry a checkpoint snapshot "
+                              f"pinned to its cutoff. Refreshing one now "
+                              f"would restamp it with a later reading "
+                              f"and silently pull in work created after "
+                              f"the cutoff. Take the checkpoint at its "
+                              f"own time instead."}
+
     ledger = dl.Ledger.load(profile)
-    if ledger.is_spent(run_key) and not force:
+    if refresh_only:
+        pass                      # no run key is consulted or spent
+    elif ledger.is_spent(run_key) and not force:
         return {"run_key": run_key, "status": "ALREADY_TAKEN",
                 "ledger_status": ledger.status_of(run_key),
                 "wrote_to_google": False,
@@ -675,9 +729,12 @@ def publish(profile: tp.TeamProfile, checkpoint: str, *,
     writer = dwr.DmSheetWriter(book=book, profile=profile, dry_run=dry_run)
     result["workbook_guard"] = "PASSED"
 
-    held, written = [], []
+    held, written, skipped = [], [], []
     for title, tab in result["tabs"].items():
         if tab["state"] == "NOT_WRITTEN_BY_DESIGN":
+            continue
+        if refresh_only and title not in refresh_only:
+            skipped.append(title)
             continue
         if tab["state"] == "HELD":
             writer.preserve(title, tab["why"])
@@ -693,8 +750,8 @@ def publish(profile: tp.TeamProfile, checkpoint: str, *,
 
     # The index row is recorded BEFORE it is appended, so a failure
     # between the two is recoverable rather than invisible.
-    archive_status = "OK"
-    if not dry_run:
+    archive_status = "NOT_APPLICABLE" if refresh_only else "OK"
+    if not dry_run and not refresh_only:
         ledger.mark_pending(run_key, work_date=work_date, checkpoint=label,
                             generated_at=result["snapshot_at"],
                             row=result["archive_row"])
@@ -715,9 +772,14 @@ def publish(profile: tp.TeamProfile, checkpoint: str, *,
             ledger.mark_failed(run_key, status=dl.DB_UNAVAILABLE,
                                blocker=f"tabs held: {', '.join(held)}")
 
+    if refresh_only:
+        result["status"] = "REFRESHED"
+        result["run_key_spent"] = False
+
     result.update({
         "wrote_to_google": not dry_run, "dry_run": dry_run,
-        "written": written, "held": held, "archive": archive_status,
+        "written": written, "held": held, "skipped": skipped,
+        "archive": archive_status, "refresh_only": refresh_only,
         "read_back": writer.read_back,
     })
     return result
@@ -739,12 +801,9 @@ def main() -> int:
         return 0
 
     if args.live or args.preview:
-        if args.live:
-            result = publish(profile, args.checkpoint,
-                             dry_run=False, force=args.force)
-        else:
-            result = publish(profile, args.checkpoint,
-                             dry_run=True, force=args.force)
+        result = publish(profile, args.checkpoint,
+                         dry_run=not args.live, force=args.force,
+                         only=args.only)
         dest = args.out or (PREVIEW_DIR /
                             f"_dm_{'live' if args.live else 'preview'}_"
                             f"{args.checkpoint}.json")
@@ -754,7 +813,8 @@ def main() -> int:
 
         print(f"run key          {result['run_key']}")
         print(f"status           {result['status']}")
-        if result["status"] in ("ALREADY_TAKEN", "NOT_ACTIVATED"):
+        if result["status"] in ("ALREADY_TAKEN", "NOT_ACTIVATED",
+                                "UNKNOWN_TAB", "REFUSED_PINNED_TAB"):
             print(f"detail           {result['detail']}")
             print(f"wrote to Google  False")
             return 3 if result["status"] == "ALREADY_TAKEN" else 2
@@ -777,7 +837,7 @@ def main() -> int:
             print(f"  {title:<30} {mark:<22} {tab['rows']:>4} rows{extra}")
         print("")
         print(f"written to {dest}")
-        if result["status"] == "OK":
+        if result["status"] in ("OK", "REFRESHED"):
             return 0
         if result["status"] == dl.PARTIAL_WRITE:
             return 5
