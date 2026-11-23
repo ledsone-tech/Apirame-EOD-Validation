@@ -527,25 +527,63 @@ def test_the_required_fields_formula_checks_all_twelve():
     """The Team 18 formula checked nine of twelve for weeks because
     three columns were appended and it was never widened.
 
-    The property is which CELLS it reads, not how many times it reads
-    them - the formula names each one twice, once to decide OK and once
-    to count the gaps.
+    The property is which CELLS it counts, not how many times it names
+    them.
     """
     import re
     formula = dq.required_fields_formula(5)
-    cells = set(re.findall(r'([A-Z]+)5=""', formula))
+    counta = re.search(r"COUNTA\(([^)]*)\)", formula).group(1)
+    cells = [c.strip() for c in counta.split(",")]
     assert len(cells) == 12 == len(dq.REQUIRED_HEADINGS)
-    expected = {dq._col_letter(dq.index_of(h) + 1)
-                for h in dq.REQUIRED_HEADINGS}
-    assert cells == expected, (
-        "the formula reads a different set of columns than "
-        "queue_validation.REQUIRED names")
+    expected = [dq._col_letter(dq.index_of(h) + 1) + "5"
+                for h in dq.REQUIRED_HEADINGS]
+    assert cells == expected
 
 
-def test_the_missing_formula_names_every_required_heading():
+def test_an_untouched_row_reads_blank_not_twelve_missing():
+    """Two hundred empty rows each announcing twelve missing fields
+    reads as a sheet full of errors, and the one row a lead is actually
+    filling in is lost among them. A row nobody has typed in is not
+    incomplete; it is empty.
+
+    This is what the live DM queue showed before it was fixed.
+    """
+    formula = dq.required_fields_formula(5)
+    assert formula.startswith("=IF(COUNTA(")
+    assert ')=0,""' in formula, (
+        "an empty row must produce an empty cell")
+    assert '"OK"' in formula and '"INCOMPLETE"' in formula
+    assert "missing" not in formula
+
+
+def test_both_formulas_are_the_team18_formulas(request):
+    """Not merely equivalent - the same string.
+
+    `style_team18_workbook` and `repair_required_fields_formula` both
+    recognise these by shape, and a DM queue whose formulas merely
+    computed the same answer would drift out from under them.
+    """
+    expected_required = (
+        '=IF(COUNTA(C5,D5,E5,F5,G5,H5,I5,Q5,R5,S5,J5,K5)=0,"",'
+        'IF(P5="","OK","INCOMPLETE"))')
+    assert dq.required_fields_formula(5) == expected_required
+
+    missing = dq.missing_fields_formula(5)
+    assert missing.startswith(
+        '=IF(COUNTA(C5,D5,E5,F5,G5,H5,I5,Q5,R5,S5,J5,K5)=0,"",'
+        'TEXTJOIN(", ",TRUE,')
+    # the cross-field rule Team 18 carries
+    assert 'deadline before assignment' in missing
+
+
+def test_the_missing_formula_names_every_required_field():
+    """By its LABEL, which is `queue_validation.REQUIRED`'s own second
+    element - the lower-case wording Team 18 shows - not a caption
+    retyped here."""
+    from collector import queue_validation as qv
     formula = dq.missing_fields_formula(5)
-    for heading in dq.REQUIRED_HEADINGS:
-        assert heading in formula
+    for _heading, label in qv.REQUIRED:
+        assert f'"{label}"' in formula, label
 
 
 def test_the_queue_source_ref_cannot_collide_with_team18():

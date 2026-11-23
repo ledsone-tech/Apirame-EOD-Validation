@@ -281,27 +281,57 @@ def assert_contract() -> None:
             f"{sorted(set(REQUIRED_HEADINGS) - flagged)}")
 
 
-def required_fields_formula(row: int) -> str:
-    """The `Required Fields` cell for a data row.
+def _required_cells(row: int) -> list[str]:
+    """The twelve required cells of a data row, in REQUIRED's order."""
+    return [f"{_col_letter(index_of(h) + 1)}{row}" for h in REQUIRED_HEADINGS]
 
-    Built from `REQUIRED_HEADINGS` so it checks ALL twelve. The Team 18
-    tab's formula checked nine of twelve for weeks because three columns
-    were appended and the formula was never widened: row 6 reported three
-    missing fields when six were empty. Generating it removes the way
-    that happens.
+
+def required_fields_formula(row: int) -> str:
+    """The `Required Fields` cell, in the Team 18 shape exactly.
+
+        =IF(COUNTA(<the twelve>)=0,"",IF(<Missing>="","OK","INCOMPLETE"))
+
+    **An untouched row reads BLANK, not "12 missing".** That was the
+    first version here and it was wrong in a way worth naming: two
+    hundred empty rows each announcing twelve missing fields reads as a
+    sheet full of errors, so the one row a lead is actually filling in
+    is lost among them, and the word "missing" stops meaning anything.
+    A row nobody has typed in is not incomplete; it is empty.
+
+    Built from `queue_validation.REQUIRED` so it checks ALL twelve. The
+    Team 18 tab's hand-written formula checked nine of twelve for weeks
+    because three columns were appended and it was never widened: row 6
+    reported three missing fields when six were empty, and row 5 read
+    `OK` with `Value £/week` blank.
     """
-    cells = [f"{_col_letter(index_of(h) + 1)}{row}" for h in REQUIRED_HEADINGS]
-    counts = ",".join(f'IF({c}="",1,0)' for c in cells)
-    return f'=IF(SUM({counts})=0,"OK",SUM({counts})&" missing")'
+    cells = ",".join(_required_cells(row))
+    missing = f"{_col_letter(index_of('Missing') + 1)}{row}"
+    return (f'=IF(COUNTA({cells})=0,"",'
+            f'IF({missing}="","OK","INCOMPLETE"))')
 
 
 def missing_fields_formula(row: int) -> str:
-    """The `Missing` cell: the empty required headings, named."""
+    """The `Missing` cell: the empty required fields, named.
+
+    Same shape as Team 18's, including the lower-case labels - which
+    are `queue_validation.REQUIRED`'s own second element, not captions
+    retyped here - and the one cross-field rule it carries, a deadline
+    that falls before its assignment date.
+    """
+    cells = ",".join(_required_cells(row))
     parts = []
-    for heading in REQUIRED_HEADINGS:
+    for heading, label in qv.REQUIRED:
         cell = f"{_col_letter(index_of(heading) + 1)}{row}"
-        parts.append(f'IF({cell}="","{heading}, ","")')
-    return f'=TRIM(TEXTJOIN("",TRUE,{",".join(parts)}))'
+        parts.append(f'IF({cell}="","{label}","")')
+
+    assigned = f"{_col_letter(index_of('Assignment Date') + 1)}{row}"
+    deadline = f"{_col_letter(index_of('Deadline') + 1)}{row}"
+    parts.append(f'IF(AND({deadline}<>"",{assigned}<>"",'
+                 f'{deadline}<{assigned}),"deadline before assignment","")')
+
+    joined = ",".join(parts)
+    return (f'=IF(COUNTA({cells})=0,"",'
+            f'TEXTJOIN(", ",TRUE,{joined}))')
 
 
 def _col_letter(n: int) -> str:
