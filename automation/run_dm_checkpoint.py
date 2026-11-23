@@ -53,7 +53,7 @@ from collector import dm_sources as ds                  # noqa: E402
 from collector import dm_workbook as dw                 # noqa: E402
 from collector import dm_writer as dwr                  # noqa: E402
 from collector import live_team18 as live              # noqa: E402
-from collector import mywork_sheet as mw               # noqa: E402
+from collector import mywork_sheet as mw                # noqa: E402
 from collector import source_gate as sg                # noqa: E402
 from collector import team_profile as tp               # noqa: E402
 from collector import workbook_guard as wg             # noqa: E402
@@ -306,17 +306,8 @@ def collect(profile: tp.TeamProfile, checkpoint: str) -> dict:
         arrival = dex.classify_arrival(created, cut_at, expectation=exp)
         classified.append((post, arrival))
         if arrival.arrival_class == dex.LATE:
-            member = roster.by_staff_id().get(post.get("staff_id"))
-            late_rows.append([
-                f"{work_date}:LATE:BP-{post.get('post_id')}",
-                work_date,
-                member.label if member else f"staff {post.get('staff_id')}",
-                post.get("staff_id"), f"BP-{post.get('post_id')}",
-                str(created or ""), arrival.minutes_after_cutoff,
-                "EMPLOYEE_CONCERN" if arrival.is_employee_concern
-                else "NOT_AN_EMPLOYEE_CONCERN",
-                arrival.reason,
-            ])
+                late_rows.append(_late_row(work_date, out["snapshot_at"],
+                                       roster, post, arrival))
     out["arrivals"] = {
         "on_time": sum(1 for _, a in classified
                        if a.arrival_class == dex.ON_TIME),
@@ -362,6 +353,8 @@ def collect(profile: tp.TeamProfile, checkpoint: str) -> dict:
                              roster, classified, sheets_by_staff)
         elif tab.title == "Late Arrival Reconciliation":
             rows = late_rows
+        elif tab.title == "DM Sheet Links":
+            rows = _links_rows(roster, sheets_by_staff, out["snapshot_at"])
         else:
             rows = []
         tabs[tab.title] = {"state": "RENDERED", "rows": len(rows),
@@ -383,35 +376,9 @@ def collect(profile: tp.TeamProfile, checkpoint: str) -> dict:
     return out
 
 
-def _today_row(work_date, snapshot_at, roster, post, arrival) -> list:
-    member = roster.by_staff_id().get(post.get("staff_id"))
-    return [
-        work_date, snapshot_at,
-        member.label if member else f"staff {post.get('staff_id')}",
-        post.get("staff_id"), f"BP-{post.get('post_id')}",
-        post.get("priority") or "", (post.get("text") or "")[:120],
-        str(post.get("created_at") or ""), str(post.get("due_on") or ""),
-        live.PG_CLOSED if post.get("closed_at") else live.PG_OPEN,
-        live.VIS_VISIBLE if post.get("sheet_pos") else live.VIS_UNKNOWN,
-        "", post.get("post_class", ""), post.get("class_decided_by", ""),
-        post.get("owner_bot") or "",
-        arrival.arrival_class,
-        "" if arrival.minutes_after_cutoff is None
-        else arrival.minutes_after_cutoff,
-        # Requirement A: a late arrival is a statement about the clock.
-        "YES" if arrival.is_employee_concern else "NO",
-    ]
-
-
 def _qa_rows(work_date, snapshot_at, roster, classified, sheets_by_staff,
              schedule, cut_at) -> list:
-    """One row per employee: the fifteen approved columns, then DM's two.
-
-    `Expected By 09:00` and `Missing At 09:00` come from
-    `collector.dm_expectation` and print NOT_VERIFIABLE rather than a
-    figure whenever no source says what was owed. They are never zero as
-    a stand-in for "we did not check".
-    """
+    """`09-00 Assignment QA`: Team 18's fifteen columns, then DM's two."""
     by_staff: dict[int, list] = {}
     for post, arrival in classified:
         by_staff.setdefault(post.get("staff_id"), []).append((post, arrival))
@@ -433,14 +400,13 @@ def _qa_rows(work_date, snapshot_at, roster, classified, sheets_by_staff,
         priorities = [str(p.get("priority") or "") for p, _ in work_only]
         highest = ("URGENT" if "URGENT" in priorities
                    else ("TASK" if "TASK" in priorities else ""))
-        first = (f"BP-{before[0][0]['post_id']}" if before else "")
+        first = f"BP-{before[0][0]['post_id']}" if before else ""
 
-        exp = schedule.for_staff(member.staff_id)
-        expected_cell, missing_cell = exp.as_cells(len(before))
+        expected_cell, missing_cell = schedule.for_staff(
+            member.staff_id).as_cells(len(before))
 
-        # A result, not a score. Nothing here ranks anybody.
-        if feed not in ("OK",):
-            result = "NOT_VERIFIABLE_FEED"
+        if feed != mw.READ_OK:
+            result = f"NOT_VERIFIABLE_{feed}"
         elif not member.is_resolved:
             result = "NOT_VERIFIABLE_NO_SHEET"
         else:
@@ -459,11 +425,11 @@ def _qa_rows(work_date, snapshot_at, roster, classified, sheets_by_staff,
 
 def _eod_rows(work_date, cutoff, collected_at, roster, classified,
               sheets_by_staff) -> list:
-    """The 15:00 outcome per employee, over the same task set.
+    """`15-00 EOD Validation`: Team 18's twenty-three columns, exactly.
 
-    Proof is reported as PROVIDED or PROOF_NOT_VERIFIED - never as
-    checked. Nothing here opens a link: inspecting a proof page needs a
-    per-employee access key this machine does not hold.
+    Proof is reported as PROVIDED or not - never as checked. Nothing
+    here opens a link: inspecting a proof page needs a per-employee
+    access key this machine does not hold.
     """
     by_staff: dict[int, list] = {}
     for post, arrival in classified:
@@ -475,23 +441,22 @@ def _eod_rows(work_date, cutoff, collected_at, roster, classified,
                      if p.get("post_class") == ds.WORK]
         sheet = sheets_by_staff.get(member.staff_id)
         feed = sheet.read_state if sheet else "NO_SHEET"
-        tasks = {t.bp_ref: t for t in (sheet.tasks if sheet
-                                       and sheet.read_state == "OK" else ())}
+        tasks = {tk.bp_ref: tk for tk in (
+            sheet.tasks if sheet and sheet.read_state == mw.READ_OK else ())}
 
-        on_sheet = [p for p in work_only
-                    if f"BP-{p['post_id']}" in tasks]
+        on_sheet = [p for p in work_only if f"BP-{p['post_id']}" in tasks]
         not_on_sheet = [p for p in work_only
                         if f"BP-{p['post_id']}" not in tasks]
         overdue = [p for p in work_only
                    if p.get("due_on") and str(p["due_on"]) < work_date
                    and not p.get("closed_at")]
         # SYSTEM_CLOSED is the engine closing a task, never the employee
-        # completing it. The two are counted apart, deliberately.
+        # completing it. Counted apart, deliberately.
         system_closed = [p for p in work_only
-                         if p.get("closed_at") and f"BP-{p['post_id']}"
-                         not in tasks]
+                         if p.get("closed_at")
+                         and f"BP-{p['post_id']}" not in tasks]
 
-        claimed, with_proof, blocked, no_update = [], [], [], []
+        claimed, with_proof, blocked, partial, no_update = [], [], [], [], []
         for p in work_only:
             task = tasks.get(f"BP-{p['post_id']}")
             if task is None:
@@ -505,19 +470,24 @@ def _eod_rows(work_date, cutoff, collected_at, roster, classified,
                 claimed.append(p)
                 if task.proof_link:
                     with_proof.append(p)
+            else:
+                partial.append(p)
 
-        if feed != "OK":
-            decision, reason = "NOT_VERIFIABLE", (
-                f"the employee's sheet reported {feed}; a source fault is "
-                f"never a finding about a person")
+        not_done = max(0, len(work_only) - len(claimed) - len(blocked)
+                       - len(partial) - len(no_update))
+
+        if feed != mw.READ_OK:
+            decision = "NOT_VERIFIABLE"
+            reason = (f"the employee's sheet reported {feed}; a source "
+                      f"fault is never a finding about a person")
         elif not work_only:
-            decision, reason = "NO_TASK_IN_SCOPE", (
-                "no genuine work assignment in scope at the cutoff")
+            decision = "NO_TASK_IN_SCOPE"
+            reason = "no genuine work assignment in scope at the cutoff"
         else:
-            decision, reason = "REVIEW", (
-                f"{len(claimed)} claimed done, {len(with_proof)} with a "
-                f"proof link. Proof content was not inspected, so no PASS "
-                f"is issued.")
+            decision = "REVIEW"
+            reason = (f"{len(claimed)} claimed done, {len(with_proof)} with "
+                      f"a proof link. Proof content was not inspected, so "
+                      f"no PASS is issued.")
 
         rows.append([
             work_date, cutoff, collected_at, member.label, member.staff_id,
@@ -525,10 +495,8 @@ def _eod_rows(work_date, cutoff, collected_at, roster, classified,
             len(claimed), len(with_proof),
             0,                                  # evidence CHECKED: none
             "NOT_VERIFIABLE",                   # verified completed
-            0, len(blocked),
-            len(work_only) - len(claimed) - len(blocked) - len(no_update),
-            len(no_update),
-            0 if feed == "OK" else len(work_only),
+            len(partial), len(blocked), not_done, len(no_update),
+            0 if feed == mw.READ_OK else len(work_only),
             len(system_closed),
             "NOT_VERIFIABLE", feed, decision, reason,
         ])
@@ -536,45 +504,130 @@ def _eod_rows(work_date, cutoff, collected_at, roster, classified,
 
 
 def _update_rows(work_date, collected_at, sheets) -> list:
+    """`Employee Task Updates`: Team 18's fourteen columns, exactly."""
     rows = []
     for sheet in sheets:
         if sheet.read_state != mw.READ_OK:
             continue
         for task in sheet.tasks:
+            raw = (task.employee_update_raw or "").strip()
             rows.append([
                 work_date, collected_at, sheet.employee, sheet.staff_id,
-                task.bp_ref, task.employee_update_raw, task.note,
-                "YES" if task.proof_link else "NO",
+                task.bp_ref, (task.description or "")[:300],
+                raw, task.employee_update,
+                task.note, task.proof_link,
                 live.E_PRESENT if task.proof_link else live.E_NONE,
-                "NO",
+                # The feed carries ONE refresh time for the whole sheet,
+                # not a per-task event time. Printing it here would
+                # invite a reader to treat it as when this row was
+                # updated, which it is not.
+                "NOT_VERIFIABLE",
+                task.row_number, sheet.read_state,
             ])
     return rows
 
 
-# ---------------------------------------------------------------------------
+def _today_row(work_date, snapshot_at, roster, post, arrival) -> list:
+    """`Today's Assignments`: Team 18's sixteen columns, then DM's five."""
+    member = roster.by_staff_id().get(post.get("staff_id"))
+    created = post.get("created_at")
+    return [
+        work_date, str(created or ""), snapshot_at,
+        member.label if member else f"staff {post.get('staff_id')}",
+        post.get("staff_id"), f"BP-{post.get('post_id')}",
+        (post.get("text") or "")[:300], post.get("priority") or "",
+        str(post.get("due_on") or ""),
+        post.get("owner_bot") or "",
+        post.get("created_by") or "",
+        # `created_by` is the DOOR a task came through, never a person;
+        # across every DM post it holds a bot or a job name. Saying
+        # BOT_OR_JOB is more honest than printing it under "Assigned By"
+        # and letting a reader take it for a colleague.
+        "BOT_OR_JOB",
+        post.get("created_by") or "",
+        live.PG_CLOSED if post.get("closed_at") else live.PG_OPEN,
+        live.VIS_VISIBLE if post.get("sheet_pos") else live.VIS_UNKNOWN,
+        _verification_result(post),
+        post.get("post_class", ""), post.get("class_decided_by", ""),
+        arrival.arrival_class,
+        "" if arrival.minutes_after_cutoff is None
+        else arrival.minutes_after_cutoff,
+        "YES" if arrival.is_employee_concern else "NO",
+    ]
+
+
+def _verification_result(post) -> str:
+    """What the gate and the feed together say about one post."""
+    verdict = (post.get("gate_verdict") or "").upper()
+    if post.get("closed_at") and not post.get("sheet_pos"):
+        return live.V_CLOSED
+    if verdict and verdict not in ("SENT", "OK", "ACCEPTED"):
+        return live.V_HELD
+    if post.get("sheet_pos"):
+        return live.V_DELIVERED
+    return live.V_NOT_VISIBLE
+
+
+def _late_row(work_date, detected_at, roster, post, arrival) -> list:
+    """`Late Arrival Reconciliation`: Team 18's seventeen, then DM's one."""
+    member = roster.by_staff_id().get(post.get("staff_id"))
+    return [
+        f"{work_date}:LATE:BP-{post.get('post_id')}",
+        work_date, detected_at,
+        member.label if member else f"staff {post.get('staff_id')}",
+        post.get("staff_id"), "", f"BP-{post.get('post_id')}",
+        (post.get("text") or "")[:300], post.get("priority") or "",
+        str(post.get("created_at") or ""),
+        arrival.minutes_after_cutoff,
+        "MISSING_AT_0900",
+        live.PG_CLOSED if post.get("closed_at") else live.PG_OPEN,
+        live.VIS_VISIBLE if post.get("sheet_pos") else live.VIS_UNKNOWN,
+        "", _verification_result(post), arrival.reason,
+        "YES" if arrival.is_employee_concern else "NO",
+    ]
+
+
+def _links_rows(roster, sheets_by_staff, checked_at) -> list:
+    """`DM Sheet Links`: Team 18's six columns, exactly.
+
+    The link is a formula, so the sheet id never appears as text a
+    reader could copy out of the cell - the same treatment Team 18's
+    links tab gives it.
+    """
+    rows = []
+    for member in roster.members:
+        sheet = sheets_by_staff.get(member.staff_id)
+        if member.sheet_id:
+            url = f"https://docs.google.com/spreadsheets/d/{member.sheet_id}"
+            link = f'=HYPERLINK("{url}","Open {member.label}\'s My Work sheet")'
+        else:
+            link = "NO SHEET MAPPED"
+        state = sheet.read_state if sheet else "NOT_READ"
+        rows.append([
+            member.label, member.staff_id, "Digital Marketing", link,
+            state, checked_at,
+        ])
+    return rows
+
 
 def build_parser() -> argparse.ArgumentParser:
-    """The runner's options, in a function so a test can inspect them.
-
-    There is no `--live` here, and `06_QA/tests/test_run_dm_checkpoint.py`
-    asserts that against this parser rather than against a comment.
-    """
+    """The runner's options, in a function so a test can inspect them."""
     ap = argparse.ArgumentParser(
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--status", action="store_true",
                     help="what is configured, and what blocks a DM run")
     ap.add_argument("--preview", action="store_true",
-                    help="read the live sources and render the eight tabs "
+                    help="read the live sources and render the tabs "
                          "locally; writes nothing to Google")
-    ap.add_argument("--checkpoint", choices=sorted(CHECKPOINT_LABELS),
-                    default="0900")
     ap.add_argument("--live", action="store_true",
                     help="write the report to the DM workbook. Refused "
                          "unless live_reporting_enabled is true in the "
                          "team credential file, outside the repo")
     ap.add_argument("--force", action="store_true",
                     help="run even though this run key is already spent")
+    ap.add_argument("--checkpoint", choices=sorted(CHECKPOINT_LABELS),
+                    default="0900")
     ap.add_argument("--out", type=Path, default=None,
                     help="where to write the preview (default 03_Data)")
     return ap
@@ -633,8 +686,7 @@ def publish(profile: tp.TeamProfile, checkpoint: str, *,
         spec = dw.spec(title)
         rows = tab.get("block", [])
         if spec.append_only:
-            added = writer.append_rows(title, rows)
-            tab["appended"] = added
+            tab["appended"] = writer.append_rows(title, rows)
         else:
             writer.write_block(title, rows)
         written.append(title)
@@ -643,8 +695,7 @@ def publish(profile: tp.TeamProfile, checkpoint: str, *,
     # between the two is recoverable rather than invisible.
     archive_status = "OK"
     if not dry_run:
-        ledger.mark_pending(run_key, work_date=work_date,
-                            checkpoint=label,
+        ledger.mark_pending(run_key, work_date=work_date, checkpoint=label,
                             generated_at=result["snapshot_at"],
                             row=result["archive_row"])
         try:
@@ -665,11 +716,8 @@ def publish(profile: tp.TeamProfile, checkpoint: str, *,
                                blocker=f"tabs held: {', '.join(held)}")
 
     result.update({
-        "wrote_to_google": not dry_run,
-        "dry_run": dry_run,
-        "written": written,
-        "held": held,
-        "archive": archive_status,
+        "wrote_to_google": not dry_run, "dry_run": dry_run,
+        "written": written, "held": held, "archive": archive_status,
         "read_back": writer.read_back,
     })
     return result

@@ -506,13 +506,21 @@ def test_md_authority_has_its_own_column():
 
 
 def test_queue_bands_cover_every_column_exactly_once():
+    """The Team 18 column order interleaves the bands - `Task ID` is
+    generated, the next is system-written, then eight a human types -
+    so there are several runs per band rather than three tidy blocks.
+    What must hold is that every column is in exactly one run."""
     spans = dq.band_spans()
     covered = []
     for _band, start, end in spans:
         covered.extend(range(start, end + 1))
     assert covered == list(range(len(dq.COLUMNS)))
-    assert [b for b, _, _ in spans] == [dq.BAND_INPUT, dq.BAND_AUTO,
-                                        dq.BAND_SYSTEM]
+    assert {b for b, _, _ in spans} == {dq.BAND_INPUT, dq.BAND_AUTO,
+                                        dq.BAND_SYSTEM}
+    # No run is adjacent to another of the same band; that would mean
+    # band_spans failed to merge them.
+    bands = [b for b, _, _ in spans]
+    assert all(a != b for a, b in zip(bands, bands[1:]))
 
 
 def test_the_required_fields_formula_checks_all_twelve():

@@ -222,13 +222,15 @@ def test_the_dm_workbook_has_the_eight_required_reporting_tabs():
         "Late Arrival Reconciliation", "Escalation History",
         "Daily Archive Index", "Source Health",
     }
-    assert set(dw.WRITABLE_TABS) == required
+    assert required <= set(dw.WRITABLE_TABS)
+    # ... plus the links tab, which Team 18 also has.
+    assert set(dw.WRITABLE_TABS) - required == {"DM Sheet Links"}
 
 
-def test_the_queue_tab_is_the_ninth_and_comes_first():
+def test_the_queue_tab_comes_first_as_it_does_for_team18():
     """A lead opening the workbook lands on the one tab she types into,
     not on a report she only reads."""
-    assert len(dw.TABS) == 9
+    assert len(dw.TABS) == 10
     assert dw.TAB_TITLES[0] == "Central Task Queue"
     assert dw.INPUT_TABS == ("Central Task Queue",)
 

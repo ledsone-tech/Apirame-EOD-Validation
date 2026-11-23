@@ -144,33 +144,49 @@ _HELP = {
 }
 
 
+#: The Team 18 queue's twenty columns, IN ITS ORDER, plus
+#: `Authority Ref`. The order is copied rather than improved on: a lead
+#: who has used the Utharsika queue must find `Task ID` and `BP Ref` in
+#: the same place here, and `style_team18_workbook.py` keys every width
+#: and colour on the heading text.
+#:
+#: Team 18 heads its reference column `BP Ref (Phase 2)`. DM keeps the
+#: spelling so the styler's rule finds it, even though Phase 2 is a Team
+#: 18 project milestone - a shared styler is worth more than a tidier
+#: caption.
 COLUMNS: tuple[QueueColumn, ...] = (
-    QueueColumn("Assigned To", BAND_INPUT, _HELP["Assigned To"], 170, True),
-    QueueColumn("Publisher", BAND_INPUT, _HELP["Publisher"], 140, True),
-    QueueColumn("Authority Ref", BAND_INPUT,
-                "On whose instruction, if it was not your own. MD "
-                "references look like MD-064 or MDI-20261027-37. Leave "
-                "blank if the task is yours.", 150),
-    QueueColumn("Task Title", BAND_INPUT, _HELP["Task Title"], 260, True),
-    QueueColumn("Instructions", BAND_INPUT, _HELP["Instructions"], 340, True),
-    QueueColumn("Deliverable", BAND_INPUT, _HELP["Deliverable"], 260, True),
-    QueueColumn("Acceptance Criteria", BAND_INPUT,
-                _HELP["Acceptance Criteria"], 260, True),
-    QueueColumn("Priority", BAND_INPUT, _HELP["Priority"], 160, True,
-                qr.PRIORITY_VALUES),
-    QueueColumn("Objective", BAND_INPUT, _HELP["Objective"], 110, True,
-                qr.VALID_OBJECTIVES),
-    QueueColumn("Objective How", BAND_INPUT, _HELP["Objective How"], 260,
-                True),
-    QueueColumn("Value £/week", BAND_INPUT, _HELP["Value £/week"], 120, True),
-    QueueColumn("Assignment Date", BAND_INPUT, _HELP["Assignment Date"],
-                130, True),
-    QueueColumn("Deadline", BAND_INPUT, _HELP["Deadline"], 130, True),
-
     QueueColumn("Task ID", BAND_AUTO,
                 "Generated. Do not type here - a task typed over its own "
-                "id loses the thread that ties the sheet row to the "
-                "employee's board.", 120),
+                "id loses the thread that ties this row to the "
+                "employee's board.", 115),
+    QueueColumn("BP Ref (Phase 2)", BAND_SYSTEM,
+                "System. The BP-<n> the task became on the employee's "
+                "board. This is the proof it was delivered.", 110),
+
+    QueueColumn("Assigned To", BAND_INPUT, _HELP["Assigned To"], 150, True),
+    QueueColumn("Publisher", BAND_INPUT, _HELP["Publisher"], 130, True),
+    QueueColumn("Task Title", BAND_INPUT, _HELP["Task Title"], 330, True),
+    QueueColumn("Instructions", BAND_INPUT, _HELP["Instructions"], 400, True),
+    QueueColumn("Deliverable", BAND_INPUT, _HELP["Deliverable"], 320, True),
+    QueueColumn("Acceptance Criteria", BAND_INPUT,
+                _HELP["Acceptance Criteria"], 320, True),
+    QueueColumn("Priority", BAND_INPUT, _HELP["Priority"], 160, True,
+                qr.PRIORITY_VALUES),
+    QueueColumn("Assignment Date", BAND_INPUT, _HELP["Assignment Date"],
+                125, True),
+    QueueColumn("Deadline", BAND_INPUT, _HELP["Deadline"], 115, True),
+
+    QueueColumn("Current Status", BAND_SYSTEM,
+                "System. What the employee's board says about it now.",
+                130),
+    QueueColumn("Created At", BAND_SYSTEM,
+                "System. When it actually reached the database - not "
+                "when the row was typed.", 160),
+    QueueColumn("Sync Status", BAND_SYSTEM,
+                "System. Blank until a publisher is approved. Never type "
+                "in here: a hand-typed SYNCED hides a task that was "
+                "never sent.", 130),
+
     QueueColumn("Required Fields", BAND_AUTO,
                 "Automatic. Reads OK when all twelve required fields are "
                 "filled in, and counts them when they are not.", 130),
@@ -178,21 +194,27 @@ COLUMNS: tuple[QueueColumn, ...] = (
                 "Automatic. Names the empty required fields, so you do "
                 "not have to hunt for them.", 300),
 
-    QueueColumn("Sync Status", BAND_SYSTEM,
-                "System. Blank until a publisher is approved. Never type "
-                "in here: a hand-typed SYNCED hides a task that was "
-                "never sent.", 130),
-    QueueColumn("BP Ref", BAND_SYSTEM,
-                "System. The BP-<n> the task became on the employee's "
-                "board. This is the proof it was delivered.", 120),
-    QueueColumn("Current Status", BAND_SYSTEM,
-                "System. What the employee's board says about it now.",
-                150),
-    QueueColumn("Published At", BAND_SYSTEM,
-                "System. When it actually reached the database - not "
-                "when the row was typed.", 160),
-    QueueColumn("Notes", BAND_SYSTEM,
-                "System. Why a row was held, rejected or recovered.", 300),
+    QueueColumn("Objective", BAND_INPUT, _HELP["Objective"], 110, True,
+                qr.VALID_OBJECTIVES),
+    QueueColumn("Objective How", BAND_INPUT, _HELP["Objective How"], 300,
+                True),
+    QueueColumn("Value £/week", BAND_INPUT, _HELP["Value £/week"],
+                120, True),
+
+    QueueColumn("Task Source", BAND_SYSTEM,
+                "System. Which path the task came through.", 150),
+
+    # APPENDED, not inserted. Columns 1-20 above are byte-for-byte the
+    # Team 18 queue, in its order, so a lead who knows that tab finds
+    # every column where she expects it. MD's authority is DM's only
+    # addition and it sits at the right-hand end for that reason - not
+    # because it belongs there, but because moving a Team 18 column to
+    # make room would be the bigger cost.
+    QueueColumn("Authority Ref", BAND_INPUT,
+                "On whose instruction, if it was not your own. MD "
+                "references look like MD-064 or MDI-20261027-37. Leave "
+                "blank if the task is yours. MD has no account to "
+                "publish from, so MD is never the Publisher.", 150),
 )
 
 HEADINGS: tuple[str, ...] = tuple(c.heading for c in COLUMNS)
@@ -218,11 +240,14 @@ def index_of(heading: str) -> int:
 
 
 def band_spans() -> list[tuple[str, int, int]]:
-    """`(band, first_index, last_index)` for the row-3 group headers.
+    """`(band, first_index, last_index)` for the band strip.
 
-    Built from `COLUMNS` rather than written down, so a column added in
-    the wrong place produces a visibly wrong band instead of a silently
-    mislabelled one.
+    Built from `COLUMNS` rather than written down. The Team 18 column
+    ORDER interleaves the bands - `Task ID` is generated, the next is
+    system-written, then eight a human types - so this returns several
+    runs per band rather than three tidy blocks. That is the honest
+    picture: colouring `Task ID` as if a lead should fill it in would be
+    the lie, not the extra band.
     """
     spans: list[tuple[str, int, int]] = []
     for i, col in enumerate(COLUMNS):

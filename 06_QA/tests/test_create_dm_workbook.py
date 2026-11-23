@@ -20,6 +20,7 @@ from pathlib import Path
 import pytest
 
 import automation.create_dm_workbook as cw
+from collector import dm_queue as dq
 from collector import dm_workbook as dw
 from collector import team_profile as tp
 
@@ -83,14 +84,27 @@ def test_the_plan_writes_no_data_row(dm_profile):
 
 def test_the_plan_covers_every_declared_tab(dm_profile):
     assert [r["tab"] for r in cw.plan(dm_profile)] == list(dw.TAB_TITLES)
-    assert len(dw.TAB_TITLES) == 9
+    assert len(dw.TAB_TITLES) == 10
 
 
-def test_the_banner_is_exactly_three_rows(dm_profile):
+def test_the_banner_is_four_rows_with_the_header_last(dm_profile):
+    """Team 18's banner: title, note, BLANK, header. The blank row is
+    what the styler's HEADER_ROW = 4 assumes."""
     for tab in dw.TABS:
         rows = cw.banner(dm_profile, tab)
-        assert len(rows) == 3, tab.title
-        assert rows[dw.R_HEADER - 1] == list(tab.headers)
+        assert len(rows) == dw.R_HEADER, tab.title
+        assert rows[dw.R_HEADER - 1] == list(tab.headers), tab.title
+        spacer = rows[dw.R_SPACER - 1]
+        if tab.is_input:
+            # The queue puts its band strip here: YOU FILL IN / AUTOMATIC
+            # / SYSTEM over the runs of columns they describe, because
+            # the Team 18 column order interleaves them.
+            assert any(c.strip() for c in spacer), tab.title
+            assert set(c for c in spacer if c.strip()) <= {
+                dq.BAND_INPUT, dq.BAND_AUTO, dq.BAND_SYSTEM}
+        else:
+            assert not any(c.strip() for c in spacer), (
+                f"{tab.title}: row {dw.R_SPACER} must be blank")
 
 
 def test_the_banner_is_the_full_width_of_the_tab(dm_profile):
@@ -116,7 +130,7 @@ def test_the_note_row_states_the_cutoff_and_its_approval_state(dm_profile):
 def test_the_payload_sent_to_google_carries_only_the_banner(dm_profile):
     for i, tab in enumerate(dw.TABS):
         payload = cw._sheet_payload(dm_profile, i, tab)
-        assert len(payload["data"][0]["rowData"]) == 3, tab.title
+        assert len(payload["data"][0]["rowData"]) == dw.R_HEADER, tab.title
         assert payload["properties"]["title"] == tab.title
         grid = payload["properties"]["gridProperties"]
         assert grid["frozenRowCount"] == dw.R_HEADER

@@ -39,6 +39,7 @@ sys.path.insert(0, str(ROOT / "04_Build"))
 sys.path.insert(0, str(ROOT / "automation"))
 
 from collector import checkpoints                      # noqa: E402
+from collector import dm_queue as dq                   # noqa: E402
 from collector import dm_workbook as dw                # noqa: E402
 from collector import team_profile as tp               # noqa: E402
 from collector import workbook_guard as wg             # noqa: E402
@@ -50,17 +51,17 @@ ROWS_PER_TAB = 500
 
 
 def banner(profile: tp.TeamProfile, tab: dw.TabSpec) -> list[list[str]]:
-    """Title, note and header rows - the Team 18 banner shape reused."""
+    """Rows 1-4, from the one definition in `collector.dm_workbook`."""
+    from datetime import datetime as _dt
+    import json as _json
     cfg = checkpoints.settings(team=profile.key, reload=True)
-    raw = json.loads(profile.config_file.read_text(encoding="utf-8"))
+    raw = _json.loads(profile.config_file.read_text(encoding="utf-8"))
     state = (raw.get("_checkpoint_verification", {})
                 .get("assignment_checkpoint", {}).get("state", "UNKNOWN"))
-    width = len(tab.headers)
-
-    title = [f"{TITLE} - {tab.title}"] + [""] * (width - 1)
-    note = [f"{tab.purpose} {dw.note_row(cfg.assignment_cutoff_hhmm, state)}"]
-    note += [""] * (width - 1)
-    return [title, note, list(tab.headers)]
+    strip = [(band, start) for band, start, _ in dq.band_spans()]         if tab.is_input else None
+    return dw.banner(tab, work_date=_dt.now(cfg.tz).date().isoformat(),
+                     cutoff_label=cfg.assignment_cutoff_hhmm,
+                     cutoff_state=state, band_strip=strip)
 
 
 def already_configured(profile: tp.TeamProfile) -> str | None:
@@ -109,6 +110,7 @@ def _sheet_payload(profile: tp.TeamProfile, index: int,
                 # The banner is three rows and must stay on screen, the
                 # same as the Team 18 tabs.
                 "frozenRowCount": dw.R_HEADER,
+                "frozenColumnCount": tab.frozen_columns,
             },
         },
         "data": [{

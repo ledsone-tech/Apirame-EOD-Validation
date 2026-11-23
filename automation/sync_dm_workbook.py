@@ -74,21 +74,32 @@ def banner(profile: tp.TeamProfile, tab: dw.TabSpec) -> list[list[str]]:
     else:
         note = f"{tab.purpose} {dw.note_row(cfg.assignment_cutoff_hhmm, state)}"
 
-    if tab.is_input:
-        # Row 1 of the queue is the BAND strip, not a title. A title
-        # merged across thirteen columns tells a lead nothing she does
-        # not already know from the tab name; "YOU FILL IN" over her own
-        # columns tells her where to start typing. The band name sits at
-        # the first column of its span, which is the cell the merge
-        # keeps.
-        row1 = [""] * width
-        for band, start, _end in dq.band_spans():
-            row1[start] = band
-    else:
-        row1 = ([f"Yarl PH EOD Validation - Digital Marketing - "
-                 f"{tab.title}"] + [""] * (width - 1))
+    # The Team 18 banner: row 1 title, row 2 note, row 3 BLANK, row 4
+    # header. The blank row is what lets the title and the note breathe
+    # against the dark header bar, and `style_team18_workbook.py` has
+    # HEADER_ROW = 4 hard-coded, so a three-row banner leaves every tab
+    # one row short of every formatting rule.
+    row1 = [tab_title_row(profile, tab)] + [""] * (width - 1)
 
-    return [row1, [note] + [""] * (width - 1), list(tab.headers)]
+    if tab.is_input:
+        # The queue also carries a BAND STRIP, because its columns
+        # interleave: `Task ID` is generated, the next is system
+        # written, then eight a human types. Colouring is not enough on
+        # its own - the strip names which run of columns is which. It
+        # goes on row 3, the row the reporting tabs leave blank.
+        row3 = [""] * width
+        for band, start, _end in dq.band_spans():
+            row3[start] = band
+    else:
+        row3 = [""] * width
+
+    return [row1, [note] + [""] * (width - 1), row3, list(tab.headers)]
+
+
+def tab_title_row(profile: tp.TeamProfile, tab: dw.TabSpec) -> str:
+    from datetime import datetime
+    cfg = checkpoints.settings(team=profile.key)
+    return dw.title_row(tab, datetime.now(cfg.tz).date().isoformat())
 
 
 def _col(n: int) -> str:
@@ -116,18 +127,21 @@ def queue_requests(sheet_id: int) -> list[dict]:
     """
     reqs: list[dict] = []
 
-    # Band group headers on row 3... except row 3 is the real header
-    # row. So the bands go on row 1, merged across their span, and the
-    # workbook title moves to the left-most cell of the first band.
+    # The band strip is row 3 - the row the reporting tabs leave blank.
     for band, start, end in dq.band_spans():
-        reqs.append({"mergeCells": {
-            "range": {"sheetId": sheet_id, "startRowIndex": 0,
-                      "endRowIndex": 1, "startColumnIndex": start,
-                      "endColumnIndex": end + 1},
-            "mergeType": "MERGE_ALL"}})
+        if end > start:
+            reqs.append({"mergeCells": {
+                "range": {"sheetId": sheet_id,
+                          "startRowIndex": dw.R_SPACER - 1,
+                          "endRowIndex": dw.R_SPACER,
+                          "startColumnIndex": start,
+                          "endColumnIndex": end + 1},
+                "mergeType": "MERGE_ALL"}})
         reqs.append({"repeatCell": {
-            "range": {"sheetId": sheet_id, "startRowIndex": 0,
-                      "endRowIndex": 1, "startColumnIndex": start,
+            "range": {"sheetId": sheet_id,
+                      "startRowIndex": dw.R_SPACER - 1,
+                      "endRowIndex": dw.R_SPACER,
+                      "startColumnIndex": start,
                       "endColumnIndex": end + 1},
             "cell": {"userEnteredFormat": {
                 "backgroundColor": dq.BAND_COLOURS[band],
@@ -140,7 +154,8 @@ def queue_requests(sheet_id: int) -> list[dict]:
 
     # The note row: wrapped, small, and visually quiet.
     reqs.append({"repeatCell": {
-        "range": {"sheetId": sheet_id, "startRowIndex": 1, "endRowIndex": 2,
+        "range": {"sheetId": sheet_id, "startRowIndex": dw.R_NOTE - 1,
+                  "endRowIndex": dw.R_NOTE,
                   "startColumnIndex": 0, "endColumnIndex": width},
         "cell": {"userEnteredFormat": {
             "backgroundColor": NOTE_BG, "wrapStrategy": "WRAP",
@@ -151,7 +166,8 @@ def queue_requests(sheet_id: int) -> list[dict]:
     # The header row: dark, white, wrapped, and each cell carries its
     # own one-line help as a note.
     reqs.append({"repeatCell": {
-        "range": {"sheetId": sheet_id, "startRowIndex": 2, "endRowIndex": 3,
+        "range": {"sheetId": sheet_id, "startRowIndex": dw.R_HEADER - 1,
+                  "endRowIndex": dw.R_HEADER,
                   "startColumnIndex": 0, "endColumnIndex": width},
         "cell": {"userEnteredFormat": {
             "backgroundColor": HEADER_BG, "wrapStrategy": "WRAP",
@@ -166,8 +182,9 @@ def queue_requests(sheet_id: int) -> list[dict]:
         if col.required:
             note = "REQUIRED. " + note
         reqs.append({"updateCells": {
-            "range": {"sheetId": sheet_id, "startRowIndex": 2,
-                      "endRowIndex": 3, "startColumnIndex": i,
+            "range": {"sheetId": sheet_id,
+                      "startRowIndex": dw.R_HEADER - 1,
+                      "endRowIndex": dw.R_HEADER, "startColumnIndex": i,
                       "endColumnIndex": i + 1},
             "rows": [{"values": [{"note": note}]}],
             "fields": "note"}})
@@ -179,7 +196,8 @@ def queue_requests(sheet_id: int) -> list[dict]:
         # Tint the whole data region of each band, so the boundary is
         # visible all the way down and not only at the top.
         reqs.append({"repeatCell": {
-            "range": {"sheetId": sheet_id, "startRowIndex": 3,
+            "range": {"sheetId": sheet_id,
+                      "startRowIndex": dw.R_DATA - 1,
                       "startColumnIndex": i, "endColumnIndex": i + 1},
             "cell": {"userEnteredFormat": {
                 "backgroundColor": _tint(dq.BAND_COLOURS[col.band]),
@@ -189,8 +207,9 @@ def queue_requests(sheet_id: int) -> list[dict]:
                       "verticalAlignment)"}})
         if col.choices:
             reqs.append({"setDataValidation": {
-                "range": {"sheetId": sheet_id, "startRowIndex": 3,
-                          "endRowIndex": QUEUE_FORMULA_ROWS + 3,
+                "range": {"sheetId": sheet_id,
+                          "startRowIndex": dw.R_DATA - 1,
+                          "endRowIndex": QUEUE_FORMULA_ROWS + dw.R_DATA - 1,
                           "startColumnIndex": i, "endColumnIndex": i + 1},
                 "rule": {
                     "condition": {"type": "ONE_OF_LIST",
@@ -205,10 +224,11 @@ def queue_requests(sheet_id: int) -> list[dict]:
     # lead which cells are hers - so the freeze gives way, not the merge.
     reqs.append({"updateSheetProperties": {
         "properties": {"sheetId": sheet_id,
-                       "gridProperties": {"frozenRowCount": 3}},
+                       "gridProperties": {
+                           "frozenRowCount": dw.R_HEADER}},
         "fields": "gridProperties(frozenRowCount)"}})
     reqs.append({"setBasicFilter": {"filter": {"range": {
-        "sheetId": sheet_id, "startRowIndex": 2,
+        "sheetId": sheet_id, "startRowIndex": dw.R_HEADER - 1,
         "startColumnIndex": 0, "endColumnIndex": width}}}})
     return reqs
 
@@ -222,8 +242,8 @@ def assignee_rule(sheet_id: int, names: list[str]) -> list[dict]:
     """`Assigned To` becomes a dropdown of the sixteen."""
     i = dq.index_of("Assigned To")
     return [{"setDataValidation": {
-        "range": {"sheetId": sheet_id, "startRowIndex": 3,
-                  "endRowIndex": QUEUE_FORMULA_ROWS + 3,
+        "range": {"sheetId": sheet_id, "startRowIndex": dw.R_DATA - 1,
+                  "endRowIndex": QUEUE_FORMULA_ROWS + dw.R_DATA - 1,
                   "startColumnIndex": i, "endColumnIndex": i + 1},
         "rule": {"condition": {"type": "ONE_OF_LIST",
                                "values": [{"userEnteredValue": n}
@@ -234,8 +254,8 @@ def assignee_rule(sheet_id: int, names: list[str]) -> list[dict]:
 def publisher_rule(sheet_id: int, publishers: list[str]) -> list[dict]:
     i = dq.index_of("Publisher")
     return [{"setDataValidation": {
-        "range": {"sheetId": sheet_id, "startRowIndex": 3,
-                  "endRowIndex": QUEUE_FORMULA_ROWS + 3,
+        "range": {"sheetId": sheet_id, "startRowIndex": dw.R_DATA - 1,
+                  "endRowIndex": QUEUE_FORMULA_ROWS + dw.R_DATA - 1,
                   "startColumnIndex": i, "endColumnIndex": i + 1},
         "rule": {"condition": {"type": "ONE_OF_LIST",
                                "values": [{"userEnteredValue": p}
@@ -299,8 +319,9 @@ def main() -> int:
                 "index": want.index(title),
                 "gridProperties": {
                     "rowCount": ROWS_PER_TAB,
-                    "columnCount": max(len(spec.headers), 20),
-                    "frozenRowCount": dw.R_HEADER}}}})
+                    "columnCount": max(len(spec.headers), 26),
+                    "frozenRowCount": dw.R_HEADER,
+                    "frozenColumnCount": spec.frozen_columns}}}})
             have[title] = next_id
             next_id += 1
         r = session.post(f"{SHEETS_API}/{target}:batchUpdate",
@@ -316,7 +337,7 @@ def main() -> int:
         spec = dw.spec(title)
         rows = banner(profile, spec)
         data.append({"range": f"{_a1(title)}!A1:"
-                              f"{_col(len(spec.headers))}3",
+                              f"{_col(len(spec.headers))}{dw.R_HEADER}",
                      "values": rows})
     r = session.post(f"{SHEETS_API}/{target}/values:batchUpdate",
                      json={"valueInputOption": "RAW", "data": data})
@@ -325,7 +346,26 @@ def main() -> int:
         return 1
     print(f"banners       {len(data)} tabs")
 
-    # 3. The queue tab's design.
+    # 3. Frozen rows and columns, on EVERY tab - including ones that
+    #    already existed with the old three-row banner.
+    freezes = []
+    for title in want:
+        spec = dw.spec(title)
+        freezes.append({"updateSheetProperties": {
+            "properties": {
+                "sheetId": have[title],
+                "gridProperties": {
+                    "frozenRowCount": dw.R_HEADER,
+                    "frozenColumnCount": spec.frozen_columns}},
+            "fields": "gridProperties(frozenRowCount,frozenColumnCount)"}})
+    r = session.post(f"{SHEETS_API}/{target}:batchUpdate",
+                     json={"requests": freezes})
+    if r.status_code != 200:
+        print(f"FAILED freeze [{r.status_code}]: {r.text[:300]}")
+        return 1
+    print(f"frozen        {len(freezes)} tabs at row {dw.R_HEADER}")
+
+    # 4. The queue tab's design.
     qid = have[dq.TAB_TITLE]
     roster = dm_roster.load(profile)
     reqs = queue_requests(qid)
@@ -338,11 +378,13 @@ def main() -> int:
         return 1
     print(f"queue design  {len(reqs)} requests")
 
-    # 4. The two generated columns, on empty rows only.
+    # 5. The two generated columns, on empty rows only.
     rf = dq.index_of("Required Fields") + 1
     mf = dq.index_of("Missing") + 1
-    formulas = [[dq.required_fields_formula(r_), dq.missing_fields_formula(r_)]
-                for r_ in range(dw.R_DATA, dw.R_DATA + QUEUE_FORMULA_ROWS)]
+    formulas = [[dq.required_fields_formula(r_),
+                 dq.missing_fields_formula(r_)]
+                for r_ in range(dw.R_DATA,
+                                dw.R_DATA + QUEUE_FORMULA_ROWS)]
     rng = (f"{_a1(dq.TAB_TITLE)}!{_col(rf)}{dw.R_DATA}:"
            f"{_col(mf)}{dw.R_DATA + QUEUE_FORMULA_ROWS - 1}")
     r = session.post(f"{SHEETS_API}/{target}/values:batchUpdate",
