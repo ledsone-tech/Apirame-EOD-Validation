@@ -351,28 +351,62 @@ share nobody.
 * `run_dm_checkpoint.py --status` — roster 16/16 resolved, isolation OK,
   and it names its own blockers.
 * `run_dm_checkpoint.py --preview --checkpoint 0900` — read all sixteen
-  sheets live (10 `OK`, 4 `LOADING`, 2 `EMPTY` at the time of the run),
-  rendered **56 real employee task updates**, and correctly **HELD** the
-  four database-derived tabs because no DM database pointer exists on this
-  machine. `wrote_to_google: false`.
+  sheets live and the task database, and rendered the eight tabs locally.
+  First run, before the DM database pointer existed: 56 employee updates,
+  and the four database-derived tabs correctly **HELD** rather than
+  written empty. Second run, pointer in place: **101 real DM posts** and
+  **62 employee updates**. `wrote_to_google: false` on both.
 
-**Blockers before a DM checkpoint can be scheduled** (printed by
-`--status`):
+### The DM workbook — created 2026-11-23, structure only
 
-1. No DM workbook is configured — nowhere to publish, and nothing for the
-   write guard to check against.
-2. No DM delivery file, so the task database is unreachable **for the DM
-   profile**. (The database itself is reachable; DM gets its own pointer
-   rather than sharing Team 18's, because that file also carries the
-   workbook id.)
-3. The morning assignment cutoff is PROPOSED, and the arrival evidence is
-   against 09:00.
-4. The Digital Marketing lead is NOT VERIFIED, so there is no confirmed
-   recipient.
+Created on the account owner's go-ahead by
+`automation/create_dm_workbook.py --create`. **Eight tabs, a title row, a
+note row and a header row each. Zero employee data rows.**
 
-**Not done, deliberately:** no Google workbook created, no live write, no
-scheduled job installed, no task published. Each needs an approval that
-has not been given.
+The creator uses the **Sheets API's own `spreadsheets.create`**, not
+`gspread.Client.create`, which posts to Drive and returns 403 against this
+project's token — its scope is `auth/spreadsheets` and nothing wider. The
+whole workbook goes up in one request, so there is no half-built
+intermediate state, and there is no `open_by_key` anywhere in the file, so
+no code path reaches an existing spreadsheet. A test parses the module
+(rather than grepping it) and fails if one appears.
+
+Verified read-only after creation: 8/8 tabs present, every header row
+exactly as specified, 3 frozen rows each, 500 rows reserved, **0 employee
+data rows**, locale `en_GB`, timezone `Asia/Colombo`.
+
+The id is in `~/.eod_secrets/dm_delivery.json`, outside the repo, beside
+the same read-only `dsn` the Team 18 checkpoints already use on this
+machine. That pointer is copied, not newly granted, and `LiveDb` opens the
+session READ ONLY. DM gets its own file rather than sharing Team 18's
+because that file also carries a workbook id, and one shared file is how
+one team's report lands in the other team's book. `enabled` is `false`.
+
+**Cross-team isolation, proven against the two real workbooks:**
+
+```
+distinct targets OK: {'team18': '...sM_jwk', 'dm': '...f6-HCg'}
+dm     -> team18 book : REFUSED  "refusing to write the Digital Marketing
+                                  report into the workbook configured for
+                                  team 'team18'"
+dm     -> dm book     : accepted
+team18 -> dm book     : REFUSED  "refusing to write the Utharsika Team
+                                  (PH team 18) report into the workbook
+                                  configured for team 'dm'"
+team18 -> team18 book : accepted
+```
+
+**Blockers remaining before a DM checkpoint can be scheduled** (printed by
+`--status`) — both are management decisions, not engineering:
+
+1. The morning assignment cutoff is **PROPOSED**, and the arrival evidence
+   is against 09:00 (§6).
+2. The Digital Marketing lead is **NOT VERIFIED**, so there is no confirmed
+   recipient for the report.
+
+**Not done, deliberately:** no report row written to the DM workbook, no
+scheduled job installed, no task published, no `--live` flag in the DM
+runner. Each needs an approval that has not been given.
 
 ---
 
@@ -381,7 +415,7 @@ has not been given.
 | Run | Result |
 |---|---|
 | Baseline, before any DM work | 1550 passed, 5 skipped |
-| After the DM work | **1660 passed, 5 skipped** (110 new tests, no regressions) |
+| After the DM work | **1685 passed, 5 skipped** (135 new tests, no regressions) |
 
 The four Team 18 scheduled jobs were untouched and
 `Team18_Assignment_QA_0900` completed normally at 09:00:30 on 2026-11-23
