@@ -225,14 +225,17 @@ def test_the_dm_workbook_has_the_eight_required_reporting_tabs():
     assert required <= set(dw.WRITABLE_TABS)
     # ... plus the links tab, which Team 18 also has.
     assert set(dw.WRITABLE_TABS) - required == {"DM Sheet Links"}
+    assert "Publish Requests" not in dw.WRITABLE_TABS
 
 
 def test_the_queue_tab_comes_first_as_it_does_for_team18():
     """A lead opening the workbook lands on the one tab she types into,
     not on a report she only reads."""
-    assert len(dw.TABS) == 10
+    assert len(dw.TABS) == 11
     assert dw.TAB_TITLES[0] == "Central Task Queue"
-    assert dw.INPUT_TABS == ("Central Task Queue",)
+    # Both INPUT tabs are written by a human or by the publish worker,
+    # never by a checkpoint.
+    assert dw.INPUT_TABS == ("Central Task Queue", "Publish Requests")
 
 
 def test_a_checkpoint_may_never_write_the_queue_tab():

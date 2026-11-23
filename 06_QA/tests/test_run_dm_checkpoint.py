@@ -124,10 +124,10 @@ def test_status_reports_sixteen_resolved_people(dm_profile):
 
 def test_status_lists_every_tab_and_says_which_it_may_write(dm_profile):
     st = rdm.status(dm_profile)
-    assert len(st["tabs"]) == 10
+    assert len(st["tabs"]) == 11
     assert "Source Health" in st["tabs"]
     assert "DM Sheet Links" in st["tabs"]
-    assert st["input_tabs"] == ["Central Task Queue"]
+    assert st["input_tabs"] == ["Central Task Queue", "Publish Requests"]
     assert len(st["writable_tabs"]) == 9
     assert "Central Task Queue" not in st["writable_tabs"]
 

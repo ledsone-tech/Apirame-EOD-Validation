@@ -58,7 +58,8 @@ def banner(profile: tp.TeamProfile, tab: dw.TabSpec) -> list[list[str]]:
     raw = _json.loads(profile.config_file.read_text(encoding="utf-8"))
     state = (raw.get("_checkpoint_verification", {})
                 .get("assignment_checkpoint", {}).get("state", "UNKNOWN"))
-    strip = [(band, start) for band, start, _ in dq.band_spans()]         if tab.is_input else None
+    strip = ([(band, start) for band, start, _ in dq.band_spans()]
+             if tab.title == dq.TAB_TITLE else None)
     return dw.banner(tab, work_date=_dt.now(cfg.tz).date().isoformat(),
                      cutoff_label=cfg.assignment_cutoff_hhmm,
                      cutoff_state=state, band_strip=strip)

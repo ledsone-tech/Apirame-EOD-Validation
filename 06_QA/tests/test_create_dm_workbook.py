@@ -84,7 +84,7 @@ def test_the_plan_writes_no_data_row(dm_profile):
 
 def test_the_plan_covers_every_declared_tab(dm_profile):
     assert [r["tab"] for r in cw.plan(dm_profile)] == list(dw.TAB_TITLES)
-    assert len(dw.TAB_TITLES) == 10
+    assert len(dw.TAB_TITLES) == 11
 
 
 def test_the_banner_is_four_rows_with_the_header_last(dm_profile):
@@ -95,7 +95,7 @@ def test_the_banner_is_four_rows_with_the_header_last(dm_profile):
         assert len(rows) == dw.R_HEADER, tab.title
         assert rows[dw.R_HEADER - 1] == list(tab.headers), tab.title
         spacer = rows[dw.R_SPACER - 1]
-        if tab.is_input:
+        if tab.title == dq.TAB_TITLE:
             # The queue puts its band strip here: YOU FILL IN / AUTOMATIC
             # / SYSTEM over the runs of columns they describe, because
             # the Team 18 column order interleaves them.

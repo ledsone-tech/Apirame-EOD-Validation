@@ -150,6 +150,14 @@ LINKS_HEADERS = (
     "Access / Verification Status", "Last Verified At",
 )
 
+#: The request queue the Apps Script appends to and the Python worker
+#: drains. Columns are `PRQ_COLUMNS` from the Apps Script, which is the
+#: side that creates a row, so the two cannot disagree about its shape.
+REQUESTS_HEADERS = (
+    "Request ID", "Task ID", "Requested By", "Requested At", "State",
+    "Attempts", "BP Ref", "Processed At", "Worker Run", "Detail",
+)
+
 #: DM's own tab. Seven columns, no Team 18 counterpart.
 HEALTH_HEADERS = (
     "Work Date", "Checked At", "Source", "Scope", "State", "Last Good Read",
@@ -199,6 +207,13 @@ TABS: tuple[TabSpec, ...] = (
             "never rewrites the morning snapshot, and is never an "
             "employee failure on the clock alone.",
             append_only=True, db_derived=True),
+    TabSpec("Publish Requests", REQUESTS_HEADERS,
+            "A lead's click, separated from its outcome. The Apps Script "
+            "appends one PUBLISH_REQUESTED row; the Python worker on the "
+            "authorised PC drains it, runs the whole validation and "
+            "authorisation chain, and only then writes a real BP Ref. A "
+            "click is a request, not a publication.",
+            is_input=True),
     TabSpec("Source Health", HEALTH_HEADERS,
             "Which of the sixteen sheets and which database reads "
             "answered, and when each last did.",

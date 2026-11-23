@@ -81,8 +81,16 @@ T18_LINKS = (
     "Access / Verification Status", "Last Verified At",
 )
 
+#: Read from the live Team 18 `Publish Requests` tab, and identical to
+#: `PRQ_COLUMNS` in the Apps Script that appends to it.
+T18_REQUESTS = (
+    "Request ID", "Task ID", "Requested By", "Requested At", "State",
+    "Attempts", "BP Ref", "Processed At", "Worker Run", "Detail",
+)
+
 #: DM tab -> the Team 18 columns it must begin with.
 PARITY = {
+    "Publish Requests": T18_REQUESTS,
     "Central Task Queue": T18_QUEUE,
     "09-00 Assignment QA": T18_QA,
     "Today's Assignments": T18_TODAY,
@@ -162,20 +170,30 @@ def test_the_additions_are_these_and_no_others():
         "Escalation History": (),
         "Daily Archive Index": (),
         "DM Sheet Links": (),
+        "Publish Requests": (),
     }
 
 
 def test_source_health_is_the_only_tab_team18_does_not_have():
+    """`Publish Requests` IS a Team 18 tab - it is the request queue the
+    Apps Script appends to and the Python worker drains - so it belongs
+    in the parity set, not in the extras."""
     assert set(dw.TAB_TITLES) - set(PARITY) == {"Source Health"}
 
 
 def test_the_tab_order_is_the_team18_order():
-    """A lead who knows one workbook finds the tabs in the same places."""
+    """A lead who knows one workbook finds the tabs in the same places.
+
+    Positions 1-10 are the Team 18 strip exactly, including `Publish
+    Requests` at 10. `Source Health` is appended at 11 because Team 18
+    has no counterpart for it - DM reads sixteen sheets to Team 18's
+    five, so which sources answered is a daily question here.
+    """
     assert dw.TAB_TITLES == (
         "Central Task Queue", "09-00 Assignment QA", "Escalation History",
         "15-00 EOD Validation", "Daily Archive Index", "Today's Assignments",
         "Employee Task Updates", "DM Sheet Links",
-        "Late Arrival Reconciliation", "Source Health")
+        "Late Arrival Reconciliation", "Publish Requests", "Source Health")
 
 
 # ---------------------------------------------------------------------------

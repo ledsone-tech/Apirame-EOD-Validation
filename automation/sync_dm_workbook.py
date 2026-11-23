@@ -65,12 +65,14 @@ def banner(profile: tp.TeamProfile, tab: dw.TabSpec) -> list[list[str]]:
     state = (raw.get("_checkpoint_verification", {})
                 .get("assignment_checkpoint", {}).get("state", "UNKNOWN"))
     width = len(tab.headers)
-    if tab.is_input:
+    if tab.title == dq.TAB_TITLE:
         note = (f"{tab.purpose} Fill in the GREEN columns only. The grey "
                 f"ones fill themselves and the blue ones are written by "
                 f"the publisher. Nothing here is published yet: no "
                 f"publisher is approved for Digital Marketing, so a row "
                 f"you type is validated and goes no further.")
+    elif tab.is_input:
+        note = tab.purpose
     else:
         note = f"{tab.purpose} {dw.note_row(cfg.assignment_cutoff_hhmm, state)}"
 
@@ -81,8 +83,8 @@ def banner(profile: tp.TeamProfile, tab: dw.TabSpec) -> list[list[str]]:
     # one row short of every formatting rule.
     row1 = [tab_title_row(profile, tab)] + [""] * (width - 1)
 
-    if tab.is_input:
-        # The queue also carries a BAND STRIP, because its columns
+    if tab.title == dq.TAB_TITLE:
+        # The queue carries a BAND STRIP, because its columns
         # interleave: `Task ID` is generated, the next is system
         # written, then eight a human types. Colouring is not enough on
         # its own - the strip names which run of columns is which. It
