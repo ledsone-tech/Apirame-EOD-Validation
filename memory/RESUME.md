@@ -3,6 +3,23 @@
 **Last updated:** 2026-11-20, about 10:00 (Asia/Colombo). Overwrite this file at every checkpoint. A fuller handoff for a new session:
 `memory/handoff-2026-11-11.md` (older but still valid for background).
 
+## Update 2026-11-23 (latest) — DM WORKBOOK NOW MATCHES THE TEAM 18 WORKBOOK
+
+Commits `9e20051`, `99d2633`. Suites **1777 passed**, 5 skipped.
+
+- **Root cause of the mismatch: Team 18's banner is FOUR rows** (title, note,
+  BLANK, header on row 4). `style_team18_workbook.py` has `HEADER_ROW = 4`
+  hard-coded. DM had three rows, so the styler read each header as data and
+  every DM tab was one row short of every rule it owns. An off-by-one, not a
+  missing stylesheet.
+- Every DM tab's columns are now the Team 18 columns, same order, same
+  spelling (incl. `BP Ref (Phase 2)`). **DM additions are APPENDED, never
+  inserted.** Added `DM Sheet Links`. 10 tabs total.
+- **The Team 18 styler runs on the DM book UNCHANGED** (`--sheet-id`). Apply
+  it **tab by tab**: 10 in one pass trips the 429 read quota.
+- `test_dm_matches_team18_layout.py` pins the parity, with the T18 column
+  lists duplicated into the test deliberately.
+
 ## Update 2026-11-23 (later) — DM PIPELINE COMPLETE; 09:00 APPROVED, LEAD VERIFIED (newest)
 
 Commit `13ca6e8` on `feature/digital-marketing-eod-validation`, PR #7.
