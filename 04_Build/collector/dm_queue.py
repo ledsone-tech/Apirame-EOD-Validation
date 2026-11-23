@@ -1,0 +1,287 @@
+"""The Digital Marketing Central Task Queue tab.
+
+Where a human - Muguntha, Sathees, or someone acting on MD's authority -
+types a task for one of the sixteen. It is an **input** tab: the
+checkpoints read it and never write a word of it, exactly as the Team 18
+runner never touches its own queue tab.
+
+The twelve required fields are not a new contract
+-------------------------------------------------
+They are imported from `collector.queue_validation.REQUIRED`, the same
+twelve the Team 18 queue has used since 2026-11-16, so the two teams
+cannot drift. Adding a thirteenth field here would change Team 18's
+definition too, which is the point: one definition of "required field",
+as CLAUDE.md puts it.
+
+Why MD is not in the Publisher list
+-----------------------------------
+'MD' is not a person in any source. It is an **authority citation** -
+MD-058, MD-064, MD-094, MDI-20261027-37 - carried on 996 posts and in
+`confirmed_by` values like "MD (Mani)". There is no account to publish
+from, and choosing the nearest Management staff row would be precisely
+the name-matching this project refuses.
+
+So MD's authority gets its own column. `Authority Ref` records *on whose
+instruction* a task was raised, in the form the database already uses,
+while `Publisher` records *who typed it* - a person who holds an account.
+A task raised on MD's word is published by Muguntha or Sathees **with**
+the MD reference beside it. That is both honest and more useful than a
+Publisher cell reading "MD": it survives the question "who do I ask about
+this?" six weeks later.
+
+Design, and why it is shaped this way
+-------------------------------------
+The tab is in three bands, left to right, because the complaint about
+the Team 18 queue was that a lead could not tell at a glance what was
+hers to fill in:
+
+* **YOU FILL IN** - the twelve required fields, plus `Assigned To` as a
+  dropdown of the sixteen and `Authority Ref`. Nothing else is typed.
+* **AUTOMATIC** - `Task ID`, `Required Fields`, `Missing`. Generated or
+  computed; a human typing here is a human fighting the sheet.
+* **SYSTEM** - `Sync Status`, `BP Ref`, `Current Status`, `Published At`,
+  `Notes`. Written by the publisher when one is approved, and read-only
+  to the lead until then.
+
+Each band gets a colour and a group header on row 3, so the boundary is
+visible rather than remembered.
+
+Nothing here publishes
+----------------------
+This module describes the tab and validates its rows. No row of it
+reaches `fn_task_submit`: `config/dm_pilot.json` approves no publisher,
+so `collector.task_queue.resolve_publisher` authorises nobody for DM.
+The duplicate guard `DM-QUEUE-<Task ID>` is defined now so that it cannot
+be improvised later.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from . import queue_rules as qr
+from . import queue_validation as qv
+
+TAB_TITLE = "Central Task Queue"
+
+#: Prefix for the idempotency key, the DM counterpart of
+#: `TEAM18-QUEUE-<Task ID>`. Different prefix, so a DM task and a Team 18
+#: task can never collide in `person_board_post.source_ref`.
+QUEUE_REF_PREFIX = "DM-QUEUE-"
+
+#: Task ids issued for this tab. `DM-TSK-0001`. Distinct from Team 18's
+#: `TMP-18-nnnn` on sight as well as in code.
+TASK_ID_PREFIX = "DM-TSK-"
+
+
+def source_ref_for(task_id: str) -> str:
+    """`DM-QUEUE-DM-TSK-0001`. The one place this string is built."""
+    cleaned = (task_id or "").strip()
+    if not cleaned:
+        raise ValueError(
+            "refusing to build a source_ref from an empty Task ID; an "
+            "empty idempotency key matches every row and guards none")
+    return f"{QUEUE_REF_PREFIX}{cleaned}"
+
+
+# ---------------------------------------------------------------------------
+# The bands
+# ---------------------------------------------------------------------------
+
+BAND_INPUT = "YOU FILL IN"
+BAND_AUTO = "AUTOMATIC"
+BAND_SYSTEM = "SYSTEM"
+
+#: Band -> the colour its group header carries. Chosen for contrast in
+#: both the Sheets light theme and a printout, not for decoration.
+BAND_COLOURS = {
+    BAND_INPUT: {"red": 0.85, "green": 0.92, "blue": 0.83},    # soft green
+    BAND_AUTO: {"red": 0.95, "green": 0.95, "blue": 0.95},     # grey
+    BAND_SYSTEM: {"red": 0.87, "green": 0.90, "blue": 0.96},   # soft blue
+}
+
+
+@dataclass(frozen=True)
+class QueueColumn:
+    heading: str
+    band: str
+    #: The one-line hint that becomes the cell note on the header.
+    help_text: str
+    width: int = 160
+    #: True for the twelve `queue_validation.REQUIRED` headings.
+    required: bool = False
+    #: Allowed values, where the column is a dropdown.
+    choices: tuple[str, ...] = ()
+
+
+#: The twelve required headings, in the order `queue_validation` lists
+#: them. Imported, never retyped.
+REQUIRED_HEADINGS: tuple[str, ...] = tuple(h for h, _ in qv.REQUIRED)
+
+_HELP = {
+    "Assigned To": "Which of the sixteen Digital Marketing employees does "
+                   "this task belong to? Pick from the list.",
+    "Publisher": "Who is typing this task in. Must be a person who holds "
+                 "an account. If MD asked for it, put YOUR name here and "
+                 "the MD reference in Authority Ref.",
+    "Task Title": "One line. What the employee will see first.",
+    "Instructions": "What to actually do, in enough detail that the "
+                    "employee does not have to come back and ask.",
+    "Deliverable": "The thing that exists afterwards. A link, a report, a "
+                   "changed campaign - something you could point at.",
+    "Acceptance Criteria": "How you will know it was done properly. This "
+                           "is what the 15:00 check reads.",
+    "Priority": "How urgent. Pick from the list.",
+    "Objective": "OBJ-1, OBJ-2 or BOTH. Anything else is held at the "
+                 "gate and the employee never sees the task.",
+    "Objective How": "How this task serves that objective. One or two "
+                     "sentences.",
+    "Value £/week": "What it is worth per week if it works. A number, or "
+                    "a short reason it cannot be valued.",
+    "Assignment Date": "The date you are giving it out.",
+    "Deadline": "When it must be finished by. Must be on or after the "
+                "assignment date.",
+}
+
+
+COLUMNS: tuple[QueueColumn, ...] = (
+    QueueColumn("Assigned To", BAND_INPUT, _HELP["Assigned To"], 170, True),
+    QueueColumn("Publisher", BAND_INPUT, _HELP["Publisher"], 140, True),
+    QueueColumn("Authority Ref", BAND_INPUT,
+                "On whose instruction, if it was not your own. MD "
+                "references look like MD-064 or MDI-20261027-37. Leave "
+                "blank if the task is yours.", 150),
+    QueueColumn("Task Title", BAND_INPUT, _HELP["Task Title"], 260, True),
+    QueueColumn("Instructions", BAND_INPUT, _HELP["Instructions"], 340, True),
+    QueueColumn("Deliverable", BAND_INPUT, _HELP["Deliverable"], 260, True),
+    QueueColumn("Acceptance Criteria", BAND_INPUT,
+                _HELP["Acceptance Criteria"], 260, True),
+    QueueColumn("Priority", BAND_INPUT, _HELP["Priority"], 160, True,
+                qr.PRIORITY_VALUES),
+    QueueColumn("Objective", BAND_INPUT, _HELP["Objective"], 110, True,
+                qr.VALID_OBJECTIVES),
+    QueueColumn("Objective How", BAND_INPUT, _HELP["Objective How"], 260,
+                True),
+    QueueColumn("Value £/week", BAND_INPUT, _HELP["Value £/week"], 120, True),
+    QueueColumn("Assignment Date", BAND_INPUT, _HELP["Assignment Date"],
+                130, True),
+    QueueColumn("Deadline", BAND_INPUT, _HELP["Deadline"], 130, True),
+
+    QueueColumn("Task ID", BAND_AUTO,
+                "Generated. Do not type here - a task typed over its own "
+                "id loses the thread that ties the sheet row to the "
+                "employee's board.", 120),
+    QueueColumn("Required Fields", BAND_AUTO,
+                "Automatic. Reads OK when all twelve required fields are "
+                "filled in, and counts them when they are not.", 130),
+    QueueColumn("Missing", BAND_AUTO,
+                "Automatic. Names the empty required fields, so you do "
+                "not have to hunt for them.", 300),
+
+    QueueColumn("Sync Status", BAND_SYSTEM,
+                "System. Blank until a publisher is approved. Never type "
+                "in here: a hand-typed SYNCED hides a task that was "
+                "never sent.", 130),
+    QueueColumn("BP Ref", BAND_SYSTEM,
+                "System. The BP-<n> the task became on the employee's "
+                "board. This is the proof it was delivered.", 120),
+    QueueColumn("Current Status", BAND_SYSTEM,
+                "System. What the employee's board says about it now.",
+                150),
+    QueueColumn("Published At", BAND_SYSTEM,
+                "System. When it actually reached the database - not "
+                "when the row was typed.", 160),
+    QueueColumn("Notes", BAND_SYSTEM,
+                "System. Why a row was held, rejected or recovered.", 300),
+)
+
+HEADINGS: tuple[str, ...] = tuple(c.heading for c in COLUMNS)
+
+#: The columns an Apps Script menu or a repair tool may ever colour or
+#: annotate. Everything else - the generated id, the system band - is out
+#: of reach, the same guard `qvAssertWritable_` gives Team 18.
+WRITABLE_BY_VALIDATOR: tuple[str, ...] = REQUIRED_HEADINGS
+
+
+def column(heading: str) -> QueueColumn:
+    for col in COLUMNS:
+        if col.heading == heading:
+            return col
+    raise KeyError(
+        f"{heading!r} is not a Central Task Queue column; "
+        f"configured: {', '.join(HEADINGS)}")
+
+
+def index_of(heading: str) -> int:
+    """0-based column index, for building ranges."""
+    return HEADINGS.index(column(heading).heading)
+
+
+def band_spans() -> list[tuple[str, int, int]]:
+    """`(band, first_index, last_index)` for the row-3 group headers.
+
+    Built from `COLUMNS` rather than written down, so a column added in
+    the wrong place produces a visibly wrong band instead of a silently
+    mislabelled one.
+    """
+    spans: list[tuple[str, int, int]] = []
+    for i, col in enumerate(COLUMNS):
+        if spans and spans[-1][0] == col.band:
+            band, start, _ = spans.pop()
+            spans.append((band, start, i))
+        else:
+            spans.append((col.band, i, i))
+    return spans
+
+
+def assert_contract() -> None:
+    """The twelve required headings are present, spelled identically.
+
+    Called by the tests and by the builder. A queue tab whose `Objective`
+    is headed `Objectives` validates nothing and reads `OK` while it does
+    it - which is how BP-294275 was lost on the Team 18 tab.
+    """
+    missing = [h for h in REQUIRED_HEADINGS if h not in HEADINGS]
+    if missing:
+        raise ValueError(
+            f"the Central Task Queue is missing required columns "
+            f"{missing}; collector.queue_validation.REQUIRED is the one "
+            f"definition and this tab must carry all of it")
+    flagged = {c.heading for c in COLUMNS if c.required}
+    if flagged != set(REQUIRED_HEADINGS):
+        raise ValueError(
+            f"the `required` flags disagree with "
+            f"queue_validation.REQUIRED: only in flags "
+            f"{sorted(flagged - set(REQUIRED_HEADINGS))}, only in REQUIRED "
+            f"{sorted(set(REQUIRED_HEADINGS) - flagged)}")
+
+
+def required_fields_formula(row: int) -> str:
+    """The `Required Fields` cell for a data row.
+
+    Built from `REQUIRED_HEADINGS` so it checks ALL twelve. The Team 18
+    tab's formula checked nine of twelve for weeks because three columns
+    were appended and the formula was never widened: row 6 reported three
+    missing fields when six were empty. Generating it removes the way
+    that happens.
+    """
+    cells = [f"{_col_letter(index_of(h) + 1)}{row}" for h in REQUIRED_HEADINGS]
+    counts = ",".join(f'IF({c}="",1,0)' for c in cells)
+    return f'=IF(SUM({counts})=0,"OK",SUM({counts})&" missing")'
+
+
+def missing_fields_formula(row: int) -> str:
+    """The `Missing` cell: the empty required headings, named."""
+    parts = []
+    for heading in REQUIRED_HEADINGS:
+        cell = f"{_col_letter(index_of(heading) + 1)}{row}"
+        parts.append(f'IF({cell}="","{heading}, ","")')
+    return f'=TRIM(TEXTJOIN("",TRUE,{",".join(parts)}))'
+
+
+def _col_letter(n: int) -> str:
+    out = ""
+    while n:
+        n, rem = divmod(n - 1, 26)
+        out = chr(65 + rem) + out
+    return out

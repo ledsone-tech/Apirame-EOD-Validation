@@ -37,6 +37,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from . import dm_queue as dq
+
 #: Row the banner occupies on every reporting tab, as Team 18 has it.
 R_TITLE = 1
 R_NOTE = 2
@@ -56,12 +58,23 @@ class TabSpec:
     #: True when the tab is built from the task database, so the source
     #: gate must HOLD it rather than clear it when the database is down.
     db_derived: bool = False
+    #: True when a HUMAN types into this tab. A checkpoint reads it and
+    #: must never write it - the Team 18 runner has the same rule about
+    #: its own queue tab, and it is the reason a lead can trust that what
+    #: she typed this morning is still what she typed.
+    is_input: bool = False
 
 
-#: The fifteen approved Assignment QA columns, identical to Team 18's.
-#: `New By 09:00`, `Updates Verified by 09:00` and `Minutes After 09:00`
-#: name the CHECKPOINT, not the clock; see the module docstring.
-QA_HEADERS = (
+#: The fifteen approved Assignment QA columns, identical to Team 18's and
+#: in the same order. `New By 09:00`, `Updates Verified by 09:00` and
+#: `Minutes After 09:00` name the CHECKPOINT, not the clock; see the
+#: module docstring.
+#:
+#: These fifteen are a published contract and are never edited here. DM's
+#: own columns are APPENDED after them (`QA_EXTRA_HEADERS`), so a reader
+#: who knows the Team 18 tab finds the first fifteen exactly where they
+#: expect and meets the new ones at the right-hand end.
+QA_HEADERS_APPROVED = (
     "Work Date", "Snapshot At", "Employee", "Staff ID",
     "Total Tasks in Scope", "New Assignments Today", "Open Actionable Tasks",
     "Overdue Tasks", "Completed Rows", "Escalated To Them",
@@ -69,11 +82,31 @@ QA_HEADERS = (
     "Feed Health", "Assignment QA Result",
 )
 
+#: The two Digital Marketing additions, and the reason they exist.
+#:
+#: A 09:00 checkpoint counts what is there. Saying that the count is
+#: SHORT needs a second number - what was expected - and no source
+#: supplies one for DM. So these two columns exist to print
+#: `NOT_VERIFIABLE` honestly rather than to leave a reader inferring that
+#: an unstated expectation was met. `collector.dm_expectation` fills
+#: them, and fills them with the string, not a zero.
+QA_EXTRA_HEADERS = (
+    "Expected By 09:00", "Missing At 09:00",
+)
+
+QA_HEADERS = QA_HEADERS_APPROVED + QA_EXTRA_HEADERS
+
 TODAY_HEADERS = (
     "Work Date", "Snapshot At", "Employee", "Staff ID", "BP Ref",
     "Priority", "Task", "Created At", "Due", "PostgreSQL Status",
     "Employee Sheet Visibility", "Verification Result",
     "Post Class", "Class Decided By", "Source",
+    # Requirement A. `Arrival` is AT_OR_BEFORE_CUTOFF / LATE_ARRIVAL /
+    # NOT_VERIFIABLE_NO_CREATED_AT, and `Employee Concern` is NO for
+    # every late arrival unless a verified schedule says the work was
+    # owed by the cutoff. A DM bot publishing at 13:00 is not a person
+    # being late.
+    "Arrival", "Minutes After Cutoff", "Employee Concern",
 )
 
 UPDATES_HEADERS = (
@@ -113,8 +146,15 @@ HEALTH_HEADERS = (
 )
 
 
-#: The eight tabs the brief requires, in the order a reader meets them.
+#: The tabs, in the order a reader meets them. The Central Task Queue
+#: comes FIRST because it is the only one a human types into: a lead
+#: opening the workbook should land on their own job, not on a report.
 TABS: tuple[TabSpec, ...] = (
+    TabSpec(dq.TAB_TITLE, dq.HEADINGS,
+            "Where Muguntha, Sathees or someone acting on MD's authority "
+            "types a task for one of the sixteen. An INPUT tab: the "
+            "checkpoints read it and never write a word of it.",
+            is_input=True),
     TabSpec("09-00 Assignment QA", QA_HEADERS,
             "One row per employee: what they were given, and whether the "
             "morning reading could be evidenced.",
@@ -159,6 +199,15 @@ DB_DERIVED_TABS: tuple[str, ...] = tuple(
 #: The tabs that keep every work date and must never be cleared.
 APPEND_ONLY_TABS: tuple[str, ...] = tuple(
     t.title for t in TABS if t.append_only)
+
+#: The tabs a checkpoint must NEVER write. One entry today, and it is the
+#: queue: a run that rewrote it would overwrite whatever the lead typed
+#: between the two checkpoints.
+INPUT_TABS: tuple[str, ...] = tuple(t.title for t in TABS if t.is_input)
+
+#: Every tab a checkpoint MAY write.
+WRITABLE_TABS: tuple[str, ...] = tuple(
+    t.title for t in TABS if not t.is_input)
 
 
 def spec(title: str) -> TabSpec:

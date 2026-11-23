@@ -81,8 +81,9 @@ def test_the_plan_writes_no_data_row(dm_profile):
         assert row["data_rows_written"] == 0
 
 
-def test_the_plan_covers_all_eight_tabs(dm_profile):
+def test_the_plan_covers_every_declared_tab(dm_profile):
     assert [r["tab"] for r in cw.plan(dm_profile)] == list(dw.TAB_TITLES)
+    assert len(dw.TAB_TITLES) == 9
 
 
 def test_the_banner_is_exactly_three_rows(dm_profile):
@@ -99,9 +100,16 @@ def test_the_banner_is_the_full_width_of_the_tab(dm_profile):
             assert len(row) == len(tab.headers), tab.title
 
 
-def test_the_note_row_says_the_cutoff_is_not_approved(dm_profile):
-    note = cw.banner(dm_profile, dw.TABS[0])[dw.R_NOTE - 1][0]
-    assert "PROPOSED" in note
+def test_the_note_row_states_the_cutoff_and_its_approval_state(dm_profile):
+    """Whatever the state is, the tab prints it. A reader must never
+    have to guess whether the 09:00 on the tab was approved."""
+    import json as _json
+    cfg = _json.loads(dm_profile.config_file.read_text(encoding="utf-8"))
+    state = cfg["_checkpoint_verification"]["assignment_checkpoint"]["state"]
+    reporting = [t for t in dw.TABS if not t.is_input][0]
+    note = cw.banner(dm_profile, reporting)[dw.R_NOTE - 1][0]
+    assert state in note
+    assert "09:00" in note
     assert "No score, PASS or FAIL is issued" in note
 
 
