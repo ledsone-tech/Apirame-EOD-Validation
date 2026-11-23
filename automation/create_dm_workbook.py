@@ -108,9 +108,11 @@ def _sheet_payload(profile: tp.TeamProfile, index: int,
             "gridProperties": {
                 "rowCount": ROWS_PER_TAB,
                 "columnCount": width,
-                # The banner is three rows and must stay on screen, the
-                # same as the Team 18 tabs.
-                "frozenRowCount": dw.R_HEADER,
+                # Freeze down to the header row, whichever row that is.
+                # `Publish Requests` has its header on row 1, because it
+                # is an interface two programs read rather than a report
+                # a human reads.
+                "frozenRowCount": tab.header_row,
                 "frozenColumnCount": tab.frozen_columns,
             },
         },

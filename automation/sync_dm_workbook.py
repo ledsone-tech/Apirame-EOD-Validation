@@ -60,42 +60,29 @@ NOTE_BG = {"red": 0.98, "green": 0.98, "blue": 0.96}
 
 
 def banner(profile: tp.TeamProfile, tab: dw.TabSpec) -> list[list[str]]:
+    """Rows 1..`tab.header_row`, from the ONE definition.
+
+    This used to build the rows itself, and that is twice now that a
+    second copy of the banner has cost something: the first time the DM
+    tabs came out one row short of every formatting rule, and the second
+    time `Publish Requests` kept a reporting banner after
+    `dm_workbook` had been told it has none - so the worker found the
+    workbook title where its columns should be and refused the tab.
+
+    `collector.dm_workbook.banner` is the definition. This function's
+    only job is to hand it the values it cannot read for itself.
+    """
+    from datetime import datetime
     cfg = checkpoints.settings(team=profile.key, reload=True)
     raw = json.loads(profile.config_file.read_text(encoding="utf-8"))
     state = (raw.get("_checkpoint_verification", {})
                 .get("assignment_checkpoint", {}).get("state", "UNKNOWN"))
-    width = len(tab.headers)
-    if tab.title == dq.TAB_TITLE:
-        note = (f"{tab.purpose} Fill in the GREEN columns only. The grey "
-                f"ones fill themselves and the blue ones are written by "
-                f"the publisher. Nothing here is published yet: no "
-                f"publisher is approved for Digital Marketing, so a row "
-                f"you type is validated and goes no further.")
-    elif tab.is_input:
-        note = tab.purpose
-    else:
-        note = f"{tab.purpose} {dw.note_row(cfg.assignment_cutoff_hhmm, state)}"
-
-    # The Team 18 banner: row 1 title, row 2 note, row 3 BLANK, row 4
-    # header. The blank row is what lets the title and the note breathe
-    # against the dark header bar, and `style_team18_workbook.py` has
-    # HEADER_ROW = 4 hard-coded, so a three-row banner leaves every tab
-    # one row short of every formatting rule.
-    row1 = [tab_title_row(profile, tab)] + [""] * (width - 1)
-
-    if tab.title == dq.TAB_TITLE:
-        # The queue carries a BAND STRIP, because its columns
-        # interleave: `Task ID` is generated, the next is system
-        # written, then eight a human types. Colouring is not enough on
-        # its own - the strip names which run of columns is which. It
-        # goes on row 3, the row the reporting tabs leave blank.
-        row3 = [""] * width
-        for band, start, _end in dq.band_spans():
-            row3[start] = band
-    else:
-        row3 = [""] * width
-
-    return [row1, [note] + [""] * (width - 1), row3, list(tab.headers)]
+    strip = ([(band, start) for band, start, _ in dq.band_spans()]
+             if tab.title == dq.TAB_TITLE else None)
+    return dw.banner(tab,
+                     work_date=datetime.now(cfg.tz).date().isoformat(),
+                     cutoff_label=cfg.assignment_cutoff_hhmm,
+                     cutoff_state=state, band_strip=strip)
 
 
 def tab_title_row(profile: tp.TeamProfile, tab: dw.TabSpec) -> str:

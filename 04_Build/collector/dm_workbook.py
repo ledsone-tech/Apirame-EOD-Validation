@@ -77,6 +77,28 @@ class TabSpec:
     is_input: bool = False
     #: True when the tab is a static reference rather than a report.
     is_reference: bool = False
+    #: Which row the headers sit on. `R_HEADER` (4) for every tab a
+    #: HUMAN reads, where the title and note rows above it say what the
+    #: report is and when it was taken.
+    #:
+    #: `Publish Requests` is 1, because it is not a report - it is an
+    #: INTERFACE between two programs. The Apps Script writes its header
+    #: row and appends below it, the Python worker reads the same row to
+    #: find its columns, and `publish_requests.HEARTBEAT_CELL` is `L1`.
+    #: Giving it a reporting banner put the headers on row 4 and the
+    #: workbook title in L1, so the worker refused the tab outright -
+    #: "missing column(s) ... refusing to guess their position" - which
+    #: was the right refusal to a tab I had shaped wrongly.
+    header_row: int = R_HEADER
+
+    @property
+    def first_data_row(self) -> int:
+        return self.header_row + 1
+
+    @property
+    def has_banner(self) -> bool:
+        """A title and note row only make sense above a human report."""
+        return self.header_row > 1
 
 
 # ---------------------------------------------------------------------------
@@ -213,7 +235,7 @@ TABS: tuple[TabSpec, ...] = (
             "authorised PC drains it, runs the whole validation and "
             "authorisation chain, and only then writes a real BP Ref. A "
             "click is a request, not a publication.",
-            is_input=True),
+            header_row=1, is_input=True),
     TabSpec("Source Health", HEALTH_HEADERS,
             "Which of the sixteen sheets and which database reads "
             "answered, and when each last did.",
@@ -294,8 +316,15 @@ def banner(tab: TabSpec, *, work_date: str, cutoff_label: str,
     `band_strip` is the queue tab's row-3 strip (`YOU FILL IN` and so
     on). Every other tab leaves row 3 blank, which is what gives the
     title and the note room against the dark header bar.
+
+    A tab whose `header_row` is 1 gets NO banner: there is nowhere to
+    put one, and a program reading row 1 for its columns would read the
+    title instead. `Publish Requests` is that tab.
     """
     width = len(tab.headers)
+
+    if not tab.has_banner:
+        return [list(tab.headers)]
 
     if tab.is_input:
         note = ("Fill in the GREEN columns only. The grey ones fill "

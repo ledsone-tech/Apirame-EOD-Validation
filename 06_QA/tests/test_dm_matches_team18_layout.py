@@ -225,3 +225,71 @@ def test_the_band_strip_covers_every_queue_column_once():
     for _band, start, end in dq.band_spans():
         covered.extend(range(start, end + 1))
     assert covered == list(range(len(dq.COLUMNS)))
+
+
+# ---------------------------------------------------------------------------
+# `Publish Requests` is an interface, not a report
+# ---------------------------------------------------------------------------
+
+def test_the_request_tab_has_its_header_on_row_one():
+    """Team 18's `Publish Requests` reads: headers on row 1, data from
+    row 2, `frozenRowCount` 1. It is not a report with a banner - it is
+    an INTERFACE. The Apps Script writes that header row and appends
+    below it; the Python worker reads the same row to find its columns;
+    and `publish_requests.HEARTBEAT_CELL` is `L1`.
+
+    Giving it the four-row reporting banner put the headers on row 4 and
+    the workbook title in L1, and the worker refused the tab outright:
+
+        blocked: the 'Publish Requests' tab is missing column(s):
+        Request ID, Task ID, ... Refusing to guess their position.
+
+    which was the right refusal to a tab shaped wrongly.
+    """
+    spec = dw.spec("Publish Requests")
+    assert spec.header_row == 1
+    assert spec.first_data_row == 2
+    assert spec.has_banner is False
+
+
+def test_every_other_tab_keeps_the_four_row_banner():
+    for tab in dw.TABS:
+        if tab.title == "Publish Requests":
+            continue
+        assert tab.header_row == dw.R_HEADER, tab.title
+        assert tab.has_banner is True, tab.title
+
+
+def test_a_tab_without_a_banner_gets_only_its_header_row():
+    """No title, no note, no spacer - a program reading row 1 for its
+    columns must find columns there."""
+    rows = dw.banner(dw.spec("Publish Requests"), work_date="2026-11-23",
+                     cutoff_label="09:00", cutoff_state="APPROVED")
+    assert len(rows) == 1
+    assert rows[0] == list(dw.spec("Publish Requests").headers)
+
+
+def test_the_heartbeat_cell_is_not_inside_a_banner():
+    """`publish_requests.HEARTBEAT_CELL` is L1. On a tab with a banner,
+    L1 is part of the merged title row."""
+    from collector import publish_requests as pr
+    assert pr.HEARTBEAT_CELL == "L1"
+    assert dw.spec("Publish Requests").header_row == 1, (
+        "L1 would be inside the title row of a tab with a banner")
+
+
+def test_the_request_columns_are_the_apps_script_columns():
+    """The Apps Script creates the row, so its PRQ_COLUMNS decides the
+    shape and the Python worker must agree with it."""
+    import re
+    from pathlib import Path
+    gs = (Path(dw.__file__).resolve().parents[2] / "09_Documentation"
+          / "dm_queue_request.gs").read_text(encoding="utf-8")
+    block = re.search(r"PRQ_COLUMNS = \[(.*?)\];", gs, re.S).group(1)
+    names = tuple(m.group(1) for m in re.finditer(r"'([^']+)'", block))
+    assert names == dw.spec("Publish Requests").headers
+
+    from collector import publish_requests as pr
+    assert tuple(pr.COLUMNS) == names, (
+        "the Python worker and the Apps Script disagree about the "
+        "request tab's columns")

@@ -92,8 +92,14 @@ def test_the_banner_is_four_rows_with_the_header_last(dm_profile):
     what the styler's HEADER_ROW = 4 assumes."""
     for tab in dw.TABS:
         rows = cw.banner(dm_profile, tab)
-        assert len(rows) == dw.R_HEADER, tab.title
-        assert rows[dw.R_HEADER - 1] == list(tab.headers), tab.title
+        # `Publish Requests` has NO banner: its header row is an
+        # interface two programs read, and a title above it would be
+        # read as the columns.
+        assert len(rows) == tab.header_row, tab.title
+        assert rows[tab.header_row - 1] == list(tab.headers), tab.title
+        if not tab.has_banner:
+            assert len(rows) == 1, tab.title
+            continue
         spacer = rows[dw.R_SPACER - 1]
         if tab.title == dq.TAB_TITLE:
             # The queue puts its band strip here: YOU FILL IN / AUTOMATIC
@@ -130,10 +136,11 @@ def test_the_note_row_states_the_cutoff_and_its_approval_state(dm_profile):
 def test_the_payload_sent_to_google_carries_only_the_banner(dm_profile):
     for i, tab in enumerate(dw.TABS):
         payload = cw._sheet_payload(dm_profile, i, tab)
-        assert len(payload["data"][0]["rowData"]) == dw.R_HEADER, tab.title
+        assert (len(payload["data"][0]["rowData"])
+                == tab.header_row), tab.title
         assert payload["properties"]["title"] == tab.title
         grid = payload["properties"]["gridProperties"]
-        assert grid["frozenRowCount"] == dw.R_HEADER
+        assert grid["frozenRowCount"] == tab.header_row
         assert grid["columnCount"] >= len(tab.headers)
 
 
