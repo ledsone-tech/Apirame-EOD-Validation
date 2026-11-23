@@ -26,8 +26,11 @@ config/sheets.json
 .env
 06_QA/fixtures/mywork/
 config/team18_mywork_sources.json
+config/dm_mywork_sources.json
 
 # Google OAuth token, if ever pointed inside the repo by mistake
 gsheets_token.json
 config/team18_delivery.json
 03_Data/team18_live_runs.json
+03_Data/dm_live_runs.json
+config/dm_delivery.json

@@ -1,0 +1,60 @@
+{
+  "_status": "TEMPLATE. Copy to config/dm_mywork_sources.json and fill in employee and sheet_id for each staff id. That file is git-ignored: CLAUDE.md forbids committing spreadsheet ids or staff names.",
+  "_provenance": {
+    "written_on": "2026-11-23",
+    "roster_source": "staging_ai.v_staff_directory WHERE department = 'Digital Marketing' (16 rows, read-only, 2026-11-23)",
+    "sheet_source": "staging_ai.v_person_links.sheet_url for those 16 staff ids. Sixteen people, sixteen distinct spreadsheets, links sent 2026-10-26/27.",
+    "verified": "All 16 spreadsheets were opened READ-ONLY on 2026-11-23 with the project's existing Google credential (scope auth/spreadsheets). All 16 returned a document. Nothing was written.",
+    "rule": "A link being readable is not an approval. No mapping here is human-confirmed. These mappings may be used for READING a sheet; they may NOT be used to authorise a write, a notification or any identity-dependent action until the Digital Marketing lead confirms them."
+  },
+  "team_key": "dm",
+  "team_name": "Digital Marketing",
+  "timezone": "Asia/Colombo",
+  "assignment_cutoff": "09:00",
+  "eod_cutoff": "15:00",
+  "_cutoff_note": "These two mirror config/dm_pilot.json for a human reading this file. collector.checkpoints reads dm_pilot.json, never this file, so a value changed here changes nothing. The 15:00 EOD deadline is VERIFIED (MD-064); the 09:00 assignment cutoff is PROPOSED and contradicted by DM's own arrival pattern.",
+
+  "layout": {
+    "_note": "Verified against all 16 sheets on 2026-11-23. Identical in shape to the Team 18 My Work layout: the header is on row 4 and the columns sit in the same order. The reader finds the header by its markers rather than by row number, and re-checks the required columns on every read.",
+    "header_row": 4,
+    "columns": {
+      "A": "MY UPDATE - the employee's own status. The only column that counts as the employee speaking.",
+      "B": "Updated - the FEED REFRESH time, one value for the whole sheet. NOT a per-task event timestamp.",
+      "C": "Ref - BP-<n>, the stable task identity.",
+      "D": "Colour - priority band.",
+      "E": "No - actually carries where the row came from.",
+      "F": "What to do - task description.",
+      "G": "Details & data - link to the task.",
+      "H": "When - due information.",
+      "I": "Status - system-computed, NOT the employee's claim.",
+      "J": "the employee's note.",
+      "K": "the employee's evidence link.",
+      "L": "TEAM LEADER",
+      "M": "SUB-TEAM LEADER",
+      "N": "MANAGEMENT",
+      "O": "WAS THIS TASK RIGHT?",
+      "P": "BLOCKED BY"
+    },
+    "_header_text_varies": "VERIFIED 2026-11-23 and the reason collector.mywork_sheet needed widening. Twelve of the sixteen sheets head column J 'MY UPDATE'-style with the pencil glyph and the words MY NOTE; three head it simply 'Note' or 'note'; column K is variously 'PROOF LINK', 'Proof link' or 'Proof'. The column POSITIONS are identical on all sixteen. Before the pattern was widened, three sheets read as LAYOUT_CHANGED, which would have reported three employees as unreadable every day.",
+    "_loading_state": "Two of the sixteen sheets were mid-refresh at the time of the probe: row 4 read 'Loading...' and column C was blank. collector.mywork_sheet already calls that READ_LOADING - a source fault, held, never a finding about the employee. No change was needed for it."
+  },
+
+  "sources": [
+    {"staff_id": 24,  "employee": "PASTE_NAME_HERE", "sub_team": "GOOGLE SHOPPING", "sheet_id": "PASTE_SHEET_ID_HERE", "mapping_basis": "v_staff_directory DM department + v_person_links.sheet_url", "mapping_confirmed": false},
+    {"staff_id": 41,  "employee": "PASTE_NAME_HERE", "sub_team": "GOOGLE SHOPPING", "sheet_id": "PASTE_SHEET_ID_HERE", "mapping_basis": "v_staff_directory DM department + v_person_links.sheet_url", "mapping_confirmed": false},
+    {"staff_id": 46,  "employee": "PASTE_NAME_HERE", "sub_team": "GOOGLE SHOPPING", "sheet_id": "PASTE_SHEET_ID_HERE", "mapping_basis": "v_staff_directory DM department + v_person_links.sheet_url", "mapping_confirmed": false},
+    {"staff_id": 48,  "employee": "PASTE_NAME_HERE", "sub_team": "SEO",             "sheet_id": "PASTE_SHEET_ID_HERE", "mapping_basis": "v_staff_directory DM department + v_person_links.sheet_url", "mapping_confirmed": false},
+    {"staff_id": 51,  "employee": "PASTE_NAME_HERE", "sub_team": "SEO",             "sheet_id": "PASTE_SHEET_ID_HERE", "mapping_basis": "v_staff_directory DM department + v_person_links.sheet_url", "mapping_confirmed": false},
+    {"staff_id": 90,  "employee": "PASTE_NAME_HERE", "sub_team": "GOOGLE SHOPPING", "sheet_id": "PASTE_SHEET_ID_HERE", "mapping_basis": "v_staff_directory DM department + v_person_links.sheet_url", "mapping_confirmed": false},
+    {"staff_id": 99,  "employee": "PASTE_NAME_HERE", "sub_team": "GOOGLE SHOPPING", "sheet_id": "PASTE_SHEET_ID_HERE", "mapping_basis": "v_staff_directory DM department + v_person_links.sheet_url", "mapping_confirmed": false},
+    {"staff_id": 133, "employee": "PASTE_NAME_HERE", "sub_team": "TEC",             "sheet_id": "PASTE_SHEET_ID_HERE", "mapping_basis": "v_staff_directory DM department + v_person_links.sheet_url", "mapping_confirmed": false},
+    {"staff_id": 231, "employee": "PASTE_NAME_HERE", "sub_team": "GOOGLE SHOPPING", "sheet_id": "PASTE_SHEET_ID_HERE", "mapping_basis": "v_staff_directory DM department + v_person_links.sheet_url", "mapping_confirmed": false},
+    {"staff_id": 260, "employee": "PASTE_NAME_HERE", "sub_team": "TEC",             "sheet_id": "PASTE_SHEET_ID_HERE", "mapping_basis": "v_staff_directory DM department + v_person_links.sheet_url", "mapping_confirmed": false},
+    {"staff_id": 272, "employee": "PASTE_NAME_HERE", "sub_team": "SEO",             "sheet_id": "PASTE_SHEET_ID_HERE", "mapping_basis": "v_staff_directory DM department + v_person_links.sheet_url", "mapping_confirmed": false},
+    {"staff_id": 311, "employee": "PASTE_NAME_HERE", "sub_team": "GOOGLE SHOPPING", "sheet_id": "PASTE_SHEET_ID_HERE", "mapping_basis": "v_staff_directory DM department + v_person_links.sheet_url", "mapping_confirmed": false},
+    {"staff_id": 358, "employee": "PASTE_NAME_HERE", "sub_team": "SEO",             "sheet_id": "PASTE_SHEET_ID_HERE", "mapping_basis": "v_staff_directory DM department + v_person_links.sheet_url", "mapping_confirmed": false},
+    {"staff_id": 359, "employee": "PASTE_NAME_HERE", "sub_team": "SEO",             "sheet_id": "PASTE_SHEET_ID_HERE", "mapping_basis": "v_staff_directory DM department + v_person_links.sheet_url", "mapping_confirmed": false},
+    {"staff_id": 360, "employee": "PASTE_NAME_HERE", "sub_team": "GOOGLE SHOPPING", "sheet_id": "PASTE_SHEET_ID_HERE", "mapping_basis": "v_staff_directory DM department + v_person_links.sheet_url", "mapping_confirmed": false},
+    {"staff_id": 361, "employee": "PASTE_NAME_HERE", "sub_team": "GOOGLE SHOPPING", "sheet_id": "PASTE_SHEET_ID_HERE", "mapping_basis": "v_staff_directory DM department + v_person_links.sheet_url", "mapping_confirmed": false}
+  ]
+}

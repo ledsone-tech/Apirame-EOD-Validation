@@ -1,0 +1,116 @@
+{
+  "_status": "DEVELOPMENT CONFIGURATION - NOT APPROVED FOR PRODUCTION. No Digital Marketing checkpoint is scheduled and none may be scheduled from this file.",
+  "_provenance": {
+    "written_on": "2026-11-23",
+    "roster_source": "staging_ai.v_staff_directory WHERE department = 'Digital Marketing', read read-only through the order_management_copy MCP on 2026-11-23. The view returned exactly 16 rows, which is the headcount the brief expects.",
+    "rule": "Every value here carries its own verification state. A value marked PROPOSED has no management approval and the engine must not act on it as though it had one. Names are deliberately absent: CLAUDE.md forbids committing staff names, so the roster here is staff ids and the name mapping lives in config/dm_mywork_sources.json, which is git-ignored."
+  },
+
+  "team_id": null,
+  "_team_id_note": "VERIFIED ABSENT. ph_dashboard.ph_allocation_team holds exactly five teams (18, 19, 20, 22, 23) and none of them is Digital Marketing. DM is a DEPARTMENT in staging_ai.v_staff_directory, not a PH allocation team, so it has no team id and must never be given 18. staging_ai.ph_holder_staff_map has no row for any of the 16, so the PH staffUserId bridge Team 18 uses does not reach DM either.",
+  "team_key": "dm",
+  "team_name": "Digital Marketing",
+  "timezone": "Asia/Colombo",
+
+  "assignment_checkpoint": "09:00",
+  "eod_checkpoint": "15:00",
+
+  "_checkpoint_verification": {
+    "eod_checkpoint": {
+      "state": "VERIFIED",
+      "evidence": "MD-064, quoted verbatim by a live bot in staging_ai.person_board_post.detail: 'every item on your sheet needs an update by 15:00 SL each working day - DONE with a proof link, a progress note, or why you are stuck.' The enforcing job (created_by = 'EOD sheet deadline (MD-064)') raises an URGENT post against people in several departments, Digital Marketing among them, so the 15:00 deadline is a company rule and not a Team 18 setting.",
+      "caveat": "The enforcing job runs at 15:55, not 15:00. 15:00 is the DEADLINE; 15:55 is when the breach is posted. A DM EOD checkpoint timed at 15:00 measures the deadline; one timed later would also catch the breach notice and must not count that notice as the employee's own update."
+    },
+    "assignment_checkpoint": {
+      "state": "PROPOSED",
+      "evidence": "No management rule for a Digital Marketing morning assignment cutoff was found in any source read on 2026-11-23.",
+      "contrary_evidence": "Over the 21 days to 2026-11-23, DM task creation in person_board_post is spread across the whole working day, with peaks at 07:00 (295 posts), 13:00 (134), 15:00 (123 posts, touching all 16 people), 11:00 (109) and 19:00 (112). A 09:00 cutoff would classify the majority of DM tasks as late arrivals. Team 18's 09:00 is not transferable on the evidence; it is carried here only as a starting value for the conversation with management.",
+      "required_before_scheduling": "Written confirmation of the DM morning cutoff, or a decision that DM has no morning assignment checkpoint at all."
+    }
+  },
+
+  "windows": {
+    "_note": "Carried over from the Team 18 approved windows as PROPOSED defaults. Nothing in the DM evidence contradicts them and nothing confirms them.",
+    "work_date_morning_cutoff": "12:00",
+    "task_history_lookback_days": 30,
+    "recent_engine_output_lookback_days": 7
+  },
+
+  "roster": {
+    "_note": "The 16 staff ids staging_ai.v_staff_directory places in the Digital Marketing department on 2026-11-23. sub_team is the view's own `team` value. mapping_confirmed is false for all 16: the directory is a system of record for employment, not a human sign-off that this person's My Work sheet is the one the engine should read. Names are in the git-ignored sources file.",
+    "roster_verified_on": "2026-11-23",
+    "members": [
+      {"staff_id": 24,  "sub_team": "GOOGLE SHOPPING", "staff_level": "Senior",      "mapping_basis": "v_staff_directory DM department", "mapping_confirmed": false, "is_lead_candidate": true},
+      {"staff_id": 41,  "sub_team": "GOOGLE SHOPPING", "staff_level": "Senior",      "mapping_basis": "v_staff_directory DM department", "mapping_confirmed": false, "is_lead_candidate": false},
+      {"staff_id": 46,  "sub_team": "GOOGLE SHOPPING", "staff_level": "Senior",      "mapping_basis": "v_staff_directory DM department", "mapping_confirmed": false, "is_lead_candidate": false},
+      {"staff_id": 48,  "sub_team": "SEO",             "staff_level": "Senior",      "mapping_basis": "v_staff_directory DM department", "mapping_confirmed": false, "is_lead_candidate": false},
+      {"staff_id": 51,  "sub_team": "SEO",             "staff_level": "Senior",      "mapping_basis": "v_staff_directory DM department", "mapping_confirmed": false, "is_lead_candidate": false},
+      {"staff_id": 90,  "sub_team": "GOOGLE SHOPPING", "staff_level": "Senior",      "mapping_basis": "v_staff_directory DM department", "mapping_confirmed": false, "is_lead_candidate": false},
+      {"staff_id": 99,  "sub_team": "GOOGLE SHOPPING", "staff_level": "Senior",      "mapping_basis": "v_staff_directory DM department", "mapping_confirmed": false, "is_lead_candidate": false},
+      {"staff_id": 133, "sub_team": "TEC",             "staff_level": "Senior",      "mapping_basis": "v_staff_directory DM department", "mapping_confirmed": false, "is_lead_candidate": false},
+      {"staff_id": 231, "sub_team": "GOOGLE SHOPPING", "staff_level": "Senior",      "mapping_basis": "v_staff_directory DM department", "mapping_confirmed": false, "is_lead_candidate": false},
+      {"staff_id": 260, "sub_team": "TEC",             "staff_level": "Senior",      "mapping_basis": "v_staff_directory DM department", "mapping_confirmed": false, "is_lead_candidate": false},
+      {"staff_id": 272, "sub_team": "SEO",             "staff_level": "Senior",      "mapping_basis": "v_staff_directory DM department", "mapping_confirmed": false, "is_lead_candidate": false},
+      {"staff_id": 311, "sub_team": "GOOGLE SHOPPING", "staff_level": "Junior",      "mapping_basis": "v_staff_directory DM department", "mapping_confirmed": false, "is_lead_candidate": false},
+      {"staff_id": 358, "sub_team": "SEO",             "staff_level": "Probationer", "mapping_basis": "v_staff_directory DM department", "mapping_confirmed": false, "is_lead_candidate": false},
+      {"staff_id": 359, "sub_team": "SEO",             "staff_level": "Probationer", "mapping_basis": "v_staff_directory DM department", "mapping_confirmed": false, "is_lead_candidate": false},
+      {"staff_id": 360, "sub_team": "GOOGLE SHOPPING", "staff_level": "Probationer", "mapping_basis": "v_staff_directory DM department", "mapping_confirmed": false, "is_lead_candidate": false},
+      {"staff_id": 361, "sub_team": "GOOGLE SHOPPING", "staff_level": "Probationer", "mapping_basis": "v_staff_directory DM department", "mapping_confirmed": false, "is_lead_candidate": false}
+    ]
+  },
+
+  "lead": {
+    "_note": "NOT VERIFIED. staging_ai.sub_team_lead has five rows and all five are Portfolio Holders teams; there is no Digital Marketing row. Staff 24 is recorded as lead_staff_id of the 'Centralized PPC / Google PPC' sub-team in sub_team_member and carried role 'LEAD' in the now-retired website_staff_sheet registry, which makes them a CANDIDATE and nothing more. The project rule is never to match on name or on a neighbouring system's role alone.",
+    "state": "NOT_VERIFIED",
+    "candidate_staff_id": 24,
+    "confirmed_by": null,
+    "confirmed_at": null
+  },
+
+  "publishers": {
+    "_note": "DELIBERATELY EMPTY. Phase J finding: Digital Marketing already receives its tasks from existing bots and database jobs - Website CONTENT_DELIVERY v2, WEBSITE_ITEMS_TO_BOARD, Organic Bot, PPC Bot (PMAX daily), Prime router, Tech, SEO and the EOD Bot all write into person_board_post for these 16 people. There is no DM equivalent of the Team 18 Central Task Queue and building one would create a second publishing pipeline into a board that is already being written to, which is the duplicate the brief warns against. No publisher is named here, so collector.task_queue.resolve_publisher authorises nobody for DM.",
+    "entries": []
+  },
+
+  "escalation": {
+    "_note": "Tier recipients are UNRESOLVED for Digital Marketing. send_enabled is false: the engine records what it would send and never transmits.",
+    "send_enabled": false,
+    "approved_by": null,
+    "approved_at": null,
+    "tiers": []
+  },
+
+  "task_classification": {
+    "_note": "PROPOSED. Which post creators put a NOTICE on a Digital Marketing board rather than work. Classification is by created_by, a source field, never by reading a task's wording. Anything not named here is WORK and is counted; see collector/dm_sources.py for why that is the safe default. Every classified post is still reported, with its class and the creator that decided it, so each call can be checked and overturned.",
+    "state": "PROPOSED",
+    "measured_on": "2026-11-23, over the 21 days to that date, across the 16 DM staff ids",
+    "EOD_PROCESS_NOTICE": [
+      "EOD sheet deadline (MD-064)"
+    ],
+    "_EOD_PROCESS_NOTICE_evidence": "102 posts, priority URGENT, text 'EOD not delivered by 15:00 today (N of M items updated). Update the rest now and write here why it was late.' This is the EOD alarm. Counting it as an assignment would give every late employee an extra task for being late, and would let closing the alarm read as completing work.",
+    "SHEET_FAULT_NOTICE": [
+      "Sheet redirect (MD 28 Oct) from Prime Bot"
+    ],
+    "_SHEET_FAULT_NOTICE_evidence": "62 posts, text 'You are right, your sheet has an error since 11:50. Something typed inside the task list (columns B to I) stopped...'. A source fault, which this project already holds must never become a finding about a person.",
+    "_deliberately_not_classified": {
+      "Organic Bot (TSK-001 sheet only)": "44 posts, 'Please approve this task, or write what should change'. An approval IS a decision the person has to make, so it is left as WORK until management says otherwise.",
+      "Prime router (COM-023)": "20 posts, 'N task(s) waiting for your decision'. Same reasoning.",
+      "Tech": "12 posts, 'Today's work record is still incomplete - finish it on this sheet today'. Arguably an EOD process notice, but Tech also creates ordinary work under the same created_by value, so classifying the creator would drop real tasks. Left as WORK; raise with management before narrowing."
+    }
+  },
+
+  "feed_health": {
+    "_note": "Carried from Team 18 as a development default. Not an approved operational SLA for DM.",
+    "stale_minutes": 90,
+    "treat_loading_as_unavailable": true,
+    "approved_by": null,
+    "approved_at": null
+  },
+
+  "event_cutoff_rule": {
+    "_note": "Same development candidate as Team 18 (Rule B, 'at or before the cutoff'). Not approved for DM.",
+    "rule": "B",
+    "approved_by": null,
+    "approved_at": null
+  }
+}

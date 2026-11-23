@@ -248,20 +248,44 @@ def load(path: Path | None = None) -> CheckpointConfig:
     )
 
 
-_CACHE: CheckpointConfig | None = None
+_CACHE: dict[str, CheckpointConfig] = {}
 
 
-def settings(*, reload: bool = False) -> CheckpointConfig:
-    """The shipped settings, read once per process.
+def settings(*, reload: bool = False,
+             team: str | None = None) -> CheckpointConfig:
+    """The shipped settings for a team, read once per process.
 
     Cached because `rules.py`, `feed_health.py` and the runners all read it
     at import time and the file does not change under a running
     checkpoint. `reload=True` is for the tests.
+
+    `team` is a `collector.team_profile` key. Omitted, it is the default
+    team, which is Team 18 - so every call site written before a second
+    team existed keeps reading exactly the file it always read. The cache
+    is keyed by team, because two teams have two different 09:00.
     """
-    global _CACHE
-    if _CACHE is None or reload:
-        _CACHE = load()
-    return _CACHE
+    key = (team or "").strip().lower() or _default_team_key()
+    if reload or key not in _CACHE:
+        _CACHE[key] = load(_config_path_for(key))
+    return _CACHE[key]
+
+
+def _default_team_key() -> str:
+    # Imported lazily: `team_profile` is a leaf module, but importing it at
+    # module scope would make `checkpoints` unimportable if a profile were
+    # ever malformed, and `checkpoints` is what reports that kind of fault.
+    from . import team_profile
+    return team_profile.DEFAULT_TEAM_KEY
+
+
+def _config_path_for(key: str) -> Path:
+    from . import team_profile
+    profile = team_profile.get_profile(key)
+    # The default team's path stays CONFIG_PATH so that a test which
+    # monkeypatches `checkpoints.CONFIG_PATH` keeps working.
+    if key == team_profile.DEFAULT_TEAM_KEY:
+        return CONFIG_PATH
+    return profile.config_file
 
 
 # ---------------------------------------------------------------------------
