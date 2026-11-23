@@ -307,3 +307,124 @@ def test_the_dm_roster_commits_no_name():
     for m in raw["roster"]["members"]:
         assert "label" not in m
         assert "name" not in m
+
+
+# ---------------------------------------------------------------------------
+# The standing approval is PER TEAM
+# ---------------------------------------------------------------------------
+
+def test_each_team_has_its_own_overlay_path():
+    """`_overlay_approvals` keys on LABEL, and both teams name a
+    publisher "Sathees". One shared overlay approving Sathees would
+    approve them for Utharsika and Digital Marketing at once, from a
+    single line nobody wrote twice."""
+    assert pp.TEAM18.overlay_name == "team18_publishers.json"
+    assert pp.DM.overlay_name == "dm_publishers.json"
+    assert pp.TEAM18.overlay_path != pp.DM.overlay_path
+
+
+def test_both_teams_name_a_publisher_called_sathees():
+    """The reason the overlay has to be per team, as a fact rather than
+    an argument."""
+    import json as _json
+    labels = {}
+    for key, profile in pp.load_profiles().items():
+        raw = _json.loads(profile.config_file.read_text(encoding="utf-8"))
+        labels[key] = {e["label"] for e in raw["publishers"]["entries"]}
+    assert "Sathees" in labels["team18"]
+    assert "Sathees" in labels["dm"]
+
+
+def test_a_shared_overlay_is_refused_at_load(monkeypatch):
+    clash = replace(pp.DM, overlay_name=pp.TEAM18.overlay_name)
+    monkeypatch.setattr(pp, "_PROFILES", (pp.TEAM18, clash))
+    with pytest.raises(pp.PublishProfileError, match="overlay_name"):
+        pp.load_profiles()
+
+
+def test_an_overlay_approves_only_for_its_own_team(tmp_path,
+                                                   monkeypatch):
+    """Written as the real DM overlay is: one label, approved_by and
+    approved_at set. It must not reach the other team's config."""
+    from collector import task_queue as tq
+    overlay = tmp_path / "dm_publishers.json"
+    overlay.write_text(json.dumps({"publishers": [
+        {"label": "Sathees", "approved_by": "the account owner",
+         "approved_at": "2026-11-23"}]}), encoding="utf-8")
+
+    dm = tq.load_pilot_config(path=pp.DM.config_file, overlay=overlay)
+    assert [p.label for p in tq.authorised_publishers(dm)] == ["Sathees"]
+
+    # The same overlay is simply not consulted for Team 18, because the
+    # Team 18 profile points somewhere else.
+    t18 = tq.load_pilot_config(path=pp.TEAM18.config_file,
+                               overlay=pp.TEAM18.overlay_path)
+    assert "Sathees" not in [p.label
+                             for p in tq.authorised_publishers(t18)]
+
+
+def test_an_overlay_cannot_invent_a_publisher(tmp_path):
+    """It fills approved_by and approved_at ONLY, and only for a label
+    the shipped file already names."""
+    from collector import task_queue as tq
+    overlay = tmp_path / "dm_publishers.json"
+    overlay.write_text(json.dumps({"publishers": [
+        {"label": "Somebody Else", "staff_id": 999,
+         "approved_by": "me", "approved_at": "2026-11-23"}]}),
+        encoding="utf-8")
+    cfg = tq.load_pilot_config(path=pp.DM.config_file, overlay=overlay)
+    assert "Somebody Else" not in {p.label for p in cfg.publishers}
+    assert list(tq.authorised_publishers(cfg)) == []
+
+
+def test_an_overlay_cannot_approve_md(tmp_path):
+    """MD has no staff_id in the shipped file, and `authorised` needs
+    one - so an overlay naming MD still authorises nobody."""
+    from collector import task_queue as tq
+    overlay = tmp_path / "dm_publishers.json"
+    overlay.write_text(json.dumps({"publishers": [
+        {"label": "MD", "approved_by": "me", "approved_at": "2026-11-23"}]}),
+        encoding="utf-8")
+    cfg = tq.load_pilot_config(path=pp.DM.config_file, overlay=overlay)
+    assert list(tq.authorised_publishers(cfg)) == []
+
+
+def test_a_half_filled_overlay_approves_nobody(tmp_path):
+    from collector import task_queue as tq
+    overlay = tmp_path / "dm_publishers.json"
+    overlay.write_text(json.dumps({"publishers": [
+        {"label": "Muguntha", "approved_by": "me"}]}), encoding="utf-8")
+    cfg = tq.load_pilot_config(path=pp.DM.config_file, overlay=overlay)
+    assert list(tq.authorised_publishers(cfg)) == []
+
+
+def test_the_tracked_dm_config_still_approves_nobody():
+    """Whatever is on this machine, what is in the REPOSITORY must
+    approve nobody - so a fresh checkout cannot publish."""
+    from collector import task_queue as tq
+    cfg = tq.load_pilot_config(path=pp.DM.config_file, use_overlay=False)
+    assert list(tq.authorised_publishers(cfg)) == []
+
+
+def test_the_delivery_config_checks_its_own_teams_publishers(tmp_path):
+    """`blockers()` called `load_pilot_config()` with no path, so a DM
+    worker asked whether TEAM 18 had an approved publisher and named
+    team18_pilot.json in the answer. The same leak as in
+    `print_status`, in the other place an operator looks."""
+    import automation.delivery_worker as dwk
+    cfg = dwk.WorkerConfig(spreadsheet_id="x", dsn="y",
+                           approved_by="me", enabled=True,
+                           pilot_path=str(pp.DM.config_file),
+                           overlay_path=str(tmp_path / "absent.json"))
+    blockers = " ".join(cfg.blockers())
+    assert "dm_pilot.json" in blockers
+    assert "team18_pilot.json" not in blockers
+
+
+def test_the_delivery_config_defaults_to_team18():
+    """Omitted, it means Team 18 - so every existing caller is
+    unchanged."""
+    import automation.delivery_worker as dwk
+    cfg = dwk.WorkerConfig(spreadsheet_id="x", dsn="y", enabled=True)
+    assert cfg.pilot_path is None
+    assert "team18_pilot.json" in " ".join(cfg.blockers())

@@ -78,6 +78,14 @@ class PublishProfile:
     heartbeat_name: str
     log_env: str
     heartbeat_env: str
+    #: The standing publisher approval, outside the repository.
+    #:
+    #: PER TEAM, and that is not tidiness. `_overlay_approvals` keys on
+    #: LABEL, and both teams name a publisher "Sathees" - so one shared
+    #: overlay approving Sathees would approve them for Utharsika and
+    #: Digital Marketing at once, from a single line nobody wrote twice.
+    overlay_name: str
+    overlay_env: str
 
     # -- derived ---------------------------------------------------------
 
@@ -97,6 +105,13 @@ class PublishProfile:
             return Path(override)
         base = os.environ.get("LOCALAPPDATA") or str(Path.home())
         return Path(base) / self.log_name
+
+    @property
+    def overlay_path(self) -> Path:
+        override = os.environ.get(self.overlay_env)
+        if override:
+            return Path(override)
+        return Path.home() / ".eod_secrets" / self.overlay_name
 
     @property
     def heartbeat_path(self) -> Path:
@@ -135,6 +150,8 @@ TEAM18 = PublishProfile(
     heartbeat_name="team18_publish_worker_heartbeat.json",
     log_env="EOD_PUBLISH_WORKER_LOG",
     heartbeat_env="EOD_PUBLISH_WORKER_HEARTBEAT",
+    overlay_name="team18_publishers.json",
+    overlay_env="EOD_TEAM18_PUBLISHERS_FILE",
 )
 
 #: Digital Marketing. Distinct on sight as well as in code, so a human
@@ -149,6 +166,8 @@ DM = PublishProfile(
     heartbeat_name="dm_publish_worker_heartbeat.json",
     log_env="EOD_DM_PUBLISH_WORKER_LOG",
     heartbeat_env="EOD_DM_PUBLISH_WORKER_HEARTBEAT",
+    overlay_name="dm_publishers.json",
+    overlay_env="EOD_DM_PUBLISHERS_FILE",
 )
 
 DEFAULT_TEAM_KEY = "team18"
@@ -165,7 +184,8 @@ def load_profiles() -> dict[str, PublishProfile]:
         out[p.team_key] = p
 
     for field in ("queue_ref_prefix", "bot", "task_id_prefix", "log_name",
-                  "heartbeat_name", "log_env", "heartbeat_env"):
+                  "heartbeat_name", "log_env", "heartbeat_env",
+                  "overlay_name", "overlay_env"):
         seen: dict[object, str] = {}
         for p in out.values():
             value = getattr(p, field)

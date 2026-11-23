@@ -426,7 +426,8 @@ def one_pass(*, tab, cfg, live: bool, run_id: str, audit,
 
     # The team's OWN configuration, so approving a publisher for one
     # team does not approve them for the other.
-    pilot = tq.load_pilot_config(path=PROFILE.config_file)
+    pilot = tq.load_pilot_config(path=PROFILE.config_file,
+                                 overlay=PROFILE.overlay_path)
     queue, board, sheets = dw.build_dependencies(cfg, live=live,
                                                  fixture=False)
 
@@ -474,7 +475,8 @@ def print_status(cfg) -> int:
     # run - the exact cross-team leak the profile exists to stop, and
     # in the one place an operator looks to decide whether DM may
     # publish.
-    pilot = tq.load_pilot_config(path=PROFILE.config_file)
+    pilot = tq.load_pilot_config(path=PROFILE.config_file,
+                                 overlay=PROFILE.overlay_path)
     approved = [p.label for p in tq.authorised_publishers(pilot)]
     print(f"{PROFILE.team.display_name.upper()} PUBLISH REQUEST WORKER "
           f"- STATUS\n")
@@ -529,10 +531,16 @@ def main(argv=None) -> int:
         print(f"blocked: {exc}")
         return MISUSE
 
+    # The team's approvals travel WITH the config, so `blockers()` asks
+    # whether THIS team has an approved publisher. Without it, a DM
+    # worker was asking about Team 18 and naming team18_pilot.json in
+    # the answer.
     try:
-        cfg = dw.load_config(args.config
-                             or (None if args.team == pp.DEFAULT_TEAM_KEY
-                                 else str(PROFILE.team.delivery_file)))
+        cfg = dw.load_config(
+            args.config or (None if args.team == pp.DEFAULT_TEAM_KEY
+                            else str(PROFILE.team.delivery_file)),
+            pilot_path=str(PROFILE.config_file),
+            overlay_path=str(PROFILE.overlay_path))
     except dw.WorkerBlocked as exc:
         print(f"blocked: {exc}")
         return MISUSE
