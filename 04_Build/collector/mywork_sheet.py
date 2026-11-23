@@ -129,7 +129,17 @@ _EXPECTED = {
     "f_what": re.compile(r"What to do", re.I),
     "h_when": re.compile(r"^\s*When\s*$", re.I),
     "i_status": re.compile(r"^\s*Status\s*$", re.I),
-    "j_note": re.compile(r"MY NOTE", re.I),
+    # Team 18's sheets head this column "MY NOTE". Three of the sixteen
+    # Digital Marketing sheets head the SAME column, in the SAME position,
+    # simply "Note" (one of them lower-cased). Before the alternative was
+    # added, those three returned LAYOUT_CHANGED, which would have
+    # reported three employees as unreadable every single day over a
+    # header caption. The alternative is anchored so that it matches a
+    # column whose whole heading is the word Note, and nothing else: a
+    # heading like "Lead note" or "Notes & actions" still does not match,
+    # because guessing which column is which is the thing this map exists
+    # to refuse. Verified on all 16 DM sheets 2026-11-23.
+    "j_note": re.compile(r"MY NOTE|^\s*Note\s*$", re.I),
     "k_proof": re.compile(r"PROOF", re.I),
 }
 
