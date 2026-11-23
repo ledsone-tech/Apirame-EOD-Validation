@@ -3,6 +3,46 @@
 **Last updated:** 2026-11-20, about 10:00 (Asia/Colombo). Overwrite this file at every checkpoint. A fuller handoff for a new session:
 `memory/handoff-2026-11-11.md` (older but still valid for background).
 
+## Update 2026-11-23 (later) — DM PIPELINE COMPLETE; 09:00 APPROVED, LEAD VERIFIED (newest)
+
+Commit `13ca6e8` on `feature/digital-marketing-eod-validation`, PR #7.
+Suites **1550 -> 1745 passed**, 5 skipped. Nothing published.
+
+- **09:00 cutoff APPROVED by the project owner.** But approving WHEN to look is
+  not knowing WHAT was owed by then. `collector/dm_expectation.py` returns
+  NOT_VERIFIABLE for all 16; the new QA columns `Expected By 09:00` /
+  `Missing At 09:00` print the string, never a figure. **No employee can be
+  reported as missing an assignment.** A late task sets
+  `is_employee_concern=False` unless a verified schedule says it was owed.
+- **Muguntha (24) VERIFIED as DM lead**, already one of the 16. Corroborated by
+  `v_staff_directory` (unique match), `staging_ai.team_lead` (DM -> 24), and
+  `sub_team_member` (lead of Google PPC, confirmed_by MD 2026-10-27).
+  **Identity verified is NOT delivery verified**: no Drive scope to share the
+  workbook, and no approved notification channel. Both recorded as blockers.
+- **Central Task Queue is the 9th tab**, first in the order. 21 columns in 3
+  colour bands (YOU FILL IN / AUTOMATIC / SYSTEM). The 12 required fields are
+  IMPORTED from `queue_validation.REQUIRED`. **MD is NOT a Publisher** - MD has
+  no staff row, only authority citations - so MD gets an `Authority Ref`
+  column. **Sathees = Satheesvaran 153, proven by `created_by =
+  'Satheesvaran via fn_task_submit'`**, not by name. Nobody is approved.
+- **Live writer exists.** `--live` + `live_reporting_enabled` in
+  `~/.eod_secrets/dm_delivery.json` (currently FALSE). The flag asks; the file
+  permits. Input-tab refusal means a checkpoint can never overwrite the queue.
+  `dm_ledger`: a source failure does NOT spend the key, PARTIAL_WRITE does,
+  archive row recorded BEFORE the append.
+- **Bug found:** `--status` counted publisher ENTRIES not APPROVED ones - would
+  have reported 3 authorised publishers for DM when the answer is 0. Fixed.
+- **Scheduler script written, NOT installed.** `install_dm_checkpoint_tasks.ps1`
+  reads its times from `dm_pilot.json`, carries no `--live`, and refuses on a
+  PC whose clock is not Sri Lanka time. Team 18's four jobs untouched; the
+  09:00 job ran rc=0 today.
+
+### 3 blockers left, all decisions not code
+
+1. No expected pre-09:00 schedule (so Expected/Missing stay NOT_VERIFIABLE).
+2. `live_reporting_enabled` false.
+3. No approved notification channel for the lead.
+
 ## Update 2026-11-23 — DIGITAL MARKETING ADDED; THE ENGINE IS NOW TEAM-CONFIGURABLE (newest)
 
 Full write-up: `memory/sessions/2026-11-23.md` and
