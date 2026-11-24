@@ -310,10 +310,26 @@ class GoogleQueueReader(QueueReader):
             sheet_priority = self._cell(row, headers,
                                         self.COL_PRIORITY).upper()
 
+            # MD-067 Q2 accepts an honest NOT_MEASURED instead of a GBP
+            # figure, and `queue_rules` blesses that word in the Value
+            # cell - but the gate only ever searches `detail` and `text`
+            # (task_delivery.preflight), and `_number` must return None
+            # for a word rather than guess a zero. So the token the lead
+            # wrote would be thrown away between our validator and the
+            # gate, and the task would be accepted and held the same
+            # instant. Carry it into the detail, where Q2 can see it.
+            # This invents no rule: VALUE_TEXT_RE is the gate's own.
+            raw_value = self._cell(row, headers, self.COL_VALUE)
+            value_number = self._number(raw_value)
+            value_text = (
+                raw_value if value_number is None and raw_value
+                and td.VALUE_TEXT_RE.search(raw_value) else "")
+
             detail_parts = [p for p in (
                 instructions,
                 f"Expected deliverable: {deliverable}" if deliverable else "",
                 f"Done when: {acceptance}" if acceptance else "",
+                f"Value per week: {value_text}" if value_text else "",
             ) if p]
 
             out.append({
@@ -329,8 +345,7 @@ class GoogleQueueReader(QueueReader):
                 "sheet_priority": sheet_priority,
                 "due_on": (self._cell(row, headers, self.COL_DEADLINE)
                            or None),
-                "value_gbp_week": self._number(
-                    self._cell(row, headers, self.COL_VALUE)),
+                "value_gbp_week": value_number,
                 "objective": (
                     self._cell(row, headers, self.COL_OBJECTIVE).upper()
                     or None),

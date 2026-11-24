@@ -25,6 +25,10 @@ const fake = require('./fake_sheet.js');
 
 const GS = path.join(__dirname, '..', '..', '..', '09_Documentation',
   'team18_queue_validation.gs');
+const PUBLISH_GS = path.join(__dirname, '..', '..', '..', '09_Documentation',
+  'team18_queue_publish.gs');
+const REQUEST_GS = path.join(__dirname, '..', '..', '..', '09_Documentation',
+  'team18_queue_request.gs');
 
 let passed = 0;
 const failures = [];
@@ -51,7 +55,39 @@ function load(rows) {
   vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(GS, 'utf8'), sandbox, { filename: GS });
   return { gs: sandbox, sheet: installed.sheet, alerts: installed.alerts,
-           dialogs: installed.dialogs };
+           dialogs: installed.dialogs, menus: installed.menus,
+           logs: installed.logs };
+}
+
+/**
+ * The same sandbox with the PUBLISHING client loaded alongside the validator,
+ * which is how the live project is set up.
+ *
+ * Both files are run into one context because that is what Apps Script does:
+ * one global namespace per project, however many files. That is exactly what
+ * makes `qvPublishClientPresent_` work, and the only way to test it honestly.
+ *
+ * The publish file declares nothing at the top level but strings, so loading
+ * it needs no UrlFetchApp or PropertiesService stub. Nothing here calls a
+ * publishing action, so no request is made and nothing is published.
+ */
+function loadWithPublish(rows) {
+  const ctx = load(rows);
+  vm.runInContext(fs.readFileSync(PUBLISH_GS, 'utf8'), ctx.gs,
+    { filename: PUBLISH_GS });
+  vm.runInContext(fs.readFileSync(REQUEST_GS, 'utf8'), ctx.gs,
+    { filename: REQUEST_GS });
+  return ctx;
+}
+
+/** Menu item names in order, separators dropped. */
+function itemNames(menu) {
+  return menu.items.filter((i) => !i.separator).map((i) => i.name);
+}
+
+/** Menu item target function names in order, separators dropped. */
+function itemTargets(menu) {
+  return menu.items.filter((i) => !i.separator).map((i) => i.fn);
 }
 
 /** A row that passes every check, as a starting point to break. */
@@ -479,6 +515,116 @@ console.log('\n14. the menu is added without replacing anything');
   let threw = false;
   try { ctx.gs.qvAddMenu(); } catch (e) { threw = true; }
   check('qvAddMenu runs', !threw);
+}
+
+// ===========================================================================
+console.log('\n15. the Task Queue menu offers the publishing actions');
+// ===========================================================================
+// The menu a lead sees must be ONE menu in a fixed order, and every item must
+// call a function that exists. The bug this pins: the live menu offered
+// `Publish Selected Task` wired to `publishSelectedTask`, which is defined in
+// no file of this project, so every click raised "Script function ... could
+// not be found". An addItem target is only a string, so nothing catches that
+// until somebody clicks.
+{
+  const ctx = loadWithPublish({ 5: validRow() });
+  ctx.gs.qvAddMenu();
+
+  equal('exactly one menu is created', ctx.menus.length, 1);
+  const menu = ctx.menus[0];
+  equal('it is the Task Queue menu', menu.title, 'Task Queue');
+
+  const EXPECTED_NAMES = [
+    'Validate Selected Task',
+    'Validate All Pending Tasks',
+    'Test API Connection',
+    'Check Selected Task (no publish)',
+    'Publish Selected Task',
+    'Clear Validation Highlights',
+    'About this validation'
+  ];
+  const EXPECTED_TARGETS = [
+    'qvValidateSelected',
+    'qvValidateAllPending',
+    'prqWorkerCheck',
+    'prqCheckSelected',
+    'prqRequestSelected',
+    'qvClearHighlights',
+    'qvAbout'
+  ];
+
+  equal('seven items, in the specified order',
+    itemNames(menu).join(' | '), EXPECTED_NAMES.join(' | '));
+  equal('each item calls the intended function',
+    itemTargets(menu).join(','), EXPECTED_TARGETS.join(','));
+
+  // The real assertion: every target resolves. A name that matches nothing is
+  // the whole defect being fixed.
+  itemTargets(menu).forEach((fn) => {
+    check('target exists: ' + fn + '()', typeof ctx.gs[fn] === 'function');
+  });
+
+  // Test comes before Check comes before Publish: the safe actions are
+  // reachable without passing the cursor over the irreversible one.
+  const names = itemNames(menu);
+  check('Test API Connection precedes Publish Selected Task',
+    names.indexOf('Test API Connection') < names.indexOf('Publish Selected Task'));
+  check('Check Selected Task precedes Publish Selected Task',
+    names.indexOf('Check Selected Task (no publish)')
+      < names.indexOf('Publish Selected Task'));
+
+  // The retired second menu must not come back.
+  check('pubOnOpen creates no second menu', (() => {
+    const before = ctx.menus.length;
+    ctx.gs.pubOnOpen();
+    return ctx.menus.length === before;
+  })());
+}
+
+// ===========================================================================
+console.log('\n16. without the publish file the menu degrades, never dangles');
+// ===========================================================================
+// If team18_queue_publish.gs is not added to the project, the three publishing
+// items would call nothing. Hiding them is better than showing three items
+// that fail: the four validation items all still work.
+{
+  const ctx = load({ 5: validRow() });   // validator only, no publish client
+  ctx.gs.qvAddMenu();
+
+  const menu = ctx.menus[0];
+  equal('four validation items only', itemNames(menu).join(' | '),
+    ['Validate Selected Task', 'Validate All Pending Tasks',
+     'Clear Validation Highlights', 'About this validation'].join(' | '));
+
+  check('the publish client is correctly reported absent',
+    ctx.gs.qvPublishClientPresent_() === false);
+
+  // Still no dangling target in the degraded menu.
+  itemTargets(menu).forEach((fn) => {
+    check('target exists: ' + fn + '()', typeof ctx.gs[fn] === 'function');
+  });
+}
+
+// ===========================================================================
+console.log('\n17. the wiring self-check reports the truth');
+// ===========================================================================
+{
+  const withPub = loadWithPublish({ 5: validRow() });
+  const good = withPub.gs.qvCheckMenuWiring();
+  check('reports all seven resolve when both files are present',
+    /All 7 menu targets resolve\./.test(good));
+  // Anchored to the start of a line: the healthy report still contains the word
+  // MISSING in its closing explanation, so a bare /MISSING/ would fail on
+  // correct output. Only a per-target status line counts.
+  check('it marks no target as missing', !/^MISSING /m.test(good));
+  check('it says nothing was published', /published nothing/.test(good));
+
+  const withoutPub = load({ 5: validRow() });
+  const bad = withoutPub.gs.qvCheckMenuWiring();
+  check('reports the three publishing targets as missing',
+    /3 of 7 menu targets do NOT exist/.test(bad));
+  check('it names prqRequestSelected as missing',
+    /MISSING Publish Selected Task  ->  prqRequestSelected/.test(bad));
 }
 
 // ===========================================================================

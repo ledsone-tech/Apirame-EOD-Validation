@@ -31,6 +31,13 @@ from datetime import datetime
 from . import assignment_facts as af
 from . import mywork_sheet as mw
 
+#: What `Snapshot Basis` says when the reading was NOT taken at the
+#: cutoff. A 10:46 rebuild of the 09:00 report is a reconstruction, and
+#: the brief forbids presenting one as a checkpoint observation - so the
+#: distinction is a column value, not a footnote somebody may not read.
+AT_CUTOFF = "AT_CUTOFF"
+NOT_A_SNAPSHOT = "RETROSPECTIVE_NOT_A_CHECKPOINT_SNAPSHOT"
+
 # Per-employee results
 ASSIGNED = "ASSIGNED"
 NO_ACTIONABLE_WORK = "NO_ACTIONABLE_WORK"
@@ -77,6 +84,12 @@ class EmployeeAssignmentResult:
     work_first_ref: str | None = None
     updates_verified_by_0900: int = 0
     no_update_or_unknown: int = 0
+    #: Queue tasks confirmed published AND delivered by the cutoff, from
+    #: `assignment_facts`. Drafts have no post, so they cannot appear.
+    queue_published_by_0900: int = 0
+    #: Published by the queue but refused by the gate. Kept so a zero
+    #: above can be explained as a delivery fault, not "nothing sent".
+    queue_held_today: int = 0
     feed_health: str = mw.READ_OK
     feed_detail: str = ""
     findings: list[dict] = field(default_factory=list)
@@ -171,14 +184,66 @@ class EmployeeAssignmentResult:
                         f"blocked before reaching them")
         return "; ".join(bits)
 
+    @property
+    def my_work_assigned_by_0900(self) -> str:
+        """YES / NO / NOT_VERIFIABLE, on verified assignment evidence.
+
+        NOT_VERIFIABLE is not a hedge. The sheet alone does not record
+        WHEN a task was assigned, so without the database counts the
+        question cannot be answered, and answering NO would read as "this
+        person was given nothing" - a statement about them rather than
+        about the evidence.
+        """
+        if self.assignment_verification != af.VERIFIED:
+            return af.NOT_VERIFIABLE
+        return "YES" if self.my_work_count_value > 0 else "NO"
+
+    @property
+    def my_work_count_value(self) -> int:
+        """My Work tasks assigned BY THE 09:00 CUTOFF.
+
+        Stated explicitly because this column's meaning was previously
+        ambiguous and is NOT the same as its neighbours:
+
+            Total Tasks in Scope   everything open on the sheet, any age
+            New Assignments Today  new on this work date, before OR after
+            My Work Count          new AND before the cutoff  <- this one
+
+        It reads `new_before_0900`, so it answers exactly the question
+        the column beside it asks. A task that arrived at 09:27 is in
+        `New Assignments Today` and NOT here, which is the distinction
+        the 09:00 checkpoint exists to make.
+        """
+        return self.new_before_0900
+
+    @property
+    def central_queue_published_by_0900(self) -> str:
+        """YES / NO / NOT_VERIFIABLE, on actual publication records."""
+        if self.assignment_verification != af.VERIFIED:
+            return af.NOT_VERIFIABLE
+        return "YES" if self.queue_published_by_0900 > 0 else "NO"
+
     def as_row(self, work_date: str, snapshot_at: str,
-               read_at: str | None = None) -> dict:
-        """The 09:00 tab: the fifteen approved columns, in order.
+               read_at: str | None = None,
+               snapshot_basis: str = "") -> dict:
+        """The 09:00 tab: the seventeen approved columns, in order.
 
         `Snapshot At` is the moment the feeds were actually READ, not the
         09:00 cutoff. A report rebuilt at 10:46 says 10:46, so nobody can
         mistake a reconstruction for a 09:00 observation. The cutoff is in
         the tab banner, and on the detail tab as `Cutoff At`.
+
+        Three columns were removed from this tab: `Completed Rows`,
+        `Escalated To Them` and `Updates Verified by 09:00`. All three
+        describe what the employee DID, and this checkpoint verifies what
+        they were GIVEN - completion belongs to the 15:00 report. The
+        values still exist on the detail tab via `as_detail_row`, which is
+        deliberately unchanged, so nothing is lost.
+
+        Four were added, naming the two REAL assignment sources. The PH
+        Dashboard Daily Task Register is not among them: it holds
+        end-of-day summaries, and a missing summary is never a 09:00
+        assignment failure.
         """
         return {
             "Work Date": work_date,
@@ -192,13 +257,22 @@ class EmployeeAssignmentResult:
                 else af.NOT_VERIFIABLE),
             "Open Actionable Tasks": self.open_actionable,
             "Overdue Tasks": self.overdue,
-            "Completed Rows": self.completed,
-            "Escalated To Them": self.escalated,
             "Highest Priority": self.highest_priority or "",
             "Work on First Task ID": self.work_first_ref or "",
-            "Updates Verified by 09:00": self.updates_verified_by_0900,
+            "My Work - Assigned by 09:00": self.my_work_assigned_by_0900,
+            "My Work Count": (
+                self.my_work_count_value
+                if self.assignment_verification == af.VERIFIED
+                else af.NOT_VERIFIABLE),
+            "Central Queue - Published by 09:00":
+                self.central_queue_published_by_0900,
+            "Central Queue Count": (
+                self.queue_published_by_0900
+                if self.assignment_verification == af.VERIFIED
+                else af.NOT_VERIFIABLE),
             "Feed Health": self.feed_health,
             "Assignment QA Result": self.result,
+            "Snapshot Basis": snapshot_basis or NOT_A_SNAPSHOT,
         }
 
     def as_detail_row(self, work_date: str, snapshot_at: str) -> dict:
@@ -276,6 +350,12 @@ def check_employee(sheet: mw.MyWorkSheet, *, snapshot_at: datetime,
         new_before_0900=facts.new_before_0900,
         new_after_0900=facts.new_after_0900,
         held_by_gate_today=facts.held_by_gate_today,
+        # Queue counts ride with the other database facts on purpose:
+        # they are independent of the My Work FEED, so a person whose
+        # sheet cannot be read may still be shown to have been given
+        # queue work today. That is the case nobody must miss.
+        queue_published_by_0900=facts.queue_published_before_cutoff,
+        queue_held_today=facts.queue_held_today,
         assignment_verification=facts.verification)
 
     # Check 9: nothing about the person's own reporting may be concluded
@@ -419,10 +499,26 @@ class AssignmentSnapshot:
             out[r.result] = out.get(r.result, 0) + 1
         return out
 
+    @property
+    def snapshot_basis(self) -> str:
+        """Was this read AT the cutoff, or rebuilt afterwards?
+
+        Derived, never passed in, so a caller cannot label a 10:46
+        reconstruction `AT_CUTOFF` by supplying the wrong string. The
+        comparison is on the stored values themselves: `read_at` equal to
+        the cutoff (or absent, which means the run happened at it) is a
+        checkpoint; anything later is a reconstruction.
+        """
+        if not self.read_at or self.read_at == self.snapshot_at:
+            return AT_CUTOFF
+        return AT_CUTOFF if self.read_at <= self.snapshot_at \
+            else NOT_A_SNAPSHOT
+
     def rows(self) -> list[dict]:
         """The 09:00 tab: one line per person, one question answered."""
         return [r.as_row(self.work_date, self.snapshot_at,
-                         self.read_at or self.snapshot_at)
+                         self.read_at or self.snapshot_at,
+                         snapshot_basis=self.snapshot_basis)
                 for r in self.results]
 
     def detail_rows(self) -> list[dict]:

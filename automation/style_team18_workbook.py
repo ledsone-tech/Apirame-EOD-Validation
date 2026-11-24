@@ -67,14 +67,34 @@ MUTED = "#5B6B7C"
 GRID = "#DCE3EC"               # subtle border
 AUTO_COL = "#EEF2F7"           # "this column is written by the automation"
 
-GREEN = "#E6F4EA"
-GREEN_STRONG = "#CDEAD8"
+GREEN = "#E6F4EA"              # pale: the priority band, and generic "healthy"
+GREEN_DONE = "#1E8E3E"         # DARK green: an employee's DONE claim, white text
+GREEN_STRONG = "#0B5A26"       # darker still: VERIFIED, white AND bold
 RED = "#FCE8E6"
 AMBER = "#FFF4CE"
 YELLOW = "#FFF7B2"             # clearly yellow, distinct from the amber
 ORANGE = "#FFE5CC"
 GREY = "#EFF1F3"
 GREY_NEUTRAL = "#E6E8EB"
+
+def text_on(bg: str) -> str:
+    """WHITE or INK, whichever stays readable on `bg`.
+
+    Added when DONE moved to a dark green. A status fill used to be pale, so the
+    default dark body text was always fine; a dark fill with that same text is
+    unreadable. Computing it from the colour rather than listing exceptions means
+    a future palette change cannot reintroduce the problem.
+
+    WCAG relative luminance, with the usual 0.5 split.
+    """
+    r, g, b = (int(bg[i:i + 2], 16) / 255 for i in (1, 3, 5))
+
+    def lin(c: float) -> float:
+        return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+
+    luminance = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+    return WHITE if luminance < 0.5 else INK
+
 
 #: status text -> background. The keys are matched case-insensitively and
 #: whole-cell unless listed in CONTAINS_TOKENS.
@@ -88,7 +108,10 @@ STATUS_COLOURS: dict[str, str] = {
     "OK": GREEN, "ASSIGNED": GREEN, "VISIBLE": GREEN,
     "DELIVERED_AND_VISIBLE": GREEN, "NOTHING_TO_REVIEW": GREEN,
     "NOTHING TO REVIEW": GREEN, "VERIFIED_COMPLETED": GREEN_STRONG,
-    "DONE": GREEN, "DONE_CLAIMED": GREEN, "VALIDATED": GREEN,
+    # An employee's DONE claim is DARK green so it is visible at a glance on a
+    # long tab. It is still NOT the same as a verification: VERIFIED is darker
+    # again and bold, so the two can never be read as the same thing.
+    "DONE": GREEN_DONE, "DONE_CLAIMED": GREEN_DONE, "VALIDATED": GREEN_DONE,
     # failure / held
     "FAIL": RED, "ERROR": RED, "QUALITY_HOLD": RED, "INCOMPLETE": RED,
     "HELD_BY_GATE_NOT_DELIVERED": RED, "LAYOUT_CHANGED": RED,
@@ -163,6 +186,7 @@ BOLD_TOKENS = ("VERIFIED_COMPLETED", "VERIFIED")
 #: appended ("QUALITY_HOLD (MD-094): Q20").
 COLOUR_BUCKETS: tuple[tuple[str, str, bool], ...] = (
     ("verified", GREEN_STRONG, True),
+    ("done", GREEN_DONE, False),
     ("good", GREEN, False),
     ("bad", RED, False),
     ("review", AMBER, False),
@@ -174,7 +198,8 @@ COLOUR_BUCKETS: tuple[tuple[str, str, bool], ...] = (
 
 BUCKET_OF: dict[str, str] = {}
 for _tok, _col in STATUS_COLOURS.items():
-    BUCKET_OF[_tok] = {GREEN_STRONG: "verified", GREEN: "good", RED: "bad",
+    BUCKET_OF[_tok] = {GREEN_STRONG: "verified", GREEN_DONE: "done",
+                       GREEN: "good", RED: "bad",
                        AMBER: "review", YELLOW: "ordinary",
                        ORANGE: "late", GREY: "unknown",
                        GREY_NEUTRAL: "suppressed"}[_col]
@@ -691,9 +716,12 @@ def plan_tab(sheet_meta: dict, values: list[list[str]]) -> tuple[list, dict]:
             formula = bucket_formula(bucket, letter)
             if not formula:
                 continue
-            fmt = {"backgroundColor": rgb(colour)}
-            if bold:
-                fmt["textFormat"] = {"bold": True}
+            # The foreground is always stated, never left to the sheet's default:
+            # a dark fill with default dark text is unreadable, which is exactly
+            # what a dark DONE would have produced.
+            fmt = {"backgroundColor": rgb(colour),
+                   "textFormat": {"foregroundColor": rgb(text_on(colour)),
+                                  "bold": bold}}
             reqs.append({"addConditionalFormatRule": {"index": 0, "rule": {
                 "ranges": [rng],
                 "booleanRule": {
@@ -730,15 +758,26 @@ def fetch(client, sheet_id: str) -> dict:
     return http(client).spreadsheets_get(sheet_id, params={"fields": FIELDS})
 
 
-def style_workbook(book, *, tabs=None, apply=False, log=print) -> dict:
+def style_workbook(book, *, tabs=None, apply=False, log=print,
+                   values_by_tab=None) -> dict:
     """Style the workbook. `book` is a gspread Spreadsheet.
 
     Returns a report. With apply=False nothing is sent.
+
+    `values_by_tab` lets the caller hand over values it has just written,
+    so this function does not read them back a second time. Styling a tab
+    cost two read requests (the worksheet lookup and a full read) purely to
+    learn a shape the checkpoint already knew; with five tabs styled that
+    was ten requests at the very end of a run, in the same minute as the
+    writes. The 2026-11-19 09:00 run exhausted the per-minute read quota
+    there and died on the next read. Nothing about the plan changes: the
+    same values go to `plan_tab` either way.
     """
     import run_live_checkpoint as runner        # retry() lives there
     gcl = http(book.client)
     meta = runner.retry(lambda: fetch(gcl, book.id))
     wanted = set(tabs) if tabs else None
+    known = dict(values_by_tab or {})
 
     all_requests: list[dict] = []
     reports = []
@@ -748,8 +787,11 @@ def style_workbook(book, *, tabs=None, apply=False, log=print) -> dict:
             continue
         if wanted is not None and title not in wanted:
             continue
-        ws = runner.retry(lambda t=title: book.worksheet(t))
-        values = runner.retry(lambda w=ws: w.get_all_values())
+        if title in known:
+            values = [list(r) for r in known[title]]
+        else:
+            ws = runner.retry(lambda t=title: book.worksheet(t))
+            values = runner.retry(lambda w=ws: w.get_all_values())
         reqs, report = plan_tab(sheet_meta, values)
         all_requests.extend(reqs)
         reports.append(report)

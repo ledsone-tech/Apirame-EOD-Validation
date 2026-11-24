@@ -105,6 +105,22 @@ SELECT dt.id                                   AS register_row_id,
 #: Did a creator stamp exist, and was it the employee themselves? Only
 #: 59 of 4,576 rows carry one, so this is corroboration and not a gate.
 #: Bind %(employee_ids)s, %(work_date)s.
+#:
+#: OPTIONAL, and the only query here that needs `accounts_user`. The
+#: read-only role on the ph_dashboard server (`dbhub_readonly`, verified
+#: 2026-11-24) has SELECT on `daily_task`, `ph_allocation_employee` and
+#: `ph_allocation_team` but NOT on `accounts_user`, so this one raises
+#: `insufficient_privilege` there.
+#:
+#: Nothing breaks. `ROWS_SQL` already returns `created_by_user_id`
+#: straight off `daily_task`, so the reader knows THAT a row was entered
+#: by somebody; this query only translates that id into a staffUserId to
+#: answer WHETHER it was the employee themselves. A caller that cannot
+#: run it must report `CREATOR_NOT_VERIFIABLE` and carry on - never
+#: assume self-entry, because "the employee filed their own summary" is
+#: exactly the kind of claim that must be evidenced.
+CREATOR_NOT_VERIFIABLE = "CREATOR_NOT_VERIFIABLE"
+
 CREATOR_SQL = """
 SELECT dt.id AS register_row_id,
        u."omUserId" AS creator_staff_user_id,

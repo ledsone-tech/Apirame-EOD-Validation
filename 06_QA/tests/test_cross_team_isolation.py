@@ -252,16 +252,38 @@ def test_every_tab_has_headers_and_a_purpose():
         assert tab.purpose.endswith("."), tab.title
 
 
-def test_the_fifteen_approved_qa_headings_match_team18_exactly():
-    """Those fifteen are a published contract, not a style choice.
+def test_dm_keeps_its_own_fifteen_and_team18_has_moved_to_seventeen():
+    """The two tabs DIVERGED on 2026-11-24, deliberately.
 
-    DM's own columns are APPENDED after them, so a reader who knows the
-    Team 18 tab finds the first fifteen exactly where they expect.
+    Team 18's 09:00 tab went to seventeen columns. The instruction for
+    that change was explicit that Digital Marketing reporting must not
+    be touched, so DM still carries its original fifteen plus its two.
+
+    This test used to assert the two were identical. It now pins the
+    divergence instead, because the danger has inverted: the tempting
+    "fix" is to sync DM to Team 18, which would silently rewrite a live
+    workbook nobody asked to change. DM moves when DM is asked to move.
     """
     import automation.run_live_checkpoint as rlc  # noqa: F401
-    assert list(dw.QA_HEADERS_APPROVED) == rlc.QA_HEADERS
-    assert list(dw.QA_HEADERS[:15]) == rlc.QA_HEADERS
+
+    assert len(dw.QA_HEADERS_APPROVED) == 15
+    assert len(rlc.QA_HEADERS) == 17
+    assert list(dw.QA_HEADERS_APPROVED) != rlc.QA_HEADERS
+
+    # DM's own fifteen, pinned so they cannot drift by accident either.
+    assert list(dw.QA_HEADERS_APPROVED) == [
+        "Work Date", "Snapshot At", "Employee", "Staff ID",
+        "Total Tasks in Scope", "New Assignments Today",
+        "Open Actionable Tasks", "Overdue Tasks", "Completed Rows",
+        "Escalated To Them", "Highest Priority",
+        "Work on First Task ID", "Updates Verified by 09:00",
+        "Feed Health", "Assignment QA Result"]
+    assert list(dw.QA_HEADERS[:15]) == list(dw.QA_HEADERS_APPROVED)
     assert dw.QA_EXTRA_HEADERS == ("Expected By 09:00", "Missing At 09:00")
+
+    # What the two still share: the first eight, which is where a reader
+    # who knows one tab starts on the other.
+    assert list(dw.QA_HEADERS_APPROVED[:8]) == rlc.QA_HEADERS[:8]
 
 
 def test_the_db_derived_tabs_are_the_ones_a_db_failure_must_hold():

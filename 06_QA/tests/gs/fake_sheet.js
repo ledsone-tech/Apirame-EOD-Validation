@@ -186,6 +186,10 @@ function install(globalObject, rows) {
   const sheet = new FakeSheet('Central Task Queue', rows);
   const alerts = [];
   const dialogs = [];
+  // Menus are recorded, names and handler names included, so a test can
+  // assert the order a lead actually sees and which function each item
+  // calls. The old stub threw the names away, which let the menu drift.
+  const menus = [];
 
   globalObject.SpreadsheetApp = {
     DataValidationCriteria: { VALUE_IN_LIST: 'VALUE_IN_LIST' },
@@ -196,9 +200,12 @@ function install(globalObject, rows) {
     getUi: () => ({
       ButtonSet: { OK: 'OK' },
       alert: (...args) => { alerts.push(args); },
-      createMenu: () => {
+      createMenu: (title) => {
+        const record = { title, items: [] };
         const menu = {
-          addItem: () => menu, addSeparator: () => menu, addToUi: () => menu
+          addItem: (name, fn) => { record.items.push({ name, fn }); return menu; },
+          addSeparator: () => { record.items.push({ separator: true }); return menu; },
+          addToUi: () => { menus.push(record); return menu; }
         };
         return menu;
       },
@@ -216,7 +223,16 @@ function install(globalObject, rows) {
     })
   };
 
-  return { sheet, alerts, dialogs };
+  // Apps Script always provides `Logger`. The stub was missing, so any script
+  // line that logged threw ReferenceError inside the sandbox and the test read
+  // as a fault in the script rather than a gap in the harness. Captured rather
+  // than discarded, so a test can assert what was logged.
+  const logs = [];
+  globalObject.Logger = {
+    log: (...args) => { logs.push(args.map(String).join(' ')); }
+  };
+
+  return { sheet, alerts, dialogs, menus, logs };
 }
 
 module.exports = { install, FakeSheet, QUEUE_HEADERS, DROPDOWNS,

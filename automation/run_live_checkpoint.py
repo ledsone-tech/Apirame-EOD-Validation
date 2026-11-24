@@ -76,6 +76,7 @@ from collector import checks_0900_mywork as chk       # noqa: E402
 from collector import checks_1500 as c15              # noqa: E402
 from collector import escalation as esc               # noqa: E402
 from collector import feed_health as fh               # noqa: E402
+from collector import history_block as hist           # noqa: E402
 from collector import late_arrivals as la             # noqa: E402
 from collector import live_team18 as live             # noqa: E402
 from collector import mywork_sheet as mw              # noqa: E402
@@ -102,6 +103,21 @@ TAB_UPDATES = "Employee Task Updates"
 TAB_EOD = "15-00 EOD Validation"
 TAB_ESC = "Escalation History"
 TAB_ARCHIVE = "Daily Archive Index"
+
+#: Tabs that KEEP every work date, newest block first, instead of being
+#: cleared each run and copied to an `Archive <tab> <date>` tab.
+#:
+#: These are the two the lead reads to compare days, and opening a separate
+#: archive tab per day to do it was the whole complaint. The others are
+#: deliberately absent: `Today's Assignments` and `Employee Task Updates`
+#: are a snapshot of now and would grow by ~200 rows every day, and `Late
+#: Arrival Reconciliation` is already append-only with its own duplicate
+#: guard.
+#:
+#: `history_block.merge` REPLACES a date rather than appending it, so a
+#: recovery run, a `--only` refresh or a retry after a 429 corrects that
+#: day instead of showing it twice with two different readings.
+HISTORY_TABS = (TAB_QA, TAB_EOD)
 TAB_LATE = "Late Arrival Reconciliation"
 
 R_BANNER = 1
@@ -119,15 +135,27 @@ R_DATA = 5
 #: missing (`assignment_facts.unknown`) instead of 0.
 DB_DERIVED_TABS = (TAB_TODAY, TAB_EOD, TAB_LATE)
 
-#: The fifteen approved 09:00 columns, in the approved order. Held here so
-#: the tab keeps its shape on a day when a row cannot be produced for
+#: The seventeen approved 09:00 columns, in the approved order. Held here
+#: so the tab keeps its shape on a day when a row cannot be produced for
 #: somebody; `EmployeeAssignmentResult.as_row` emits exactly these keys.
+#:
+#: Changed from fifteen on 2026-11-24. Three columns about what the
+#: employee DID were removed - `Completed Rows`, `Escalated To Them`,
+#: `Updates Verified by 09:00` - because this checkpoint verifies what
+#: they were GIVEN; completion is the 15:00 report's question. All three
+#: remain on the detail tab, so no value was lost.
+#:
+#: Four were added naming the two REAL assignment sources, and
+#: `Snapshot Basis`. The PH Dashboard Daily Task Register is NOT one of
+#: them: it holds end-of-day summaries, so a missing one is never a 09:00
+#: assignment failure.
 QA_HEADERS = [
     "Work Date", "Snapshot At", "Employee", "Staff ID",
     "Total Tasks in Scope", "New Assignments Today", "Open Actionable Tasks",
-    "Overdue Tasks", "Completed Rows", "Escalated To Them",
-    "Highest Priority", "Work on First Task ID", "Updates Verified by 09:00",
-    "Feed Health", "Assignment QA Result",
+    "Overdue Tasks", "Highest Priority", "Work on First Task ID",
+    "My Work - Assigned by 09:00", "My Work Count",
+    "Central Queue - Published by 09:00", "Central Queue Count",
+    "Feed Health", "Assignment QA Result", "Snapshot Basis",
 ]
 
 LEDGER = DATA / "team18_live_runs.json"
@@ -137,6 +165,18 @@ DELIVERY = Path.home() / ".eod_secrets" / "team18_delivery.json"
 OK = "OK"
 FAILED = "FAILED"
 SKIPPED_NOT_WORKDAY = "SKIPPED_NOT_WORKDAY"
+#: The reporting tabs were written and read back, but the `Daily Archive
+#: Index` row could not be appended because Google answered 429/5xx after
+#: the writes had already landed. The checkpoint WAS taken - its report is
+#: on the tabs - so this is not `FAILED`, and it is not `OK` either, because
+#: the index that proves a checkpoint happened has no row for it. The run
+#: key is recorded as spent so that nothing re-reads the sources and
+#: restamps the tabs; the owed row is replayed by `--recover-archive`.
+#: 2026-11-19: the 09:00 run died exactly here, on the full-tab read inside
+#: `append_archive`, and because the ledger was only saved afterwards the
+#: run left no record at all - `--status` showed nothing and the archive
+#: showed nothing, while four tabs held a complete 09:00:01 reading.
+PARTIAL_WRITE = "PARTIAL_WRITE"
 
 NOTE = ("NOT VERIFIED. Read from the employees' own My Work sheets and from "
         "staging_ai, read-only. A source failure is never a finding about an "
@@ -209,6 +249,51 @@ def run_key(work_date: str, checkpoint: str, team_id: int = 18) -> str:
     return f"{work_date}:{checkpoint}:T{team_id}"
 
 
+#: Where `Generated At` and `Notes` sit in `ARCHIVE_HEADERS`.
+ARCH_GENERATED_AT = 3
+ARCH_STATUS = 7
+ARCH_NOTES = 8
+
+#: What a recovered index row says about itself, in the row itself. A
+#: reader of the archive must never have to be told out of band that a
+#: row was appended hours after the checkpoint it describes.
+RECOVERED_MARK = "INDEX_RECOVERED"
+
+
+def recovered_archive_row(row: list, *, recovered_at: str,
+                          reason: str = "") -> list:
+    """The owed index row, annotated with the fact that it came late.
+
+    `Generated At` is **not** touched: it is the moment the checkpoint
+    actually read its sources, and that is the figure the index exists to
+    report. The lateness goes in `Status` and `Notes`, so the row states
+    both times and never implies the checkpoint ran at recovery time.
+    """
+    out = [str(c) for c in row]
+    while len(out) < len(ARCHIVE_HEADERS):
+        out.append("")
+    original = out[ARCH_GENERATED_AT]
+    if RECOVERED_MARK not in out[ARCH_STATUS]:
+        out[ARCH_STATUS] = f"{out[ARCH_STATUS]} + {RECOVERED_MARK}"
+    note = (f"; {RECOVERED_MARK} at {recovered_at}: the checkpoint itself "
+            f"ran at {original} and its reporting tabs were written and "
+            f"read back then; only this index row was appended later, so "
+            f"no source was re-read and no tab was rewritten")
+    if reason:
+        note += f" (original failure: {reason})"
+    if RECOVERED_MARK not in out[ARCH_NOTES]:
+        out[ARCH_NOTES] = out[ARCH_NOTES] + note
+    return out
+
+
+def pending_archive(ledger: dict, key: str) -> dict | None:
+    """The stored archive row a PARTIAL_WRITE run still owes, if any."""
+    entry = (ledger.get("runs") or {}).get(key) or {}
+    if entry.get("archive_pending") and entry.get("archive_row"):
+        return entry
+    return None
+
+
 def is_working_day(iso_date: str) -> bool:
     """Monday-Friday. No approved holiday calendar exists, so none is used."""
     return datetime.fromisoformat(iso_date).weekday() < 5
@@ -264,7 +349,14 @@ def key_is_spent(already: dict | None, *, force: bool = False,
     """
     if not already or force or only:
         return False
-    return already.get("status") == OK
+    # PARTIAL_WRITE counts as spent, and that is the whole point of having
+    # the state. The reporting tabs WERE written and read back, so the
+    # checkpoint's report exists; only its index row is owed. A full re-run
+    # would re-read the sources at the later hour and restamp those tabs -
+    # which on 2026-11-19 would have pulled a 09:11 task into the 09:00
+    # snapshot. The owed row is replayed by `--recover-archive`, which
+    # writes nothing but the index row.
+    return already.get("status") in (OK, PARTIAL_WRITE)
 
 
 def collect(*, work_date: str, cutoff: datetime, read_at: datetime,
@@ -336,6 +428,14 @@ def collect(*, work_date: str, cutoff: datetime, read_at: datetime,
         # from an empty list: a row set nobody read has no derivatives, and
         # a `[]` sitting in this dict is one `len()` away from being
         # printed as a fact.
+        # EVERY task created on the work date, which is this tab's contract.
+        # It is deliberately NOT filtered to the cutoff: the lead has to see
+        # the task she assigned at 09:39, and each row carries its own
+        # `Assigned At` while the banner states the real read time, so a
+        # post-cutoff arrival cannot be mistaken for a 09:00 one. The
+        # inflation guarded against in CLAUDE.md is in `New Assignments
+        # Today` (`assignment_facts.new_today`), not in this row set, and
+        # `late_rows` below reports the same task against the 09:00 cutoff.
         "today_rows": live.todays_assignments(
             posts_today, sheets, work_date=work_date,
             collected_at=read_at, roster=roster,
@@ -502,25 +602,69 @@ def eod_rows(report, *, work_date: str, cutoff: datetime,
 # Writing (only with --live), with a read-back
 # ---------------------------------------------------------------------------
 
-def retry(call, *, attempts: int = 5, base: float = 2.0):
+#: The answers that mean "ask again later" rather than "this was wrong".
+TRANSIENT_HTTP = (429, 500, 502, 503, 504)
+
+
+def api_status(exc) -> int | None:
+    """The HTTP status behind a gspread APIError, or None."""
+    code = getattr(getattr(exc, "response", None), "status_code", None)
+    if code is None:
+        code = getattr(exc, "code", None)
+    return code
+
+
+def is_transient_api_error(exc) -> bool:
+    """A quota or server answer: the same call may well succeed in a moment.
+
+    Kept separate from `retry` so the caller that has to make a *judgement*
+    about a failure - was the checkpoint taken or not - asks the same
+    question the retry loop asked, rather than its own version of it.
+    """
+    return (isinstance(exc, gspread.exceptions.APIError)
+            and api_status(exc) in TRANSIENT_HTTP)
+
+
+def retry_after_seconds(exc) -> float | None:
+    """What the API asked us to wait, when it said so."""
+    resp = getattr(exc, "response", None)
+    headers = getattr(resp, "headers", None) or {}
+    try:
+        value = headers.get("Retry-After") or headers.get("retry-after")
+        return float(value) if value is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def retry(call, *, attempts: int = 5, base: float = 2.0, sleep=None,
+          cap: float = 64.0):
     """Run a Sheets call, backing off when the API says to slow down.
 
     One checkpoint makes a few dozen reads and writes, and the Sheets quota
-    is per minute, so an unattended job will meet 429 sooner or later. A
+    is **per minute**, so an unattended job will meet 429 sooner or later. A
     quota answer is not a failure of the run; being unable to tell the two
     apart is, which is why only 429 and 5xx are retried.
+
+    The backoff is bounded: `attempts` tries with waits of base*2**i, capped
+    per wait, so the worst case is a known number of seconds and never an
+    unbounded hang inside an unattended job. `Retry-After` wins when the API
+    sends one, because it is the server's own answer to "how long". `sleep`
+    is injectable so the tests can prove the schedule without waiting it out.
     """
     import time as _time
+    snooze = sleep or _time.sleep
     last = None
-    for i in range(attempts):
+    for i in range(max(1, attempts)):
         try:
             return call()
         except gspread.exceptions.APIError as exc:
-            code = getattr(exc.response, "status_code", None)
-            if code not in (429, 500, 502, 503, 504):
+            if not is_transient_api_error(exc):
                 raise
             last = exc
-            _time.sleep(base * (2 ** i))
+            if i + 1 >= max(1, attempts):
+                break
+            asked = retry_after_seconds(exc)
+            snooze(min(asked if asked is not None else base * (2 ** i), cap))
     raise last
 
 
@@ -533,6 +677,9 @@ class SheetWriter:
         self.written: list[str] = []
         self.preserved: list[str] = []
         self.read_back: dict[str, bool] = {}
+        #: title -> the exact value block written, so the styling pass can
+        #: be given the shape it would otherwise read back from Google.
+        self.values: dict[str, list[list]] = {}
 
     def tab(self, title: str, *, cols: int, rows: int = 400):
         """The worksheet, created only when it genuinely does not exist.
@@ -561,7 +708,11 @@ class SheetWriter:
             ws = retry(lambda: self.book.worksheet(title))
         except gspread.exceptions.WorksheetNotFound:
             return None
-        values = ws.get_all_values()
+        # Only row R_DATA decides whether anything needs archiving - but the
+        # copy that follows needs every value, so one full read it is. The
+        # date is checked first and the common answer is "same date", which
+        # returns before any write.
+        values = retry(lambda: ws.get_all_values())
         if len(values) < R_DATA:
             return None
         first = values[R_DATA - 1]
@@ -583,32 +734,57 @@ class SheetWriter:
         return name
 
     def write_block(self, title: str, headers: list[str], rows: list[dict],
-                    *, banner: str) -> bool:
+                    *, banner: str, work_date: str = "") -> bool:
         cols = len(headers)
         ws = self.tab(title, cols=cols)
         body = [[("" if r.get(h) is None else r.get(h, "")) for h in headers]
                 for r in rows]
+
+        # An accumulating tab keeps every OTHER work date underneath what
+        # was just read. One extra read, and it is the thing that stops a
+        # run which clears the grid from destroying the history.
+        if title in HISTORY_TABS and ws is not None and not self.dry_run:
+            try:
+                old = retry(lambda: ws.get_values(
+                    f"A{R_DATA}:{_a1(cols)}{max(ws.row_count or 0, R_DATA)}"))
+            except Exception:                     # noqa: BLE001
+                # A tab that cannot be read is a tab whose history we
+                # cannot preserve. Writing today's block alone would
+                # silently delete it, so the run is failed instead.
+                raise
+            # Separators come back from `merge` as zero-width rows, and a
+            # ragged row would fail the read-back check against a payload
+            # the grid pads out to `cols`. Normalise here, where the width
+            # is known, rather than teaching `merge` about columns.
+            body = [list(r) + [""] * (cols - len(r))
+                    for r in hist.merge(old, body, work_date)]
+
         payload = [[banner] + [""] * (cols - 1),
                    [NOTE] + [""] * (cols - 1),
                    [""] * cols,
                    list(headers)] + body
         self.written.append(title)
+        self.values[title] = [[str(c) for c in line] for line in payload]
         if self.dry_run or ws is None:
             return True
         # Clear the WHOLE grid, not just the new block's width. A previous
         # layout with more columns would otherwise leave its right-hand
         # columns behind, and the tab would read as if it still had them.
-        before = ws.get_all_values()
-        old_cols = max([len(r) for r in before] or [0])
-        old_rows = len(before)
-        wide = max(cols + 1, old_cols, ws.col_count or 0)
-        deep = max(len(payload) + 1, old_rows, 400)
-        ws.batch_clear([f"A1:{_a1(wide)}{deep}"])
-        ws.update(payload, "A1", value_input_option="RAW")
+        #
+        # The grid's own dimensions say how far that is, so no full read is
+        # needed to find out: a value cannot exist outside `col_count` /
+        # `row_count`, which is why the old `max(old_cols, ws.col_count)`
+        # was always just `ws.col_count`. Dropping that read removes one
+        # full-tab request per written tab - four per checkpoint - from a
+        # read budget the 2026-11-19 09:00 run exhausted.
+        wide = max(cols + 1, ws.col_count or 0)
+        deep = max(len(payload) + 1, ws.row_count or 0, 400)
+        retry(lambda: ws.batch_clear([f"A1:{_a1(wide)}{deep}"]))
+        retry(lambda: ws.update(payload, "A1", value_input_option="RAW"))
         # Read back one column and one row BEYOND the block, so anything
         # left over from an older layout fails the check instead of hiding.
-        got = ws.get_values(
-            f"A{R_HEAD}:{_a1(cols + 1)}{R_HEAD + len(body) + 1}")
+        got = retry(lambda: ws.get_values(
+            f"A{R_HEAD}:{_a1(cols + 1)}{R_HEAD + len(body) + 1}"))
         want = ([list(headers) + [""]]
                 + [[str(c) for c in r] + [""] for r in body]
                 + [[""] * (cols + 1)])
@@ -671,10 +847,10 @@ class SheetWriter:
         except gspread.exceptions.WorksheetNotFound:
             return set()
         out = set()
-        for line in ws.get_all_values()[R_DATA - 1:]:
-            if line and line[0].strip() and line[0].strip() != \
-                    "(tier reference)":
-                out.add(line[0].strip())
+        # Column A only: the ids are the guard, nothing else is read.
+        for key in retry(lambda: ws.col_values(1))[R_DATA - 1:]:
+            if key and key.strip() and key.strip() != "(tier reference)":
+                out.add(key.strip())
         return out
 
     def append_escalations(self, rows: list[list]) -> bool:
@@ -684,12 +860,12 @@ class SheetWriter:
         ws = self.tab(TAB_ESC, cols=len(ESC_HEADERS))
         if self.dry_run or ws is None:
             return True
-        before = ws.get_all_values()
-        ws.append_rows([[str(c) for c in r] for r in rows],
-                       value_input_option="RAW",
-                       table_range=f"A{max(len(before), R_HEAD)}")
-        after = ws.get_all_values()
-        ids = {line[0].strip() for line in after[R_DATA - 1:] if line}
+        before = retry(lambda: ws.col_values(1))
+        retry(lambda: ws.append_rows(
+            [[str(c) for c in r] for r in rows], value_input_option="RAW",
+            table_range=f"A{max(len(before), R_HEAD)}"))
+        after = retry(lambda: ws.col_values(1))
+        ids = {k.strip() for k in after[R_DATA - 1:] if k and k.strip()}
         ok = all(str(r[0]) in ids for r in rows)
         self.read_back[TAB_ESC] = ok
         return ok
@@ -705,9 +881,10 @@ class SheetWriter:
             ws = retry(lambda: self.book.worksheet(TAB_LATE))
         except gspread.exceptions.WorksheetNotFound:
             return set()
-        return {line[0].strip()
-                for line in ws.get_all_values()[R_DATA - 1:]
-                if line and line[0].strip()}
+        # Column A only: the Arrival IDs are the guard, nothing else.
+        return {key.strip()
+                for key in retry(lambda: ws.col_values(1))[R_DATA - 1:]
+                if key and key.strip()}
 
     def append_late_arrivals(self, rows: list[dict]) -> bool:
         """Append late-arrival rows. Nothing already there is touched.
@@ -725,54 +902,83 @@ class SheetWriter:
         if self.dry_run or ws is None:
             return True
 
-        before = ws.get_all_values()
-        fresh = len(before) < R_HEAD or not any(
-            (before[R_HEAD - 1][i] if i < len(before[R_HEAD - 1]) else "")
-            for i in range(len(headers))) if before else True
+        # The header row decides whether the tab still needs its banner, and
+        # column A decides where to append. Two narrow reads instead of one
+        # full read of a tab that only ever grows.
+        head_row = retry(lambda: ws.row_values(R_HEAD))
+        before = retry(lambda: ws.col_values(1))
+        fresh = not any((head_row[i] if i < len(head_row) else "")
+                        for i in range(len(headers)))
         if fresh:
             banner = (f"Yarl PH - Team 18 | {TAB_LATE} | append-only. Tasks "
                       f"created AFTER a checkpoint's reading. The 09:00 tab "
                       f"is never rewritten from here.")
-            ws.update([[banner] + [""] * (len(headers) - 1),
-                       [NOTE] + [""] * (len(headers) - 1),
-                       [""] * len(headers),
-                       list(headers)], "A1", value_input_option="RAW")
-            before = ws.get_all_values()
+            retry(lambda: ws.update(
+                [[banner] + [""] * (len(headers) - 1),
+                 [NOTE] + [""] * (len(headers) - 1),
+                 [""] * len(headers),
+                 list(headers)], "A1", value_input_option="RAW"))
+            before = retry(lambda: ws.col_values(1))
 
         if not body:
             self.read_back[TAB_LATE] = True
             return True
 
-        ws.append_rows(body, value_input_option="RAW",
-                       table_range=f"A{max(len(before), R_HEAD)}")
-        after = ws.get_all_values()
-        ids = {line[0].strip() for line in after[R_DATA - 1:] if line}
+        retry(lambda: ws.append_rows(
+            body, value_input_option="RAW",
+            table_range=f"A{max(len(before), R_HEAD)}"))
+        after = retry(lambda: ws.col_values(1))
+        ids = {k.strip() for k in after[R_DATA - 1:] if k and k.strip()}
         ok = all(str(r[0]) in ids for r in body)
         self.read_back[TAB_LATE] = ok
         return ok
+
+    def archive_run_keys(self) -> list[str]:
+        """Column A of the archive index: the run keys, in row order.
+
+        **One column, not the whole grid.** The duplicate guard only ever
+        needed the Run Key, and reading 1,000 rows x 9 columns to find it
+        is what put this method at the end of a run's read budget. The
+        Sheets quota counts *requests* per minute, so the narrow read is not
+        about bytes: it is about this call being cheap enough to retry, and
+        about the second full read (the old read-back) disappearing
+        altogether. On 2026-11-19 the two full reads here were the last two
+        of ~50 in one minute, and the first of them raised 429 - after the
+        four reporting tabs had already been written.
+        """
+        ws = self.tab(TAB_ARCHIVE, cols=len(ARCHIVE_HEADERS))
+        if ws is None:
+            return []
+        return [str(v).strip() for v in retry(lambda: ws.col_values(1))]
 
     def append_archive(self, row: list) -> bool:
         ws = self.tab(TAB_ARCHIVE, cols=len(ARCHIVE_HEADERS))
         if self.dry_run or ws is None:
             return True
-        existing = ws.get_all_values()
+        span = f"A{{n}}:{_a1(len(row))}{{n}}"
+        keys = self.archive_run_keys()
+        want = str(row[0]).strip()
         # One row per run key, ever. A re-run of the same key updates that
         # row in place so the index shows the latest execution of it, and
-        # a retry can never add a second report row.
-        for n, line in enumerate(existing[R_DATA - 1:], start=R_DATA):
-            if line and line[0].strip() == str(row[0]).strip():
-                ws.update([[str(c) for c in row]],
-                          f"A{n}:{_a1(len(row))}{n}",
-                          value_input_option="RAW")
-                back = ws.get_values(f"A{n}:{_a1(len(row))}{n}")
+        # a retry can never add a second report row. This is also what makes
+        # `--recover-archive` safe to run twice.
+        for n, key in enumerate(keys[R_DATA - 1:], start=R_DATA):
+            if key == want:
+                rng = span.format(n=n)
+                retry(lambda: ws.update([[str(c) for c in row]], rng,
+                                        value_input_option="RAW"))
+                back = retry(lambda: ws.get_values(rng))
                 ok = bool(back) and back[0][3] == str(row[3])
                 self.read_back[TAB_ARCHIVE] = ok
                 return ok
-        ws.append_row([str(c) for c in row], value_input_option="RAW",
-                      table_range=f"A{max(len(existing), R_HEAD)}")
-        back = ws.get_all_values()
-        ok = any(line and line[0].strip() == str(row[0]).strip()
-                 for line in back[R_DATA - 1:])
+        retry(lambda: ws.append_row(
+            [str(c) for c in row], value_input_option="RAW",
+            table_range=f"A{max(len(keys), R_HEAD)}"))
+        # Read back the one row that was just appended, by its own key, not
+        # the whole tab. Where it landed is not known in advance, so column
+        # A is re-read - one column, one request.
+        after = self.archive_run_keys()
+        ok = want in after[R_DATA - 1:]
         self.read_back[TAB_ARCHIVE] = ok
         return ok
 
@@ -801,6 +1007,16 @@ def main(argv=None) -> int:
     ap.add_argument("--json", type=Path, help="write the result as JSON")
     ap.add_argument("--status", action="store_true",
                     help="report what is configured and exit")
+    ap.add_argument("--recover-archive", action="store_true",
+                    help="append ONLY the owed Daily Archive Index row for "
+                         "a PARTIAL_WRITE run, with its original time. "
+                         "Reads no source and rewrites no tab. Dry run "
+                         "without --live.")
+    ap.add_argument("--reconstruct", action="store_true",
+                    help="with --recover-archive: rebuild the owed row from "
+                         "the published 09-00 Assignment QA tab when the "
+                         "ledger holds none. Counts that cannot be "
+                         "evidenced are written NOT_RECOVERED.")
     ap.add_argument("--force", action="store_true",
                     help="re-run a key that already ran (the tab is "
                          "rewritten; the archive row is not duplicated)")
@@ -823,6 +1039,8 @@ def main(argv=None) -> int:
 
     if args.status:
         return _status(args, now)
+    if args.recover_archive:
+        return _recover_archive(args, now)
     if not args.checkpoint:
         ap.error("--checkpoint is required (or use --status)")
 
@@ -929,9 +1147,10 @@ def main(argv=None) -> int:
             notice=task_source.notice(tab=tab, label=label, stamp=stamp))
 
     if args.checkpoint == "0900" and wanted(TAB_QA):
-        writer.archive_if_other_date(TAB_QA, work_date)
+        # No archive tab: TAB_QA accumulates in place (HISTORY_TABS).
         results[TAB_QA] = writer.write_block(
             TAB_QA, list(QA_HEADERS), collected["qa_rows"],
+            work_date=work_date,
             banner=f"Yarl PH - Team 18 | {TAB_QA} | work date {work_date} | "
                    f"{banner_tail}")
 
@@ -1015,9 +1234,10 @@ def main(argv=None) -> int:
         eod_out = eod_rows(eod_report, work_date=work_date, cutoff=cutoff,
                            collected_at=now, tasks_by_staff=tasks,
                            roster=collected["roster"])
-        writer.archive_if_other_date(TAB_EOD, work_date)
+        # No archive tab: TAB_EOD accumulates in place (HISTORY_TABS).
         results[TAB_EOD] = writer.write_block(
             TAB_EOD, EOD_HEADERS, eod_out,
+            work_date=work_date,
             banner=f"Yarl PH - Team 18 | {TAB_EOD} | work date {work_date} | "
                    f"{banner_tail} | both assignment paths, reconciled on "
                    f"the BP id")
@@ -1062,14 +1282,20 @@ def main(argv=None) -> int:
     if args.live and not args.no_style:
         try:
             import style_team18_workbook as style
-            # The two append-only tabs are included as well: they grow by
-            # rows rather than being rewritten, so their banding, borders
-            # and filter range would otherwise stop at yesterday's last
-            # row and the new rows would sit outside the table.
+            # The append-only tabs are included as well: they grow by rows
+            # rather than being rewritten, so their banding, borders and
+            # filter range would otherwise stop at yesterday's last row and
+            # the new rows would sit outside the table. `Escalation History`
+            # is included only when something was actually appended to it -
+            # styling an unchanged tab costs two read requests and changes
+            # nothing.
             touched = list(dict.fromkeys(
-                writer.written + [TAB_ESC, TAB_ARCHIVE]))
+                writer.written + ([TAB_ESC] if esc_rows else [])
+                + [TAB_ARCHIVE]))
+            # Hand over the blocks just written so they are not read back.
             out = style.style_workbook(book, tabs=touched,
-                                       apply=True, log=lambda *a: None)
+                                       apply=True, log=lambda *a: None,
+                                       values_by_tab=writer.values)
             styled = f"{out['requests']} requests"
         except Exception as exc:                        # noqa: BLE001
             styled = f"FAILED: {type(exc).__name__}: {str(exc)[:160]}"
@@ -1092,8 +1318,33 @@ def main(argv=None) -> int:
         + (f"; HELD (not written, not cleared): "
            f"{','.join(writer.preserved)}" if writer.preserved else ""),
     ]
+    # The index row is appended LAST, and it is the one call whose failure
+    # must not erase the fact that everything before it succeeded. So the
+    # run is recorded in the ledger BEFORE the attempt: on 2026-11-19 the
+    # append raised, the exception left main() before `save_ledger`, and a
+    # run that had written four complete tabs left no trace in either the
+    # ledger or the archive.
+    archive_error: str | None = None
+    if args.live and not only:
+        ledger["runs"][key] = {
+            "executed_at": stamp, "status": PARTIAL_WRITE, "late": late,
+            "tabs": writer.written, "held": writer.preserved,
+            "source": task_source.state,
+            "archive_pending": True, "archive_row": archive_row,
+            "archive_blocker": "the index row has not been attempted yet",
+        }
+        save_ledger(ledger)
     if not only:
-        results[TAB_ARCHIVE] = writer.append_archive(archive_row)
+        try:
+            results[TAB_ARCHIVE] = writer.append_archive(archive_row)
+        except gspread.exceptions.APIError as exc:
+            if not is_transient_api_error(exc):
+                raise
+            # A quota answer AFTER the tabs were written is not a failed
+            # checkpoint. Say which it was, and leave the row owed.
+            archive_error = f"HTTP {api_status(exc)}: {str(exc)[:160]}"
+            results[TAB_ARCHIVE] = True      # not a read-back mismatch
+            status = PARTIAL_WRITE
     if not all(results.values()):
         status = FAILED
 
@@ -1158,6 +1409,18 @@ def main(argv=None) -> int:
             print(f"  {tab:<24} {'written' if args.live else 'would write'} "
                   f"- {mark}")
     print(f"\nstatus {status}")
+    if archive_error is not None:
+        print(f"The {label} report IS on the tabs and was read back - the "
+              f"checkpoint was taken at {stamp}. Only the "
+              f"{TAB_ARCHIVE} row could not be appended: {archive_error}. "
+              f"The row is owed, not lost: it is stored in the ledger and "
+              f"replayed, with its original time, by\n"
+              f"    python automation/run_live_checkpoint.py "
+              f"--recover-archive --checkpoint {args.checkpoint} "
+              f"--date {work_date} --live\n"
+              f"Do NOT re-run the checkpoint: that would re-read the "
+              f"sources now and restamp the tabs that already hold the "
+              f"{label} reading.")
     if not task_source.usable:
         print(f"The {label} reading was NOT taken: no figure above is a "
               f"task figure for this checkpoint, and the tabs marked HELD "
@@ -1166,10 +1429,17 @@ def main(argv=None) -> int:
               f"spent.")
 
     if args.live and not only:
-        ledger["runs"][key] = {"executed_at": stamp, "status": status,
-                               "late": late, "tabs": writer.written,
-                               "held": writer.preserved,
-                               "source": task_source.state}
+        entry = {"executed_at": stamp, "status": status,
+                 "late": late, "tabs": writer.written,
+                 "held": writer.preserved,
+                 "source": task_source.state}
+        if archive_error is not None:
+            # Keep the row, so the recovery replays what this run computed
+            # rather than anything recomputed at a later hour.
+            entry["archive_pending"] = True
+            entry["archive_row"] = archive_row
+            entry["archive_blocker"] = archive_error
+        ledger["runs"][key] = entry
         save_ledger(ledger)
 
     if args.json:
@@ -1204,8 +1474,163 @@ def main(argv=None) -> int:
         return 0
     # 4 separates "the source was not there" from "the run itself failed",
     # so the scheduler's own history distinguishes an incident in this
-    # pipeline from an incident in the database it reads.
+    # pipeline from an incident in the database it reads. 5 separates both
+    # from "the report was published but its index row is owed", which is
+    # the only one of the three where the tabs are complete and a re-run
+    # would do harm.
+    if status == PARTIAL_WRITE:
+        return 5
     return 4 if status in sg.UNUSABLE else 1
+
+
+def reconstructed_archive_row(book, *, key: str, work_date: str,
+                              label: str) -> tuple[list, str]:
+    """Build an owed index row from the tabs, for a run with no ledger entry.
+
+    This is the recovery path for a checkpoint that failed **before** the
+    ledger-first fix existed - 2026-11-19 09:00 is the only such case. It
+    reads the already-published `09-00 Assignment QA` tab and nothing else:
+    no database, no employee feed, no re-collection. So a task created at
+    09:11 cannot enter a 09:00 row, because nothing is counted here at all.
+
+    What the tab can evidence is `Generated At` (its own `Snapshot At`) and
+    `People` (its row count). What it cannot is `Tasks` and `Updates`: the
+    two tabs that held those figures have since been rewritten by a later
+    refresh, and the 09:00 reading of them is genuinely gone. Those cells
+    are written `NOT_RECOVERED`, never a number - a guessed count in the
+    index would be exactly the kind of plausible figure this project
+    refuses to publish.
+    """
+    ws = retry(lambda: book.worksheet(TAB_QA))
+    values = retry(lambda: ws.get_all_values())
+    rows = [r for r in values[R_DATA - 1:] if r and (r[0] or "").strip()]
+    if not rows:
+        raise RunError(
+            f"{TAB_QA} holds no data row, so there is nothing to evidence "
+            f"the original run's time with. Nothing was written.")
+    on_tab = (rows[0][0] or "").strip()
+    if on_tab != work_date:
+        raise RunError(
+            f"{TAB_QA} holds work date {on_tab}, not {work_date}, so it is "
+            f"not this checkpoint's report and cannot date it. Nothing was "
+            f"written.")
+    generated_at = (rows[0][1] or "").strip() or "UNKNOWN"
+    note = (f"live=True; db=NOT_RE-READ; reconstructed from {TAB_QA}, which "
+            f"is the surviving evidence of this run: Tasks and Updates are "
+            f"NOT_RECOVERED because the two tabs holding them were "
+            f"rewritten by a later refresh, and no figure for them is "
+            f"invented here")
+    row = [key, work_date, label, generated_at,
+           "NOT_RECOVERED", "NOT_RECOVERED", len(rows), PARTIAL_WRITE, note]
+    return row, generated_at
+
+
+def _recover_archive(args, now: datetime) -> int:
+    """Append ONLY the owed `Daily Archive Index` row. Writes nothing else.
+
+    Idempotent by construction: it goes through `append_archive`, whose one
+    row per run key rule means a second recovery updates that row in place
+    instead of adding another.
+    """
+    if not args.checkpoint:
+        print("SETUP: --recover-archive needs --checkpoint (and --date for "
+              "a day other than today)")
+        return 2
+    work_date = args.date or now.date().isoformat()
+    label, _ = CHECKPOINTS[args.checkpoint]
+    key = run_key(work_date, label)
+    stamp = now.isoformat(timespec="seconds")
+
+    ledger = load_ledger()
+    entry = pending_archive(ledger, key)
+    print(f"run key        {key}")
+    print(f"mode           {'LIVE WRITE' if args.live else 'DRY RUN'} "
+          f"- {TAB_ARCHIVE} only")
+
+    try:
+        sheet_id = operational_sheet_id(args.sheet_id)
+    except RunError as exc:
+        print(f"SETUP: {exc}")
+        return 2
+
+    import google_credentials as gc
+    try:
+        book = gc.authorize().open_by_key(sheet_id)
+    except Exception as exc:                            # noqa: BLE001
+        print(f"SETUP: Google authorisation failed: "
+              f"{type(exc).__name__}: {str(exc)[:200]}")
+        return 2
+
+    if entry:
+        source = "the ledger's stored row (exact: computed by the run)"
+        base, reason = list(entry["archive_row"]), entry.get(
+            "archive_blocker") or ""
+    elif args.reconstruct:
+        source = f"{TAB_QA} on the workbook (evidence-only reconstruction)"
+        try:
+            base, _ = reconstructed_archive_row(
+                book, key=key, work_date=work_date, label=label)
+        except RunError as exc:
+            print(f"REFUSED: {exc}")
+            return 2
+        reason = (f"no ledger entry: the run failed before the "
+                  f"ledger-first fix existed, so its row was never stored")
+    else:
+        print(f"REFUSED: the ledger has no owed archive row for {key}, so "
+              f"there is nothing to replay. A run that failed before the "
+              f"ledger-first fix stored no row; for that case pass "
+              f"--reconstruct, which rebuilds the row from {TAB_QA} and "
+              f"writes NOT_RECOVERED for the counts it cannot evidence. "
+              f"Nothing was written.")
+        return 3
+
+    row = recovered_archive_row(base, recovered_at=stamp, reason=reason)
+    print(f"source         {source}")
+    print(f"original run   {row[ARCH_GENERATED_AT]}")
+    print(f"recovered at   {stamp}")
+    print()
+    for h, c in zip(ARCHIVE_HEADERS, row):
+        print(f"  {h:<14} {str(c)[:150]}")
+    print()
+
+    writer = SheetWriter(book, dry_run=not args.live)
+    keys = writer.archive_run_keys()
+    if key in [k for k in keys[R_DATA - 1:]]:
+        print(f"ALREADY THERE: {TAB_ARCHIVE} already carries a row for "
+              f"{key}. It will be updated in place, never duplicated.")
+    ok = writer.append_archive(row)
+    if not args.live:
+        print(f"DRY RUN: nothing was written. Add --live to append it.")
+        return 0
+    if not ok:
+        print(f"FAILED: the row was sent but did not read back. Nothing "
+              f"else was touched; it is safe to run this again.")
+        return 1
+
+    # Close the loop in the ledger, whichever source the row came from. A
+    # reconstruction had no entry at all, and leaving it that way would mean
+    # `key_is_spent` stayed False and a later full re-run would be allowed
+    # to re-read the sources and restamp the tabs that already hold this
+    # checkpoint's reading - the exact harm the recovery path exists to
+    # avoid. `executed_at` is the checkpoint's own time, never now.
+    entry2 = dict((ledger.get("runs") or {}).get(key) or {})
+    entry2.update({
+        "executed_at": row[ARCH_GENERATED_AT],
+        "status": OK,
+        "archive_pending": False,
+        "archive_recovered_at": stamp,
+        "archive_recovery_source": (
+            "ledger" if entry else f"reconstructed from {TAB_QA}"),
+    })
+    entry2.pop("archive_row", None)
+    ledger.setdefault("runs", {})[key] = entry2
+    save_ledger(ledger)
+    print(f"OK: one row appended to {TAB_ARCHIVE}, read back. "
+          f"`Generated At` is the checkpoint's own time "
+          f"({row[ARCH_GENERATED_AT]}); the row says in its own Status and "
+          f"Notes that the index entry came later. No other tab was "
+          f"touched and no source was read.")
+    return 0
 
 
 def _status(args, now: datetime) -> int:

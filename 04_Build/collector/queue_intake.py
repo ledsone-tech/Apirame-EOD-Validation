@@ -64,9 +64,26 @@ SYNCED = "SYNCED"                     #: already submitted
 SYNC_FAILED = "SYNC_FAILED"           #: submission failed; needs a human
 SUPERSEDED = "SUPERSEDED"             #: replaced by another row
 BAD_SYNC_STATUS = "BAD_SYNC_STATUS"   #: a value the vocabulary has no word for
+IMPORTED = "IMPORTED"                 #: mirrors a task that already exists
+
+#: Re-exported from `task_identity`, which owns it. Giving a mirrored row
+#: a `TMP-` id would be the dangerous choice: `source_ref` is
+#: `TEAM18-QUEUE-<Task ID>`, which for an invented TMP id matches nothing
+#: in the database, so `existing_submission` would answer NOT_SUBMITTED and
+#: a second task would be created for work already assigned. The `BOT-`
+#: prefix cannot be mistaken for a temp ref by `is_temp_ref`, so
+#: `eligible_rows` refuses it on identity alone - before Sync Status or the
+#: publisher is even consulted.
+IMPORTED_PREFIX = ti.IMPORTED_PREFIX
+is_imported_ref = ti.is_imported_ref
 
 #: States that must be reported loudly: something or somebody is owed an
 #: action. Everything else is either finished or already in flight.
+#: IMPORTED is deliberately absent: a mirrored row is finished work that
+#: arrived by another path. Listing it here would make the 08:30 pass exit
+#: 3 every morning for every bot task on the board, which is a signal
+#: nobody could act on and would latch the one exit code that means
+#: "somebody is owed something".
 NEEDS_ATTENTION = (NEEDS_TASK_ID, INCOMPLETE, INVALID, READY_FOR_SYNC,
                    AWAITING_APPROVAL, SYNC_FAILED, BAD_SYNC_STATUS)
 
@@ -171,6 +188,16 @@ def classify(cells: dict, *, row_hint: int, publisher_allowed: bool | None,
     # publishable, and silently demoting a lead's own entry would hide it.
     wrongly_pending = (bool(missing) or bool(invalid)) \
         and sync_status == ti.PENDING_SYNC
+
+    # Before the Task ID test, because a mirrored row deliberately does not
+    # carry one: it is a view of a task that already exists, and the whole
+    # point is that no submission should ever be tied back to it.
+    if is_imported_ref(temp_ref):
+        return found(
+            IMPORTED,
+            f"{temp_ref} mirrors a task that already exists in the task "
+            f"database; it is shown here so the day's work is in one "
+            f"place, and it is never published from this queue")
 
     if not temp_ref:
         return found(
