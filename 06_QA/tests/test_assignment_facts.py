@@ -350,17 +350,73 @@ def test_the_captured_2026_11_16_figures_match_what_was_verified():
 # The 09:00 tab stays short
 # ===========================================================================
 
-def test_the_qa_tab_has_exactly_the_fifteen_approved_columns():
-    """The approved 09:00 Assignment QA layout, in order."""
+def test_the_qa_tab_has_exactly_the_seventeen_approved_columns():
+    """The approved 09:00 Assignment QA layout, in order.
+
+    Seventeen since 2026-11-24. The three dropped columns - Completed
+    Rows, Escalated To Them, Updates Verified by 09:00 - all describe
+    what the employee DID, and this checkpoint verifies what they were
+    GIVEN. They remain on the detail tab, so nothing was lost.
+    """
     row = check(sheet("BP-1"), facts()).as_row("2026-11-16", "x")
     assert list(row) == [
         "Work Date", "Snapshot At", "Employee", "Staff ID",
         "Total Tasks in Scope", "New Assignments Today",
-        "Open Actionable Tasks", "Overdue Tasks", "Completed Rows",
-        "Escalated To Them", "Highest Priority",
-        "Work on First Task ID", "Updates Verified by 09:00",
-        "Feed Health", "Assignment QA Result"]
-    assert len(row) == 15
+        "Open Actionable Tasks", "Overdue Tasks", "Highest Priority",
+        "Work on First Task ID", "My Work - Assigned by 09:00",
+        "My Work Count", "Central Queue - Published by 09:00",
+        "Central Queue Count", "Feed Health", "Assignment QA Result",
+        "Snapshot Basis"]
+    assert len(row) == 17
+
+
+def test_the_three_removed_columns_are_gone_from_the_09_00_tab_only():
+    """Removed from the report, kept on the detail tab."""
+    r = check(sheet("BP-1"), facts())
+    gone = ["Completed Rows", "Escalated To Them",
+            "Updates Verified by 09:00"]
+    row = r.as_row("2026-11-16", "x")
+    detail = r.as_detail_row("2026-11-16", "x")
+    for name in gone:
+        assert name not in row, f"{name} still on the 09:00 tab"
+        assert name in detail, f"{name} was lost, not relocated"
+
+
+def test_the_register_is_not_a_column_on_the_assignment_tab():
+    """It holds end-of-day summaries, so it cannot answer a 09:00
+    question about what somebody was assigned."""
+    row = check(sheet("BP-1"), facts()).as_row("2026-11-16", "x")
+    for name in row:
+        assert "EOD Summary" not in name
+        assert "PH Register" not in name
+
+
+def test_my_work_count_means_assigned_by_the_cutoff():
+    """Stated, not implied. It is `new_before_0900`, so a task that
+    arrived at 09:27 counts in New Assignments Today and NOT here."""
+    r = check(sheet("BP-1"), facts(new_today=3, new_before_0900=1))
+    row = r.as_row("2026-11-16", "x")
+    assert row["My Work Count"] == 1
+    assert row["New Assignments Today"] == 3
+    assert row["My Work - Assigned by 09:00"] == "YES"
+
+
+def test_my_work_indicator_is_not_verifiable_without_db_evidence():
+    row = check(sheet("BP-1"), None).as_row("2026-11-16", "x")
+    assert row["My Work - Assigned by 09:00"] == "NOT_VERIFIABLE"
+    assert row["My Work Count"] == "NOT_VERIFIABLE"
+    assert row["Central Queue - Published by 09:00"] == "NOT_VERIFIABLE"
+    assert row["Central Queue Count"] == "NOT_VERIFIABLE"
+
+
+def test_a_queue_task_delivered_to_my_work_is_counted_once_in_scope():
+    """Total Tasks in Scope comes from the My Work sheet, where a
+    delivered queue task already sits - so adding the queue count to it
+    would double it."""
+    r = check(sheet("BP-1"), facts(new_before_0900=1))
+    row = r.as_row("2026-11-16", "x")
+    assert row["Total Tasks in Scope"] == 1
+    assert row["My Work Count"] == 1
 
 
 def test_snapshot_at_is_the_read_time_not_the_cutoff():

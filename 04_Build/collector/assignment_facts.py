@@ -76,7 +76,15 @@ scoped AS (
           OR coalesce(p.close_note,'') LIKE 'HELD_BY_PRIME_GATE%%')
                                                                 AS held,
          (coalesce(p.created_by,'') LIKE '%%LEAD_REVIEW_MIRROR%%')
-                                                                AS mirror
+                                                                AS mirror,
+         -- The Central Task Queue stamps this on every post it creates
+         -- (`queue_reconcile.source_ref_for`), so the board itself says
+         -- which tasks the queue is responsible for. A queue DRAFT has
+         -- no post at all, which is why "published" can be counted here
+         -- and drafts are excluded by construction rather than by a
+         -- filter somebody could forget.
+         (coalesce(p.source_ref,'') LIKE 'TEAM18-QUEUE-%%')
+                                                                AS from_queue
     FROM staging_ai.person_board_post p CROSS JOIN b
    WHERE p.staff_id = ANY(%(staff_ids)s)
 )
@@ -102,7 +110,22 @@ SELECT staff_id,
        ) AS held_by_gate_today,
        count(*) FILTER (
          WHERE created_at < day_start AND closed_at IS NULL
-       ) AS open_from_earlier_days
+       ) AS open_from_earlier_days,
+       -- Queue tasks CONFIRMED PUBLISHED AND DELIVERED by the cutoff.
+       -- `NOT held` is the same rule the other counts use: a post the
+       -- Prime gate refused exists but never reached the person, so
+       -- counting it as a delivered assignment is the BP-294275 error.
+       count(*) FILTER (
+         WHERE created_at >= day_start AND created_at < cutoff
+           AND from_queue AND is_task AND NOT held AND NOT mirror
+       ) AS queue_published_before_cutoff,
+       -- Published but gate-refused. Carried separately so a zero in
+       -- the column above can be explained as a DELIVERY fault rather
+       -- than read as "the queue published nothing".
+       count(*) FILTER (
+         WHERE created_at >= day_start AND created_at < day_end
+           AND from_queue AND is_task AND held
+       ) AS queue_held_today
   FROM scoped
  GROUP BY staff_id
  ORDER BY staff_id
@@ -120,6 +143,10 @@ class AssignmentFacts:
     new_after_0900: int = 0
     held_by_gate_today: int = 0
     open_from_earlier_days: int = 0
+    #: Queue tasks confirmed published AND delivered by the cutoff.
+    queue_published_before_cutoff: int = 0
+    #: Published by the queue but refused by the gate, so never seen.
+    queue_held_today: int = 0
     verification: str = VERIFIED
 
     @property
@@ -150,6 +177,9 @@ def from_rows(rows: list[dict]) -> dict[int, AssignmentFacts]:
             new_before_0900=int(r.get("new_before_0900") or 0),
             new_after_0900=int(r.get("new_after_0900") or 0),
             held_by_gate_today=int(r.get("held_by_gate_today") or 0),
+            queue_published_before_cutoff=int(
+                r.get("queue_published_before_cutoff") or 0),
+            queue_held_today=int(r.get("queue_held_today") or 0),
             open_from_earlier_days=int(
                 r.get("open_from_earlier_days") or 0),
             verification=VERIFIED)

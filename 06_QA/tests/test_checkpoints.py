@@ -468,8 +468,14 @@ def test_the_approved_column_headings_are_not_configurable():
     import run_live_checkpoint as rlc
 
     assert "New Assignments Today" in rlc.QA_HEADERS
-    assert "Updates Verified by 09:00" in rlc.QA_HEADERS
+    assert "My Work - Assigned by 09:00" in rlc.QA_HEADERS
     assert "Minutes After 09:00" in la.LATE_HEADERS
+    # Dropped from this tab on 2026-11-24 and still on the detail tab.
+    # Named here so a future edit that "restores" one has to come past a
+    # failing test and read why it went.
+    assert "Updates Verified by 09:00" not in rlc.QA_HEADERS
+    assert "Completed Rows" not in rlc.QA_HEADERS
+    assert "Escalated To Them" not in rlc.QA_HEADERS
 
 
 def test_the_scheduled_job_command_lines_still_parse():

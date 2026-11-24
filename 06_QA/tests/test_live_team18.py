@@ -64,13 +64,30 @@ class FakeWorksheet:
         self.cleared: list[str] = []
         self.updates: list[tuple] = []
         self.appended: list[list] = []
+        self.reads: list[str] = []
 
     # -- reads
     def get_all_values(self):
+        self.reads.append("get_all_values")
         return [list(r) for r in self.grid]
 
     def row_values(self, n):
         return list(self.grid[n - 1]) if n - 1 < len(self.grid) else []
+
+    def col_values(self, n):
+        """One column, trailing blanks trimmed - as the real API answers.
+
+        The narrow read the writer now uses in place of `get_all_values`
+        for every column-A duplicate guard. `self.reads` counts requests,
+        because the 2026-11-19 quota failure was about the NUMBER of
+        requests in a minute, so a test that cares about it must count.
+        """
+        self.reads.append(f"col_values({n})")
+        out = [(row[n - 1] if n - 1 < len(row) else "")
+               for row in self.grid]
+        while out and not out[-1]:
+            out.pop()
+        return out
 
     def get_values(self, rng):
         a1, a2 = rng.split(":")
@@ -435,11 +452,17 @@ def test_the_today_scope_is_bounded_by_the_configured_day():
 import run_live_checkpoint as runner                    # noqa: E402
 
 
-def test_the_0900_tab_keeps_exactly_the_fifteen_approved_columns():
-    assert len(runner.QA_HEADERS) == 15
+def test_the_0900_tab_keeps_exactly_the_seventeen_approved_columns():
+    assert len(runner.QA_HEADERS) == 17
     assert runner.QA_HEADERS[:4] == ["Work Date", "Snapshot At", "Employee",
                                      "Staff ID"]
-    assert runner.QA_HEADERS[-1] == "Assignment QA Result"
+    assert runner.QA_HEADERS[-1] == "Snapshot Basis"
+    assert runner.QA_HEADERS[-2] == "Assignment QA Result"
+    # The two assignment sources, adjacent and in this order.
+    i = runner.QA_HEADERS.index("My Work - Assigned by 09:00")
+    assert runner.QA_HEADERS[i:i + 4] == [
+        "My Work - Assigned by 09:00", "My Work Count",
+        "Central Queue - Published by 09:00", "Central Queue Count"]
 
 
 def test_the_qa_headers_match_what_the_check_emits():
@@ -452,14 +475,21 @@ def test_the_qa_headers_match_what_the_check_emits():
 
 def test_a_write_clears_the_whole_old_width_not_just_the_new_one():
     """The defect this prevents: a 21-column report rewritten as 15 columns
-    left columns P-U behind, and the tab read as if it still had them."""
+    left columns P-U behind, and the tab read as if it still had them.
+
+    Deliberately a SNAPSHOT tab. `09-00 Assignment QA` is in
+    `runner.HISTORY_TABS` now, so its old rows are merged forward on
+    purpose and a narrowing rewrite there is a different question -
+    covered by test_a_history_tab_keeps_the_other_dates below.
+    """
     old = [["banner"] + [""] * 20, ["note"] + [""] * 20, [""] * 21,
            [f"old{i}" for i in range(21)],
            [f"v{i}" for i in range(21)]]
-    ws = FakeWorksheet("09-00 Assignment QA", old, col_count=21)
+    assert "Today's Assignments" not in runner.HISTORY_TABS
+    ws = FakeWorksheet("Today's Assignments", old, col_count=21)
     book = FakeBook([ws])
     w = runner.SheetWriter(book, dry_run=False)
-    ok = w.write_block("09-00 Assignment QA", ["A", "B"],
+    ok = w.write_block("Today's Assignments", ["A", "B"],
                        [{"A": 1, "B": 2}], banner="b")
     assert ok is True
     assert ws.grid[3][:2] == ["A", "B"]
@@ -916,3 +946,39 @@ def test_a_sheet_that_cannot_be_opened_says_so_rather_than_passing():
                                   "employee": "A"})
     assert status.startswith("AUTOMATION CANNOT OPEN")
     assert "permission denied" in status
+
+
+def test_a_history_tab_keeps_the_other_dates_through_a_write():
+    """The whole point of HISTORY_TABS: yesterday survives today's run.
+
+    Before this, `write_block` cleared the grid and `archive_if_other_date`
+    copied the doomed block to its own tab. The lead had to open a tab per
+    day to compare days.
+    """
+    hdrs = ["Work Date", "Employee"]
+    old = [["banner", ""], ["note", ""], ["", ""], hdrs,
+           ["2026-11-18", "Example"],
+           ["2026-11-17", "Example"]]
+    assert "09-00 Assignment QA" in runner.HISTORY_TABS
+    ws = FakeWorksheet("09-00 Assignment QA", old, col_count=2)
+    w = runner.SheetWriter(FakeBook([ws]), dry_run=False)
+    ok = w.write_block("09-00 Assignment QA", hdrs,
+                       [{"Work Date": "2026-11-19", "Employee": "Example"}],
+                       banner="b", work_date="2026-11-19")
+    assert ok is True
+    body = [r for r in ws.grid[4:] if any(str(c).strip() for c in r)]
+    assert [r[0] for r in body] == ["2026-11-19", "2026-11-18", "2026-11-17"]
+
+
+def test_a_history_tab_rerun_replaces_that_date_and_keeps_the_rest():
+    hdrs = ["Work Date", "Employee"]
+    old = [["banner", ""], ["note", ""], ["", ""], hdrs,
+           ["2026-11-19", "STALE"],
+           ["2026-11-18", "Example"]]
+    ws = FakeWorksheet("09-00 Assignment QA", old, col_count=2)
+    w = runner.SheetWriter(FakeBook([ws]), dry_run=False)
+    w.write_block("09-00 Assignment QA", hdrs,
+                  [{"Work Date": "2026-11-19", "Employee": "FRESH"}],
+                  banner="b", work_date="2026-11-19")
+    body = [r for r in ws.grid[4:] if any(str(c).strip() for c in r)]
+    assert body == [["2026-11-19", "FRESH"], ["2026-11-18", "Example"]]
