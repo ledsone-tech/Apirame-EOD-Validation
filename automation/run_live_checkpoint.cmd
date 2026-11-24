@@ -57,6 +57,32 @@ echo ---- queue refresh rc=%ERRORLEVEL% ---- >> "%LOG%"
 
 python automation\run_live_checkpoint.py --checkpoint %CHECKPOINT% --live >> "%LOG%" 2>&1
 set RC=%ERRORLEVEL%
+
+REM  THE 15:00 RUN THEN FILLS THE EOD-EVIDENCE COLUMNS.
+REM  After the checkpoint, not before: the checkpoint writes the 15:00
+REM  report's own columns and this fills the appended evidence ones on
+REM  the rows it just wrote.
+REM
+REM  Its exit code is logged but NOT propagated, for the same reason as
+REM  the 09:00 queue refresh: the EOD validation report is what a lead
+REM  opens at 15:00, and a missing evidence source must not take it
+REM  down. Exit 4 means the PH Dashboard could not be read, in which
+REM  case it writes NOTHING and the last verified reading stays on the
+REM  tab - a source that did not answer has no rows, and no rows is not
+REM  zero rows.
+REM
+REM  As at 2026-11-24 it exits 4 every time: ph_dashboard is on
+REM  169.58.91.229:5432 and no read-only credential for it has been
+REM  supplied. The step is wired so that it starts working the moment
+REM  one is, with no further change here.
+REM
+REM  Again a goto rather than an if(...) block, so %ERRORLEVEL% is
+REM  expanded per line instead of once at parse time.
+if not "%CHECKPOINT%"=="1500" goto :after_evidence
+echo ---- PH Dashboard EOD evidence ---- >> "%LOG%"
+python automation\run_ph_evidence.py --live >> "%LOG%" 2>&1
+echo ---- ph evidence rc=%ERRORLEVEL% ---- >> "%LOG%"
+:after_evidence
 popd
 
 echo ==== checkpoint %CHECKPOINT% finished rc=%RC% ==== >> "%LOG%"
