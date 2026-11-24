@@ -1,0 +1,382 @@
+"""The writer refuses before it writes, and upserts instead of clearing.
+
+The staging workbook is not reachable from this machine (403
+PERMISSION_DENIED as at 2026-11-24), so these tests drive the writer
+against a fake worksheet. That is not a workaround: the four refusals
+are the reason this module exists and every one of them is testable
+without a live sheet.
+
+What a live sheet would add, and what is therefore NOT proven here: that
+the five prepared tabs carry the headers this writer expects. The writer
+is built to refuse a mismatch rather than adapt to one, so that gap is
+closed by the refusal rather than by hope - but the refusal has not been
+exercised against the real tabs.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from collector import escalation_source as es
+from collector import source_reconcile as sr
+from collector import three_source_report as tsr
+from collector import three_source_writer as tsw
+
+STAGING = "1UrsKgTkWsdr64-daFd7nE4pvfFMCovRhSezYq9Guq5g"
+PRODUCTION = "1n8M2v3muDI5tLfKZlad4b5rXFlHupWuJhm1oUsM_jwk"
+
+
+class FakeWs:
+    def __init__(self, headers, rows=None, *, row_count=500):
+        self.headers = list(headers)
+        self.rows = [list(r) for r in (rows or [])]
+        self.row_count = row_count
+        self.updates = []
+        self.cleared = []
+
+    def get_values(self, rng):
+        if f"A{tsr.R_HEADER}:" in rng and rng.endswith(str(tsr.R_HEADER)):
+            return [self.headers]
+        return [list(r) for r in self.rows]
+
+    def update(self, values, rng):
+        self.updates.append((rng, [list(v) for v in values]))
+        self.rows = [list(v) for v in values]
+
+    def batch_clear(self, ranges):
+        self.cleared.extend(ranges)
+
+
+class FakeBook:
+    def __init__(self, sheet_id, tabs):
+        self.id = sheet_id
+        self.tabs = tabs
+
+    def worksheet(self, title):
+        if title not in self.tabs:
+            raise KeyError(f"WorksheetNotFound: {title}")
+        return self.tabs[title]
+
+
+def _book(sheet_id=STAGING, **overrides):
+    tabs = {}
+    for spec in tsr.TABS:
+        tabs[spec.title] = overrides.get(
+            spec.title, FakeWs(spec.headers))
+    return FakeBook(sheet_id, tabs)
+
+
+# ---------------------------------------------------------------------------
+# Refusal 1: the wrong workbook
+# ---------------------------------------------------------------------------
+
+def test_the_production_workbook_is_refused():
+    """Writing a staging report into production is one character away."""
+    with pytest.raises(tsw.ThreeSourceWriteError, match="not the "
+                       "configured three-source target"):
+        tsw.ThreeSourceWriter(book=_book(PRODUCTION),
+                              expected_spreadsheet_id=STAGING)
+
+
+def test_a_workbook_that_cannot_identify_itself_is_refused():
+    class Anon:
+        pass
+    with pytest.raises(tsw.ThreeSourceWriteError, match="identify itself"):
+        tsw.ThreeSourceWriter(book=Anon(), expected_spreadsheet_id=STAGING)
+
+
+def test_the_configured_target_is_accepted():
+    w = tsw.ThreeSourceWriter(book=_book(),
+                              expected_spreadsheet_id=STAGING)
+    assert w.target == STAGING
+
+
+# ---------------------------------------------------------------------------
+# Refusal 2: headers
+# ---------------------------------------------------------------------------
+
+def test_matching_headers_validate():
+    ok, detail = tsw.validate_headers(list(tsr.DETAIL.headers), tsr.DETAIL)
+    assert ok and detail == ""
+
+
+def test_trailing_blanks_are_not_a_difference():
+    ok, _ = tsw.validate_headers(
+        list(tsr.DETAIL.headers) + ["", "", ""], tsr.DETAIL)
+    assert ok
+
+
+def test_a_reordered_header_is_named_not_adapted_to():
+    """Every value one column out, every row looking plausible. This is
+    the failure the writer exists to refuse."""
+    swapped = list(tsr.DETAIL.headers)
+    swapped[1], swapped[2] = swapped[2], swapped[1]
+    ok, detail = tsw.validate_headers(swapped, tsr.DETAIL)
+    assert not ok
+    assert "out of position" in detail
+
+
+def test_a_missing_column_is_named():
+    short = [h for h in tsr.DETAIL.headers if h != "BP Ref"]
+    ok, detail = tsw.validate_headers(short, tsr.DETAIL)
+    assert not ok and "BP Ref" in detail
+
+
+def test_an_unexpected_column_is_named():
+    extra = list(tsr.DETAIL.headers) + ["Something New"]
+    ok, detail = tsw.validate_headers(extra, tsr.DETAIL)
+    assert not ok and "Something New" in detail
+
+
+def test_a_header_mismatch_writes_nothing():
+    bad = FakeWs(["wrong", "headers", "entirely"])
+    book = _book(**{tsr.DETAIL.title: bad})
+    w = tsw.ThreeSourceWriter(book=book,
+                              expected_spreadsheet_id=STAGING,
+                              dry_run=False)
+    result = w.write_tab(tsr.DETAIL, [_detail_row("BP-1")])
+    assert result.state == tsw.REFUSED_HEADERS
+    assert bad.updates == [], "nothing may be written on a mismatch"
+
+
+# ---------------------------------------------------------------------------
+# Refusal 3: a missing tab
+# ---------------------------------------------------------------------------
+
+def test_a_missing_tab_is_refused_not_created():
+    """The five tabs were prepared by hand. Creating one here would
+    guess at a layout somebody has already decided."""
+    book = FakeBook(STAGING, {})
+    w = tsw.ThreeSourceWriter(book=book,
+                              expected_spreadsheet_id=STAGING,
+                              dry_run=False)
+    result = w.write_tab(tsr.DETAIL, [_detail_row("BP-1")])
+    assert result.state == tsw.REFUSED_MISSING_TAB
+    assert "not created here" in result.detail
+
+
+# ---------------------------------------------------------------------------
+# Refusal 4: unreadable existing data
+# ---------------------------------------------------------------------------
+
+def test_an_unreadable_tab_is_refused_not_restarted():
+    with pytest.raises(tsw.ThreeSourceWriteError, match="a second time"):
+        tsw.merge_rows(None, [_detail_row("BP-1")], 0)
+
+
+def test_a_row_with_no_key_is_refused():
+    row = _detail_row("BP-1")
+    row[0] = ""
+    with pytest.raises(tsw.ThreeSourceWriteError, match="key column"):
+        tsw.merge_rows([], [row], 0)
+
+
+# ---------------------------------------------------------------------------
+# Upsert, not clear-and-write
+# ---------------------------------------------------------------------------
+
+def _detail_row(key, note="first"):
+    row = [""] * len(tsr.DETAIL.headers)
+    row[0] = f"2026-11-23:{key}"
+    row[tsr.DETAIL.headers.index("Source")] = sr.MY_WORK
+    row[tsr.DETAIL.headers.index("Note")] = note
+    return row
+
+
+def test_a_new_row_is_appended():
+    merged, appended, updated = tsw.merge_rows(
+        [], [_detail_row("BP-1")], 0)
+    assert (appended, updated) == (1, 0)
+    assert len(merged) == 1
+
+
+def test_a_rerun_of_the_same_row_changes_nothing():
+    first = [_detail_row("BP-1")]
+    merged, a1, u1 = tsw.merge_rows([], first, 0)
+    merged2, a2, u2 = tsw.merge_rows(merged, first, 0)
+    assert (a2, u2) == (0, 0)
+    assert len(merged2) == 1, "a rerun must not duplicate"
+
+
+def test_a_changed_row_updates_in_place():
+    merged, _, _ = tsw.merge_rows([], [_detail_row("BP-1", "first")], 0)
+    merged2, appended, updated = tsw.merge_rows(
+        merged, [_detail_row("BP-1", "second")], 0)
+    assert (appended, updated) == (0, 1)
+    assert len(merged2) == 1
+    assert merged2[0][tsr.DETAIL.headers.index("Note")] == "second"
+
+
+def test_a_new_work_date_appends_and_keeps_the_old():
+    day1 = [_detail_row("BP-1")]
+    merged, _, _ = tsw.merge_rows([], day1, 0)
+    row2 = _detail_row("BP-2")
+    row2[1] = "2026-11-24"
+    merged2, appended, _ = tsw.merge_rows(merged, [row2], 0)
+    assert appended == 1
+    assert len(merged2) == 2, "history is never cleared"
+
+
+def test_the_writer_never_clears_a_tab():
+    ws = FakeWs(tsr.DETAIL.headers)
+    book = _book(**{tsr.DETAIL.title: ws})
+    w = tsw.ThreeSourceWriter(book=book,
+                              expected_spreadsheet_id=STAGING,
+                              dry_run=False)
+    w.write_tab(tsr.DETAIL, [_detail_row("BP-1")])
+    assert ws.cleared == [], (
+        "a 429 between a clear and a write left the Team 18 tab empty "
+        "once; these tabs are never cleared")
+
+
+def test_nothing_to_do_reports_unchanged():
+    ws = FakeWs(tsr.DETAIL.headers, [_detail_row("BP-1")])
+    book = _book(**{tsr.DETAIL.title: ws})
+    w = tsw.ThreeSourceWriter(book=book,
+                              expected_spreadsheet_id=STAGING,
+                              dry_run=False)
+    result = w.write_tab(tsr.DETAIL, [_detail_row("BP-1")])
+    assert result.state == tsw.UNCHANGED
+    assert ws.updates == []
+
+
+# ---------------------------------------------------------------------------
+# Read-back
+# ---------------------------------------------------------------------------
+
+def test_a_read_back_mismatch_is_a_partial_write():
+    ws = FakeWs(tsr.DETAIL.headers)
+
+    def lying_get(rng):
+        if rng.endswith(str(tsr.R_HEADER)):
+            return [ws.headers]
+        return [["something", "else"]]
+
+    book = _book(**{tsr.DETAIL.title: ws})
+    w = tsw.ThreeSourceWriter(book=book,
+                              expected_spreadsheet_id=STAGING,
+                              dry_run=False)
+    ws.get_values = lying_get
+    result = w.write_tab(tsr.DETAIL, [_detail_row("BP-1")])
+    assert result.state == tsw.PARTIAL
+    assert result.read_back_ok is False
+    assert "has never meant the values landed" in result.detail
+
+
+def test_a_dry_run_sends_nothing():
+    ws = FakeWs(tsr.DETAIL.headers)
+    book = _book(**{tsr.DETAIL.title: ws})
+    w = tsw.ThreeSourceWriter(book=book,
+                              expected_spreadsheet_id=STAGING,
+                              dry_run=True)
+    result = w.write_tab(tsr.DETAIL, [_detail_row("BP-1")])
+    assert result.state == tsw.WRITTEN
+    assert "DRY RUN" in result.detail
+    assert ws.updates == []
+
+
+def test_write_all_reports_per_tab_and_one_refusal_stops_nothing():
+    bad = FakeWs(["wrong"])
+    book = _book(**{tsr.ESCALATIONS.title: bad})
+    w = tsw.ThreeSourceWriter(book=book,
+                              expected_spreadsheet_id=STAGING,
+                              dry_run=True)
+    report = w.write_all({
+        tsr.DETAIL.title: [_detail_row("BP-1")],
+        tsr.ESCALATIONS.title: [[""] * len(es.HEADERS)],
+    })
+    states = {r.title: r.state for r in report.results}
+    assert states[tsr.DETAIL.title] == tsw.WRITTEN
+    assert states[tsr.ESCALATIONS.title] == tsw.REFUSED_HEADERS
+    assert not report.ok
+
+
+# ---------------------------------------------------------------------------
+# Retry
+# ---------------------------------------------------------------------------
+
+def test_a_permanent_error_is_not_retried():
+    calls = []
+
+    def boom():
+        calls.append(1)
+        raise RuntimeError("403 PERMISSION_DENIED")
+
+    with pytest.raises(RuntimeError):
+        tsw.retry(boom, attempts=4, sleep=lambda s: None)
+    assert len(calls) == 1
+
+
+def test_a_transient_error_is_retried():
+    calls = []
+
+    def flaky():
+        calls.append(1)
+        if len(calls) < 3:
+            raise RuntimeError("429 rate limit")
+        return "ok"
+
+    assert tsw.retry(flaky, attempts=4, sleep=lambda s: None) == "ok"
+    assert len(calls) == 3
+
+
+# ---------------------------------------------------------------------------
+# Colours
+# ---------------------------------------------------------------------------
+
+def test_full_row_colours_cover_every_column():
+    w = tsw.ThreeSourceWriter(book=_book(),
+                              expected_spreadsheet_id=STAGING)
+    rows = [_detail_row("BP-1")]
+    reqs = w.colour_requests(tsr.DETAIL, rows, sheet_id=7)
+    assert len(reqs) == 1
+    rng = reqs[0]["repeatCell"]["range"]
+    assert rng["startColumnIndex"] == 0
+    assert rng["endColumnIndex"] == len(tsr.DETAIL.headers), (
+        "the brief asks for the FULL row, not one cell")
+    assert rng["startRowIndex"] == tsr.R_DATA - 1
+
+
+def test_the_header_row_is_never_recoloured():
+    w = tsw.ThreeSourceWriter(book=_book(),
+                              expected_spreadsheet_id=STAGING)
+    reqs = w.colour_requests(tsr.DETAIL, [_detail_row("BP-1")],
+                             sheet_id=7)
+    assert all(r["repeatCell"]["range"]["startRowIndex"] >= tsr.R_DATA - 1
+               for r in reqs)
+
+
+@pytest.mark.parametrize("source, hex_colour", [
+    (sr.MY_WORK, "#FCE4EC"),
+    (sr.PH_DAILY_REGISTER, "#EDE7F6"),
+    (sr.CENTRAL_TASK_QUEUE, "#E3F2FD"),
+])
+def test_each_source_gets_its_specified_colour(source, hex_colour):
+    w = tsw.ThreeSourceWriter(book=_book(),
+                              expected_spreadsheet_id=STAGING)
+    row = _detail_row("BP-1")
+    row[tsr.DETAIL.headers.index("Source")] = source
+    reqs = w.colour_requests(tsr.DETAIL, [row], sheet_id=7)
+    got = reqs[0]["repeatCell"]["cell"]["userEnteredFormat"][
+        "backgroundColor"]
+    assert got == tsw._rgb(hex_colour)
+
+
+def test_a_merged_row_takes_the_my_work_colour():
+    """A queue task delivered to My Work is a My Work task the queue
+    happened to create; pink is the tab a lead goes to when it has not
+    been updated."""
+    w = tsw.ThreeSourceWriter(book=_book(),
+                              expected_spreadsheet_id=STAGING)
+    row = _detail_row("BP-1")
+    row[tsr.DETAIL.headers.index("Source")] = \
+        "MY_WORK+CENTRAL_TASK_QUEUE"
+    reqs = w.colour_requests(tsr.DETAIL, [row], sheet_id=7)
+    assert reqs[0]["repeatCell"]["cell"]["userEnteredFormat"][
+        "backgroundColor"] == tsw._rgb("#FCE4EC")
+
+
+def test_an_uncoloured_tab_gets_no_requests():
+    w = tsw.ThreeSourceWriter(book=_book(),
+                              expected_spreadsheet_id=STAGING)
+    assert w.colour_requests(tsr.QA_0900, [[""] * 25], sheet_id=7) == []
