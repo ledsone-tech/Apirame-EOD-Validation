@@ -495,3 +495,137 @@ def test_structure_errors_name_the_missing_fields(cfg):
 
 def test_a_complete_task_has_no_structure_errors(cfg):
     assert tq.structure_errors(fx.task(1, fx.ARUDCHELVI), cfg) == []
+
+
+# ===========================================================================
+# The standing publisher approval overlay
+# ===========================================================================
+#
+# Publishing one task used to mean editing the tracked config, running the
+# publisher, and editing it back. That withdrawal was the per-task friction,
+# and it was never a requirement - the shipped file must approve nobody, but
+# the operator's own PC may carry a standing approval. These tests pin down
+# what the overlay may and may not do, because it is the one thing in this
+# project that can turn publishing on.
+
+def _overlay(tmp_path, payload):
+    import json as _json
+    f = tmp_path / "team18_publishers.json"
+    f.write_text(_json.dumps(payload), encoding="utf-8")
+    return f
+
+
+def test_a_standing_approval_authorises_without_touching_the_shipped_file(
+        tmp_path):
+    """The whole point: no edit-publish-revert cycle, and nothing committed."""
+    f = _overlay(tmp_path, {"publishers": [
+        {"label": "Utharsika", "approved_by": "Account owner",
+         "approved_at": "2026-11-19"}]})
+    cfg = tq.load_pilot_config(overlay=f)
+    pubs = tq.authorised_publishers(cfg)
+    assert [p.label for p in pubs] == ["Utharsika"]
+    assert tq.resolve_publisher(cfg, fx.UTHARSIKA).allowed is True
+
+    # ... and the file on disk still approves nobody.
+    shipped = tq.load_pilot_config(use_overlay=False)
+    assert tq.authorised_publishers(shipped) == []
+
+
+def test_the_overlay_cannot_invent_an_identity(tmp_path):
+    """This is the actual content of B-07, and it must stay impossible.
+
+    'MD' has no staff record at all and 'Sathees' is a name-near candidate
+    only. An overlay that could approve either would be the fabrication the
+    whole configuration exists to prevent. `Publisher.authorised` demands a
+    staff_id, and the overlay is never allowed to supply one.
+    """
+    f = _overlay(tmp_path, {"publishers": [
+        {"label": "MD", "approved_by": "someone", "approved_at": "2026-11-19",
+         "staff_id": 999},
+        {"label": "Sathees", "approved_by": "someone",
+         "approved_at": "2026-11-19", "staff_id": 153},
+    ]})
+    cfg = tq.load_pilot_config(overlay=f)
+    assert tq.authorised_publishers(cfg) == []
+    for p in cfg.publishers:
+        if p.label == "MD":
+            assert p.staff_id is None
+        if p.label == "Sathees":
+            assert p.staff_id is None
+            assert p.candidate_staff_id == 153
+
+
+def test_the_overlay_cannot_promote_a_candidate(tmp_path):
+    """A candidate staff id never authorises, approved or not."""
+    f = _overlay(tmp_path, {"publishers": [
+        {"label": "Sathees", "approved_by": "x", "approved_at": "2026-11-19"}]})
+    cfg = tq.load_pilot_config(overlay=f)
+    d = tq.resolve_publisher(cfg, 153)
+    assert d.allowed is False
+    assert "candidate" in d.reason
+
+
+def test_the_overlay_cannot_add_a_publisher_the_config_does_not_name(tmp_path):
+    """Only Sathees, Utharsika and MD may publish (requirements section 3)."""
+    f = _overlay(tmp_path, {"publishers": [
+        {"label": "Someone Else", "approved_by": "x",
+         "approved_at": "2026-11-19"}]})
+    cfg = tq.load_pilot_config(overlay=f)
+    assert [p.label for p in cfg.publishers] == ["Utharsika", "Sathees", "MD"]
+    assert tq.authorised_publishers(cfg) == []
+
+
+def test_half_an_approval_is_no_approval(tmp_path):
+    """approved_by without approved_at records nothing usable."""
+    for payload in ({"label": "Utharsika", "approved_by": "x"},
+                    {"label": "Utharsika", "approved_at": "2026-11-19"},
+                    {"label": "Utharsika", "approved_by": "",
+                     "approved_at": "2026-11-19"}):
+        f = _overlay(tmp_path, {"publishers": [payload]})
+        cfg = tq.load_pilot_config(overlay=f)
+        assert tq.authorised_publishers(cfg) == [], payload
+
+
+def test_a_missing_or_corrupt_overlay_falls_back_to_approving_nobody(tmp_path):
+    """The safe direction. An unreadable file must never mean 'go ahead'."""
+    absent = tmp_path / "nope.json"
+    assert tq.authorised_publishers(tq.load_pilot_config(overlay=absent)) == []
+
+    broken = tmp_path / "broken.json"
+    broken.write_text("{not json", encoding="utf-8")
+    assert tq.authorised_publishers(tq.load_pilot_config(overlay=broken)) == []
+
+    empty = tmp_path / "empty.json"
+    empty.write_text("{}", encoding="utf-8")
+    assert tq.authorised_publishers(tq.load_pilot_config(overlay=empty)) == []
+
+
+#: The real default, captured at import time. conftest redirects
+#: `tq.PUBLISHER_OVERLAY` to a temp path once the session starts, so the
+#: attribute itself cannot answer "where does this live in production?".
+#: Module import happens at collection, before that fixture runs.
+REAL_OVERLAY_DEFAULT = tq.PUBLISHER_OVERLAY
+
+
+def test_the_overlay_does_not_live_in_the_repository():
+    """If it ever did, cloning this repo would hand out publishing rights."""
+    assert ".eod_secrets" in str(REAL_OVERLAY_DEFAULT)
+    repo = Path(tq.__file__).resolve().parents[2]
+    assert repo not in REAL_OVERLAY_DEFAULT.resolve().parents
+
+
+def test_the_overlay_leaves_the_identity_blocker_visible(tmp_path):
+    """An approval is not a confirmation, and the record must keep saying so.
+
+    B-07 is not checked by `authorised` - it never was, which is why the
+    earlier one-off publishes worked. That makes it all the more important
+    that approving a publisher does not quietly erase the note saying their
+    identity mapping is unconfirmed.
+    """
+    f = _overlay(tmp_path, {"publishers": [
+        {"label": "Utharsika", "approved_by": "Account owner",
+         "approved_at": "2026-11-19"}]})
+    cfg = tq.load_pilot_config(overlay=f)
+    u = next(p for p in cfg.publishers if p.label == "Utharsika")
+    assert u.authorised is True
+    assert u.blocker and "B-07" in u.blocker

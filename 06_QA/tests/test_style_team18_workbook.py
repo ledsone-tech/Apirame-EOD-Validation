@@ -294,12 +294,53 @@ def test_every_colour_bucket_produces_a_formula():
 
 
 def test_a_claim_and_a_verification_are_not_the_same_colour():
-    assert st.STATUS_COLOURS["DONE"] == st.GREEN
-    assert st.STATUS_COLOURS["DONE_CLAIMED"] == st.GREEN
+    """DONE is dark green and VISIBLE; VERIFIED is still unmistakably stronger.
+
+    DONE used to be the same pale green as everything else healthy, which made an
+    employee's claim hard to pick out on a long tab. It is now dark. The invariant
+    that matters is unchanged and is what this asserts: a claim and a verification
+    must never read as the same thing, so VERIFIED is darker AGAIN and bold while
+    DONE is not bold.
+    """
+    assert st.STATUS_COLOURS["DONE"] == st.GREEN_DONE
+    assert st.STATUS_COLOURS["DONE_CLAIMED"] == st.GREEN_DONE
     assert st.STATUS_COLOURS["VERIFIED_COMPLETED"] == st.GREEN_STRONG
-    assert st.GREEN != st.GREEN_STRONG
+
+    # Three distinct greens: the pale priority band, the claim, the verification.
+    assert len({st.GREEN, st.GREEN_DONE, st.GREEN_STRONG}) == 3
+
     verified = [b for b in st.COLOUR_BUCKETS if b[0] == "verified"][0]
+    done = [b for b in st.COLOUR_BUCKETS if b[0] == "done"][0]
     assert verified[2] is True, "verified completion is also bold"
+    assert done[2] is False, "a claim is not bold, so it cannot be read as verified"
+
+
+def _luminance(hex_colour: str) -> float:
+    r, g, b = (int(hex_colour[i:i + 2], 16) / 255 for i in (1, 3, 5))
+
+    def lin(c: float) -> float:
+        return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+
+    return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+
+
+def test_done_is_actually_dark_and_verified_is_darker_still():
+    """The ordering is the meaning: pale band < claim < verification."""
+    assert _luminance(st.GREEN_DONE) < _luminance(st.GREEN)
+    assert _luminance(st.GREEN_STRONG) < _luminance(st.GREEN_DONE)
+
+
+def test_a_dark_status_fill_gets_readable_text():
+    """A dark fill with the sheet's default dark text is unreadable.
+
+    This is the failure a dark DONE would have shipped with, and the reason the
+    foreground is computed rather than listed.
+    """
+    assert st.text_on(st.GREEN_DONE) == st.WHITE
+    assert st.text_on(st.GREEN_STRONG) == st.WHITE
+    # ...and a pale fill keeps the ordinary body colour.
+    assert st.text_on(st.GREEN) == st.INK
+    assert st.text_on(st.YELLOW) == st.INK
 
 
 def test_nothing_concluded_is_grey_and_never_red():

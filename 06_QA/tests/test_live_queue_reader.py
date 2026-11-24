@@ -227,6 +227,72 @@ def test_a_blank_deadline_becomes_none_not_an_empty_string():
 
 
 # ===========================================================================
+# The Q2 value: a word the gate accepts must survive the read
+# ===========================================================================
+
+def test_a_numeric_value_is_still_a_number_and_is_not_echoed_into_detail():
+    """The ordinary case must not change: a figure stays a figure."""
+    row = reader(FakeWorksheet([queue_row(value="45")])).rows()[0]
+    assert row["value_gbp_week"] == 45.0
+    assert "Value per week:" not in row["detail"]
+
+
+def test_not_measured_is_carried_into_the_detail_where_q2_can_see_it():
+    """`NOT_MEASURED` in the Value cell must reach the gate.
+
+    MD-067 Q2 accepts the word instead of a figure, and `queue_rules`
+    blesses it, but `preflight` only searches `detail` and `text`, and
+    `_number` must return None for a word rather than guess a zero. Left
+    alone the token is discarded between our validator and the gate, the
+    row reads a confident OK, and the task is accepted and held the same
+    instant - the BP-294275 shape, on a different question number.
+    """
+    row = reader(FakeWorksheet([queue_row(value="NOT_MEASURED")])).rows()[0]
+    assert row["value_gbp_week"] is None, "never a guessed zero"
+    assert "Value per week: NOT_MEASURED" in row["detail"]
+
+
+def test_the_carried_value_actually_satisfies_the_real_preflight():
+    """The point of the carry-through, asserted against the gate itself."""
+    from collector import task_delivery as td
+    row = reader(FakeWorksheet([queue_row(value="NOT_MEASURED")])).rows()[0]
+    draft = {k: row.get(k) for k in
+             ("staff_id", "text", "detail", "priority", "due_on",
+              "value_gbp_week", "objective", "objective_how", "bot",
+              "source_ref")}
+    pf = td.preflight(draft, roster={325: "Jathisha"})
+    assert not [f for f in pf.blocking()
+                if "no value" in str(f.as_dict().get("detail", ""))],         pf.message()
+
+
+@pytest.mark.parametrize("text", ["NOT_MEASURED", "not measured",
+                                  "saves 30 minutes", "2 hours"])
+def test_every_escape_hatch_the_gate_accepts_is_carried(text):
+    """The set carried is the gate's own VALUE_TEXT_RE, not a list here."""
+    row = reader(FakeWorksheet([queue_row(value=text)])).rows()[0]
+    assert f"Value per week: {text}" in row["detail"]
+
+
+def test_a_word_the_gate_does_not_accept_is_not_smuggled_into_detail():
+    """A junk value must stay a missing value, not become prose."""
+    row = reader(FakeWorksheet([queue_row(value="TBD")])).rows()[0]
+    assert row["value_gbp_week"] is None
+    assert "Value per week:" not in row["detail"]
+
+
+def test_a_blank_value_adds_nothing():
+    row = reader(FakeWorksheet([queue_row(value="")])).rows()[0]
+    assert row["value_gbp_week"] is None
+    assert "Value per week:" not in row["detail"]
+
+
+def test_a_pounds_formatted_figure_is_still_read_as_a_number():
+    row = reader(FakeWorksheet([queue_row(value="£1,250")])).rows()[0]
+    assert row["value_gbp_week"] == 1250.0
+    assert "Value per week:" not in row["detail"]
+
+
+# ===========================================================================
 # Writing back: the TMP id is the target, re-read at write time
 # ===========================================================================
 

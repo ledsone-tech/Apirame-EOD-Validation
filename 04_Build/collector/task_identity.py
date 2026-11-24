@@ -114,6 +114,24 @@ def is_temp_ref(ref: str | None) -> bool:
     return ref is not None and bool(_TMP.match(str(ref)))
 
 
+#: The Task ID prefix that marks a MIRRORED row on the Central Task Queue.
+#:
+#: A bot-assigned task already exists in `person_board_post` with its own
+#: BP Ref. Its queue row is a view of it, so the lead sees the whole day in
+#: one place - never an instruction to publish.
+#:
+#: It lives here, in the identity module, because `queue_reconcile` must be
+#: able to refuse it and is imported *by* `queue_intake`; defining it there
+#: would be a circular import.
+IMPORTED_PREFIX = "BOT-"
+
+
+def is_imported_ref(ref: str | None) -> bool:
+    """A Task ID that mirrors an already-existing task."""
+    return ref is not None and \
+        str(ref).strip().upper().startswith(IMPORTED_PREFIX)
+
+
 def is_any_ref(ref: str | None) -> bool:
     """A usable task identity of either kind."""
     return is_ref(ref) or is_temp_ref(ref)
