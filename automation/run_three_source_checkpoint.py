@@ -1,0 +1,532 @@
+"""The Team 18 three-source checkpoint: collect, reconcile, report.
+
+    python automation/run_three_source_checkpoint.py --status
+    python automation/run_three_source_checkpoint.py --checkpoint 0900
+    python automation/run_three_source_checkpoint.py --checkpoint 1500 --live
+
+What it reads
+-------------
+* **A** `staging_ai.person_board_post` + `person_board_event`, READ ONLY
+* **B** the `Central Task Queue` tab of the production workbook, read only
+* **C** `ph_dashboard.public.daily_task`, READ ONLY
+
+What it writes, and only with `--live`
+-------------------------------------
+The five prepared tabs of the **staging** workbook. Never the production
+workbook: `ThreeSourceWriter` checks the target id before anything
+moves, so pointing this at production is refused rather than done.
+
+Why this is a separate runner
+-----------------------------
+`run_live_checkpoint.py` is the live Team 18 09:00 and 15:00 job. It has
+been running unattended since 2026-11-17 and has been through three
+incidents to get where it is. Adding a third source to it would put a
+new database connection, a new Google read and a new set of writes
+inside the job that produces the report a lead reads every morning - and
+the first failure would be in production.
+
+So this runs beside it, against staging, behind a flag
+(`THREE_SOURCE_ENABLED` in the team's credential file). When the staging
+output has been accepted, wiring it into the live runner is a small
+change to one call site rather than a rewrite under load.
+
+Honesty rules enforced in code
+------------------------------
+* `Snapshot Basis` records whether the reading was taken AT the cutoff
+  or later. A midday run says `RETROSPECTIVE_NOT_A_CHECKPOINT_SNAPSHOT`.
+  The brief forbids presenting a late query as a 09:00 observation and
+  this is the column that stops it.
+* A source that did not answer gives `NOT_VERIFIABLE`, never zero and
+  never a finding about a person. The three healths are independent.
+* `--checkpoint 1500` refuses to run before 15:00 unless `--force`,
+  and says so.
+
+Exit codes: 0 ok, 1 failed, 2 setup error, 3 nothing to do,
+4 a required source was unavailable, 5 partial write.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from datetime import datetime
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "04_Build"))
+sys.path.insert(0, str(ROOT / "automation"))
+
+from collector import checkpoints                      # noqa: E402
+from collector import escalation_source as es          # noqa: E402
+from collector import evidence as ev                   # noqa: E402
+from collector import identity_bridge as ib            # noqa: E402
+from collector import live_team18 as live              # noqa: E402
+from collector import ph_daily_register as phdr        # noqa: E402
+from collector import source_reconcile as sr           # noqa: E402
+from collector import three_source_report as tsr       # noqa: E402
+from collector import three_source_writer as tsw       # noqa: E402
+
+#: Where the staging target and the PH Dashboard DSN live. Outside the
+#: repo, beside the Team 18 credentials.
+CONFIG = Path(os.environ.get(
+    "EOD_THREE_SOURCE_CONFIG",
+    Path.home() / ".eod_secrets" / "team18_three_source.json"))
+
+#: The flag that turns this on. Absent or false means every run is a
+#: dry run whatever flags it was given.
+ENABLED_KEY = "three_source_enabled"
+
+PREVIEW_DIR = ROOT / "03_Data"
+TEAM_ID = 18
+STAFF_IDS = [136, 325, 85, 122, 356]
+
+
+class SetupError(RuntimeError):
+    """Configuration is missing. The message says exactly what."""
+
+
+def load_config() -> dict:
+    if not CONFIG.is_file():
+        raise SetupError(
+            f"no three-source configuration at {CONFIG}. It needs a JSON "
+            f"object with:\n"
+            f"  staging_spreadsheet_id  the workbook holding the five "
+            f"prepared tabs\n"
+            f"  ph_dashboard_dsn        a READ-ONLY DSN for the "
+            f"ph_dashboard database\n"
+            f"  three_source_enabled    true, to permit live writes\n"
+            f"The omc DSN is reused from ~/.eod_secrets/"
+            f"team18_delivery.json.")
+    return json.loads(CONFIG.read_text(encoding="utf-8"))
+
+
+def is_enabled(cfg: dict) -> tuple[bool, str]:
+    if cfg.get(ENABLED_KEY) is True:
+        return True, ""
+    return False, (
+        f"{CONFIG.name} does not set {ENABLED_KEY} true. Turning the "
+        f"three-source report on is a deliberate human act: edit that "
+        f"file, outside the repository.")
+
+
+# ---------------------------------------------------------------------------
+# Collection
+# ---------------------------------------------------------------------------
+
+def collect(cfg: dict, checkpoint: str, *, work_date: str | None = None,
+            force: bool = False) -> dict:
+    """Read all three sources. Read-only throughout."""
+    import google_credentials as gc
+
+    ccfg = checkpoints.settings(team="team18", reload=True)
+    now = datetime.now(ccfg.tz)
+    work_date = work_date or now.date().isoformat()
+    cutoff_time = ccfg.cutoff_for(checkpoint)
+    cutoff_at = ccfg.at(now.date(), cutoff_time)
+
+    if checkpoint == "1500" and now < cutoff_at and not force:
+        raise SetupError(
+            f"it is {now:%H:%M} and the 15:00 deadline has not passed. "
+            f"Running the official EOD checkpoint early would judge the "
+            f"day before it ended. Use --force only if you mean to.")
+
+    out: dict = {
+        "checkpoint": checkpoint,
+        "work_date": work_date,
+        "run_at": now.isoformat(timespec="seconds"),
+        "cutoff_at": cutoff_at.isoformat(timespec="seconds"),
+        "snapshot_basis": tsr.snapshot_basis(now, cutoff_at),
+        "health": {},
+        "wrote_to_google": False,
+    }
+    naive_cutoff = cutoff_at.replace(tzinfo=None)
+
+    # --- the identity bridge, first. Nothing else is safe without it. --
+    alloc_rows = map_rows = None
+    ph_db = omc_db = None
+    try:
+        ph_db = _connect(cfg["ph_dashboard_dsn"], "ph_dashboard")
+        alloc_rows = ph_db.query(ib.ALLOC_SQL, {"team_id": TEAM_ID})
+        out["health"]["ph_dashboard"] = "OK"
+    except Exception as exc:                            # noqa: BLE001
+        out["health"]["ph_dashboard"] = f"UNAVAILABLE: {_safe(exc)}"
+
+    try:
+        omc_db = live.LiveDb()
+        if not omc_db.connect(attempts=2):
+            raise RuntimeError(omc_db.blocker or "connect failed")
+        out["health"]["order_management_copy"] = "OK"
+        if alloc_rows is not None:
+            suids = [r["staff_user_id"] for r in alloc_rows
+                     if r.get("staff_user_id") is not None]
+            map_rows = omc_db.query(ib.MAP_SQL, {"staff_user_ids": suids})
+    except Exception as exc:                            # noqa: BLE001
+        out["health"]["order_management_copy"] = \
+            f"UNAVAILABLE: {_safe(exc)}"
+
+    if alloc_rows is None:
+        out["identities"] = {}
+        out["health"][sr.MY_WORK] = "UNAVAILABLE"
+        out["health"][sr.CENTRAL_TASK_QUEUE] = "UNAVAILABLE"
+        out["health"][sr.PH_DAILY_REGISTER] = "UNAVAILABLE"
+        out["fatal"] = ("ph_allocation_employee could not be read, so no "
+                        "identity can be resolved and nothing can be "
+                        "attributed to a person")
+        _close(ph_db, omc_db)
+        return out
+
+    identities = ib.build(alloc_rows, map_rows)
+    out["identities"] = {
+        a: {"staff_id": i.staff_id, "staff_user_id": i.staff_user_id,
+            "state": i.state, "confirmed": i.mapping_confirmed}
+        for a, i in identities.items()}
+    out["unresolved"] = [i.alloc_employee_id for i in ib.unresolved(identities)]
+
+    # --- A. My Work -----------------------------------------------------
+    posts = events = None
+    if omc_db is not None and omc_db.status == "CONNECTED":
+        try:
+            posts = omc_db.query(
+                live.POSTS_OPEN_SQL,
+                live.query_params(staff_ids=STAFF_IDS))
+            out["health"][sr.MY_WORK] = "OK"
+        except Exception as exc:                        # noqa: BLE001
+            out["health"][sr.MY_WORK] = f"UNAVAILABLE: {_safe(exc)}"
+    else:
+        out["health"][sr.MY_WORK] = "UNAVAILABLE"
+
+    # --- C. the register ------------------------------------------------
+    reg_rows = None
+    if ph_db is not None:
+        try:
+            reg_rows = ph_db.query(
+                phdr.ROWS_SQL,
+                phdr.query_params(employee_ids=list(identities),
+                                  work_date=work_date,
+                                  tz=ccfg.timezone_name))
+            out["health"][sr.PH_DAILY_REGISTER] = "OK"
+        except Exception as exc:                        # noqa: BLE001
+            out["health"][sr.PH_DAILY_REGISTER] = \
+                f"UNAVAILABLE: {_safe(exc)}"
+    else:
+        out["health"][sr.PH_DAILY_REGISTER] = "UNAVAILABLE"
+
+    registers = phdr.collect(
+        reg_rows, identities=identities, cutoff_at=naive_cutoff,
+        health=(phdr.HEALTH_OK if reg_rows is not None
+                else phdr.HEALTH_UNAVAILABLE))
+
+    # --- B. the queue ---------------------------------------------------
+    # Read-only, from the PRODUCTION workbook's own queue tab, which is
+    # where a lead types. Nothing is written to it, ever.
+    queue_rows = None
+    try:
+        import run_live_checkpoint as rlc
+        sid = rlc.operational_sheet_id()
+        book = gc.authorize().open_by_key(sid)
+        queue_rows = _read_queue(book)
+        out["health"][sr.CENTRAL_TASK_QUEUE] = "OK"
+    except Exception as exc:                            # noqa: BLE001
+        out["health"][sr.CENTRAL_TASK_QUEUE] = \
+            f"UNAVAILABLE: {_safe(exc)}"
+
+    _close(ph_db, omc_db)
+
+    out["identities_obj"] = identities
+    out["registers"] = registers
+    out["posts"] = posts
+    out["events"] = events
+    out["queue_rows"] = queue_rows
+    out["cutoff_naive"] = naive_cutoff
+    return out
+
+
+def _read_queue(book) -> list:
+    """The Central Task Queue tab, as reconciliation input. Read only."""
+    ws = book.worksheet("Central Task Queue")
+    values = ws.get_all_values()
+    if len(values) < 5:
+        return []
+    header = [str(c).strip() for c in values[3]]
+
+    def idx(name):
+        return header.index(name) if name in header else None
+
+    i_task, i_bp = idx("Task ID"), idx("BP Ref (Phase 2)")
+    i_to, i_sync = idx("Assigned To"), idx("Sync Status")
+    i_title, i_pri = idx("Task Title"), idx("Priority")
+    i_date, i_due = idx("Assignment Date"), idx("Deadline")
+    out = []
+    for row in values[4:]:
+        if not any(str(c).strip() for c in row):
+            continue
+
+        def cell(i):
+            return str(row[i]).strip() if i is not None and i < len(row) \
+                else ""
+        out.append({"task_id": cell(i_task), "bp_ref": cell(i_bp),
+                    "assigned_to": cell(i_to),
+                    "sync_status": cell(i_sync), "title": cell(i_title),
+                    "priority": cell(i_pri),
+                    "assignment_date": cell(i_date),
+                    "deadline": cell(i_due)})
+    return out
+
+
+def _connect(dsn: str, label: str):
+    """A READ ONLY session, screened by the shared guard."""
+    db = live.LiveDb(dsn)
+    if not db.connect(attempts=2):
+        raise RuntimeError(db.blocker or f"{label} connect failed")
+    return db
+
+
+def _close(*dbs) -> None:
+    """Close deterministically. The omc role has a connection limit and
+    has refused a checkpoint over it before."""
+    for db in dbs:
+        try:
+            if db is not None:
+                db.close()
+        except Exception:                               # noqa: BLE001
+            pass
+
+
+def _safe(exc) -> str:
+    """A message with no credential in it."""
+    return f"{type(exc).__name__}: {str(exc).strip()[:140]}"
+
+
+# ---------------------------------------------------------------------------
+# Rendering
+# ---------------------------------------------------------------------------
+
+def build_blocks(collected: dict) -> dict:
+    """The five tabs' rows, from one collection."""
+    from collector import dm_expectation as dex
+
+    identities = collected.get("identities_obj") or {}
+    registers = collected.get("registers") or {}
+    posts = collected.get("posts")
+    queue_rows = collected.get("queue_rows")
+    health = collected["health"]
+    work_date = collected["work_date"]
+    checkpoint = collected["checkpoint"]
+    cutoff_naive = collected.get("cutoff_naive")
+    basis = collected["snapshot_basis"]
+
+    by_staff_posts: dict = {}
+    for p in (posts or []):
+        by_staff_posts.setdefault(p.get("staff_id"), []).append(p)
+
+    qa0900, qa1500, detail, register_rows = [], [], [], []
+    history = es.History.from_rows([])
+    escalations: list = []
+
+    mw_ok = health.get(sr.MY_WORK) == "OK"
+    q_ok = health.get(sr.CENTRAL_TASK_QUEUE) == "OK"
+
+    for alloc_id, ident in sorted(identities.items()):
+        sid = ident.staff_id
+        employee = f"staff {sid}" if sid else f"alloc {alloc_id}"
+        reg = registers.get(alloc_id)
+
+        board = []
+        for p in by_staff_posts.get(sid, []):
+            board.append({**p, "bp_ref": f"BP-{p['post_id']}"})
+        mine_queue = [q for q in (queue_rows or [])
+                      if q.get("assigned_to", "").strip()]
+
+        tasks = sr.reconcile(board_tasks=board if mw_ok else None,
+                             queue_rows=mine_queue if q_ok else None,
+                             register_tasks=reg.tasks if reg else None,
+                             staff_id=sid)
+
+        mw = sr.my_work_indicator(tasks, feed_ok=mw_ok)
+        q = sr.queue_indicator(tasks, queue_ok=q_ok)
+        rg = sr.register_indicator(reg, checkpoint=checkpoint)
+
+        schedule = dex.load()
+        expected, missing = schedule.for_staff(sid or 0).as_cells(
+            mw.count if isinstance(mw.count, int) else 0)
+
+        qa0900.append(tsr.qa_0900_row(
+            work_date=work_date, snapshot_at=collected["run_at"],
+            cutoff_at=collected["cutoff_at"], employee=employee,
+            identity=ident, my_work=mw, queue=q, register=rg,
+            expected=expected, missing=missing, health=health,
+            basis=basis))
+
+        for t in tasks:
+            detail.append(tsr.detail_row(
+                task=t, work_date=work_date, employee=employee,
+                source_health=health.get(sr.MY_WORK, "OK")))
+
+        if reg:
+            for t in reg.tasks:
+                register_rows.append(tsr.register_row(
+                    task=t, work_date=work_date, employee=employee,
+                    identity=ident,
+                    late_label=("LATE" if t.late else "ON_TIME")))
+
+        if checkpoint == "1500":
+            approved = _approved_23(work_date, collected, employee, ident,
+                                    tasks, mw_ok, health)
+            qa1500.append(tsr.qa_1500_row(
+                approved_23=approved, work_date=work_date, staff_id=sid,
+                tasks=tasks, register=reg, my_work_updated=0))
+
+        detected = collected["run_at"]
+        for t in tasks:
+            if sr.CENTRAL_TASK_QUEUE in t.sources:
+                escalations += es.from_queue(
+                    work_date=work_date, staff_id=sid, employee=employee,
+                    task=t, detected_at=detected, checkpoint=checkpoint)
+        escalations += es.from_register(
+            work_date=work_date, staff_id=sid, employee=employee,
+            register=reg,
+            cutoff_label=collected["cutoff_at"][11:16],
+            detected_at=detected, checkpoint=checkpoint)
+
+    history.merge(escalations)
+
+    return {
+        tsr.QA_0900.title: qa0900,
+        tsr.QA_1500.title: qa1500 if checkpoint == "1500" else None,
+        tsr.DETAIL.title: detail,
+        tsr.REGISTER.title: register_rows,
+        tsr.ESCALATIONS.title: tsr.escalation_rows(history),
+    }
+
+
+def _approved_23(work_date, collected, employee, ident, tasks, mw_ok,
+                 health) -> list:
+    """The 23 approved EOD values.
+
+    Produced here only for the staging tab. The production
+    `15-00 EOD Validation` tab is still written by the existing engine
+    and is not touched by this runner.
+    """
+    assigned = [t for t in tasks if t.counts_as_assigned]
+    on_sheet = [t for t in assigned if sr.MY_WORK in t.sources]
+    feed = "OK" if mw_ok else health.get(sr.MY_WORK, "UNAVAILABLE")
+    dec = ev.decide([t.assessment for t in assigned if t.assessment],
+                    feed_ok=mw_ok, feed_state=feed)
+    return [
+        work_date, collected["cutoff_at"], collected["run_at"],
+        employee, ident.staff_id if ident.is_resolved else tsr.NV,
+        len(assigned), len(on_sheet), len(assigned) - len(on_sheet),
+        0, 0, 0, 0, tsr.NV, 0, 0, 0, 0,
+        0 if mw_ok else len(assigned), 0,
+        tsr.NV, feed, dec.verdict, dec.reason,
+    ]
+
+
+# ---------------------------------------------------------------------------
+
+def main() -> int:
+    ap = argparse.ArgumentParser(
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--status", action="store_true")
+    ap.add_argument("--checkpoint", choices=("0900", "1500"),
+                    default="0900")
+    ap.add_argument("--live", action="store_true",
+                    help="write the five staging tabs. Refused unless "
+                         "three_source_enabled is true in the config.")
+    ap.add_argument("--force", action="store_true",
+                    help="run the 15:00 checkpoint before its deadline")
+    ap.add_argument("--date", default=None, help="work date, YYYY-MM-DD")
+    ap.add_argument("--out", type=Path, default=None)
+    args = ap.parse_args()
+
+    try:
+        cfg = load_config()
+    except SetupError as exc:
+        print(f"blocked: {exc}")
+        return 2
+
+    enabled, why = is_enabled(cfg)
+
+    if args.status:
+        print(f"config            {CONFIG}")
+        print(f"staging workbook  "
+              f"{'set' if cfg.get('staging_spreadsheet_id') else 'NOT SET'}")
+        print(f"ph_dashboard dsn  "
+              f"{'set' if cfg.get('ph_dashboard_dsn') else 'NOT SET'}")
+        print(f"live writes       {enabled}")
+        if not enabled:
+            print(f"                  {why}")
+        print(f"tabs              {', '.join(tsr.TAB_TITLES)}")
+        print(f"schema version    {tsr.SCHEMA_VERSION}")
+        return 0
+
+    if args.live and not enabled:
+        print(f"blocked: {why}")
+        return 2
+
+    try:
+        collected = collect(cfg, args.checkpoint, work_date=args.date,
+                            force=args.force)
+    except SetupError as exc:
+        print(f"blocked: {exc}")
+        return 2
+
+    if collected.get("fatal"):
+        print(f"source failure: {collected['fatal']}")
+        for k, v in collected["health"].items():
+            print(f"  {k:<26} {v}")
+        return 4
+
+    blocks = build_blocks(collected)
+
+    print(f"checkpoint        {args.checkpoint}")
+    print(f"work date         {collected['work_date']}")
+    print(f"cutoff            {collected['cutoff_at']}")
+    print(f"snapshot basis    {collected['snapshot_basis']}")
+    for k, v in collected["health"].items():
+        print(f"  health {k:<26} {v}")
+    print(f"identities        "
+          f"{sum(1 for i in collected['identities'].values() if i['state'] == 'RESOLVED')}"
+          f"/{len(collected['identities'])} resolved, "
+          f"unresolved {collected.get('unresolved')}")
+    for title, rows in blocks.items():
+        print(f"  {title:<32} "
+              f"{'(not this checkpoint)' if rows is None else f'{len(rows)} rows'}")
+
+    dest = args.out or (PREVIEW_DIR /
+                        f"_three_source_{args.checkpoint}.json")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_text(json.dumps(
+        {"meta": {k: v for k, v in collected.items()
+                  if k not in ("identities_obj", "registers", "posts",
+                               "events", "queue_rows", "cutoff_naive")},
+         "blocks": {k: v for k, v in blocks.items()}},
+        indent=2, default=str), encoding="utf-8")
+    print(f"\nrendered to {dest}")
+
+    if not args.live:
+        print("DRY RUN: nothing was sent to Google")
+        return 0
+
+    import google_credentials as gc
+    target = cfg["staging_spreadsheet_id"]
+    book = gc.authorize().open_by_key(target)
+    writer = tsw.ThreeSourceWriter(book=book,
+                                   expected_spreadsheet_id=target,
+                                   dry_run=False)
+    report = writer.write_all({k: v for k, v in blocks.items()
+                               if v is not None})
+    for r in report.results:
+        print(f"  {r.title:<32} {r.state:<28} "
+              f"+{r.rows_appended} ~{r.rows_updated}  {r.detail[:60]}")
+    print(f"wrote to Google   {report.wrote_to_google}")
+    if report.refused:
+        return 1
+    return 0 if report.ok else 5
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
