@@ -215,15 +215,33 @@ def test_the_two_teams_have_separate_scheduler_jobs():
 # The workbook the DM run is allowed to write
 # ---------------------------------------------------------------------------
 
-def test_the_dm_workbook_has_the_eight_required_tabs():
+def test_the_dm_workbook_has_the_eight_required_reporting_tabs():
     required = {
         "09-00 Assignment QA", "Today's Assignments",
         "Employee Task Updates", "15-00 EOD Validation",
         "Late Arrival Reconciliation", "Escalation History",
         "Daily Archive Index", "Source Health",
     }
-    assert set(dw.TAB_TITLES) == required
-    assert len(dw.TABS) == 8
+    assert required <= set(dw.WRITABLE_TABS)
+    # ... plus the links tab, which Team 18 also has.
+    assert set(dw.WRITABLE_TABS) - required == {"DM Sheet Links"}
+    assert "Publish Requests" not in dw.WRITABLE_TABS
+
+
+def test_the_queue_tab_comes_first_as_it_does_for_team18():
+    """A lead opening the workbook lands on the one tab she types into,
+    not on a report she only reads."""
+    assert len(dw.TABS) == 11
+    assert dw.TAB_TITLES[0] == "Central Task Queue"
+    # Both INPUT tabs are written by a human or by the publish worker,
+    # never by a checkpoint.
+    assert dw.INPUT_TABS == ("Central Task Queue", "Publish Requests")
+
+
+def test_a_checkpoint_may_never_write_the_queue_tab():
+    """It would overwrite whatever the lead typed between checkpoints."""
+    assert "Central Task Queue" not in dw.WRITABLE_TABS
+    assert set(dw.WRITABLE_TABS) | set(dw.INPUT_TABS) == set(dw.TAB_TITLES)
 
 
 def test_every_tab_has_headers_and_a_purpose():
@@ -234,10 +252,16 @@ def test_every_tab_has_headers_and_a_purpose():
         assert tab.purpose.endswith("."), tab.title
 
 
-def test_the_assignment_qa_headings_match_team18_exactly():
-    """Those fifteen are a published contract, not a style choice."""
+def test_the_fifteen_approved_qa_headings_match_team18_exactly():
+    """Those fifteen are a published contract, not a style choice.
+
+    DM's own columns are APPENDED after them, so a reader who knows the
+    Team 18 tab finds the first fifteen exactly where they expect.
+    """
     import automation.run_live_checkpoint as rlc  # noqa: F401
-    assert list(dw.QA_HEADERS) == rlc.QA_HEADERS
+    assert list(dw.QA_HEADERS_APPROVED) == rlc.QA_HEADERS
+    assert list(dw.QA_HEADERS[:15]) == rlc.QA_HEADERS
+    assert dw.QA_EXTRA_HEADERS == ("Expected By 09:00", "Missing At 09:00")
 
 
 def test_the_db_derived_tabs_are_the_ones_a_db_failure_must_hold():
@@ -265,4 +289,4 @@ def test_the_note_row_states_whether_the_cutoff_is_approved():
 
 def test_an_unknown_tab_name_is_an_error_not_an_empty_spec():
     with pytest.raises(KeyError, match="not a Digital Marketing"):
-        dw.spec("Central Task Queue")
+        dw.spec("Weekly Summary")

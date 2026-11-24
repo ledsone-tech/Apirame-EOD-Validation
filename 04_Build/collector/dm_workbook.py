@@ -1,85 +1,139 @@
 """The shape of the Digital Marketing reporting workbook.
 
-Eight tabs, named and ordered here once, so that the dry run, the creation
-step and the health check cannot disagree about what the workbook is. The
-layout is the Team 18 layout reused - the same banner rows, the same
-`Daily Archive Index`, the same append-only `Late Arrival Reconciliation`
-- because that layout has been read by a lead every working day since
-2026-11-16 and a second format would be a second thing to maintain.
+**The Team 18 workbook is the specification.** Every column list below was
+read from the live Utharsika workbook on 2026-11-23 and is reproduced
+here in the same order with the same spelling, because a lead who has
+learned one of these workbooks should be able to read the other without
+being taught twice - and because `automation/style_team18_workbook.py`
+keys every one of its rules on the HEADER TEXT. A heading spelled
+differently here would silently lose its column width, its wrap, its
+conditional formatting and its place in the frozen region.
 
-Where DM differs from Team 18, and why
---------------------------------------
-* `09-00 Assignment QA` keeps its fifteen approved column headings. Those
-  headings are a published contract on the Team 18 tab and a DM tab that
-  spelled them differently could not be read by the same eye. The 09:00 in
-  the heading is the CHECKPOINT's name, not a claim about DM's cutoff,
-  which is `PROPOSED` and contradicted by DM's own arrival pattern; the
-  banner row carries the cutoff actually used.
-* `Today's Assignments` gains two columns, `Post Class` and
-  `Class Decided By`. DM boards carry a large share of process notices -
-  the EOD alarm, sheet-fault notices - and `collector.dm_sources` classifies
-  them rather than counting them. A row that was not counted is still
-  shown, with the `created_by` that decided it, so every call can be
-  checked and overturned. Nothing is dropped silently.
-* `Source Health` is a tab in its own right rather than a note row,
-  because DM has sixteen sheet sources instead of five and two of them
-  were mid-refresh at the time of the first probe. Which sources answered
-  is a daily question for DM in a way it is not for Team 18.
+The banner is four rows, not three
+----------------------------------
+Row 1 title, row 2 the NOT VERIFIED note, **row 3 deliberately blank**,
+row 4 the header, row 5 the first data row. The blank row is not an
+accident of layout: it is what lets the title and the note breathe
+against a dark header bar, and the styler, the archiver and every
+`--only` refresh all assume `HEADER_ROW = 4`. DM matched Team 18's three
+-row banner at first and every tab came out one row short of the
+formatting rules.
 
-Nothing here writes anything
-----------------------------
-This module is a description. `collector.workbook_guard` decides whether a
-given workbook may be written at all, and the runner decides whether this
-run writes.
+Where DM has columns Team 18 does not, and why
+----------------------------------------------
+Each addition is APPENDED at the right-hand end, never inserted, so the
+first N columns of a DM tab are byte-for-byte the Team 18 tab:
+
+* `09-00 Assignment QA` + `Expected By 09:00`, `Missing At 09:00` -
+  Requirement A. Saying a count is SHORT needs a second number and no
+  source supplies one, so these print `NOT_VERIFIABLE` rather than
+  leaving a reader to infer that an unstated expectation was met.
+* `Today's Assignments` + `Post Class`, `Class Decided By`, `Arrival`,
+  `Minutes After Cutoff`, `Employee Concern` - DM boards carry a large
+  share of process notices, and a late arrival is a statement about the
+  clock. Both facts have to be visible on the row they describe.
+* `Late Arrival Reconciliation` + `Employee Concern` - same reason.
+* `Central Task Queue` + `Authority Ref` - MD has no staff account, so
+  MD's authority is recorded beside the publisher who holds one.
+* `Source Health` is a whole tab Team 18 does not have. DM reads sixteen
+  sheets instead of five and two were mid-refresh on the first probe;
+  which sources answered is a daily question here in a way it is not
+  there.
+
+`DM Sheet Links` is the counterpart of `Team 18 Sheet Links`, same six
+columns, renamed only because the team is.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-#: Row the banner occupies on every reporting tab, as Team 18 has it.
+from . import dm_queue as dq
+
+#: The banner, exactly as the Team 18 workbook has it. `HEADER_ROW = 4`
+#: is also hard-coded in `automation/style_team18_workbook.py`; the two
+#: must agree, and `test_dm_matches_team18_layout.py` checks that they do.
 R_TITLE = 1
 R_NOTE = 2
-R_HEADER = 3
-R_DATA = 4
+R_SPACER = 3
+R_HEADER = 4
+R_DATA = 5
+
+#: How many rows a freshly created tab reserves.
+ROWS_PER_TAB = 1000
 
 
 @dataclass(frozen=True)
 class TabSpec:
     title: str
     headers: tuple[str, ...]
-    #: What this tab is for, in the words that go in its note row.
     purpose: str
-    #: True when the tab keeps every work date instead of being cleared
-    #: and copied to a dated archive tab.
+    #: Columns frozen alongside the four banner rows, copied from the
+    #: Team 18 tab of the same name. 0 means none.
+    frozen_columns: int = 0
     append_only: bool = False
-    #: True when the tab is built from the task database, so the source
-    #: gate must HOLD it rather than clear it when the database is down.
     db_derived: bool = False
+    #: A human types here; a checkpoint must never write it.
+    is_input: bool = False
+    #: True when the tab is a static reference rather than a report.
+    is_reference: bool = False
+    #: Which row the headers sit on. `R_HEADER` (4) for every tab a
+    #: HUMAN reads, where the title and note rows above it say what the
+    #: report is and when it was taken.
+    #:
+    #: `Publish Requests` is 1, because it is not a report - it is an
+    #: INTERFACE between two programs. The Apps Script writes its header
+    #: row and appends below it, the Python worker reads the same row to
+    #: find its columns, and `publish_requests.HEARTBEAT_CELL` is `L1`.
+    #: Giving it a reporting banner put the headers on row 4 and the
+    #: workbook title in L1, so the worker refused the tab outright -
+    #: "missing column(s) ... refusing to guess their position" - which
+    #: was the right refusal to a tab I had shaped wrongly.
+    header_row: int = R_HEADER
+
+    @property
+    def first_data_row(self) -> int:
+        return self.header_row + 1
+
+    @property
+    def has_banner(self) -> bool:
+        """A title and note row only make sense above a human report."""
+        return self.header_row > 1
 
 
-#: The fifteen approved Assignment QA columns, identical to Team 18's.
-#: `New By 09:00`, `Updates Verified by 09:00` and `Minutes After 09:00`
-#: name the CHECKPOINT, not the clock; see the module docstring.
-QA_HEADERS = (
+# ---------------------------------------------------------------------------
+# The Team 18 column lists, read live 2026-11-23
+# ---------------------------------------------------------------------------
+
+#: The fifteen approved Assignment QA columns. A published contract.
+QA_HEADERS_APPROVED = (
     "Work Date", "Snapshot At", "Employee", "Staff ID",
     "Total Tasks in Scope", "New Assignments Today", "Open Actionable Tasks",
     "Overdue Tasks", "Completed Rows", "Escalated To Them",
     "Highest Priority", "Work on First Task ID", "Updates Verified by 09:00",
     "Feed Health", "Assignment QA Result",
 )
+QA_EXTRA_HEADERS = ("Expected By 09:00", "Missing At 09:00")
+QA_HEADERS = QA_HEADERS_APPROVED + QA_EXTRA_HEADERS
 
-TODAY_HEADERS = (
-    "Work Date", "Snapshot At", "Employee", "Staff ID", "BP Ref",
-    "Priority", "Task", "Created At", "Due", "PostgreSQL Status",
+TODAY_HEADERS_TEAM18 = (
+    "Work Date", "Assigned At", "Actual Collected At", "Employee",
+    "Staff ID", "BP Task ID", "Task Title / Description", "Priority",
+    "Deadline", "Assignment Source", "Assigned By", "Attribution",
+    "Publisher / Created By", "PostgreSQL Status",
     "Employee Sheet Visibility", "Verification Result",
-    "Post Class", "Class Decided By", "Source",
 )
+TODAY_EXTRA_HEADERS = (
+    "Post Class", "Class Decided By", "Arrival", "Minutes After Cutoff",
+    "Employee Concern",
+)
+TODAY_HEADERS = TODAY_HEADERS_TEAM18 + TODAY_EXTRA_HEADERS
 
 UPDATES_HEADERS = (
-    "Work Date", "Collected At", "Employee", "Staff ID", "BP Ref",
-    "Employee Update (col A)", "Employee Note (col J)",
-    "Proof Link Present (col K)", "Evidence State", "Update Time Verifiable",
+    "Work Date", "Collected At", "Employee", "Staff ID", "BP Task ID",
+    "Task Title / Description", "Status (col A)", "Status Read As",
+    "Work Notes (col J)", "Proof Link (col K)", "Evidence State",
+    "Update Time", "Source Row", "Feed Health",
 )
 
 EOD_HEADERS = (
@@ -91,15 +145,21 @@ EOD_HEADERS = (
     "Unresolved high-priority (feed band)", "Feed", "Decision", "Reason",
 )
 
-LATE_HEADERS = (
-    "Arrival ID", "Work Date", "Employee", "Staff ID", "BP Ref",
-    "Created At", "Minutes After 09:00", "Delivery State", "Notes",
+LATE_HEADERS_TEAM18 = (
+    "Arrival ID", "Work Date", "Detected At", "Employee", "Staff ID",
+    "Queue Task ID", "BP Ref", "Task Title / Description", "Priority",
+    "Assigned At", "Minutes After 09:00", "At 09:00 Checkpoint",
+    "PostgreSQL Status", "Employee Sheet Visibility", "Sheet Row",
+    "Reconciliation", "Note",
 )
+LATE_EXTRA_HEADERS = ("Employee Concern",)
+LATE_HEADERS = LATE_HEADERS_TEAM18 + LATE_EXTRA_HEADERS
 
 ESC_HEADERS = (
     "Escalation ID", "Work Date", "Trigger", "Task ID", "Employee", "Tier",
     "Recipient", "Reason", "State", "Created At", "Acknowledged At",
-    "Resolved At", "Blocker",
+    "Resolved At", "Blocker", "Employee Completion Review",
+    "Proof Verified", "Reviewed By", "Reviewed At", "Review Note",
 )
 
 ARCHIVE_HEADERS = (
@@ -107,41 +167,75 @@ ARCHIVE_HEADERS = (
     "Updates", "People", "Status", "Notes",
 )
 
+LINKS_HEADERS = (
+    "Employee Name", "Staff ID", "Team", "My Work Sheet Link",
+    "Access / Verification Status", "Last Verified At",
+)
+
+#: The request queue the Apps Script appends to and the Python worker
+#: drains. Columns are `PRQ_COLUMNS` from the Apps Script, which is the
+#: side that creates a row, so the two cannot disagree about its shape.
+REQUESTS_HEADERS = (
+    "Request ID", "Task ID", "Requested By", "Requested At", "State",
+    "Attempts", "BP Ref", "Processed At", "Worker Run", "Detail",
+)
+
+#: DM's own tab. Seven columns, no Team 18 counterpart.
 HEALTH_HEADERS = (
     "Work Date", "Checked At", "Source", "Scope", "State", "Last Good Read",
     "Detail",
 )
 
 
-#: The eight tabs the brief requires, in the order a reader meets them.
+#: The tabs, in the Team 18 order: the queue a human types into first,
+#: then the morning report, then the rest. `frozen_columns` is copied
+#: from the Team 18 tab of the same name.
 TABS: tuple[TabSpec, ...] = (
+    TabSpec(dq.TAB_TITLE, dq.HEADINGS,
+            "Where Muguntha, Sathees or someone acting on MD's authority "
+            "types a task for one of the sixteen. An INPUT tab: the "
+            "checkpoints read it and never write a word of it.",
+            frozen_columns=0, is_input=True),
     TabSpec("09-00 Assignment QA", QA_HEADERS,
             "One row per employee: what they were given, and whether the "
             "morning reading could be evidenced.",
-            db_derived=True),
-    TabSpec("Today's Assignments", TODAY_HEADERS,
-            "Every post created today for a roster member, from every "
-            "assignment path, with the class that decided whether it "
-            "counted as work.",
-            db_derived=True),
-    TabSpec("Employee Task Updates", UPDATES_HEADERS,
-            "Columns A, J and K from the employees' own My Work sheets. A "
-            "proof link is reported as provided, never as checked."),
-    TabSpec("15-00 EOD Validation", EOD_HEADERS,
-            "The 15:00 outcome per employee over the same task set.",
-            db_derived=True),
-    TabSpec("Late Arrival Reconciliation", LATE_HEADERS,
-            "Tasks that arrived after the morning cutoff. A late task "
-            "never rewrites the morning snapshot.",
-            append_only=True, db_derived=True),
+            frozen_columns=4, db_derived=True),
     TabSpec("Escalation History", ESC_HEADERS,
             "What would have been escalated, and to whom. Nothing is "
             "transmitted: send_enabled is false for Digital Marketing.",
-            append_only=True),
+            frozen_columns=5, append_only=True),
+    TabSpec("15-00 EOD Validation", EOD_HEADERS,
+            "The 15:00 outcome per employee over the same task set.",
+            frozen_columns=5, db_derived=True),
     TabSpec("Daily Archive Index", ARCHIVE_HEADERS,
             "One append-only row per run key. The proof that a checkpoint "
             "happened.",
             append_only=True),
+    TabSpec("Today's Assignments", TODAY_HEADERS,
+            "Every post created today for a roster member, from every "
+            "assignment path, with the class that decided whether it "
+            "counted as work and when it arrived.",
+            frozen_columns=6, db_derived=True),
+    TabSpec("Employee Task Updates", UPDATES_HEADERS,
+            "Columns A, J and K from the employees' own My Work sheets. A "
+            "proof link is reported as provided, never as checked.",
+            frozen_columns=5),
+    TabSpec("DM Sheet Links", LINKS_HEADERS,
+            "The sixteen My Work sheets, and whether the automation could "
+            "open each one. A reference tab: no checkpoint figure is on it.",
+            is_reference=True),
+    TabSpec("Late Arrival Reconciliation", LATE_HEADERS,
+            "Tasks that arrived after the morning cutoff. A late task "
+            "never rewrites the morning snapshot, and is never an "
+            "employee failure on the clock alone.",
+            append_only=True, db_derived=True),
+    TabSpec("Publish Requests", REQUESTS_HEADERS,
+            "A lead's click, separated from its outcome. The Apps Script "
+            "appends one PUBLISH_REQUESTED row; the Python worker on the "
+            "authorised PC drains it, runs the whole validation and "
+            "authorisation chain, and only then writes a real BP Ref. A "
+            "click is a request, not a publication.",
+            header_row=1, is_input=True),
     TabSpec("Source Health", HEALTH_HEADERS,
             "Which of the sixteen sheets and which database reads "
             "answered, and when each last did.",
@@ -150,15 +244,27 @@ TABS: tuple[TabSpec, ...] = (
 
 TAB_TITLES: tuple[str, ...] = tuple(t.title for t in TABS)
 
-#: The tabs a database failure must HOLD rather than clear, by name. The
-#: 2026-11-18 incident is what this list is for: a source that did not
-#: answer has no rows, and no rows is not zero rows.
+#: The tabs a database failure must HOLD rather than clear. The
+#: 2026-11-18 incident is what this list is for.
 DB_DERIVED_TABS: tuple[str, ...] = tuple(
     t.title for t in TABS if t.db_derived)
 
-#: The tabs that keep every work date and must never be cleared.
 APPEND_ONLY_TABS: tuple[str, ...] = tuple(
     t.title for t in TABS if t.append_only)
+
+#: The tabs a checkpoint must NEVER write.
+INPUT_TABS: tuple[str, ...] = tuple(t.title for t in TABS if t.is_input)
+
+#: Every tab a checkpoint MAY write.
+WRITABLE_TABS: tuple[str, ...] = tuple(
+    t.title for t in TABS if not t.is_input)
+
+#: Tabs that keep a full work date and are copied to `Archive <tab>
+#: <date>` before being rewritten, exactly as Team 18 does it.
+ARCHIVED_TABS: tuple[str, ...] = (
+    "09-00 Assignment QA", "Today's Assignments", "Employee Task Updates",
+    "15-00 EOD Validation",
+)
 
 
 def spec(title: str) -> TabSpec:
@@ -170,13 +276,22 @@ def spec(title: str) -> TabSpec:
         f"configured: {', '.join(TAB_TITLES)}")
 
 
-def note_row(cutoff_label: str, cutoff_state: str) -> str:
-    """The note row every DM tab carries, with the cutoff it used.
+def title_row(tab: TabSpec, work_date: str = "") -> str:
+    """Row 1, in the Team 18 phrasing.
 
-    `cutoff_state` is `VERIFIED` or `PROPOSED`, and it is printed. A tab
-    that shows a 09:00 figure without saying that 09:00 is unconfirmed for
-    this team invites the reader to trust a number nobody approved.
+    Team 18 reads `Yarl PH - Team 18 | 09-00 Assignment QA | work date
+    2026-11-23`. The DM equivalent keeps the shape and changes the team.
     """
+    stem = f"Yarl PH - Digital Marketing | {tab.title}"
+    if tab.is_input:
+        return f"{stem} | tab for the team lead, not written by any run"
+    if tab.is_reference:
+        return f"{stem} | reference tab, no checkpoint figure on it"
+    return f"{stem} | work date {work_date}" if work_date else stem
+
+
+def note_row(cutoff_label: str, cutoff_state: str) -> str:
+    """Row 2. The NOT VERIFIED note every reporting tab carries."""
     return (
         f"NOT VERIFIED. Read from the sixteen Digital Marketing My Work "
         f"sheets and from staging_ai, read-only. Cutoff {cutoff_label} "
@@ -184,5 +299,50 @@ def note_row(cutoff_label: str, cutoff_state: str) -> str:
         f"employee. The feed carries no per-task update time, so no update "
         f"is counted as made before the cutoff. A proof link is reported as "
         f"provided, never as checked. Process notices are shown with their "
-        f"class and are not counted as assignments. No score, PASS or FAIL "
-        f"is issued.")
+        f"class and are not counted as assignments. A task that arrived "
+        f"after the cutoff is late against the snapshot, which is a "
+        f"statement about the clock, not about the employee. No score, "
+        f"PASS or FAIL is issued.")
+
+
+def banner(tab: TabSpec, *, work_date: str, cutoff_label: str,
+           cutoff_state: str, band_strip=None) -> list[list[str]]:
+    """Rows 1-4 of a tab, in the Team 18 shape.
+
+    One definition, called by both the creator and the structure sync.
+    Two copies of a four-row banner is exactly the drift that left the
+    DM tabs one row short of every formatting rule the first time.
+
+    `band_strip` is the queue tab's row-3 strip (`YOU FILL IN` and so
+    on). Every other tab leaves row 3 blank, which is what gives the
+    title and the note room against the dark header bar.
+
+    A tab whose `header_row` is 1 gets NO banner: there is nowhere to
+    put one, and a program reading row 1 for its columns would read the
+    title instead. `Publish Requests` is that tab.
+    """
+    width = len(tab.headers)
+
+    if not tab.has_banner:
+        return [list(tab.headers)]
+
+    if tab.is_input:
+        note = ("Fill in the GREEN columns only. The grey ones fill "
+                "themselves and the blue ones are written by the "
+                "publisher. Nothing here is published yet: no publisher "
+                "is approved for Digital Marketing, so a row you type is "
+                "validated and goes no further.")
+    else:
+        note = note_row(cutoff_label, cutoff_state)
+
+    row3 = [""] * width
+    if band_strip:
+        for label, start in band_strip:
+            row3[start] = label
+
+    return [
+        [title_row(tab, work_date)] + [""] * (width - 1),
+        [note] + [""] * (width - 1),
+        row3,
+        list(tab.headers),
+    ]

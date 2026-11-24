@@ -121,6 +121,18 @@ class WorkerConfig:
     poll_seconds: int = 900
     max_attempts: int = 3
     source: str = "(defaults)"
+    #: Which team's publisher approvals `blockers()` should check, and
+    #: which overlay goes with them. None means Team 18, so every
+    #: existing caller keeps its meaning.
+    #:
+    #: It was not a field, and `blockers()` called
+    #: `tq.load_pilot_config()` with no path - so a Digital Marketing
+    #: worker was asking whether TEAM 18 had an approved publisher, and
+    #: the message it printed named `config/team18_pilot.json`. The same
+    #: cross-team leak as the one in `print_status`, in the other place
+    #: an operator looks before publishing.
+    pilot_path: str | None = None
+    overlay_path: str | None = None
 
     @property
     def writes_permitted(self) -> bool:
@@ -142,9 +154,14 @@ class WorkerConfig:
         if not cred:
             out.append("EOD_GSHEETS_CRED_FILE is not set, so the queue "
                        "cannot be read")
-        if not tq.authorised_publishers(tq.load_pilot_config()):
-            out.append("no publisher is approved in config/"
-                       "team18_pilot.json")
+        pilot_path = Path(self.pilot_path) if self.pilot_path else None
+        pilot = tq.load_pilot_config(
+            path=pilot_path,
+            overlay=(Path(self.overlay_path) if self.overlay_path
+                     else None))
+        if not tq.authorised_publishers(pilot):
+            named = pilot_path.name if pilot_path else "team18_pilot.json"
+            out.append(f"no publisher is approved in config/{named}")
         return out
 
 
@@ -152,18 +169,28 @@ def config_path(explicit: str | Path | None = None) -> Path:
     return Path(explicit or os.environ.get(CONFIG_ENV) or DEFAULT_CONFIG)
 
 
-def load_config(explicit: str | Path | None = None) -> WorkerConfig:
+def load_config(explicit: str | Path | None = None, *,
+                pilot_path: str | None = None,
+                overlay_path: str | None = None) -> WorkerConfig:
+    """The delivery config, plus which team's approvals go with it.
+
+    `pilot_path` and `overlay_path` are passed in rather than set on the
+    result afterwards, so the object is never half-built - and so a
+    caller holding a stub config (as the tests do) is unaffected.
+    """
+    extra = {"pilot_path": pilot_path, "overlay_path": overlay_path}
     p = config_path(explicit)
     if not p.exists():
-        return WorkerConfig(source=f"{p} (absent)")
+        return WorkerConfig(source=f"{p} (absent)", **extra)
     try:
         d = json.loads(p.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise WorkerBlocked(f"the config at {p.name} could not be read: "
                             f"{exc}") from exc
-    known = {f for f in WorkerConfig.__dataclass_fields__ if f != "source"}
+    known = {f for f in WorkerConfig.__dataclass_fields__
+             if f not in ("source", "pilot_path", "overlay_path")}
     return WorkerConfig(**{k: v for k, v in d.items() if k in known},
-                        source=str(p))
+                        source=str(p), **extra)
 
 
 # ---------------------------------------------------------------------------

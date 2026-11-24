@@ -22,10 +22,14 @@
       "caveat": "The enforcing job runs at 15:55, not 15:00. 15:00 is the DEADLINE; 15:55 is when the breach is posted. A DM EOD checkpoint timed at 15:00 measures the deadline; one timed later would also catch the breach notice and must not count that notice as the employee's own update."
     },
     "assignment_checkpoint": {
-      "state": "PROPOSED",
+      "state": "APPROVED",
+      "approved_by": "Project owner, written instruction 2026-11-23",
+      "approved_at": "2026-11-23",
+      "what_was_approved": "A 09:00 Asia/Colombo Assignment QA checkpoint for Digital Marketing. Its PURPOSE is to check whether the tasks EXPECTED to be assigned before 09:00 actually reached the right employees - it is not a judgement that work arriving later is wrong.",
+      "arrival_evidence_still_applies": "The arrival spread below is unchanged by the approval and is the reason `expected_assignment_schedule` exists. A task created at 11:00, 13:00, 15:00 or 19:00 is a LATE ARRIVAL relative to the morning snapshot and may be perfectly legitimate; it is never an employee failure on that ground alone.",
       "evidence": "No management rule for a Digital Marketing morning assignment cutoff was found in any source read on 2026-11-23.",
       "contrary_evidence": "Over the 21 days to 2026-11-23, DM task creation in person_board_post is spread across the whole working day, with peaks at 07:00 (295 posts), 13:00 (134), 15:00 (123 posts, touching all 16 people), 11:00 (109) and 19:00 (112). A 09:00 cutoff would classify the majority of DM tasks as late arrivals. Team 18's 09:00 is not transferable on the evidence; it is carried here only as a starting value for the conversation with management.",
-      "required_before_scheduling": "Written confirmation of the DM morning cutoff, or a decision that DM has no morning assignment checkpoint at all."
+      "required_before_scheduling": "SATISFIED 2026-11-23 by the project owner's written instruction. What is NOT satisfied is the expected pre-09:00 task schedule - see `expected_assignment_schedule`."
     }
   },
 
@@ -60,16 +64,94 @@
   },
 
   "lead": {
-    "_note": "NOT VERIFIED. staging_ai.sub_team_lead has five rows and all five are Portfolio Holders teams; there is no Digital Marketing row. Staff 24 is recorded as lead_staff_id of the 'Centralized PPC / Google PPC' sub-team in sub_team_member and carried role 'LEAD' in the now-retired website_staff_sheet registry, which makes them a CANDIDATE and nothing more. The project rule is never to match on name or on a neighbouring system's role alone.",
-    "state": "NOT_VERIFIED",
-    "candidate_staff_id": 24,
-    "confirmed_by": null,
-    "confirmed_at": null
+    "_note": "VERIFIED 2026-11-23. The project owner named Muguntha as the Digital Marketing Team Lead in writing, and three independent database records agree: (1) staging_ai.v_staff_directory returns exactly ONE row for that name - staff 24, Digital Marketing, Senior, joined 2019-07-20; (2) staging_ai.team_lead has a Digital Marketing row naming lead_staff_id 24 'Muguntha', sourced from the registry's first owner of Digital Marketing plus the Website Bot project's own 'Team lead: Muguntha'; (3) staging_ai.sub_team_member records staff 24 as lead_staff_id of Centralized PPC / Google PPC, confirmed_by 'MD' on 2026-10-27. Staff 24 is ALREADY one of the sixteen - this is the team's own lead, not a seventeenth employee.",
+    "state": "VERIFIED",
+    "staff_id": 24,
+    "is_roster_member": true,
+    "confirmed_by": "Project owner, written instruction 2026-11-23",
+    "confirmed_at": "2026-11-23",
+    "database_corroboration": [
+      "v_staff_directory: unique name match, staff_id 24, department Digital Marketing",
+      "team_lead: department 'Digital Marketing' -> lead_staff_id 24 (confirmed_by NULL in that table)",
+      "sub_team_member: staff 24 is lead_staff_id of 'Centralized PPC / Google PPC', confirmed_by 'MD' 2026-10-27"
+    ],
+    "reporting": {
+      "_note": "IDENTITY is verified; a DELIVERY CHANNEL is not the same thing and is recorded separately. The lead's My Work sheet is their own work list, NOT their reporting inbox, and writing a team report onto it would both mix two purposes and expose other employees' proof links on one person's sheet.",
+      "destination": "DM reporting workbook (id outside the repo, in ~/.eod_secrets/dm_delivery.json)",
+      "destination_state": "CONFIGURED",
+      "access_granted_to_lead": false,
+      "access_blocker": "Granting read access to a Google file needs the DRIVE scope. This project's OAuth token is scoped auth/spreadsheets and nothing wider, so the tool cannot share the workbook. A human must share it from the Drive UI. Recorded rather than worked around: widening the token's scope would give this automation the ability to read and change every file in the account.",
+      "notification_channel": null,
+      "notification_state": "NOT_VERIFIED",
+      "notification_blocker": "No approved notification channel for the DM lead has been established. No email address, Discord account or chat id has been verified, and the project rule is never to notify a guessed destination. Until one is approved, the report is published to the workbook and nobody is messaged."
+    }
+  },
+
+  "expected_assignment_schedule": {
+    "_note": "Requirement A is explicit: never mark a task missing merely because it did not exist at 09:00, unless the SOURCE establishes it was expected by then. No such source has been found for Digital Marketing. The bots that feed these sixteen boards publish on their own cadences and none of them declares, anywhere readable, what it undertakes to have delivered by 09:00.",
+    "state": "NOT_VERIFIABLE",
+    "source": null,
+    "searched": [
+      "staging_ai.person_board_post - records what WAS created, never what was due to be created",
+      "staging_ai.eod_task_alignment_daily - alignment of work done to work given, not an expectation",
+      "staging_ai.person_eod_daily - a daily outcome roll-up, after the fact",
+      "config/dm_pilot.json - no schedule supplied by the project"
+    ],
+    "effect": "collector.dm_expectation returns NOT_VERIFIABLE for every employee, the `Expected By 09:00` and `Missing At 09:00` columns read NOT_VERIFIABLE rather than 0, and no employee is ever reported as missing an assignment. Supplying a real schedule here is the only thing that turns those columns into counts.",
+    "how_to_supply": "Add `members`: a list of {staff_id, expected_before_cutoff: <int>, basis: '<the approving source>'}. collector.dm_expectation validates every entry and refuses a partial list rather than treating an absent member as expecting nothing."
   },
 
   "publishers": {
-    "_note": "DELIBERATELY EMPTY. Phase J finding: Digital Marketing already receives its tasks from existing bots and database jobs - Website CONTENT_DELIVERY v2, WEBSITE_ITEMS_TO_BOARD, Organic Bot, PPC Bot (PMAX daily), Prime router, Tech, SEO and the EOD Bot all write into person_board_post for these 16 people. There is no DM equivalent of the Team 18 Central Task Queue and building one would create a second publishing pipeline into a board that is already being written to, which is the duplicate the brief warns against. No publisher is named here, so collector.task_queue.resolve_publisher authorises nobody for DM.",
-    "entries": []
+    "_note": "Who may put a task on the Digital Marketing Central Task Queue tab. The project owner named Muguntha, Sathees and MD. An entry is AUTHORISED only when staff_id is set AND approved_by/approved_at are both set - the same rule as Team 18 (collector.task_queue.resolve_publisher), unchanged. Nothing here is approved, so nothing may be published yet; the queue tab accepts typing and validates it, and no row of it reaches the database.",
+    "_phase_j_still_holds": "This is a QUEUE for a human to hand a task to a DM employee. It is NOT a second automated pipeline: the bots that already feed these boards (Website, Organic, PPC/PMAX, Prime, Tech, SEO) are untouched, and the duplicate guard source_ref = DM-QUEUE-<Task ID> keeps a queued task from being submitted twice.",
+    "entries": [
+      {
+        "label": "Muguntha",
+        "role": "Digital Marketing Team Lead",
+        "staff_id": 24,
+        "candidate_staff_id": null,
+        "resolution": "VERIFIED. Unique name match in v_staff_directory (staff 24, Digital Marketing); named lead of Digital Marketing in staging_ai.team_lead; lead_staff_id of Google PPC in sub_team_member, confirmed_by MD 2026-10-27; named by the project owner in writing 2026-11-23.",
+        "approved_by": null,
+        "approved_at": null,
+        "blocker": "Identity is verified; PUBLISHING RIGHTS are a separate, deliberate grant and have not been given. Approving a publisher is a human act, as it was for Team 18."
+      },
+      {
+        "label": "Sathees",
+        "role": "Operations Manager",
+        "staff_id": 153,
+        "candidate_staff_id": null,
+        "resolution": "VERIFIED. 'Sathees' resolves to Satheesvaran, staff 153, Operations Manager, Management - and unlike the Team 18 record this is not a name guess: staging_ai.person_board_post carries created_by = 'Satheesvaran via fn_task_submit', so staff 153 demonstrably already publishes tasks through the live gate.",
+        "approved_by": null,
+        "approved_at": null,
+        "blocker": "Identity is verified by behaviour, not only by name. Publishing rights still need a deliberate grant.",
+        "_supersedes": "config/team18_pilot.json records Sathees as 'NAME_NEAR only (Satheesvaran 153). Phase 0 Q3 unanswered.' The fn_task_submit evidence resolves that identity question. The Team 18 file is NOT edited here: changing an approval record for the other team is not this work's to make."
+      },
+      {
+        "label": "MD",
+        "role": "Managing Director (authority, not an account)",
+        "staff_id": null,
+        "candidate_staff_id": null,
+        "resolution": "NO_STAFF_RECORD. 'MD' does not appear as a person in v_staff_directory. It appears only as an AUTHORITY CITATION - MD-058, MD-064, MD-094, MDI-20261027-37 and the like - on 996 posts, and in confirmed_by values such as 'MD (Mani)'. The nearest Management staff rows are Satheesvaran 153, Rajiv 88 and Mayurika 201, and picking one of them would be exactly the name-matching this project refuses.",
+        "approved_by": null,
+        "approved_at": null,
+        "blocker": "MD has no account to publish from, so MD cannot be a Publisher value. MD's authority is carried instead by the queue tab's `Authority Ref` column, which is how the database already records it (MD-064, MDI-...). A task published on MD's instruction is published BY a named person who holds the account, WITH the MD reference recorded.",
+        "_same_finding_as_team18": "config/team18_pilot.json reached the identical conclusion: \"'MD' appears only as an authority citation (MD-058, MD-064), not as a staff row.\""
+      }
+    ]
+  },
+
+  "priority": {
+    "_note": "The same taxonomy Team 18 uses, and the same approval state: approved_by is null, so production use is blocked while the ordering stays fully implemented and testable. The level codes are mirrored by collector.queue_rules.PRIORITY_VALUES, which is what the queue tab's Priority dropdown is built from.",
+    "approved_by": null,
+    "approved_at": null,
+    "levels": [
+      {"code": "P0", "rank": 0, "label": "Critical", "requires_justification": true},
+      {"code": "P1", "rank": 1, "label": "High",     "requires_justification": false},
+      {"code": "P2", "rank": 2, "label": "Normal",   "requires_justification": false},
+      {"code": "P3", "rank": 3, "label": "Low",      "requires_justification": false}
+    ],
+    "tie_break": ["due_at", "assigned_at", "task_id"],
+    "existing_kinds_untouched": ["URGENT", "TASK", "NOTICE", "INFO"]
   },
 
   "escalation": {

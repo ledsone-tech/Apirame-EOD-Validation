@@ -3,13 +3,14 @@
     python automation/run_dm_checkpoint.py --status
     python automation/run_dm_checkpoint.py --preview --checkpoint 0900
 
-There is deliberately **no `--live` flag in this file.** Publishing a
-Digital Marketing report needs three things that do not exist yet: a DM
-workbook, a confirmed morning cutoff, and management's approval. A flag
-that could write before those exist is a flag somebody will use before
-those exist, so the write path is not here to be used by accident. When
-the approvals land, `--live` goes in alongside the `workbook_guard` call
-that `--preview` already exercises.
+    python automation/run_dm_checkpoint.py --live --checkpoint 0900
+
+`--live` exists now that the workbook does and the morning cutoff is
+approved, but **the flag alone cannot publish.** Live writing is turned
+on by `live_reporting_enabled: true` in the team's credential file
+outside the repository, so `--live` typed by accident - or left in a
+scheduled job's arguments before anyone meant it - still runs dry. The
+flag asks; the file permits.
 
 What `--status` answers
 -----------------------
@@ -44,11 +45,15 @@ sys.path.insert(0, str(ROOT / "04_Build"))
 sys.path.insert(0, str(ROOT / "automation"))
 
 from collector import checkpoints                      # noqa: E402
-from collector import dm_roster                        # noqa: E402
-from collector import dm_sources as ds                 # noqa: E402
-from collector import dm_workbook as dw                # noqa: E402
+from collector import dm_expectation as dex            # noqa: E402
+from collector import dm_ledger as dl                   # noqa: E402
+from collector import dm_queue as dq                    # noqa: E402
+from collector import dm_roster                         # noqa: E402
+from collector import dm_sources as ds                  # noqa: E402
+from collector import dm_workbook as dw                 # noqa: E402
+from collector import dm_writer as dwr                  # noqa: E402
 from collector import live_team18 as live              # noqa: E402
-from collector import mywork_sheet as mw               # noqa: E402
+from collector import mywork_sheet as mw                # noqa: E402
 from collector import source_gate as sg                # noqa: E402
 from collector import team_profile as tp               # noqa: E402
 from collector import workbook_guard as wg             # noqa: E402
@@ -58,6 +63,27 @@ PREVIEW_DIR = ROOT / "03_Data"
 #: The run-key labels. Identifiers, not clocks: `ASSIGNMENT_0900` keeps
 #: naming the morning checkpoint whatever its cutoff becomes.
 CHECKPOINT_LABELS = {"0900": "ASSIGNMENT_0900", "1500": "EOD_1500"}
+
+#: Tabs whose figures are PINNED to a checkpoint's cutoff. `--only` may
+#: never rewrite one.
+#:
+#: `09-00 Assignment QA` counts what each employee had AT 09:00 and
+#: `15-00 EOD Validation` judges the day against the 15:00 deadline.
+#: Rebuilding either at 11:53 from 11:53 data produces a number that
+#: looks like a checkpoint reading and is not one - and on the Team 18
+#: workbook that is precisely how a task created at 09:11 would have
+#: walked into the morning snapshot.
+#:
+#: The other tabs are a picture of NOW and say so in their own
+#: `Collected At` column, so refreshing them claims nothing about a
+#: cutoff.
+SNAPSHOT_TABS = ("09-00 Assignment QA", "15-00 EOD Validation")
+
+#: What `--only` with no names refreshes: everything that is a picture
+#: of now.
+REFRESHABLE = ("Today's Assignments", "Employee Task Updates",
+               "Late Arrival Reconciliation", "DM Sheet Links",
+               "Source Health")
 
 
 def _profile() -> tp.TeamProfile:
@@ -87,8 +113,17 @@ def status(profile: tp.TeamProfile) -> dict:
         k: v.get("state") for k, v in verification.items()
         if isinstance(v, dict)}
     out["lead"] = raw.get("lead", {}).get("state", "UNKNOWN")
-    out["publishers_approved"] = len(
-        raw.get("publishers", {}).get("entries", []))
+    # APPROVED, not merely present. An entry is authorised only when it
+    # has a staff_id AND approved_by AND approved_at - the same rule
+    # collector.task_queue.resolve_publisher applies. Counting entries
+    # would report three authorised publishers for Digital Marketing
+    # when the true answer is none.
+    entries = raw.get("publishers", {}).get("entries", [])
+    out["publishers_configured"] = len(entries)
+    out["publishers_approved"] = sum(
+        1 for e in entries
+        if e.get("staff_id") is not None and e.get("approved_by")
+        and e.get("approved_at"))
     out["task_classification_state"] = raw.get(
         "task_classification", {}).get("state", "NOT_CONFIGURED")
 
@@ -130,7 +165,26 @@ def status(profile: tp.TeamProfile) -> dict:
         out["database"] = {"reachable": False, "status": "NOT_CONFIGURED",
                            "blocker": str(exc)}
 
+    # The expectation source, and whether live writing is turned on.
+    try:
+        schedule = dex.load(profile)
+        out["expectation_state"] = schedule.state
+        out["expectation_detail"] = schedule.detail
+    except Exception as exc:                            # noqa: BLE001
+        out["expectation_state"] = "ERROR"
+        out["expectation_detail"] = f"{type(exc).__name__}: {exc}"
+
+    enabled, why = dwr.is_activated(profile)
+    out["live_reporting_enabled"] = enabled
+    out["live_reporting_blocker"] = why
+
+    reporting = raw.get("lead", {}).get("reporting", {})
+    out["notification_state"] = reporting.get("notification_state",
+                                              "NOT_VERIFIED")
+
     out["tabs"] = list(dw.TAB_TITLES)
+    out["input_tabs"] = list(dw.INPUT_TABS)
+    out["writable_tabs"] = list(dw.WRITABLE_TABS)
     out["scheduled_jobs"] = {"assignment": profile.assignment_task_name,
                              "eod": profile.eod_task_name,
                              "installed": "NOT INSTALLED (needs approval)"}
@@ -156,13 +210,27 @@ def _blockers(st: dict) -> list[str]:
     if not st.get("database", {}).get("reachable"):
         out.append(f"task database not reachable: "
                    f"{st.get('database', {}).get('blocker')}")
-    if st.get("cutoff_states", {}).get("assignment_checkpoint") != "VERIFIED":
-        out.append("the morning assignment cutoff is PROPOSED, not "
-                   "confirmed by management; DM task arrival is spread "
-                   "across the whole day")
+    # APPROVED is the project owner's decision; VERIFIED would mean a
+    # source establishes it. Either clears the blocker; anything else
+    # does not.
+    if st.get("cutoff_states", {}).get("assignment_checkpoint") not in (
+            "APPROVED", "VERIFIED"):
+        out.append("the morning assignment cutoff is not approved; DM "
+                   "task arrival is spread across the whole day")
     if st.get("lead") != "VERIFIED":
         out.append("the Digital Marketing lead is not verified, so there "
                    "is no confirmed recipient for the report")
+    if st.get("expectation_state") != "VERIFIED":
+        out.append("no expected pre-09:00 task schedule exists, so "
+                   "`Expected By 09:00` and `Missing At 09:00` report "
+                   "NOT_VERIFIABLE and no employee can be reported as "
+                   "missing an assignment")
+    if not st.get("live_reporting_enabled"):
+        out.append(st.get("live_reporting_blocker",
+                          "live reporting is not enabled"))
+    if st.get("notification_state") != "VERIFIED":
+        out.append("no approved notification channel for the lead, so "
+                   "the report is published and nobody is messaged")
     return out
 
 
@@ -170,8 +238,13 @@ def _blockers(st: dict) -> list[str]:
 # --preview
 # ---------------------------------------------------------------------------
 
-def preview(profile: tp.TeamProfile, checkpoint: str) -> dict:
-    """Read the live sources and render the eight tabs locally."""
+def collect(profile: tp.TeamProfile, checkpoint: str) -> dict:
+    """Read every live source and build every tab's rows.
+
+    One function, used by both `--preview` and `--live`, so a preview
+    cannot show something a publish would not write. Reads only: nothing
+    here touches Google or the database except to SELECT.
+    """
     import google_credentials as gc
 
     cfg = checkpoints.settings(team=profile.key, reload=True)
@@ -236,86 +309,480 @@ def preview(profile: tp.TeamProfile, checkpoint: str) -> dict:
                     "unclassifiable": len(unknown),
                     "database": db_state}
 
-    # The eight tabs. A tab built from a source that did not answer is
+    # What was expected by the cutoff. Today: NOT_VERIFIABLE for
+    # everybody, because no source says what was owed by 09:00.
+    schedule = dex.load(profile)
+    out["expectation"] = {"state": schedule.state,
+                          "detail": schedule.detail}
+
+    cut_at = dex.cutoff_at(now.date(), cfg.cutoff_for(checkpoint), cfg.tz)
+    out["cutoff_at"] = cut_at.isoformat(timespec="seconds")
+
+    # Arrival class per post, and the late-arrival record.
+    classified = []
+    late_rows = []
+    for post in work + notices + unknown:
+        created = post.get("created_at")
+        exp = schedule.for_staff(post.get("staff_id") or 0)
+        arrival = dex.classify_arrival(created, cut_at, expectation=exp)
+        classified.append((post, arrival))
+        if arrival.arrival_class == dex.LATE:
+                late_rows.append(_late_row(work_date, out["snapshot_at"],
+                                       roster, post, arrival))
+    out["arrivals"] = {
+        "on_time": sum(1 for _, a in classified
+                       if a.arrival_class == dex.ON_TIME),
+        "late": len(late_rows),
+        "undated": sum(1 for _, a in classified
+                       if a.arrival_class == dex.UNDATED),
+        "employee_concerns": sum(1 for _, a in classified
+                                 if a.is_employee_concern),
+    }
+
+    # The tabs. A tab built from a source that did not answer is
     # HELD, never written empty.
     db_ok = db_state == "OK"
+    sheets_by_staff = {s.staff_id: s for s in sheets}
     tabs = {}
     for tab in dw.TABS:
+        if tab.is_input:
+            tabs[tab.title] = {
+                "state": "NOT_WRITTEN_BY_DESIGN", "rows": 0,
+                "why": "an INPUT tab: the lead types here and a "
+                       "checkpoint never writes it",
+                "headers": list(tab.headers)}
+            continue
         if tab.db_derived and not db_ok:
             tabs[tab.title] = {"state": "HELD",
                                "why": f"database {db_state}: no rows, and "
                                       f"no rows is not zero rows",
-                               "rows": 0}
+                               "rows": 0, "headers": list(tab.headers)}
             continue
         if tab.title == "Source Health":
             rows = health_rows
         elif tab.title == "Today's Assignments":
-            rows = [_today_row(work_date, out["snapshot_at"], roster, p)
-                    for p in (work + notices + unknown)]
+            rows = [_today_row(work_date, out["snapshot_at"], roster, post,
+                               arrival)
+                    for post, arrival in classified]
         elif tab.title == "Employee Task Updates":
             rows = _update_rows(work_date, out["snapshot_at"], sheets)
+        elif tab.title == "09-00 Assignment QA":
+            rows = _qa_rows(work_date, out["snapshot_at"], roster,
+                            classified, sheets_by_staff, schedule, cut_at)
+        elif tab.title == "15-00 EOD Validation" and checkpoint == "1500":
+            rows = _eod_rows(work_date, out["cutoff"], out["snapshot_at"],
+                             roster, classified, sheets_by_staff)
+        elif tab.title == "Late Arrival Reconciliation":
+            rows = late_rows
+        elif tab.title == "DM Sheet Links":
+            rows = _links_rows(roster, sheets_by_staff, out["snapshot_at"])
         else:
             rows = []
         tabs[tab.title] = {"state": "RENDERED", "rows": len(rows),
                            "headers": list(tab.headers),
+                           "block": rows,
                            "sample": rows[:3]}
     out["tabs"] = tabs
+    out["db_state"] = db_state
     out["note_row"] = dw.note_row(out["cutoff"], out["cutoff_state"])
+    out["archive_row"] = [
+        out["run_key"], work_date, label, out["snapshot_at"],
+        len(work), sum(t.get("rows", 0) for n, t in tabs.items()
+                       if n == "Employee Task Updates"),
+        len(roster.members),
+        "OK" if db_ok else f"DB_{db_state}",
+        f"{out['arrivals']['late']} late arrivals, "
+        f"{len(notices)} process notices not counted as work",
+    ]
     return out
 
 
-def _today_row(work_date, snapshot_at, roster, post) -> list:
-    member = roster.by_staff_id().get(post.get("staff_id"))
-    return [
-        work_date, snapshot_at,
-        member.label if member else f"staff {post.get('staff_id')}",
-        post.get("staff_id"), f"BP-{post.get('post_id')}",
-        post.get("priority") or "", (post.get("text") or "")[:120],
-        str(post.get("created_at") or ""), str(post.get("due_on") or ""),
-        live.PG_CLOSED if post.get("closed_at") else live.PG_OPEN,
-        live.VIS_VISIBLE if post.get("sheet_pos") else live.VIS_UNKNOWN,
-        "", post.get("post_class", ""), post.get("class_decided_by", ""),
-        post.get("owner_bot") or "",
-    ]
+def _qa_rows(work_date, snapshot_at, roster, classified, sheets_by_staff,
+             schedule, cut_at) -> list:
+    """`09-00 Assignment QA`: Team 18's fifteen columns, then DM's two."""
+    by_staff: dict[int, list] = {}
+    for post, arrival in classified:
+        by_staff.setdefault(post.get("staff_id"), []).append((post, arrival))
+
+    rows = []
+    for member in roster.members:
+        mine = by_staff.get(member.staff_id, [])
+        work_only = [(p, a) for p, a in mine
+                     if p.get("post_class") == ds.WORK]
+        before = [(p, a) for p, a in work_only
+                  if a.arrival_class == dex.ON_TIME]
+        open_now = [p for p, _ in work_only if not p.get("closed_at")]
+        overdue = [p for p, _ in work_only
+                   if p.get("due_on") and str(p["due_on"]) < work_date
+                   and not p.get("closed_at")]
+        closed = [p for p, _ in work_only if p.get("closed_at")]
+        sheet = sheets_by_staff.get(member.staff_id)
+        feed = sheet.read_state if sheet else "NO_SHEET"
+        priorities = [str(p.get("priority") or "") for p, _ in work_only]
+        highest = ("URGENT" if "URGENT" in priorities
+                   else ("TASK" if "TASK" in priorities else ""))
+        first = f"BP-{before[0][0]['post_id']}" if before else ""
+
+        expected_cell, missing_cell = schedule.for_staff(
+            member.staff_id).as_cells(len(before))
+
+        if feed != mw.READ_OK:
+            result = f"NOT_VERIFIABLE_{feed}"
+        elif not member.is_resolved:
+            result = "NOT_VERIFIABLE_NO_SHEET"
+        else:
+            result = "READ"
+
+        rows.append([
+            work_date, snapshot_at, member.label, member.staff_id,
+            len(work_only), len(before), len(open_now), len(overdue),
+            len(closed), 0, highest, first,
+            "NOT_VERIFIABLE",          # the feed carries no update time
+            feed, result,
+            expected_cell, missing_cell,
+        ])
+    return rows
+
+
+def _eod_rows(work_date, cutoff, collected_at, roster, classified,
+              sheets_by_staff) -> list:
+    """`15-00 EOD Validation`: Team 18's twenty-three columns, exactly.
+
+    Proof is reported as PROVIDED or not - never as checked. Nothing
+    here opens a link: inspecting a proof page needs a per-employee
+    access key this machine does not hold.
+    """
+    by_staff: dict[int, list] = {}
+    for post, arrival in classified:
+        by_staff.setdefault(post.get("staff_id"), []).append((post, arrival))
+
+    rows = []
+    for member in roster.members:
+        work_only = [p for p, _ in by_staff.get(member.staff_id, [])
+                     if p.get("post_class") == ds.WORK]
+        sheet = sheets_by_staff.get(member.staff_id)
+        feed = sheet.read_state if sheet else "NO_SHEET"
+        tasks = {tk.bp_ref: tk for tk in (
+            sheet.tasks if sheet and sheet.read_state == mw.READ_OK else ())}
+
+        on_sheet = [p for p in work_only if f"BP-{p['post_id']}" in tasks]
+        not_on_sheet = [p for p in work_only
+                        if f"BP-{p['post_id']}" not in tasks]
+        overdue = [p for p in work_only
+                   if p.get("due_on") and str(p["due_on"]) < work_date
+                   and not p.get("closed_at")]
+        # SYSTEM_CLOSED is the engine closing a task, never the employee
+        # completing it. Counted apart, deliberately.
+        system_closed = [p for p in work_only
+                         if p.get("closed_at")
+                         and f"BP-{p['post_id']}" not in tasks]
+
+        claimed, with_proof, blocked, partial, no_update = [], [], [], [], []
+        for p in work_only:
+            task = tasks.get(f"BP-{p['post_id']}")
+            if task is None:
+                continue
+            update = (task.employee_update_raw or "").strip().upper()
+            if not update:
+                no_update.append(p)
+            elif "BLOCK" in update:
+                blocked.append(p)
+            elif "DONE" in update or "100" in update:
+                claimed.append(p)
+                if task.proof_link:
+                    with_proof.append(p)
+            else:
+                partial.append(p)
+
+        not_done = max(0, len(work_only) - len(claimed) - len(blocked)
+                       - len(partial) - len(no_update))
+
+        if feed != mw.READ_OK:
+            decision = "NOT_VERIFIABLE"
+            reason = (f"the employee's sheet reported {feed}; a source "
+                      f"fault is never a finding about a person")
+        elif not work_only:
+            decision = "NO_TASK_IN_SCOPE"
+            reason = "no genuine work assignment in scope at the cutoff"
+        else:
+            decision = "REVIEW"
+            reason = (f"{len(claimed)} claimed done, {len(with_proof)} with "
+                      f"a proof link. Proof content was not inspected, so "
+                      f"no PASS is issued.")
+
+        rows.append([
+            work_date, cutoff, collected_at, member.label, member.staff_id,
+            len(work_only), len(on_sheet), len(not_on_sheet), len(overdue),
+            len(claimed), len(with_proof),
+            0,                                  # evidence CHECKED: none
+            "NOT_VERIFIABLE",                   # verified completed
+            len(partial), len(blocked), not_done, len(no_update),
+            0 if feed == mw.READ_OK else len(work_only),
+            len(system_closed),
+            "NOT_VERIFIABLE", feed, decision, reason,
+        ])
+    return rows
 
 
 def _update_rows(work_date, collected_at, sheets) -> list:
+    """`Employee Task Updates`: Team 18's fourteen columns, exactly."""
     rows = []
     for sheet in sheets:
         if sheet.read_state != mw.READ_OK:
             continue
         for task in sheet.tasks:
+            raw = (task.employee_update_raw or "").strip()
             rows.append([
                 work_date, collected_at, sheet.employee, sheet.staff_id,
-                task.bp_ref, task.employee_update_raw, task.note,
-                "YES" if task.proof_link else "NO",
+                task.bp_ref, (task.description or "")[:300],
+                raw, task.employee_update,
+                task.note, task.proof_link,
                 live.E_PRESENT if task.proof_link else live.E_NONE,
-                "NO",
+                # The feed carries ONE refresh time for the whole sheet,
+                # not a per-task event time. Printing it here would
+                # invite a reader to treat it as when this row was
+                # updated, which it is not.
+                "NOT_VERIFIABLE",
+                task.row_number, sheet.read_state,
             ])
     return rows
 
 
-# ---------------------------------------------------------------------------
+def _today_row(work_date, snapshot_at, roster, post, arrival) -> list:
+    """`Today's Assignments`: Team 18's sixteen columns, then DM's five."""
+    member = roster.by_staff_id().get(post.get("staff_id"))
+    created = post.get("created_at")
+    return [
+        work_date, str(created or ""), snapshot_at,
+        member.label if member else f"staff {post.get('staff_id')}",
+        post.get("staff_id"), f"BP-{post.get('post_id')}",
+        (post.get("text") or "")[:300], post.get("priority") or "",
+        str(post.get("due_on") or ""),
+        post.get("owner_bot") or "",
+        post.get("created_by") or "",
+        # `created_by` is the DOOR a task came through, never a person;
+        # across every DM post it holds a bot or a job name. Saying
+        # BOT_OR_JOB is more honest than printing it under "Assigned By"
+        # and letting a reader take it for a colleague.
+        "BOT_OR_JOB",
+        post.get("created_by") or "",
+        live.PG_CLOSED if post.get("closed_at") else live.PG_OPEN,
+        live.VIS_VISIBLE if post.get("sheet_pos") else live.VIS_UNKNOWN,
+        _verification_result(post),
+        post.get("post_class", ""), post.get("class_decided_by", ""),
+        arrival.arrival_class,
+        "" if arrival.minutes_after_cutoff is None
+        else arrival.minutes_after_cutoff,
+        "YES" if arrival.is_employee_concern else "NO",
+    ]
+
+
+def _verification_result(post) -> str:
+    """What the gate and the feed together say about one post."""
+    verdict = (post.get("gate_verdict") or "").upper()
+    if post.get("closed_at") and not post.get("sheet_pos"):
+        return live.V_CLOSED
+    if verdict and verdict not in ("SENT", "OK", "ACCEPTED"):
+        return live.V_HELD
+    if post.get("sheet_pos"):
+        return live.V_DELIVERED
+    return live.V_NOT_VISIBLE
+
+
+def _late_row(work_date, detected_at, roster, post, arrival) -> list:
+    """`Late Arrival Reconciliation`: Team 18's seventeen, then DM's one."""
+    member = roster.by_staff_id().get(post.get("staff_id"))
+    return [
+        f"{work_date}:LATE:BP-{post.get('post_id')}",
+        work_date, detected_at,
+        member.label if member else f"staff {post.get('staff_id')}",
+        post.get("staff_id"), "", f"BP-{post.get('post_id')}",
+        (post.get("text") or "")[:300], post.get("priority") or "",
+        str(post.get("created_at") or ""),
+        arrival.minutes_after_cutoff,
+        "MISSING_AT_0900",
+        live.PG_CLOSED if post.get("closed_at") else live.PG_OPEN,
+        live.VIS_VISIBLE if post.get("sheet_pos") else live.VIS_UNKNOWN,
+        "", _verification_result(post), arrival.reason,
+        "YES" if arrival.is_employee_concern else "NO",
+    ]
+
+
+def _links_rows(roster, sheets_by_staff, checked_at) -> list:
+    """`DM Sheet Links`: Team 18's six columns, exactly.
+
+    The link is a formula, so the sheet id never appears as text a
+    reader could copy out of the cell - the same treatment Team 18's
+    links tab gives it.
+    """
+    rows = []
+    for member in roster.members:
+        sheet = sheets_by_staff.get(member.staff_id)
+        if member.sheet_id:
+            url = f"https://docs.google.com/spreadsheets/d/{member.sheet_id}"
+            link = f'=HYPERLINK("{url}","Open {member.label}\'s My Work sheet")'
+        else:
+            link = "NO SHEET MAPPED"
+        state = sheet.read_state if sheet else "NOT_READ"
+        rows.append([
+            member.label, member.staff_id, "Digital Marketing", link,
+            state, checked_at,
+        ])
+    return rows
+
 
 def build_parser() -> argparse.ArgumentParser:
-    """The runner's options, in a function so a test can inspect them.
-
-    There is no `--live` here, and `06_QA/tests/test_run_dm_checkpoint.py`
-    asserts that against this parser rather than against a comment.
-    """
+    """The runner's options, in a function so a test can inspect them."""
     ap = argparse.ArgumentParser(
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--status", action="store_true",
                     help="what is configured, and what blocks a DM run")
     ap.add_argument("--preview", action="store_true",
-                    help="read the live sources and render the eight tabs "
+                    help="read the live sources and render the tabs "
                          "locally; writes nothing to Google")
+    ap.add_argument("--live", action="store_true",
+                    help="write the report to the DM workbook. Refused "
+                         "unless live_reporting_enabled is true in the "
+                         "team credential file, outside the repo")
+    ap.add_argument("--force", action="store_true",
+                    help="run even though this run key is already spent")
+    ap.add_argument("--only", nargs="*", default=None, metavar="TAB",
+                    help="refresh only these tabs. No run key is spent "
+                         "and no archive row is written, so the morning "
+                         "snapshot is untouched. This is how you refresh "
+                         "what is true NOW without claiming a checkpoint "
+                         "happened at a time it did not.")
     ap.add_argument("--checkpoint", choices=sorted(CHECKPOINT_LABELS),
                     default="0900")
     ap.add_argument("--out", type=Path, default=None,
                     help="where to write the preview (default 03_Data)")
     return ap
+
+
+def publish(profile: tp.TeamProfile, checkpoint: str, *,
+            dry_run: bool, force: bool, only: list | None = None) -> dict:
+    """Collect, then write the report into the DM workbook.
+
+    The run key is checked BEFORE the sources are read, so a retry of a
+    checkpoint that already succeeded costs nothing and - more
+    importantly - cannot restamp the tabs with a later reading. A 10:17
+    re-run of the 09:00 key would raise `New Assignments Today` for
+    anything created after 09:00, which is exactly how a task created at
+    09:11 would walk into the morning snapshot.
+    """
+    import google_credentials as gc
+
+    cfg = checkpoints.settings(team=profile.key, reload=True)
+    now = datetime.now(cfg.tz)
+    work_date = now.date().isoformat()
+    label = CHECKPOINT_LABELS[checkpoint]
+    run_key = profile.run_key(label, work_date)
+
+    # `--only` is NOT a checkpoint. It refreshes what is true now, so
+    # it spends no run key, writes no archive row, and never touches the
+    # tabs that carry a pinned snapshot. A 09:00 Assignment QA rebuilt
+    # at 11:53 from 11:53 data would be a figure nobody could reproduce
+    # and would quietly absorb every task created after the cutoff -
+    # which is the exact trap `assignment_facts_live` was given a cutoff
+    # parameter to avoid.
+    refresh_only = [str(x) for x in (only or [])]
+    if refresh_only:
+        unknown = [x for x in refresh_only if x not in dw.TAB_TITLES]
+        if unknown:
+            return {"run_key": run_key, "status": "UNKNOWN_TAB",
+                    "wrote_to_google": False,
+                    "detail": f"not Digital Marketing tabs: {unknown}"}
+        pinned = [x for x in refresh_only if x in SNAPSHOT_TABS]
+        if pinned:
+            return {"run_key": run_key, "status": "REFUSED_PINNED_TAB",
+                    "wrote_to_google": False,
+                    "detail": f"{pinned} carry a checkpoint snapshot "
+                              f"pinned to its cutoff. Refreshing one now "
+                              f"would restamp it with a later reading "
+                              f"and silently pull in work created after "
+                              f"the cutoff. Take the checkpoint at its "
+                              f"own time instead."}
+
+    ledger = dl.Ledger.load(profile)
+    if refresh_only:
+        pass                      # no run key is consulted or spent
+    elif ledger.is_spent(run_key) and not force:
+        return {"run_key": run_key, "status": "ALREADY_TAKEN",
+                "ledger_status": ledger.status_of(run_key),
+                "wrote_to_google": False,
+                "detail": "this checkpoint has already been taken today. "
+                          "Re-reading the sources now would restamp the "
+                          "tabs with a later reading and move the "
+                          "snapshot. Use --force only if you mean that."}
+
+    if not dry_run:
+        ok, why = dwr.is_activated(profile)
+        if not ok:
+            return {"run_key": run_key, "status": "NOT_ACTIVATED",
+                    "wrote_to_google": False, "detail": why}
+
+    result = collect(profile, checkpoint)
+    result["status"] = "OK"
+
+    book = gc.authorize().open_by_key(ds.operational_sheet_id(profile))
+    writer = dwr.DmSheetWriter(book=book, profile=profile, dry_run=dry_run)
+    result["workbook_guard"] = "PASSED"
+
+    held, written, skipped = [], [], []
+    for title, tab in result["tabs"].items():
+        if tab["state"] == "NOT_WRITTEN_BY_DESIGN":
+            continue
+        if refresh_only and title not in refresh_only:
+            skipped.append(title)
+            continue
+        if tab["state"] == "HELD":
+            writer.preserve(title, tab["why"])
+            held.append(title)
+            continue
+        spec = dw.spec(title)
+        rows = tab.get("block", [])
+        if spec.append_only:
+            tab["appended"] = writer.append_rows(title, rows)
+        else:
+            writer.write_block(title, rows)
+        written.append(title)
+
+    # The index row is recorded BEFORE it is appended, so a failure
+    # between the two is recoverable rather than invisible.
+    archive_status = "NOT_APPLICABLE" if refresh_only else "OK"
+    if not dry_run and not refresh_only:
+        ledger.mark_pending(run_key, work_date=work_date, checkpoint=label,
+                            generated_at=result["snapshot_at"],
+                            row=result["archive_row"])
+        try:
+            writer.append_rows("Daily Archive Index",
+                               [result["archive_row"]])
+            ledger.mark_done(run_key, status=dl.OK)
+        except Exception as exc:                        # noqa: BLE001
+            archive_status = f"PARTIAL_WRITE: {type(exc).__name__}"
+            ledger.mark_done(run_key, status=dl.PARTIAL_WRITE,
+                             notes=str(exc)[:200])
+            result["status"] = dl.PARTIAL_WRITE
+
+    if held and result["status"] == "OK":
+        result["status"] = (dl.DB_UNAVAILABLE
+                            if result.get("db_state") != "OK" else "OK")
+        if not dry_run and result["status"] != "OK":
+            ledger.mark_failed(run_key, status=dl.DB_UNAVAILABLE,
+                               blocker=f"tabs held: {', '.join(held)}")
+
+    if refresh_only:
+        result["status"] = "REFRESHED"
+        result["run_key_spent"] = False
+
+    result.update({
+        "wrote_to_google": not dry_run, "dry_run": dry_run,
+        "written": written, "held": held, "skipped": skipped,
+        "archive": archive_status, "refresh_only": refresh_only,
+        "read_back": writer.read_back,
+    })
+    return result
 
 
 def main() -> int:
@@ -333,26 +800,48 @@ def main() -> int:
             print(f"  - {b}")
         return 0
 
-    if args.preview:
-        result = preview(profile, args.checkpoint)
+    if args.live or args.preview:
+        result = publish(profile, args.checkpoint,
+                         dry_run=not args.live, force=args.force,
+                         only=args.only)
         dest = args.out or (PREVIEW_DIR /
-                            f"_dm_preview_{args.checkpoint}.json")
+                            f"_dm_{'live' if args.live else 'preview'}_"
+                            f"{args.checkpoint}.json")
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(json.dumps(result, indent=2, default=str),
                         encoding="utf-8")
+
         print(f"run key          {result['run_key']}")
+        print(f"status           {result['status']}")
+        if result["status"] in ("ALREADY_TAKEN", "NOT_ACTIVATED",
+                                "UNKNOWN_TAB", "REFUSED_PINNED_TAB"):
+            print(f"detail           {result['detail']}")
+            print(f"wrote to Google  False")
+            return 3 if result["status"] == "ALREADY_TAKEN" else 2
         print(f"cutoff           {result['cutoff']} "
               f"({result['cutoff_state']})")
+        print(f"expectation      {result['expectation']['state']}")
         print(f"sheets read      {result['sheets']['read']} "
               f"{result['sheets']['by_state']}")
         print(f"posts            {result['posts']}")
+        print(f"arrivals         {result['arrivals']}")
+        print(f"workbook guard   {result.get('workbook_guard')}")
         print(f"wrote to Google  {result['wrote_to_google']}")
         for title, tab in result["tabs"].items():
-            print(f"  {title:<30} {tab['state']:<9} {tab['rows']:>4} rows"
-                  + (f"  ({tab.get('why', '')})" if tab["state"] == "HELD"
-                     else ""))
-        print(f"\npreview written to {dest}")
-        return 0
+            mark = tab["state"]
+            extra = ""
+            if mark == "HELD":
+                extra = f"  ({tab['why']})"
+            elif mark == "NOT_WRITTEN_BY_DESIGN":
+                extra = f"  ({tab['why']})"
+            print(f"  {title:<30} {mark:<22} {tab['rows']:>4} rows{extra}")
+        print("")
+        print(f"written to {dest}")
+        if result["status"] in ("OK", "REFRESHED"):
+            return 0
+        if result["status"] == dl.PARTIAL_WRITE:
+            return 5
+        return 4
 
     ap.print_help()
     return 2

@@ -91,19 +91,34 @@ def test_the_shipped_configuration_claims_no_team_id():
 
 
 def test_the_shipped_configuration_approves_no_publisher():
-    """Phase J: DM already receives tasks from existing bots.
+    """The queue tab names who MAY eventually publish; it approves none.
 
-    An entry here would be a second publishing pipeline into a board that
-    is already being written to.
+    The project owner named Muguntha, Sathees and MD, so all three are
+    recorded with their real identity state. Authorising one is a
+    separate, deliberate human act - exactly as it was for Team 18 - so
+    every approved_by is still null and resolve_publisher authorises
+    nobody.
     """
     cfg = json.loads(tp.DM.config_file.read_text(encoding="utf-8"))
-    assert cfg["publishers"]["entries"] == []
+    entries = cfg["publishers"]["entries"]
+    assert {e["label"] for e in entries} == {"Muguntha", "Sathees", "MD"}
+    for entry in entries:
+        assert entry["approved_by"] is None, entry["label"]
+        assert entry["approved_at"] is None, entry["label"]
+        assert entry["blocker"], entry["label"]
 
 
-def test_the_shipped_configuration_does_not_claim_a_confirmed_lead():
+def test_the_lead_is_verified_against_more_than_one_source():
+    """Verified 2026-11-23: the project owner named Muguntha in writing
+    and three independent database records agree. A single source would
+    not have been enough - the project rule is never to match on name
+    alone."""
     cfg = json.loads(tp.DM.config_file.read_text(encoding="utf-8"))
-    assert cfg["lead"]["state"] == "NOT_VERIFIED"
-    assert cfg["lead"]["confirmed_at"] is None
+    lead = cfg["lead"]
+    assert lead["state"] == "VERIFIED"
+    assert lead["staff_id"] == 24
+    assert lead["confirmed_by"] and lead["confirmed_at"]
+    assert len(lead["database_corroboration"]) >= 3
 
 
 def test_the_template_covers_every_roster_member():

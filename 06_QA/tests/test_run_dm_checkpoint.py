@@ -2,11 +2,11 @@
 
 Two properties matter more than the rest here.
 
-The first is negative: there is no `--live` flag in this runner at all.
-Publishing a Digital Marketing report needs a workbook, a confirmed
-cutoff and management's approval, none of which exist, and a flag that
-*could* write before they exist is a flag somebody uses before they
-exist.
+The first: `--live` exists now, and **the flag alone cannot publish**.
+Live writing is permitted by `live_reporting_enabled` in the credential
+file outside the repository, so `--live` typed by accident - or left in
+a scheduled job's arguments before anyone meant it - still runs dry.
+The flag asks; the file permits. Both halves are asserted.
 
 The second is that `--status` is the production-readiness review. A
 review that quietly omits a blocker is worse than no review, so each
@@ -28,42 +28,66 @@ from collector import team_profile as tp
 # No write path exists
 # ---------------------------------------------------------------------------
 
-def test_the_runner_has_no_live_flag():
+def test_the_runner_options_are_exactly_these():
     """Asserted against the real parser, not against a comment."""
     options = {s for action in rdm.build_parser()._actions
                for s in action.option_strings}
-    assert "--live" not in options
-    assert options == {"-h", "--help", "--status", "--preview",
-                       "--checkpoint", "--out"}
+    assert options == {"-h", "--help", "--status", "--preview", "--live",
+                       "--force", "--only", "--checkpoint", "--out"}
 
 
-@pytest.mark.parametrize("argv", [["--live"], ["--status", "--live"],
-                                  ["--preview", "--live"]])
-def test_passing_live_is_rejected_rather_than_ignored(argv):
-    """An operator who types it gets an error, not a silent dry run."""
-    with pytest.raises(SystemExit):
-        rdm.build_parser().parse_args(argv)
+def test_live_is_a_request_not_a_permission(tmp_path, monkeypatch):
+    """The flag parses, and still cannot write on its own."""
+    from dataclasses import replace as _replace
+    from collector import dm_writer as dwr
+    args = rdm.build_parser().parse_args(["--live", "--checkpoint", "1500"])
+    assert args.live is True
+
+    delivery = tmp_path / "dm_delivery.json"
+    delivery.write_text('{"spreadsheet_id": "1-DM-X"}', encoding="utf-8")
+    profile = _replace(tp.DM, delivery_file=delivery)
+    monkeypatch.setattr(tp, "_PROFILES", (tp.TEAM18, profile))
+    monkeypatch.delenv(tp.DM.delivery_env, raising=False)
+    enabled, why = dwr.is_activated(profile)
+    assert enabled is False
+    assert "live_reporting_enabled" in why
 
 
-def test_the_runner_source_contains_no_write_call():
-    """A belt-and-braces read of the shipped file: no Google write verb."""
+def _called_attributes(module):
+    """Every `x.name(...)` actually called in a module's CODE."""
+    import ast
     from pathlib import Path
-    src = Path(rdm.__file__).read_text(encoding="utf-8")
+    tree = ast.parse(Path(module.__file__).read_text(encoding="utf-8"))
+    return {n.func.attr for n in ast.walk(tree)
+            if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)}
+
+
+def test_the_runner_never_writes_google_directly():
+    """Every write goes through `dm_writer`, which carries the workbook
+    guard, the input-tab refusal and the activation check. A direct
+    gspread write in the runner would bypass all three."""
+    called = _called_attributes(rdm)
     for verb in ("update_cells", "add_worksheet", "batch_update",
-                 ".update(", "append_row", "insert_row", "del_worksheet"):
-        assert verb not in src, (
-            f"{verb} is a Google write and must not be in the DM runner "
-            f"until the write path is approved")
+                 "append_row", "insert_row", "batch_clear",
+                 "update_title", "resize"):
+        assert verb not in called, (
+            f"{verb}() in the runner would bypass dm_writer's guards")
 
 
-def test_the_preview_writes_its_output_under_the_ignored_prefix():
+def test_the_runner_destroys_nothing():
+    """No delete path, anywhere."""
+    assert not {"del_worksheet", "delete_rows", "delete_columns"} & \
+        _called_attributes(rdm)
+
+
+def test_the_local_output_is_written_under_the_ignored_prefix():
     """A preview holds real task text and real names, so the file it
     writes must be one git refuses to track. `.gitignore` ignores
     `03_Data/_*`, which is why the default name starts with an
     underscore."""
     from pathlib import Path
     src = Path(rdm.__file__).read_text(encoding="utf-8")
-    assert '_dm_preview_' in src
+    assert '_dm_' in src
     ignored = (Path(rdm.ROOT) / ".gitignore").read_text(encoding="utf-8")
     assert "03_Data/_*" in ignored
 
@@ -98,10 +122,14 @@ def test_status_reports_sixteen_resolved_people(dm_profile):
     assert st["roster"]["complete"] is True
 
 
-def test_status_lists_the_eight_required_tabs(dm_profile):
+def test_status_lists_every_tab_and_says_which_it_may_write(dm_profile):
     st = rdm.status(dm_profile)
-    assert len(st["tabs"]) == 8
+    assert len(st["tabs"]) == 11
     assert "Source Health" in st["tabs"]
+    assert "DM Sheet Links" in st["tabs"]
+    assert st["input_tabs"] == ["Central Task Queue", "Publish Requests"]
+    assert len(st["writable_tabs"]) == 9
+    assert "Central Task Queue" not in st["writable_tabs"]
 
 
 def test_status_says_the_dm_jobs_are_not_installed(dm_profile):
@@ -110,19 +138,25 @@ def test_status_says_the_dm_jobs_are_not_installed(dm_profile):
     assert "NOT INSTALLED" in st["scheduled_jobs"]["installed"]
 
 
-def test_status_reports_no_approved_publisher(dm_profile):
-    """Phase J: DM already receives tasks from existing bots."""
-    assert rdm.status(dm_profile)["publishers_approved"] == 0
+def test_status_counts_approved_publishers_not_merely_configured(
+        dm_profile):
+    """Three are named; none is authorised. Counting entries would
+    report three authorised publishers when the answer is none."""
+    st = rdm.status(dm_profile)
+    assert st["publishers_configured"] == 3
+    assert st["publishers_approved"] == 0
 
 
 def test_status_reports_the_cutoff_verification_states(dm_profile):
     st = rdm.status(dm_profile)
     assert st["cutoff_states"]["eod_checkpoint"] == "VERIFIED"
-    assert st["cutoff_states"]["assignment_checkpoint"] == "PROPOSED"
+    assert st["cutoff_states"]["assignment_checkpoint"] == "APPROVED"
+    assert st["checkpoints"]["assignment_checkpoint"] == "09:00"
+    assert st["checkpoints"]["timezone"] == "Asia/Colombo"
 
 
-def test_status_reports_the_lead_as_unverified(dm_profile):
-    assert rdm.status(dm_profile)["lead"] == "NOT_VERIFIED"
+def test_status_reports_the_lead_as_verified(dm_profile):
+    assert rdm.status(dm_profile)["lead"] == "VERIFIED"
 
 
 def test_status_reports_the_classification_as_proposed(dm_profile):
@@ -138,15 +172,61 @@ def test_a_missing_workbook_is_a_blocker(dm_profile):
     assert "no Digital Marketing workbook is configured" in blockers
 
 
-def test_an_unconfirmed_morning_cutoff_is_a_blocker(dm_profile):
+def test_an_unapproved_morning_cutoff_would_be_a_blocker(dm_profile):
+    """It is approved now, so the blocker is gone - but the check that
+    raised it must still work, or approving one cutoff would quietly
+    disable the guard for the next team."""
+    import json as _json
+    cfg = _json.loads(dm_profile.config_file.read_text(encoding="utf-8"))
+    cfg["_checkpoint_verification"]["assignment_checkpoint"]["state"] = \
+        "PROPOSED"
+    dm_profile.config_file.write_text(_json.dumps(cfg), encoding="utf-8")
     blockers = " ".join(rdm.status(dm_profile)["blockers"])
-    assert "morning assignment cutoff is PROPOSED" in blockers
+    assert "cutoff is not approved" in blockers
     assert "spread across the whole day" in blockers
 
 
-def test_an_unverified_lead_is_a_blocker(dm_profile):
+def test_an_approved_cutoff_is_no_longer_a_blocker(dm_profile):
     blockers = " ".join(rdm.status(dm_profile)["blockers"])
-    assert "lead is not verified" in blockers
+    assert "cutoff is not approved" not in blockers
+
+
+def test_the_missing_expectation_source_is_a_blocker(dm_profile):
+    """The 09:00 checkpoint is approved; what nobody has supplied is
+    what was EXPECTED by 09:00, and that gap is stated rather than
+    filled in."""
+    st = rdm.status(dm_profile)
+    assert st["expectation_state"] == "NOT_VERIFIABLE"
+    assert any("expected pre-09:00 task schedule" in b
+               for b in st["blockers"])
+
+
+def test_live_reporting_being_off_is_a_blocker(dm_profile):
+    """Off because the credential file does not say otherwise - and
+    equally off when there is no credential file at all. An unknown
+    answer is never read as permission."""
+    st = rdm.status(dm_profile)
+    assert st["live_reporting_enabled"] is False
+    assert any("live_reporting_enabled" in b or "never been turned on" in b
+               for b in st["blockers"])
+
+
+def test_live_reporting_on_clears_that_blocker(dm_profile):
+    import json as _json
+    from collector import dm_writer as dwr
+    dm_profile.delivery_file.write_text(_json.dumps({
+        "dsn": "postgresql://x", "spreadsheet_id": "1-DM-BOOK-000000",
+        dwr.ACTIVATION_KEY: True}), encoding="utf-8")
+    st = rdm.status(dm_profile)
+    assert st["live_reporting_enabled"] is True
+    assert not any("live_reporting_enabled" in b for b in st["blockers"])
+
+
+def test_the_unverified_notification_channel_is_a_blocker(dm_profile):
+    """Identity verified is not destination verified."""
+    st = rdm.status(dm_profile)
+    assert st["notification_state"] == "NOT_VERIFIED"
+    assert any("notification channel" in b for b in st["blockers"])
 
 
 def test_an_unreachable_database_is_a_blocker(dm_profile):
