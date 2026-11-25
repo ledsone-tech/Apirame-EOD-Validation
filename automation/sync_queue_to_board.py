@@ -356,7 +356,17 @@ class GoogleQueueReader(QueueReader):
                 # One definition of the idempotency key, shared with the
                 # morning reconciliation. If these drifted apart, the
                 # morning would not find the evening's work.
-                "source_ref": qr.source_ref_for(temp_ref),
+                #
+                # A MIRRORED row has no such key, and asking for one raises
+                # by design. `pending_only=False` reads the whole tab,
+                # mirrors included, so this must not ask. None is correct
+                # and not a gap: the row is a view of a task that already
+                # exists, `eligible_rows` rejects it on identity before
+                # anything is submitted, and `queue_reconcile.reconcile`
+                # skips it. Asking anyway is what crashed every 08:30 pass
+                # from 2026-11-20 to 2026-11-25.
+                "source_ref": (None if ti.is_imported_ref(temp_ref)
+                               else qr.source_ref_for(temp_ref)),
                 "sync_status": sync_status or ti.PENDING_SYNC,
                 # What the sheet holds now, for the reconciliation to
                 # compare against the database.

@@ -224,7 +224,7 @@ NV = "NOT_VERIFIABLE"
 def qa_0900_row(*, work_date: str, snapshot_at: str, cutoff_at: str,
                 employee: str, identity, my_work, queue, register,
                 expected, missing, health: dict,
-                basis: str) -> list:
+                basis: str, checkpoint: str = "0900") -> list:
     """One employee's morning row.
 
     `basis` says how the reading was obtained. A run taken at the cutoff
@@ -239,7 +239,15 @@ def qa_0900_row(*, work_date: str, snapshot_at: str, cutoff_at: str,
         result = f"NOT_VERIFIABLE_{identity.state}"
 
     row = [
-        f"{work_date}:0900:{identity.staff_id or identity.alloc_employee_id}",
+        # The checkpoint belongs in the key. This tab merges on
+        # `Snapshot Key`, so a key that hardcoded `0900` made the 09:00 and
+        # 17:45 readings of the same employee on the same day collide - the
+        # later run silently replaced the earlier snapshot, which is exactly
+        # the "do not overwrite the 09:00 snapshot with 17:45 data" rule and
+        # the "avoid duplicate snapshots" requirement, both broken by one
+        # literal. Found 2026-11-25 reading back the first live 17:45 write.
+        f"{work_date}:{checkpoint}:"
+        f"{identity.staff_id or identity.alloc_employee_id}",
         work_date, snapshot_at, cutoff_at, employee,
         identity.staff_id if identity.is_resolved else NV,
         identity.alloc_employee_id if identity.alloc_employee_id is not None

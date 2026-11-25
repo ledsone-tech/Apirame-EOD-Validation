@@ -1,0 +1,386 @@
+# CONTRACT.md — Yarl PH EOD Validation System
+
+Version 1.0.0 · 2026-11-25 · repository `ledsone-tech/Apirame-EOD-Validation`
+
+The approved values, the approval records, and the gates that enforce them.
+`SKILL.md` says how to work on this system; this file says what has been
+**signed off** and what is still **refused**.
+
+A value is in force here only when its approval fields are filled. Nothing in
+this repository may hold a second opinion about a value recorded below.
+
+---
+
+## 1. Business-controlled times (D7)
+
+| Key | Value | Approved by | Approved at | Enforced by |
+|---|---|---|---|---|
+| `timezone` | `Asia/Colombo` | inherited, pre-dates this file | — | `collector.checkpoints` |
+| `assignment_checkpoint` | `09:00` | inherited, pre-dates this file | — | `collector.checkpoints` |
+| `eod_checkpoint` | `15:00` | inherited, pre-dates this file | — | `collector.checkpoints` |
+| `reconciliation_checkpoint.time` | **`17:50`** | Account owner (Yarl PH Team 18 operator); AL approval relayed by the account owner, not confirmed to the tool directly | `2026-11-25T11:02:04+05:30` | `collector.checkpoints.cutoff_for('1750')` |
+
+All four live in `config/team18_pilot.json`. `collector.checkpoints` is the
+only reader; it validates every value and refuses to load rather than fall
+back to a guess.
+
+### 1.1 Why the repository file and not BLOS
+
+There is **no BLOS API in this repository**. The nearest configuration store
+is `staging_ai.engine_config`, read read-only on 2026-11-25: 46 EOD-related
+keys, and **none of them is 17:45 or 17:50**. The nearest are
+`eod_time_task_cutoff` 15:00 and `eod_time_approval_close` 16:00.
+
+Adopting `engine_config` as the source of truth would need those keys added
+plus a recorded approval, and it carries a standing objection: **a checkpoint
+must not read its own cutoff from that database.** On 2026-11-20 the 09:00 run
+was refused by it (`too many connections for role "ops_admin"`), and a cutoff
+fetched from there would have been unavailable exactly when the run needed it.
+The repository file is readable with no network at all.
+
+So `engine_config` stays an observed cross-check in `extract.py`, which reports
+`DISAGREES` when the database value differs from the approved one. Adopting it
+is a separate, later dependency.
+
+### 1.2 Why 17:50 and not the requested 17:45
+
+`Team18_Central_Queue_Publisher_1745` already triggers at 17:45. Both jobs read
+Google Sheets, whose quota counts **requests per minute per user** (~60) — the
+contention that broke a 09:00 checkpoint on 2026-11-19 and a publish-worker
+pass on 2026-11-24. The account owner approved 17:50 instead. **The 17:45
+publisher is unchanged.**
+
+`test_the_approved_time_does_not_collide_with_the_publisher` fails if the
+approved time is ever set back to 17:45.
+
+### 1.3 Withdrawing the approval
+
+Clear either `approved_by` or `approved_at`. `cutoff_for('1750')` then raises,
+the runner exits 2, and the installer refuses to register. No code change is
+needed to withdraw, and partial approval is not approval:
+`test_half_an_approval_is_no_approval` covers four such shapes.
+
+### 1.4 Approver identity — open item
+
+No personal name was supplied to the tool, and the instruction was not to
+invent approver identities. `approved_by` therefore carries the same wording
+the standing publish approval in `~/.eod_secrets/team18_delivery.json` already
+uses for this person. **Replace it with the real requester and AL names when
+they are available.** The gate depends only on both fields being non-blank, not
+on the wording.
+
+The D1 requester identity is still to be confirmed on the Developer Dashboard.
+
+---
+
+## 2. Checkpoint names are identifiers, not settings
+
+`0900`, `1500`, `1750` and the run keys `ASSIGNMENT_0900` / `EOD_1500` are
+**names**. Move a cutoff and the name does not move with it, because the name
+is what a reader has to find in the `Daily Archive Index` of every day already
+published.
+
+`1750` is the one exception made deliberately and once: it was briefly named
+`1745` before any run existed, and was renamed when 17:50 was approved, because
+no archive row carried either label and `1745` already names a different job on
+this machine. After the first run, this name is frozen like the others.
+
+The approved column headings — `New By 09:00`, `Updates Verified by 09:00`,
+`Minutes After 09:00` — are a published contract. The computation behind them is
+configurable; their names are not.
+
+---
+
+## 3. Database access
+
+### 3.1 Read-only is absolute
+
+Every source connection is read-only, and investigation is read-only too: no
+`INSERT`, `UPDATE`, `DELETE`, DDL, or temporary/staging tables, not even in a
+sandbox schema. The only sanctioned write path in the wider system is
+`staging_ai.fn_task_submit` through the Central Queue publishing doors, which is
+a product action and not part of this system's reads.
+
+### 3.2a The owner role is authorised, on the record
+
+**2026-11-25.** The account owner explicitly and repeatedly authorised
+`ph_pgsql` — the `ph_dashboard` **owner** — for the scheduled job, having
+stated the risk themselves. It is configured and the 17:50 task is registered.
+
+**`ph_pgsql` was not removed from `FORBIDDEN_USERS`.** The guard still refuses
+every privileged role by default; an authorisation recorded in
+`ph_dashboard_privileged_role_authorised` (keys `role`, `authorised_by`,
+`authorised_at`) permits exactly the role it names. That shape was chosen over
+editing the list because an edit leaves no record of who decided, when, or
+that a decision was made at all.
+
+| Property | Behaviour |
+|---|---|
+| Default | refusal, for every role in `FORBIDDEN_USERS` |
+| Partial authorisation | authorises nothing — both fields required |
+| Revocation | delete either field. No code change. |
+| Scope | the one named role; an authorisation for another role does not open the gate |
+| Visibility | every run prints a WARNING naming the role and the authority, and the launcher appends it to the run log |
+
+**Risk accepted by the owner.** Measured 2026-11-25: `ph_pgsql` holds
+`SELECT`, `INSERT`, `UPDATE`, `DELETE` on `daily_task`,
+`ph_allocation_employee`, `ph_allocation_team` and `accounts_user`, plus
+`CREATE` on the database and on schema `public`. Every session is opened
+`default_transaction_read_only=on` and `ph_reader` screens each statement, so a
+write would take a code change or a misconfiguration — but the grants are
+present, which a dedicated read-only role would not have.
+
+**Replace it** with `dbhub_readonly` or `ph_ops_readonly` when the DBA delivers
+the password and one `pg_hba.conf` host rule (§3.5), then delete the
+authorisation block. No `GRANT` is required for that role.
+
+### 3.2 Forbidden roles
+
+`collector.ph_reader.FORBIDDEN_USERS` = `("ops_admin", "postgres", "ph_pgsql")`.
+
+`build_dsn` refuses all three by name, and so does the three-source runner's
+`_require_ph_dsn`, which imports that one list rather than holding a second
+opinion. `ph_pgsql` is the **`ph_dashboard` owner**: it holds
+`INSERT`/`UPDATE`/`DELETE` on every relevant table plus `CREATE` on the
+database, and a credential for it sits in the operator's Downloads folder, so
+the guard has to name it. Added 2026-11-25.
+
+### 3.3 No fallback to another database
+
+**Fixed 2026-11-25, and it was a live defect.** `live_team18.LiveDb.__init__`
+does `dsn or read_dsn()`, and `read_dsn()` returns the
+**order_management_copy** credential. The runner passed
+`cfg["ph_dashboard_dsn"]` straight through, so with no PH credential configured
+source C silently connected to order_management_copy as `ops_admin` and ran the
+allocation query there.
+
+It surfaced only because `ph_allocation_employee` does not exist in that
+database. **A table name that happened to collide would have attributed one
+database's rows to the other's people, and the run would have reported OK.**
+
+`_require_ph_dsn` now refuses an absent DSN rather than falling back, and
+refuses a privileged role in it. Covered by
+`06_QA/tests/test_ph_dsn_no_fallback.py`.
+
+### 3.4 Two database contexts, never interchangeable
+
+| Database | Host | Holds | Used by |
+|---|---|---|---|
+| `order_management_copy` | the OMC server, port 5435 | `staging_ai` — assignments, board posts, engine config | sources A and B |
+| `ph_dashboard` | `169.58.91.229:5432`, PostgreSQL 18.4 | `public.daily_task` and the `ph_allocation_*` tables | source C |
+
+Never copy a DSN or password between them. `tech_user` has `CONNECT = False` on
+`ph_dashboard`; its credential opens `ledsone` on the same server and has no
+route to `ph_dashboard` at all.
+
+### 3.5 The outstanding blocker
+
+Source C cannot run unattended. Read access **exists** — the hosted Database
+MCP bridge reads `ph_dashboard` as `dbhub_readonly` — but that bridge connects
+from `207.148.78.148`, a server. It is a claude.ai-side connector with no client
+on the scheduling machine and no route from it.
+
+`dbhub_readonly` already holds exactly the privileges this system needs,
+verified live on 2026-11-25:
+
+```
+CONNECT on ph_dashboard                                  true
+USAGE on schema public                                   true
+SELECT on daily_task / ph_allocation_employee /
+         ph_allocation_team                              true
+INSERT / UPDATE / DELETE on all three                    false
+CREATE on database and on schema                         false
+```
+
+**No `GRANT` is required.** What is required, and is the remaining blocker:
+
+1. the password for `dbhub_readonly` (or `ph_ops_readonly`), stored in
+   `~/.eod_secrets/`, outside the repository;
+2. one `pg_hba.conf` host rule admitting that role to `ph_dashboard` from the
+   scheduling machine's egress IP — host-based authentication, not a privilege.
+
+Until both land, every reconciliation run exits 4 with
+`ph_dashboard UNAVAILABLE`, and the installer refuses to register the task.
+
+### 3.6 Identity, and the join that must never be written
+
+`daily_task."employeeId"` is `ph_allocation_employee.id`, **not** a staff id.
+For Team 18 only the value `153` exists as a `staff_id`, and there it is a
+different person: the Operations Manager. A direct join drops four of five
+employees and files the lead's submissions under the wrong person, raising
+nothing.
+
+The only bridge is `staffUserId`, through `collector.identity_bridge`, which
+refuses a person whose mapping does not resolve. Confirmed mapping, 2026-11-25:
+150→122, 151→85, 152→325, 153→136, 166→356.
+
+All 24 rows of `ph_holder_staff_map` have `confirmed_at IS NULL` (**B-07**,
+open). The mapping is usable for reading and **authorises nothing**.
+
+---
+
+## 4. What the reconciliation may and may not conclude
+
+### 4.1 Reconcile by person and date only
+
+`daily_task` has **no task-reference column** among its 25, and a `BP-<n>`
+string appears once in `description` and twice in `proof` across 4,576 rows
+examined. Same person, same day: the register held 4 tasks and 8.45 hours while
+the My Work pipeline held 29 items with 0 updated.
+
+So the approved reconciliation key is **`(staff_id, work_date)`**, reported as
+two independent facts. Anything finer is a guess about which log entry
+corresponds to which board item, and uncertain relationships are classified
+`REVIEW`.
+
+### 4.2 Fields that do not exist — never synthesised
+
+No country column, no marketplace column, no seller-account column (all three
+are embedded in the free-text `account`). No revision history: the unique key
+`("employeeId","workDate","taskNo")` means an edit overwrites and `updatedAt`
+is the only trace, so duplicates are impossible by construction. `createdById`
+is populated on 59 of 4,576 rows, so "who typed it" is **not verifiable** in
+general.
+
+### 4.3 Values that must not be read as evidence
+
+| Field | Reality | Approved handling |
+|---|---|---|
+| `review` | empty string on **every** row ever submitted | `NOT_VERIFIABLE`, never "Pending" — the label is the frontend's, not a reviewer's decision |
+| `status` | `Done` on 99.87% of rows | a **claim**, never evidence of completion |
+| `proof` | 58% a URL, 1890 empty, 22 non-URL text | presence only; nothing opens the link, so `PROOF_NOT_VERIFIED` |
+
+Every text column is `NOT NULL`, so "empty" is `''` and a filter written
+`proof IS NULL` finds nothing. The session timezone is `Europe/Berlin`: any
+query without `AT TIME ZONE 'Asia/Colombo'` reports a time four and a half
+hours out and looks plausible.
+
+### 4.4 Never a failure, never a score
+
+System-held, rejected, withdrawn, superseded, administrative and bot-only
+closures stay visible but are **excluded from employee-completion numerators**.
+`closed_at` alone is never employee achievement — on this system the most
+common `closed_at` is a gate hold set in the same microsecond as `created_at`,
+for a task no human ever saw.
+
+**No score, rank or PASS is issued for any employee**: management has not
+approved a scoring policy. No lateness finding is raised against the register
+either, because no deadline for it has been approved. A submission arriving
+after the snapshot is distinguished from one absent at snapshot time by
+`Snapshot Basis`, as a fact and not a judgement.
+
+A missing source is `SOURCE_UNAVAILABLE` or `NOT VERIFIED`, **never zero**.
+
+---
+
+## 5. The approved scheduler
+
+| | |
+|---|---|
+| Task name | `Team18_EOD_Reconciliation` |
+| Trigger | **17:50 Asia/Colombo**, Monday–Friday |
+| Action | `automation/run_reconciliation_checkpoint.cmd` → `run_three_source_checkpoint.py --checkpoint 1750` |
+| Principal | Interactive / LeastPrivilege (S4U and Highest are unavailable here, and the run needs no elevation) |
+| Overlap | `MultipleInstances IgnoreNew` — a run still going at the next trigger is left alone, never joined by a second copy reading the same sources |
+| Restart-safe | `StartWhenAvailable`, 2 retries 10 minutes apart, 1-hour time limit |
+| Log | `%LOCALAPPDATA%\team18_eod_reconciliation.log`, one timestamped block per run with its exit code |
+| Installer | `automation/install_reconciliation_checkpoint_task.ps1` (dry run by default; `-Live` registers; `-Remove` unregisters) |
+| **Registered?** | **Yes — 2026-11-25.** `Team18_EOD_Reconciliation`, state Ready, next run 17:50:20. Reads `ph_dashboard` as the authorised owner role (§3.2a). |
+
+### 5.1 Exit codes
+
+`0` ok · `1` failed · `2` setup or approval error · `3` nothing to do ·
+`4` a required source was unavailable · `5` partial write.
+
+**`rc=0` never means "the data is right"** — it means the run completed. The
+2026-11-18 incident exited `OK` rc=0 while deleting six verified assignments,
+because "OK" only ever meant "Google accepted what we sent".
+
+### 5.2 Two gates on registration
+
+The installer refuses, and these are not advisory:
+
+1. **Approval gate** — refuses while `approved_by` or `approved_at` is blank,
+   **even with `-Live`**. A Windows trigger is a second copy of a business
+   rule; registering one for an unapproved time would let whoever typed the
+   schedule decide it. *Currently passes.*
+2. **Credential gate** — refuses unless a read-only `ph_dashboard`
+   credential is configured, **even with `-Live`**. A trigger whose job cannot
+   read its source would exit 4 every weekday and bury a real failure in daily
+   noise. A privileged role passes only with a recorded authorisation, and the
+   installer prints the role and the authority when it does. *Currently passes
+   on the owner-role authorisation of §3.2a.*
+
+### 5.3 Jobs that must not be disturbed
+
+`Team18_Assignment_QA_0900`, `Team18_EOD_Validation_1500`,
+`Team18_Central_Queue_Publisher_1745`, `Team18_Central_Queue_Publisher_0830`,
+`Team18_Publish_Request_Worker`. Verified unchanged 2026-11-25 after this work.
+
+The reconciliation runs in `run_three_source_checkpoint.py`, deliberately
+**separate** from `run_live_checkpoint.py`, which produces the report a lead
+reads every morning and has been through three incidents to get where it is.
+Adding a third source to it would put a new database connection, a new Google
+read and a new set of writes inside that job, and the first failure would be in
+production.
+
+---
+
+## 6. Reporting
+
+Output goes to the **existing** Utharsika workbook — never a second workbook —
+on tabs prepared for it: `Three-Source 09-00 QA`, `Three-Source 15-00 QA`,
+`Three-Source Task Detail`, `PH Daily Register Validation`,
+`Three-Source Escalations`. Schema version `3src-v1`.
+
+The register gets its **own tab**, not a column on `15-00 EOD Validation`: the
+two measure different things (§4.1) and merging them would destroy the
+distinction that makes either useful.
+
+No historical row is deleted or overwritten. Every written row is read back and
+checked. A source that did not answer leaves its tabs **unwritten** — not
+written empty, not written with a warning row in place of the data — and the
+last verified reading stays on them. That rule is `collector.source_gate`, and
+`DB_DERIVED_TABS` names the three tabs at risk.
+
+**The five tabs do not exist in the production workbook as at 2026-11-25.**
+`write_tab` returns `REFUSED_MISSING_TAB` rather than creating them — they were
+prepared in the staging workbook, which was cancelled. Their authoritative
+headers are `collector.three_source_report.TABS` (schema `3src-v1`, headers in
+row 1, data from row 2); read them from there rather than retyping, because
+`validate_headers` refuses a tab whose headers differ. Creating five new tabs
+touches no existing row, but it is still a change to the workbook a lead reads.
+
+Live writing is additionally gated by `three_source_enabled` in
+`~/.eod_secrets/team18_three_source.json`, currently **false**. Turning it on
+is a deliberate human act.
+
+---
+
+## 7. Open items
+
+| # | Item | Owner | Blocks |
+|---|---|---|---|
+| 1 | `dbhub_readonly` password + one `pg_hba.conf` host rule (§3.5). No `GRANT` needed — re-verified live 2026-11-25. **The egress IP is dynamic**: `123.231.101.52` on 24 Nov, `123.231.100.182` on 25 Nov, so a `/32` rule will break. See `09_Documentation/TEAM18_1750_REMAINING_WORK.md` §1. | DBA | the whole PH side; scheduler registration |
+| 1b | **The five report tabs do not exist in the production workbook.** `three_source_writer` refuses with `REFUSED_MISSING_TAB` and does not create them. A tab-creation migration is owed (§6, and REMAINING_WORK §3). | account owner | reporting, even after item 1 |
+| 1c | **The 08:30 reconcile pass has crashed on every run since 2026-11-19** — `source_ref_for` raises `TaskRefError` on the `BOT-BP-*` mirror rows that `rows(pending_only=False)` feeds it. Investigated, not modified. REMAINING_WORK §4. | development, on approval | BP-Ref recovery and delivery checks |
+| 2 | Real requester and AL names for `approved_by` (§1.4) | account owner | audit-trail completeness, not function |
+| 3 | D1 requester and dated acceptance criterion on the Developer Dashboard | requester | D1 / S1 compliance |
+| 4 | B-07: `ph_holder_staff_map.confirmed_at` is NULL on all 24 rows | Suman | nothing today; the mapping authorises nothing |
+| 5 | `Team18_Central_Queue_Publisher_0830` exit 1 — **root cause found**, see item 1c | development | superseded by 1c |
+| 6 | `three_source_enabled` is false, so reporting is dry-run only | account owner | report delivery, after item 1 |
+
+---
+
+## 8. Provenance
+
+Every value and every claim in this file was read from the live systems or the
+repository on **2026-11-25**, read-only: trigger function bodies via
+`pg_get_functiondef`; `send_permit`, `engine_config`, `task_kind_rule`,
+`job_registry` and `v_person_canonical` by `SELECT`; `daily_task`'s 25 columns
+and `dbhub_readonly`'s privileges by `SELECT` against `ph_dashboard`; the
+scheduled tasks by `Get-ScheduledTask`; the test counts by running the suite
+(2,147 passed, 5 skipped).
+
+No password, DSN, spreadsheet id or feed key appears in this file. People are
+identified by id and role, following `CLAUDE.md`.

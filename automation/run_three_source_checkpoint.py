@@ -51,6 +51,7 @@ import argparse
 import json
 import os
 import sys
+from urllib.parse import urlsplit
 from datetime import datetime
 from pathlib import Path
 
@@ -64,6 +65,7 @@ from collector import evidence as ev                   # noqa: E402
 from collector import identity_bridge as ib            # noqa: E402
 from collector import live_team18 as live              # noqa: E402
 from collector import ph_daily_register as phdr        # noqa: E402
+from collector import ph_reader as pr                  # noqa: E402
 from collector import source_reconcile as sr           # noqa: E402
 from collector import three_source_report as tsr       # noqa: E402
 from collector import three_source_writer as tsw       # noqa: E402
@@ -126,10 +128,12 @@ def collect(cfg: dict, checkpoint: str, *, work_date: str | None = None,
     cutoff_time = ccfg.cutoff_for(checkpoint)
     cutoff_at = ccfg.at(now.date(), cutoff_time)
 
-    if checkpoint == "1500" and now < cutoff_at and not force:
+    if checkpoint in ("1500", "1745") and now < cutoff_at and not force:
+        label = "15:00 deadline" if checkpoint == "1500" else (
+            f"{cutoff_time:%H:%M} reconciliation time")
         raise SetupError(
-            f"it is {now:%H:%M} and the 15:00 deadline has not passed. "
-            f"Running the official EOD checkpoint early would judge the "
+            f"it is {now:%H:%M} and the {label} has not passed. "
+            f"Running the official checkpoint early would judge the "
             f"day before it ended. Use --force only if you mean to.")
 
     out: dict = {
@@ -147,7 +151,7 @@ def collect(cfg: dict, checkpoint: str, *, work_date: str | None = None,
     alloc_rows = map_rows = None
     ph_db = omc_db = None
     try:
-        ph_db = _connect(cfg["ph_dashboard_dsn"], "ph_dashboard")
+        ph_db = _connect(_require_ph_dsn(cfg), "ph_dashboard")
         alloc_rows = ph_db.query(ib.ALLOC_SQL, {"team_id": TEAM_ID})
         out["health"]["ph_dashboard"] = "OK"
     except Exception as exc:                            # noqa: BLE001
@@ -275,6 +279,60 @@ def _read_queue(book) -> list:
     return out
 
 
+def _require_ph_dsn(cfg: dict) -> str:
+    """The ph_dashboard DSN, or refuse. Never a fallback to another database.
+
+    `live.LiveDb(None)` does `dsn or read_dsn()`, and `read_dsn()` returns
+    the **order_management_copy** credential. So passing a missing
+    `ph_dashboard_dsn` straight through silently opened the wrong database
+    as `ops_admin` - a role `ph_reader.FORBIDDEN_USERS` exists to keep out
+    of this job - and ran the allocation query there. It was caught only
+    because `ph_allocation_employee` does not exist in that database; a
+    name that happened to collide would have attributed one database's rows
+    to the other's people. Found 2026-11-25 while validating the 17:50
+    checkpoint.
+
+    So: an absent DSN is a configuration failure, and a privileged role in
+    it is refused by name. Raised inside the health try/except, so the run
+    reports `ph_dashboard UNAVAILABLE` and exits 4 with the tabs preserved,
+    exactly as any other unreachable source does.
+    """
+    dsn = (cfg.get("ph_dashboard_dsn") or "").strip()
+    if not dsn:
+        # The config may carry the parts instead of a whole DSN.
+        # `ph_reader.build_dsn` is the one place that assembles them, and it
+        # applies ph_reader's own guard on the way, so this does not become
+        # a second opinion about which roles are allowed.
+        try:
+            dsn = pr.build_dsn(cfg)
+        except pr.ReaderError as exc:
+            raise RuntimeError(str(exc)) from exc
+    if not dsn:
+        raise RuntimeError(
+            "no ph_dashboard connection is configured, and this refuses to "
+            "fall back to another database. Set a READ-ONLY ph_dashboard "
+            "DSN, or the ph_dashboard_host/_database/_user/_password parts, "
+            "in ~/.eod_secrets/team18_three_source.json.")
+    user = (urlsplit(dsn).username or "").lower()
+    if user in pr.FORBIDDEN_USERS:
+        allowed, why = pr.privileged_override(cfg)
+        if allowed != user:
+            raise RuntimeError(
+                f"the configured ph_dashboard role {user!r} is privileged "
+                f"and is refused for an unattended job "
+                f"(ph_reader.FORBIDDEN_USERS). Use a dedicated read-only "
+                f"role, or record an authorisation in "
+                f"{pr.PRIVILEGED_OVERRIDE_KEY}. Current state: {why}.")
+        # Authorised, and never quietly: the warning goes to stdout, which
+        # the launcher appends to the run log, so every scheduled run
+        # records that it used a privileged role and on whose authority.
+        print(f"WARNING: ph_dashboard is being read as the privileged role "
+              f"{user!r} - {why}. The session is still opened read-only, "
+              f"but this role holds write grants. Replace it with a "
+              f"dedicated read-only role when one is available.")
+    return dsn
+
+
 def _connect(dsn: str, label: str):
     """A READ ONLY session, screened by the shared guard."""
     db = live.LiveDb(dsn)
@@ -357,7 +415,7 @@ def build_blocks(collected: dict) -> dict:
             cutoff_at=collected["cutoff_at"], employee=employee,
             identity=ident, my_work=mw, queue=q, register=rg,
             expected=expected, missing=missing, health=health,
-            basis=basis))
+            basis=basis, checkpoint=checkpoint))
 
         for t in tasks:
             detail.append(tsr.detail_row(
@@ -431,8 +489,11 @@ def main() -> int:
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--status", action="store_true")
-    ap.add_argument("--checkpoint", choices=("0900", "1500"),
-                    default="0900")
+    ap.add_argument("--checkpoint", choices=("0900", "1500", "1745"),
+                    default="0900",
+                    help="1745 is the assigned-task vs PH-register "
+                         "reconciliation. It refuses until its time is "
+                         "approved in config/team18_pilot.json.")
     ap.add_argument("--live", action="store_true",
                     help="write the five staging tabs. Refused unless "
                          "three_source_enabled is true in the config.")
@@ -461,6 +522,16 @@ def main() -> int:
             print(f"                  {why}")
         print(f"tabs              {', '.join(tsr.TAB_TITLES)}")
         print(f"schema version    {tsr.SCHEMA_VERSION}")
+        try:
+            _c = checkpoints.settings(team="team18", reload=True)
+            _t = (_c.reconciliation_cutoff.strftime("%H:%M")
+                  if _c.reconciliation_cutoff else "NOT CONFIGURED")
+            print(f"1745 checkpoint   {_t} "
+                  f"{'APPROVED' if _c.reconciliation_approved else 'REFUSED'}"
+                  f" - {_c.reconciliation_detail}")
+        except Exception as _exc:                             # noqa: BLE001
+            print(f"1745 checkpoint   unreadable: "
+                  f"{type(_exc).__name__}: {_exc}")
         return 0
 
     if args.live and not enabled:
@@ -471,6 +542,12 @@ def main() -> int:
         collected = collect(cfg, args.checkpoint, work_date=args.date,
                             force=args.force)
     except SetupError as exc:
+        print(f"blocked: {exc}")
+        return 2
+    except checkpoints.CheckpointConfigError as exc:
+        # An unapproved or malformed checkpoint time is a setup problem, not
+        # a crash. A scheduled run must say so on one line and exit 2; a
+        # traceback in Task Scheduler is how the 2026-11-19 failure hid.
         print(f"blocked: {exc}")
         return 2
 
@@ -512,7 +589,26 @@ def main() -> int:
         return 0
 
     import google_credentials as gc
-    target = cfg["staging_spreadsheet_id"]
+    # The staging workbook was cancelled on 2026-11-24 (403 PERMISSION_DENIED
+    # for the automation account), and the decision recorded in the credential
+    # file is that reporting goes to the production Utharsika workbook, which
+    # that account can already write. So `staging_spreadsheet_id` is the
+    # override and the team's own workbook is the default; an absent staging
+    # id used to reach `open_by_key(None)` and fail with a bare 404.
+    #
+    # The five tabs exist there as at 2026-11-25 and the writer still refuses
+    # any workbook whose id is not the target it was given, and any tab whose
+    # headers do not match `three_source_report.TABS` exactly.
+    target = cfg.get("staging_spreadsheet_id")
+    if not target:
+        delivery = Path.home() / ".eod_secrets" / "team18_delivery.json"
+        if delivery.exists():
+            target = json.loads(
+                delivery.read_text(encoding="utf-8")).get("spreadsheet_id")
+    if not target:
+        raise SetupError(
+            "no target workbook: neither staging_spreadsheet_id nor the "
+            "team's spreadsheet_id is set in the credential files.")
     book = gc.authorize().open_by_key(target)
     writer = tsw.ThreeSourceWriter(book=book,
                                    expected_spreadsheet_id=target,

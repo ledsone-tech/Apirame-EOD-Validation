@@ -83,6 +83,11 @@ class RowFinding:
 class ReconcileReport:
     rows: list[RowFinding] = field(default_factory=list)
     feeds: list[dict] = field(default_factory=list)
+    #: MIRRORED rows seen and deliberately not reconciled. They mirror a
+    #: task that already exists with its own BP Ref, so there is nothing to
+    #: reconcile - but they are counted rather than silently dropped, so a
+    #: reader can tell "no mirrors on the tab" from "mirrors ignored".
+    mirrors_skipped: list[str] = field(default_factory=list)
 
     def counts(self) -> dict[str, int]:
         out: dict[str, int] = {}
@@ -305,8 +310,26 @@ def reconcile(rows: list[dict], *, posts_by_source_ref: dict,
     sheets = sheets or {}
     incomplete = incomplete or {}
     findings = []
+    mirrors = []
     for row in rows:
         temp_ref = str(row.get("temp_ref") or "").strip()
+        # A MIRRORED row is not a reconciliation input. It is a read-only
+        # view of a task that already exists in `person_board_post` with
+        # its own BP Ref, so there is no submission to confirm, no BP Ref
+        # to recover and no idempotency key to look up - which is exactly
+        # why `source_ref_for` raises on it.
+        #
+        # It used to be handed to `source_ref_for` anyway, and the raise
+        # took the whole pass down: every 08:30 reconciliation crashed from
+        # 2026-11-20, when the mirror rows were introduced, until this was
+        # fixed on 2026-11-25. The guard was right and the call site was
+        # wrong. Skipping here keeps all three duplicate-prevention guards
+        # intact - `source_ref_for` still raises if anybody asks it for a
+        # mirror's key, `eligible_rows` still rejects the identity, and
+        # `queue_intake` still classifies the row IMPORTED.
+        if ti.is_imported_ref(temp_ref):
+            mirrors.append(temp_ref)
+            continue
         posts = posts_by_source_ref.get(source_ref_for(temp_ref))
         staff_id = row.get("staff_id")
         sheet = sheets.get(staff_id) if staff_id is not None else None
@@ -314,4 +337,5 @@ def reconcile(rows: list[dict], *, posts_by_source_ref: dict,
                                       lookup_failed=lookup_failed,
                                       missing_fields=incomplete.get(temp_ref)))
     findings.sort(key=lambda f: (f.temp_ref, f.staff_id or 0))
-    return ReconcileReport(rows=findings, feeds=feed_summary(sheets))
+    return ReconcileReport(rows=findings, feeds=feed_summary(sheets),
+                           mirrors_skipped=sorted(mirrors))

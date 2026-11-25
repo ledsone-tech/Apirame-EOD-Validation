@@ -126,6 +126,24 @@ class CheckpointConfig:
     recent_engine_output_lookback_days: int
     #: The file these values came from, for error messages and evidence.
     source: Path
+    #: 17:50 as approved: the assigned-task vs PH-register reconciliation.
+    #: `None` when the config carries no `reconciliation_checkpoint` block.
+    reconciliation_cutoff: time | None = None
+    #: True only when that block records BOTH `approved_by` and
+    #: `approved_at`. A time with no approval is not a business rule, so
+    #: `cutoff_for('1745')` refuses while this is False.
+    reconciliation_approved: bool = False
+    #: Who approved it and when, or why it is still refused - for the run's
+    #: own evidence line.
+    reconciliation_detail: str = "no reconciliation_checkpoint configured"
+    #: When the SCHEDULER fires, which is not the cutoff. 17:55 while the
+    #: cutoff is 17:45, so the job does not share a minute with
+    #: Team18_Central_Queue_Publisher_1745 - both read Google Sheets, whose
+    #: quota counts requests per minute per user. The run still pins its
+    #: snapshot to `reconciliation_cutoff` and reports Snapshot Basis as
+    #: retrospective, which is the honest description of a 17:55 reading of
+    #: a 17:45 cutoff. `None` falls back to the cutoff.
+    reconciliation_run_at: time | None = None
 
     # -- the shapes other layers need -------------------------------------
 
@@ -139,19 +157,46 @@ class CheckpointConfig:
         return self.eod_deadline.strftime("%H:%M")
 
     def cutoff_for(self, checkpoint: str) -> time:
-        """The cutoff of `0900` / `1500`, by the key the runners use.
+        """The cutoff of `0900` / `1500` / `1745`, by the runners' key.
 
         The key is the *checkpoint's name*, not its time: `0900` keeps
         meaning "the morning assignment checkpoint" after its cutoff moves,
-        exactly as its run key does.
+        exactly as its run key does. So `1745` keeps its name if the
+        approved minute moves again.
+
+        It is named `1745` and not `1745` because 17:50 is the minute the
+        account owner approved on 2026-11-25, and because `1745` already
+        names a different job on this machine - the Central Queue
+        publisher. No archive row carries either label yet, so fixing the
+        name now costs nothing and prevents a permanent confusion.
+
+        `1745` refuses until the time is approved. A management-controlled
+        time with no recorded approval is not a business rule, and guessing
+        one would be exactly the D7 breach the config block exists to
+        prevent.
         """
+        if checkpoint == "1745":
+            if self.reconciliation_cutoff is None:
+                raise CheckpointConfigError(
+                    f"{self.source}: checkpoint 1745 has no "
+                    f"`reconciliation_checkpoint` block, so there is no "
+                    f"approved time to run it at")
+            if not self.reconciliation_approved:
+                raise CheckpointConfigError(
+                    f"{self.source}: checkpoint 1745 is not approved - "
+                    f"{self.reconciliation_detail}. Set approved_by and "
+                    f"approved_at in `reconciliation_checkpoint` once "
+                    f"management has signed the time off; this refuses "
+                    f"rather than assume "
+                    f"{self.reconciliation_cutoff.strftime('%H:%M')}.")
+            return self.reconciliation_cutoff
         try:
             return {"0900": self.assignment_cutoff,
                     "1500": self.eod_deadline}[checkpoint]
         except KeyError:
             raise CheckpointConfigError(
                 f"unknown checkpoint {checkpoint!r}; "
-                f"configured: 0900, 1500") from None
+                f"configured: 0900, 1500, 1745") from None
 
     def at(self, work_date: date, at: time) -> datetime:
         """A wall-clock time on the work date, in the configured zone."""
@@ -174,6 +219,14 @@ class CheckpointConfig:
             "task_history_lookback_days": self.task_history_lookback_days,
             "recent_engine_output_lookback_days":
                 self.recent_engine_output_lookback_days,
+            "reconciliation_checkpoint": (
+                self.reconciliation_cutoff.strftime("%H:%M")
+                if self.reconciliation_cutoff else None),
+            "reconciliation_approved": self.reconciliation_approved,
+            "reconciliation_detail": self.reconciliation_detail,
+            "reconciliation_run_at": (
+                self.reconciliation_run_at.strftime("%H:%M")
+                if self.reconciliation_run_at else None),
         }
 
 
@@ -232,7 +285,66 @@ def load(path: Path | None = None) -> CheckpointConfig:
             f"({assignment.strftime('%H:%M')}) must be before "
             f"eod_checkpoint ({eod.strftime('%H:%M')})")
 
+    # The reconciliation checkpoint is OPTIONAL: every existing caller and
+    # every historical config predates it, so its absence is not an error.
+    # What is an error is treating an unapproved time as a rule, and
+    # `cutoff_for` is where that is refused.
+    recon_at: time | None = None
+    recon_run: time | None = None
+    recon_ok = False
+    recon_detail = "no reconciliation_checkpoint configured"
+    recon = raw.get("reconciliation_checkpoint")
+    if recon is not None:
+        if not isinstance(recon, dict):
+            raise CheckpointConfigError(
+                f"{source}: `reconciliation_checkpoint` must be a JSON "
+                f"object carrying time, approved_by and approved_at")
+        if "time" not in recon:
+            raise CheckpointConfigError(
+                f"{source}: `reconciliation_checkpoint.time` is missing")
+        recon_at = _parse_hhmm(recon["time"],
+                               key="reconciliation_checkpoint.time",
+                               source=source)
+        if recon.get("run_at"):
+            recon_run = _parse_hhmm(
+                recon["run_at"], key="reconciliation_checkpoint.run_at",
+                source=source)
+            # The trigger may be later than the cutoff - that is the whole
+            # point of having both - but never earlier, which would pin a
+            # snapshot to a moment the run had not reached.
+            if recon_run < recon_at:
+                raise CheckpointConfigError(
+                    f"{source}: reconciliation_checkpoint.run_at "
+                    f"({recon_run.strftime('%H:%M')}) is before its cutoff "
+                    f"({recon_at.strftime('%H:%M')}); a run cannot pin a "
+                    f"snapshot to a time it has not reached")
+        by = (recon.get("approved_by") or "")
+        at = (recon.get("approved_at") or "")
+        by = by.strip() if isinstance(by, str) else ""
+        at = at.strip() if isinstance(at, str) else ""
+        recon_ok = bool(by and at)
+        if recon_ok:
+            recon_detail = f"approved by {by} on {at}"
+        else:
+            missing = " and ".join(
+                n for n, v in (("approved_by", by), ("approved_at", at))
+                if not v)
+            recon_detail = (
+                f"{missing} not recorded in reconciliation_checkpoint")
+        # It judges the whole day's assignments against what was reported,
+        # so it cannot precede the EOD deadline it reconciles.
+        if recon_at <= eod:
+            raise CheckpointConfigError(
+                f"{source}: reconciliation_checkpoint.time "
+                f"({recon_at.strftime('%H:%M')}) must be after "
+                f"eod_checkpoint ({eod.strftime('%H:%M')}) - it reconciles "
+                f"what the EOD checkpoint has already measured")
+
     return CheckpointConfig(
+        reconciliation_cutoff=recon_at,
+        reconciliation_run_at=recon_run,
+        reconciliation_approved=recon_ok,
+        reconciliation_detail=recon_detail,
         timezone_name=str(raw["timezone"]).strip(),
         tz=tz,
         assignment_cutoff=assignment,
