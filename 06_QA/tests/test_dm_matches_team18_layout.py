@@ -165,7 +165,21 @@ def test_the_additions_are_these_and_no_others():
         "Today's Assignments": ("Post Class", "Class Decided By", "Arrival",
                                 "Minutes After Cutoff", "Employee Concern"),
         "Employee Task Updates": (),
-        "15-00 EOD Validation": (),
+        # Justification: Digital Marketing people file their EOD in the DM
+        # Dashboard, not on a My Work sheet, so Team 18's twenty-three
+        # columns describe only half of a DM employee's day. These nine
+        # carry the DM Dashboard half, and they are kept as separate
+        # columns - never folded into the My Work ones - because on
+        # 2026-11-24 the Dashboard held 10 submitted reports while the My
+        # Work EOD system rated four of those same people MISSING.
+        # `Reported Hours` and `Calculated Hours` are two columns because a
+        # disagreement between what the employee stated and what their task
+        # durations sum to is a finding, and one column could not show it.
+        "15-00 EOD Validation": ("EOD Submitted", "EOD Submitted At",
+                                 "EOD Activities", "Reported Hours",
+                                 "Calculated Hours", "Matched To Assigned",
+                                 "Unmatched Assigned",
+                                 "Unmatched EOD Activities", "EOD Source"),
         "Late Arrival Reconciliation": ("Employee Concern",),
         "Escalation History": (),
         "Daily Archive Index": (),
