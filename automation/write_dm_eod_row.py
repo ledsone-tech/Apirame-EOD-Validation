@@ -63,14 +63,24 @@ EXPECTED_HEALTH_HEADERS = [
 #: ("a proof link is reported as provided, never as checked") stopped being
 #: true once evidence inspection was added, and a caveat that contradicts
 #: the row beside it misleads the reader it exists to protect.
-BANNER_NOTE = (
+#:
+#: D7: the EOD deadline is NOT written here. It arrives in `cutoff_label`,
+#: which is the payload's own `Cutoff At` cell, which `run_dm_eod_validation`
+#: built from `config/dm_pilot.json`. A second literal in this banner could
+#: disagree with the column beside it after an approved time moved, and a
+#: caveat that contradicts the figures is worse than none.
+def banner_note(cutoff_label: str) -> str:
+    return _BANNER_NOTE_TEMPLATE % cutoff_label
+
+
+_BANNER_NOTE_TEMPLATE = (
     "NOT VERIFIED. Sources, both read-only: staging_ai in "
     "order_management_copy for assigned tasks and sheet delivery, and "
     "eod.daily_reports on the DM Dashboard for the employee's own EOD. "
     "DM Dashboard EOD submission is kept SEPARATE from My Work EOD status "
     "and is never inferred from it: an employee who filed an EOD in the "
     "Dashboard is not missing one because My Work has no entry. EOD "
-    "deadline 15:00 SL (VERIFIED, MD-064). A task held by a task gate and "
+    "deadline, Asia/Colombo: %s. A task held by a task gate and "
     "never rendered to the employee's sheet is excluded from their "
     "workload - it was never given to them. Process notices are classified "
     "by created_by, a source field, never by task wording. Task, duration, "
@@ -232,7 +242,7 @@ def main(argv=None) -> int:
     if args.update_banner:
         banner = ("Yarl PH - Digital Marketing | 15-00 EOD Validation | "
                   "work date %s" % row[0])
-        for cell, text in (("A1", banner), ("A2", BANNER_NOTE)):
+        for cell, text in (("A1", banner), ("A2", banner_note(row[1]))):
             ws.update(values=[[text]], range_name=cell,
                       value_input_option="RAW")
             back = ws.get_values(cell)[0][0]

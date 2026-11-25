@@ -6,6 +6,8 @@ employee content.
 
 from __future__ import annotations
 
+import json
+import re
 import sys
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -298,3 +300,115 @@ def test_row_never_contains_pass():
     v = _ok_validation()
     v.assigned = [task(post_id=1)]
     assert "PASS" not in " ".join(str(c) for c in v.row())
+
+
+# --------------------------------------------------------------------------
+# D7 - the EOD deadline is configuration, never a literal
+# --------------------------------------------------------------------------
+
+def _config_with(tmp_path, *, eod, state="VERIFIED", authority="MD-064"):
+    """The real DM config with its EOD block rewritten, in a temp file.
+
+    Copied rather than hand-built so the file still satisfies every
+    validation `checkpoints.load` performs; only the values under test move.
+    """
+    raw = json.loads((ROOT / "config" / "dm_pilot.json")
+                     .read_text(encoding="utf-8"))
+    raw["eod_checkpoint"] = eod
+    block = raw["_checkpoint_verification"]["eod_checkpoint"]
+    if state is None:
+        block.pop("state", None)
+    else:
+        block["state"] = state
+    if authority is None:
+        block.pop("authority", None)
+    else:
+        block["authority"] = authority
+    path = tmp_path / "dm_pilot.json"
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    return path
+
+
+def _point_dm_at(monkeypatch, path):
+    import dataclasses
+
+    from collector import team_profile as tp
+
+    stub = dataclasses.replace(tp.DM, config_file=path)
+    monkeypatch.setattr(tp, "get_profile",
+                        lambda key=None: stub, raising=True)
+
+
+def test_the_eod_cutoff_label_comes_from_the_config(tmp_path, monkeypatch):
+    """Move the approved deadline and the report must move with it.
+
+    This is the test that fails if anyone puts the time back in Python: with
+    a literal `15:00 (VERIFIED, MD-064)` in `row()` this assertion reads
+    15:00 while the config says 16:30.
+    """
+    _point_dm_at(monkeypatch, _config_with(tmp_path, eod="16:30",
+                                           authority="MD-999"))
+    assert rv.eod_cutoff_label() == "16:30 (VERIFIED, MD-999)"
+
+
+def test_a_config_with_no_authority_is_cited_without_one(tmp_path, monkeypatch):
+    _point_dm_at(monkeypatch, _config_with(tmp_path, eod="16:30",
+                                           state="PROPOSED", authority=None))
+    assert rv.eod_cutoff_label() == "16:30 (PROPOSED)"
+
+
+def test_an_unstated_verification_state_reads_unverified(tmp_path, monkeypatch):
+    """Absent is UNVERIFIED, never assumed verified."""
+    _point_dm_at(monkeypatch, _config_with(tmp_path, eod="16:30",
+                                           state=None, authority=None))
+    assert rv.eod_cutoff_label() == "16:30 (UNVERIFIED)"
+
+
+def test_the_shipped_config_still_carries_the_verified_15_00_deadline():
+    """The approved value itself, so a silent config edit is visible here."""
+    assert rv.eod_cutoff_label() == "15:00 (VERIFIED, MD-064)"
+
+
+def test_the_row_publishes_the_configured_cutoff(tmp_path, monkeypatch):
+    """The column itself, not just the helper.
+
+    `eod_cutoff_label` can be correct while `row()` goes on printing its own
+    literal, which is exactly how this started. Asserting on the published
+    cell is what makes that impossible.
+    """
+    _point_dm_at(monkeypatch, _config_with(tmp_path, eod="16:30",
+                                           authority="MD-999"))
+    v = _ok_validation()
+    v.assigned = [task(post_id=1)]
+    assert v.row()[1] == "16:30 (VERIFIED, MD-999)"
+
+
+def test_no_eod_deadline_literal_survives_in_the_runner_source():
+    """D7 as a source check, not a behaviour check.
+
+    `row()` could read the config and some other line still print its own
+    15:00 beside it. Comments and docstrings name the old literal on
+    purpose, so only executable lines are scanned.
+    """
+    src = (ROOT / "automation" / "run_dm_eod_validation.py")
+    offenders = []
+    in_doc = False
+    for n, line in enumerate(src.read_text(encoding="utf-8").splitlines(), 1):
+        stripped = line.strip()
+        if stripped.count('"""') == 1:
+            in_doc = not in_doc
+            continue
+        if in_doc or stripped.startswith("#"):
+            continue
+        if re.search(r'"\d{2}:\d{2}', line):
+            offenders.append("%d: %s" % (n, stripped))
+    assert not offenders, "hard-coded clock time(s): %s" % offenders
+
+
+def test_the_banner_quotes_the_payloads_own_cutoff():
+    """One deadline on the tab, not two that can disagree."""
+    import write_dm_eod_row as wr
+
+    note = wr.banner_note("16:30 (PROPOSED)")
+    assert "16:30 (PROPOSED)" in note
+    assert "15:00" not in note

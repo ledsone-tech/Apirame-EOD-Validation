@@ -61,8 +61,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "04_Build"))
 
+from collector import checkpoints                                 # noqa: E402
 from collector import dm_dashboard_eod as dd                      # noqa: E402
 from collector import dm_sources as dms                           # noqa: E402
+from collector import team_profile                                # noqa: E402
 from collector.live_team18 import LiveDb                          # noqa: E402
 
 SL = timezone(timedelta(hours=5, minutes=30))
@@ -77,8 +79,41 @@ NOTICE_CREATORS = {
 #: never reaches a sheet.
 HOLD_PREFIX = "QUALITY_HOLD"
 
+TEAM = "dm"
+
 TAB = "15-00 EOD Validation"
 HEALTH_TAB = "Source Health"
+
+
+def eod_cutoff_label(team: str = TEAM) -> str:
+    """The EOD deadline for the report's `Cutoff At` column, from config.
+
+    D7: a management-controlled time is never a literal in code. Until
+    2026-11-25 this column carried the string `15:00 (VERIFIED, MD-064)`,
+    which is exactly the shape D7 forbids - move the approved deadline in
+    `config/dm_pilot.json` and the report would have gone on publishing
+    15:00 beside figures measured against the new time.
+
+    The minute comes from `collector.checkpoints`, the one reader the Team 18
+    checkpoints already use, and the verification state and authority
+    reference come from the same file's `_checkpoint_verification`
+    `eod_checkpoint` block - so the row cites the authority the config
+    records rather than one chosen here. A block with no `state` reads
+    `UNVERIFIED` and one with no `authority` is cited without one; neither is
+    guessed. An unreadable or invalid config raises, because a run that
+    cannot learn its own deadline must stop rather than assume a time.
+    """
+    profile = team_profile.get_profile(team)
+    cfg = checkpoints.settings(team=profile.key, reload=True)
+    block = (json.loads(profile.config_file.read_text(encoding="utf-8"))
+             .get("_checkpoint_verification", {})
+             .get("eod_checkpoint", {}))
+    state = str(block.get("state") or "").strip() or "UNVERIFIED"
+    authority = str(block.get("authority") or "").strip()
+    stamp = "%s, %s" % (state, authority) if authority else state
+    return "%s (%s)" % (cfg.cutoff_for("1500").strftime("%H:%M"), stamp)
+
+
 HEADER_ROW = 4
 FIRST_DATA_ROW = 5
 
@@ -314,7 +349,7 @@ class Validation:
         ev = self.evidence_checked or {}
         return [
             self.work_date.isoformat(),                               # Work Date
-            "15:00 (VERIFIED, MD-064)",                               # Cutoff At
+            eod_cutoff_label(),                                       # Cutoff At
             self.collected_at.isoformat(timespec="seconds"),          # Collected At
             self.member_name,                                         # Employee
             str(self.staff_id),                                       # Staff ID

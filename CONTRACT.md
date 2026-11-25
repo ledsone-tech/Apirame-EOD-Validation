@@ -71,6 +71,56 @@ on the wording.
 
 The D1 requester identity is still to be confirmed on the Developer Dashboard.
 
+### 1.5 Digital Marketing — a second file, and the `blos_keys` list
+
+Digital Marketing is a **department**, not a PH allocation team.
+`ph_dashboard.ph_allocation_team` holds exactly five teams (18, 19, 20, 22, 23)
+and none of them is DM, so DM has **no team id** and must never be given 18.
+Its values live in `config/dm_pilot.json`, read by the same
+`collector.checkpoints` through `collector.team_profile` key **`dm`**. Two
+teams have two different 09:00, which is why `settings()` caches per team.
+
+D7 asks for every business value to be a **`blos_keys`** entry. There is no
+BLOS API in this repository (§1.1), so the table below is that list under the
+names the keys would carry, with the approved repository file as the store
+until a BLOS API exists. **A key's state is part of the key.** Nothing marked
+PROPOSED is a management rule, and the code refuses rather than acting on one.
+
+| `blos_keys` | Value | State | Basis | Enforced by |
+|---|---|---|---|---|
+| `dm.timezone` | `Asia/Colombo` | inherited company standard | — | `collector.checkpoints` |
+| `dm.eod_checkpoint` | **`15:00`** | **VERIFIED** | authority **MD-064**, quoted verbatim by a live bot in `person_board_post.detail`; the enforcing job raises URGENT posts against DM people, so it is a company rule and not a Team 18 setting | `checkpoints.cutoff_for('1500')`; published by `run_dm_eod_validation.eod_cutoff_label` |
+| `dm.assignment_checkpoint` | `09:00` | APPROVED | project owner, written instruction 2026-11-23. **Contrary evidence is recorded, not hidden:** over the 21 days to 2026-11-23 DM task creation spread across the whole working day (peaks 07:00, 13:00, 15:00, 11:00, 19:00), so a 09:00 cutoff calls most DM tasks late arrivals. A late arrival is never an employee failure on that ground alone | `checkpoints.cutoff_for('0900')` |
+| `dm.expected_assignment_schedule` | **absent** | **NOT_VERIFIABLE** | no source anywhere readable declares what any DM bot undertakes to deliver by 09:00 | `collector.dm_expectation` returns `NOT_VERIFIABLE` per employee; `Expected By 09:00` / `Missing At 09:00` read `NOT_VERIFIABLE`, never `0`, and **no employee is ever reported as missing an assignment** |
+| `dm.windows.work_date_morning_cutoff` | `12:00` | PROPOSED | carried from Team 18; nothing in the DM evidence confirms or contradicts it | `collector.checkpoints` |
+| `dm.windows.task_history_lookback_days` | `30` | PROPOSED | as above | `collector.checkpoints` |
+| `dm.windows.recent_engine_output_lookback_days` | `7` | PROPOSED | as above | `collector.checkpoints` |
+| `dm.feed_health.stale_minutes` | `90` | development default, **not an approved SLA** | — | `collector.feed_health` |
+| `dm.event_cutoff_rule` | `B` | not approved | same development candidate as Team 18 | `collector.rules` |
+| `dm.priority.levels` | `P0`–`P3` | PROPOSED, `approved_by` null | ordering is implemented and testable; production use is blocked | `collector.task_queue.resolve_publisher` |
+| `dm.task_classification.*` | two creators | PROPOSED | classification is by `created_by`, a **source field**, never by task wording; anything unnamed is WORK and is counted | `collector.dm_sources` |
+
+**Deliberately not `blos_keys`**, so the list is not padded with things that
+only look like settings: `connect_timeout`, the `submission_times` sample
+limit, `HEADER_ROW` / `FIRST_DATA_ROW`, the 23 approved column headings, the
+tab names `15-00 EOD Validation` / `Source Health`, and the
+`closed_at - created_at < 1s` test for a same-instant close. These are network
+timeouts, sheet layout, a published naming contract, and a mechanical
+comparison — see §2. Converting them would change semantics to satisfy a
+checklist, which §9 of `SKILL.md` forbids.
+
+**One D7 breach found and fixed, 2026-11-25.**
+`automation/run_dm_eod_validation.py` published the `Cutoff At` column as the
+literal string `15:00 (VERIFIED, MD-064)`, and
+`automation/write_dm_eod_row.py` repeated it in the row-2 banner. Moving the
+approved deadline in `config/dm_pilot.json` would have left both printing
+15:00 beside figures measured against the new time. Both now derive it:
+`eod_cutoff_label()` reads the minute through `collector.checkpoints` and the
+state and authority from that file's own `_checkpoint_verification`, and the
+banner is handed the payload's own cell so one tab cannot carry two deadlines.
+Five tests cover it, including a source scan that fails on any
+`"HH:MM"` literal on an executable line of the runner.
+
 ---
 
 ## 2. Checkpoint names are identifiers, not settings
