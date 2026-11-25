@@ -271,6 +271,58 @@ SELECT p.post_id, p.staff_id, p.priority, p.text, p.detail, p.due_on,
 #: Every post still open for a roster member, whenever it was made. This is
 #: the 15:00 scope: carried-forward work counts.
 #: Bind %(staff_ids)s.
+#: Every post IN SCOPE on the work date, with its gate verdict and whether
+#: it ever reached the employee's sheet.
+#:
+#: "In scope on a date" means the post **existed by then and had not already
+#: been closed before it**. That is not the same question as
+#: `POSTS_CREATED_SQL` answers, and the difference is the whole point:
+#:
+#: * `POSTS_CREATED_SQL` - what ARRIVED on the date. Right for a morning
+#:   assignment snapshot and for `Today's Assignments`.
+#: * this query - what the employee was CARRYING on the date. Right for an
+#:   EOD judgement, which must include work assigned days earlier and still
+#:   open, and must not include a post created that day and closed by a gate
+#:   before anyone saw it.
+#:
+#: Using the created-today set for the EOD tab reported one employee as
+#: having 65 tasks in scope and 65 "not done" on 2026-11-25 - all 65 being
+#: posts a gate held and closed the same instant - while her 9 genuinely
+#: open carried-over tasks were absent from the tab altogether.
+#:
+#: It is deliberately NOT "created in the last N days", which sweeps in
+#: hundreds of long-closed posts.
+POSTS_IN_SCOPE_SQL = """
+WITH b AS (
+  SELECT (DATE %(work_date)s)::timestamp AT TIME ZONE %(tz)s
+           AS day_start,
+         ((DATE %(work_date)s) + 1)::timestamp AT TIME ZONE %(tz)s
+           AS day_end
+),
+g AS (
+  SELECT DISTINCT ON (post_id) post_id, verdict, rule, reason, decided_at
+    FROM staging_ai.task_gate_log
+   WHERE post_id IS NOT NULL
+   ORDER BY post_id, decided_at DESC
+)
+SELECT p.post_id, p.staff_id, p.priority, p.text, p.detail, p.due_on,
+       p.created_at, p.created_by, p.owner_bot, p.author_llm, p.source_ref,
+       p.closed_at, p.close_note,
+       g.verdict AS gate_verdict, g.rule AS gate_rule,
+       g.reason AS gate_reason, g.decided_at AS gate_decided_at,
+       sp.first_shown_at, sp.pos AS sheet_pos
+  FROM staging_ai.person_board_post p
+  CROSS JOIN b
+  LEFT JOIN g ON g.post_id = p.post_id
+  LEFT JOIN staging_ai.person_sheet_position sp
+         ON sp.staff_id = p.staff_id
+        AND sp.item_id = 'BP-' || p.post_id::text
+ WHERE p.staff_id = ANY(%(staff_ids)s)
+   AND p.created_at < b.day_end
+   AND (p.closed_at IS NULL OR p.closed_at >= b.day_start)
+ ORDER BY p.staff_id, p.created_at, p.post_id
+"""
+
 POSTS_OPEN_SQL = """
 WITH g AS (
   SELECT DISTINCT ON (post_id) post_id, verdict, decided_at
@@ -290,7 +342,7 @@ SELECT p.post_id, p.staff_id, p.priority, p.text, p.due_on,
 
 
 def query_params(*, staff_ids: list[int], work_date: str | None = None,
-                 cutoff: time | None = None) -> dict:
+                 cutoff: time | None = None, tz: str | None = None) -> dict:
     """The bound parameters the queries in this module expect.
 
     One place builds them so a call site cannot forget `tz` and leave a
@@ -301,7 +353,13 @@ def query_params(*, staff_ids: list[int], work_date: str | None = None,
     """
     cfg = checkpoints.settings()
     at = cutoff if cutoff is not None else cfg.assignment_cutoff
-    params: dict = {"staff_ids": list(staff_ids), "tz": cfg.timezone_name,
+    # `tz` is overridable because `settings()` with no team returns TEAM 18's
+    # config, and a second team's query would otherwise be windowed in Team
+    # 18's zone. Digital Marketing happens to share Asia/Colombo, so this
+    # was correct only by coincidence; a caller that knows its own zone
+    # should say so rather than rely on that.
+    params: dict = {"staff_ids": list(staff_ids),
+                    "tz": tz or cfg.timezone_name,
                     "cutoff_time": at.strftime("%H:%M")}
     if work_date is not None:
         params["work_date"] = work_date

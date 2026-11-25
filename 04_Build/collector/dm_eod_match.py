@@ -64,6 +64,20 @@ class MatchResult:
     #: True when neither side carried any identifier at all, so the
     #: comparison could not run. Distinct from "ran and found nothing".
     no_identifiers: bool = False
+    #: Whether each side carried any identifier at all. Tracked separately
+    #: because they answer different questions and only one is usually
+    #: missing: Digital Marketing SEO tasks are written in prose with no SKU
+    #: anywhere, so `assigned_has_identifiers` is False for them and the
+    #: unmatched count is then a statement about the SOURCE, not about the
+    #: employee. A caller that prints `25 unmatched` in that case makes a
+    #: source limitation look like a person's failure.
+    assigned_has_identifiers: bool = False
+    eod_has_identifiers: bool = False
+
+    @property
+    def comparable(self) -> bool:
+        """Could the comparison actually run on both sides?"""
+        return self.assigned_has_identifiers and self.eod_has_identifiers
 
     @property
     def matched_keys(self) -> set:
@@ -115,4 +129,6 @@ def match(assigned: list[tuple[object, str]],
         unmatched_assigned=unmatched_assigned,
         unmatched_eod=unmatched_eod,
         no_identifiers=not any_assigned_tokens and not any_eod_tokens,
+        assigned_has_identifiers=any_assigned_tokens,
+        eod_has_identifiers=any_eod_tokens,
     )

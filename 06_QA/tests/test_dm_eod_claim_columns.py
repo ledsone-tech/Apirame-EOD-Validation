@@ -166,3 +166,137 @@ def test_the_matcher_mutates_nothing():
     dmm.match(assigned, activities)
     assert assigned == [(1, "Publish ABC12345")]
     assert activities == ["Updated ABC12345"]
+
+
+# --------------------------------------------------------------------------
+# a comparison that could not run is never published as a count
+# --------------------------------------------------------------------------
+
+def _report(tasks, content="", **kw):
+    """A minimal EodReport stand-in. Only the fields the cells read."""
+    class _T:
+        def __init__(self, d):
+            self.description = d
+
+    class _R:
+        pass
+
+    r = _R()
+    r.tasks = [_T(t) for t in tasks]
+    r.content = content or " ".join(tasks)
+    r.task_count = len(tasks)
+    r.reported_total_raw = kw.get("reported", "7h 00m")
+    r.calculated_minutes = kw.get("minutes", 420)
+    r.submitted_at = kw.get("submitted_at")
+    r.is_leave = kw.get("is_leave", False)
+    r.edited_after_submission = kw.get("edited", False)
+    return r
+
+
+def test_prose_on_either_side_makes_all_three_match_columns_unverifiable():
+    """The finding that drove this.
+
+    A DM SEO employee's assigned tasks carry SKUs but her EOD is written in
+    prose. Every assigned task is then unmatched BY CONSTRUCTION, and
+    publishing `25` would describe her report's writing style as though it
+    described her work.
+    """
+    cells = rc._eod_claim_cells(
+        51, {51: _report(["wrote some copy", "fixed a heading"])}, "OK",
+        [(1, "Publish ABC12345"), (2, "Publish QR77777")])
+    matched, un_assigned, un_eod = cells[5], cells[6], cells[7]
+    assert matched == "NOT_VERIFIABLE"
+    assert un_assigned == "NOT_VERIFIABLE"
+    assert un_eod == "NOT_VERIFIABLE"
+    assert "could not run" in cells[-1]
+
+
+def test_identifiers_on_both_sides_do_produce_counts():
+    """The guard must not swallow a comparison that CAN run."""
+    cells = rc._eod_claim_cells(
+        51, {51: _report(["updated ABC12345 meta", "did QR77777"])}, "OK",
+        [(1, "Publish ABC12345"), (2, "Publish ZZ88888")])
+    assert cells[5] == 1                    # ABC12345 matched
+    assert cells[6] == 1                    # ZZ88888 unmatched
+    assert cells[7] == 1                    # QR77777 not in any assigned task
+    assert "could not run" not in cells[-1]
+
+
+def test_the_submission_time_is_the_dashboards_own_timestamp():
+    from datetime import datetime, timedelta, timezone
+
+    sl = timezone(timedelta(hours=5, minutes=30))
+    at = datetime(2026, 11, 25, 17, 47, 23, tzinfo=sl)
+    cells = rc._eod_claim_cells(51, {51: _report(["x"], submitted_at=at)},
+                                "OK", [])
+    assert cells[1] == "2026-11-25T17:47:23+05:30"
+
+
+def test_leave_is_reported_as_leave_not_as_a_submission():
+    cells = rc._eod_claim_cells(
+        51, {51: _report([], is_leave=True)}, "OK", [])
+    assert cells[0] == "LEAVE"
+
+
+def test_an_edit_after_submission_is_surfaced():
+    cells = rc._eod_claim_cells(
+        51, {51: _report(["x"], edited=True)}, "OK", [])
+    assert "edited after submission" in cells[-1]
+
+
+# --------------------------------------------------------------------------
+# a task the employee was never shown is not their workload
+# --------------------------------------------------------------------------
+
+def _post(post_id=1, close_note=None, created=None, closed=None,
+          first_shown_at=None):
+    from datetime import datetime, timedelta, timezone
+
+    sl = timezone(timedelta(hours=5, minutes=30))
+    created = created or datetime(2026, 11, 25, 9, 0, tzinfo=sl)
+    return {"post_id": post_id, "close_note": close_note,
+            "created_at": created, "closed_at": closed,
+            "first_shown_at": first_shown_at}
+
+
+def test_a_gate_hold_is_not_the_employees_workload():
+    assert rc._is_held_or_undelivered(
+        _post(close_note="QUALITY_HOLD: MD-094 Q19 unanswered")) is True
+
+
+def test_a_hold_is_matched_case_insensitively_and_when_padded():
+    assert rc._is_held_or_undelivered(
+        _post(close_note="  quality_hold trailing text")) is True
+
+
+def test_closed_in_the_same_instant_and_never_rendered_is_not_workload():
+    from datetime import datetime, timedelta, timezone
+
+    sl = timezone(timedelta(hours=5, minutes=30))
+    t = datetime(2026, 11, 25, 9, 0, tzinfo=sl)
+    assert rc._is_held_or_undelivered(
+        _post(created=t, closed=t, first_shown_at=None)) is True
+
+
+def test_a_task_that_reached_the_sheet_and_was_later_closed_is_workload():
+    """Delivered then closed is a DIFFERENT question from never delivered.
+
+    Treating it as undelivered would quietly drop real completed work.
+    """
+    from datetime import datetime, timedelta, timezone
+
+    sl = timezone(timedelta(hours=5, minutes=30))
+    t = datetime(2026, 11, 25, 9, 0, tzinfo=sl)
+    assert rc._is_held_or_undelivered(
+        _post(created=t, closed=t + timedelta(hours=3),
+              first_shown_at=t)) is False
+    # same instant, but it DID render
+    assert rc._is_held_or_undelivered(
+        _post(created=t, closed=t, first_shown_at=t)) is False
+
+
+def test_an_open_post_with_a_null_close_note_is_workload():
+    """The NULL trap. `NOT (NULL LIKE 'QUALITY_HOLD%')` is NULL, and a
+    filter built on that drops every genuinely open task - once reported
+    as 367 actionable and 0 overdue for someone who had 9 and 8."""
+    assert rc._is_held_or_undelivered(_post(close_note=None)) is False

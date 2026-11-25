@@ -288,6 +288,8 @@ def collect(profile: tp.TeamProfile, checkpoint: str) -> dict:
     posts: list[dict] = []
     db_state = "NOT_CONFIGURED"
     db_detail = ""
+    in_scope: list = []
+    in_scope_state = "NOT_READ"
     try:
         db = ds.connect(profile)
         if db.connect(attempts=2):
@@ -295,13 +297,26 @@ def collect(profile: tp.TeamProfile, checkpoint: str) -> dict:
             posts = db.query(
                 live.POSTS_CREATED_SQL,
                 live.query_params(staff_ids=roster.staff_ids(),
-                                  work_date=work_date))
+                                  work_date=work_date,
+                                  tz=cfg.timezone_name))
+            # The EOD tab needs what the employee was CARRYING on the work
+            # date, not what arrived on it. Same connection, one extra
+            # query, and only at the checkpoint that judges the day.
+            if checkpoint == "1500":
+                in_scope = db.query(
+                    live.POSTS_IN_SCOPE_SQL,
+                    live.query_params(staff_ids=roster.staff_ids(),
+                                      work_date=work_date,
+                                      tz=cfg.timezone_name))
+                in_scope_state = "OK"
         else:
             db_state = "UNAVAILABLE"
             db_detail = db.blocker or ""
+            in_scope_state = "UNAVAILABLE"
         db.close()
     except ds.DmSourceError as exc:
         db_detail = str(exc)
+        in_scope_state = "UNAVAILABLE"
     health_rows.append([work_date, out["snapshot_at"], "staging_ai",
                         "person_board_post", db_state, "", db_detail[:160]])
 
@@ -346,6 +361,24 @@ def collect(profile: tp.TeamProfile, checkpoint: str) -> dict:
     # SEPARATE database from order_management_copy, so its state is its own
     # Source Health row and its failure degrades nine columns rather than
     # holding the tab.
+    # Posts IN SCOPE on the work date, for the EOD tab only.
+    #
+    # `posts` above is what was CREATED on the work date - right for
+    # `Today's Assignments`, wrong for an EOD judgement, which must include
+    # work assigned days earlier and still open. Read as its own query
+    # rather than filtered out of `posts`, because the carried-over rows are
+    # not in `posts` at all.
+    if checkpoint == "1500":
+        if in_scope_state == "OK":
+            health_rows.append([
+                work_date, out["snapshot_at"], "staging_ai",
+                "person_board_post (in scope on work date)", "OK",
+                out["snapshot_at"],
+                f"{len(in_scope)} post(s) in scope across "
+                f"{len(roster.members)} roster member(s); carried-over open "
+                f"work included, posts closed before the date excluded"])
+        out["in_scope"] = {"state": in_scope_state, "posts": len(in_scope)}
+
     eod_claims: dict = {}
     eod_claim_state = "NOT_READ"
     if checkpoint == "1500":
@@ -395,8 +428,9 @@ def collect(profile: tp.TeamProfile, checkpoint: str) -> dict:
                             classified, sheets_by_staff, schedule, cut_at)
         elif tab.title == "15-00 EOD Validation" and checkpoint == "1500":
             rows = _eod_rows(work_date, out["cutoff"], out["snapshot_at"],
-                             roster, classified, sheets_by_staff,
-                             claims=eod_claims, claim_state=eod_claim_state)
+                             roster, in_scope, sheets_by_staff,
+                             profile=profile, claims=eod_claims,
+                             claim_state=eod_claim_state)
         elif tab.title == "Late Arrival Reconciliation":
             rows = late_rows
         elif tab.title == "DM Sheet Links":
@@ -480,6 +514,43 @@ _EOD_CLAIM_UNAVAILABLE = ["NOT VERIFIED"] * 8 + ["SOURCE_UNAVAILABLE"]
 _EOD_CLAIM_UNRESOLVED = ["NOT VERIFIED"] * 8 + ["IDENTITY_UNRESOLVED"]
 
 
+#: A hold stamped by the task gates. The post is accepted into
+#: `person_board_post` and closed in the same instant, so nothing fails
+#: loudly and the employee never sees it.
+_HOLD_PREFIX = "QUALITY_HOLD"
+
+
+def _is_held_or_undelivered(post: dict) -> bool:
+    """Was this post never actually given to the employee?
+
+    Two shapes, both observed live:
+
+    * **Held by a gate** - `close_note` starts `QUALITY_HOLD`. MD-067,
+      MD-094 and the send permit all stamp it.
+    * **Closed in the same instant it was created, and never rendered** -
+      no row in `person_sheet_position`, so `first_shown_at` is NULL.
+
+    `coalesce` is done in Python here for the same reason the SQL needs it:
+    an open post has a NULL `close_note`, and comparing NULL gives neither
+    True nor False. Getting that wrong once reported 367 actionable tasks
+    and 0 overdue for an employee who had 9 and 8.
+
+    A post that reached the sheet and was later closed is NOT this: it was
+    delivered, and whether it was completed is a different question.
+    """
+    note = (post.get("close_note") or "").strip().upper()
+    if note.startswith(_HOLD_PREFIX):
+        return True
+    created, closed = post.get("created_at"), post.get("closed_at")
+    if created and closed and post.get("first_shown_at") is None:
+        try:
+            if abs((closed - created).total_seconds()) < 1:
+                return True
+        except TypeError:
+            return False
+    return False
+
+
 def _dm_eod_claims(roster, work_date) -> tuple[dict, str, str]:
     """Each roster member's own DM Dashboard EOD for the work date.
 
@@ -538,26 +609,44 @@ def _eod_claim_cells(staff_id, claims, state, actionable_texts) -> list:
     result = dmm.match([(k, t) for k, t in actionable_texts],
                        [t.description for t in report.tasks],
                        report_blob=report.content or "")
-    reported, _ = dd.parse_reported_total(report.content or "")
+    # `submitted_at` is the stored `created_at` column - the real submission
+    # moment. The dataclass renames it so it cannot be mistaken for a row
+    # creation time or a sheet build stamp.
     return [
         "LEAVE" if report.is_leave else "SUBMITTED",
-        report.created_at.isoformat(timespec="seconds")
-        if report.created_at else "",
+        report.submitted_at.isoformat(timespec="seconds")
+        if report.submitted_at else "",
         report.task_count,
-        reported or "NOT STATED",
+        report.reported_total_raw or "NOT STATED",
         dd.format_minutes(report.calculated_minutes) or "",
-        result.matched,
-        result.unmatched_assigned,
-        result.unmatched_eod,
+        # A count only where the comparison could actually run. Digital
+        # Marketing SEO tasks are written in prose with no SKU anywhere, so
+        # for them neither side carries an identifier and "25 unmatched"
+        # would read as a finding about the employee when it is a statement
+        # about the source. NOT_VERIFIABLE says which it is.
+        # All three, or none. The comparison needs an identifier on BOTH
+        # sides: if the EOD is written in prose then every assigned task is
+        # unmatched by construction, and publishing "25 unmatched" would
+        # describe the report's writing style as though it described her
+        # work.
+        result.matched if result.comparable else "NOT_VERIFIABLE",
+        result.unmatched_assigned if result.comparable else "NOT_VERIFIABLE",
+        result.unmatched_eod if result.comparable else "NOT_VERIFIABLE",
         "dm_dashboard eod.daily_reports"
         + (" (edited after submission)" if report.edited_after_submission
-           else ""),
+           else "")
+        + ("" if result.comparable
+           else "; no task identifier on "
+                + ("either side" if result.no_identifiers
+                   else "the assigned side" if not
+                   result.assigned_has_identifiers else "the EOD side")
+                + ", so the identifier comparison could not run"),
     ]
 
 
-def _eod_rows(work_date, cutoff, collected_at, roster, classified,
-              sheets_by_staff, claims=None, claim_state="SOURCE_UNAVAILABLE",
-              ) -> list:
+def _eod_rows(work_date, cutoff, collected_at, roster, in_scope,
+              sheets_by_staff, profile=None, claims=None,
+              claim_state="SOURCE_UNAVAILABLE") -> list:
     """`15-00 EOD Validation`: Team 18's 23 columns plus the 9 DM ones.
 
     Proof is reported as PROVIDED or not - never as checked. Nothing
@@ -571,13 +660,22 @@ def _eod_rows(work_date, cutoff, collected_at, roster, classified,
     ten compliant people as delinquent.
     """
     by_staff: dict[int, list] = {}
-    for post, arrival in classified:
-        by_staff.setdefault(post.get("staff_id"), []).append((post, arrival))
+    for post in in_scope:
+        by_staff.setdefault(post.get("staff_id"), []).append(post)
 
     rows = []
     for member in roster.members:
-        work_only = [p for p, _ in by_staff.get(member.staff_id, [])
-                     if p.get("post_class") == ds.WORK]
+        mine = by_staff.get(member.staff_id, [])
+        work_posts, _notices, _unknown = ds.split_posts(mine, profile=profile)
+        # Genuine workload only. A post the gates held and closed in the
+        # same instant without it ever reaching the employee's sheet was
+        # never given to them, so it is counted under `System closed` and
+        # excluded here. Counting it would report someone as failing work
+        # they were never shown - on 2026-11-25 that was 65 posts for one
+        # employee.
+        held = [p for p in work_posts if _is_held_or_undelivered(p)]
+        held_ids = {p["post_id"] for p in held}
+        work_only = [p for p in work_posts if p["post_id"] not in held_ids]
         sheet = sheets_by_staff.get(member.staff_id)
         feed = sheet.read_state if sheet else "NO_SHEET"
         tasks = {tk.bp_ref: tk for tk in (
@@ -590,10 +688,11 @@ def _eod_rows(work_date, cutoff, collected_at, roster, classified,
                    if p.get("due_on") and str(p["due_on"]) < work_date
                    and not p.get("closed_at")]
         # SYSTEM_CLOSED is the engine closing a task, never the employee
-        # completing it. Counted apart, deliberately.
-        system_closed = [p for p in work_only
-                         if p.get("closed_at")
-                         and f"BP-{p['post_id']}" not in tasks]
+        # completing it. Counted apart, deliberately. `held` is already
+        # excluded from `work_only`, so it is added rather than re-derived.
+        system_closed = held + [p for p in work_only
+                                if p.get("closed_at")
+                                and f"BP-{p['post_id']}" not in tasks]
 
         claimed, with_proof, blocked, partial, no_update = [], [], [], [], []
         for p in work_only:
