@@ -47,6 +47,7 @@ sys.path.insert(0, str(ROOT / "automation"))
 from collector import checkpoints                      # noqa: E402
 from collector import dm_dashboard_eod as dd           # noqa: E402
 from collector import dm_eod_match as dmm              # noqa: E402
+from collector import dm_escalation as desc            # noqa: E402
 from collector import dm_expectation as dex            # noqa: E402
 from collector import dm_ledger as dl                   # noqa: E402
 from collector import dm_queue as dq                    # noqa: E402
@@ -399,7 +400,23 @@ def collect(profile: tp.TeamProfile, checkpoint: str) -> dict:
     # The tabs. A tab built from a source that did not answer is
     # HELD, never written empty.
     db_ok = db_state == "OK"
+
+    # The EOD rows and the per-employee facts are computed ONCE, before the
+    # tab loop, because `Escalation History` is specified BEFORE
+    # `15-00 EOD Validation` in `dw.TABS` and would otherwise be built from
+    # facts that did not exist yet. Computing them here also guarantees the
+    # escalations and the EOD row carry the same numbers.
+    eod_rows: list = []
+    eod_facts: list = []
     sheets_by_staff = {s.staff_id: s for s in sheets}
+    if checkpoint == "1500" and db_ok:
+        eod_rows = _eod_rows(work_date, out["cutoff"], out["snapshot_at"],
+                             roster, in_scope, sheets_by_staff,
+                             profile=profile, claims=eod_claims,
+                             claim_state=eod_claim_state,
+                             facts_out=eod_facts)
+        out["escalation_refusals"] = desc.refusals(eod_facts)
+
     tabs = {}
     for tab in dw.TABS:
         if tab.is_input:
@@ -427,10 +444,10 @@ def collect(profile: tp.TeamProfile, checkpoint: str) -> dict:
             rows = _qa_rows(work_date, out["snapshot_at"], roster,
                             classified, sheets_by_staff, schedule, cut_at)
         elif tab.title == "15-00 EOD Validation" and checkpoint == "1500":
-            rows = _eod_rows(work_date, out["cutoff"], out["snapshot_at"],
-                             roster, in_scope, sheets_by_staff,
-                             profile=profile, claims=eod_claims,
-                             claim_state=eod_claim_state)
+            rows = eod_rows
+        elif tab.title == "Escalation History" and checkpoint == "1500":
+            rows = desc.rows(tab.headers, work_date, out["snapshot_at"],
+                             eod_facts)
         elif tab.title == "Late Arrival Reconciliation":
             rows = late_rows
         elif tab.title == "DM Sheet Links":
@@ -646,7 +663,7 @@ def _eod_claim_cells(staff_id, claims, state, actionable_texts) -> list:
 
 def _eod_rows(work_date, cutoff, collected_at, roster, in_scope,
               sheets_by_staff, profile=None, claims=None,
-              claim_state="SOURCE_UNAVAILABLE") -> list:
+              claim_state="SOURCE_UNAVAILABLE", facts_out=None) -> list:
     """`15-00 EOD Validation`: Team 18's 23 columns plus the 9 DM ones.
 
     Proof is reported as PROVIDED or not - never as checked. Nothing
@@ -727,6 +744,10 @@ def _eod_rows(work_date, cutoff, collected_at, roster, in_scope,
                       f"a proof link. Proof content was not inspected, so "
                       f"no PASS is issued.")
 
+        claim_cells = _eod_claim_cells(
+            member.staff_id, claims or {}, claim_state,
+            [(p["post_id"], p.get("text") or "") for p in work_only])
+
         rows.append([
             work_date, cutoff, collected_at, member.label, member.staff_id,
             len(work_only), len(on_sheet), len(not_on_sheet), len(overdue),
@@ -737,9 +758,22 @@ def _eod_rows(work_date, cutoff, collected_at, roster, in_scope,
             0 if feed == mw.READ_OK else len(work_only),
             len(system_closed),
             "NOT_VERIFIABLE", feed, decision, reason,
-        ] + _eod_claim_cells(
-            member.staff_id, claims or {}, claim_state,
-            [(p["post_id"], p.get("text") or "") for p in work_only]))
+        ] + claim_cells)
+
+        if facts_out is not None:
+            # The SAME numbers the row above publishes. Handed over rather
+            # than recomputed, so an escalation can never disagree with the
+            # row printed beside it.
+            facts_out.append(desc.EmployeeFacts(
+                staff_id=member.staff_id, employee=member.label, feed=feed,
+                tasks_in_scope=len(work_only),
+                not_on_sheet=len(not_on_sheet), claimed=len(claimed),
+                with_proof=len(with_proof), blocked=len(blocked),
+                no_update=len(no_update), held=len(held),
+                eod_state=str(claim_cells[0]), eod_source=str(claim_cells[-1]),
+                held_refs=[f"BP-{p['post_id']}" for p in held],
+                not_on_sheet_refs=[f"BP-{p['post_id']}"
+                                   for p in not_on_sheet]))
     return rows
 
 
