@@ -13,13 +13,14 @@
   "eod_checkpoint": "15:00",
 
   "reconciliation_checkpoint": {
-    "_note": "The assigned-task vs PH Dashboard EOD reconciliation run. UNAPPROVED: collector.checkpoints refuses `cutoff_for('1745')` while approved_by/approved_at are null, so the runner cannot execute this checkpoint and no time is assumed. This is the D7 shape - a management-controlled time carried in the approved config, never a literal in Python or the scheduler.",
-    "time": "17:45",
-    "approved_by": null,
-    "approved_at": null,
-    "requested_by": "Developer Dashboard task, pending D1 requester confirmation",
-    "_blos_note": "No BLOS API exists in this repository. staging_ai.engine_config holds 46 EOD keys and none is 17:45 (nearest: eod_time_task_cutoff 15:00, eod_time_approval_close 16:00), so adopting engine_config as the source would need a new key plus a recorded approval. A checkpoint must not read its own cutoff from that database in any case: on 2026-11-20 the 09:00 run was refused by it with 'too many connections', and a cutoff fetched from there would have been unavailable exactly when the run needed it.",
-    "_collision_note": "17:45 is already the trigger of Team18_Central_Queue_Publisher_1745. Two jobs at the same minute contend for the Google Sheets read quota, which counts requests per minute per user (~60) - the failure that broke a 09:00 checkpoint on 2026-11-19 and a publish-worker pass on 2026-11-24. 17:50 or later is recommended, and the approver sets the value; the requested 17:45 is recorded here unchanged rather than silently moved."
+    "_note": "The assigned-task vs PH Dashboard EOD reconciliation run. APPROVED at 17:50 Asia/Colombo. collector.checkpoints refuses `cutoff_for('1750')` whenever approved_by or approved_at is blank, so clearing either field withdraws the approval and the runner stops rather than assume a time. This is the D7 shape - a management-controlled time carried in the approved config, never a literal in Python or the scheduler.",
+    "time": "17:50",
+    "approved_by": "Account owner (Yarl PH Team 18 operator); AL approval relayed by the account owner, not confirmed to the tool directly",
+    "approved_at": "2026-11-25T11:02:04+05:30",
+    "requested_by": "Developer Dashboard task; D1 requester identity still to be confirmed on the Dashboard",
+    "_identity_note": "No personal name was supplied to the tool, and the instruction was not to invent approver identities. 'Account owner (Yarl PH Team 18 operator)' is the same wording the standing publish approval in ~/.eod_secrets/team18_delivery.json already uses for this person. Replace both fields with the real requester and AL names when they are available; the refusal gate does not depend on the wording, only on both fields being non-blank.",
+    "_approval_history": "2026-11-25T11:02:04+05:30: approved by the account owner, who also relayed AL approval. Requested time was 17:45; the account owner approved 17:50 instead so the run does not contend with Team18_Central_Queue_Publisher_1745 for the Google Sheets read quota, which counts requests per minute per user (~60) - the failure that broke a 09:00 checkpoint on 2026-11-19 and a publish-worker pass on 2026-11-24. The 17:45 publisher is unchanged.",
+    "_blos_note": "No BLOS API exists in this repository. staging_ai.engine_config holds 46 EOD keys and none is 17:45 or 17:50 (nearest: eod_time_task_cutoff 15:00, eod_time_approval_close 16:00), so adopting engine_config as the source would need a new key plus a recorded approval. A checkpoint must not read its own cutoff from that database in any case: on 2026-11-20 the 09:00 run was refused by it with 'too many connections', and a cutoff fetched from there would have been unavailable exactly when the run needed it."
   },
 
   "windows": {

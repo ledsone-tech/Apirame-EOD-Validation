@@ -51,6 +51,7 @@ import argparse
 import json
 import os
 import sys
+from urllib.parse import urlsplit
 from datetime import datetime
 from pathlib import Path
 
@@ -64,6 +65,7 @@ from collector import evidence as ev                   # noqa: E402
 from collector import identity_bridge as ib            # noqa: E402
 from collector import live_team18 as live              # noqa: E402
 from collector import ph_daily_register as phdr        # noqa: E402
+from collector import ph_reader as pr                  # noqa: E402
 from collector import source_reconcile as sr           # noqa: E402
 from collector import three_source_report as tsr       # noqa: E402
 from collector import three_source_writer as tsw       # noqa: E402
@@ -126,7 +128,7 @@ def collect(cfg: dict, checkpoint: str, *, work_date: str | None = None,
     cutoff_time = ccfg.cutoff_for(checkpoint)
     cutoff_at = ccfg.at(now.date(), cutoff_time)
 
-    if checkpoint in ("1500", "1745") and now < cutoff_at and not force:
+    if checkpoint in ("1500", "1750") and now < cutoff_at and not force:
         label = "15:00 deadline" if checkpoint == "1500" else (
             f"{cutoff_time:%H:%M} reconciliation time")
         raise SetupError(
@@ -149,7 +151,7 @@ def collect(cfg: dict, checkpoint: str, *, work_date: str | None = None,
     alloc_rows = map_rows = None
     ph_db = omc_db = None
     try:
-        ph_db = _connect(cfg["ph_dashboard_dsn"], "ph_dashboard")
+        ph_db = _connect(_require_ph_dsn(cfg), "ph_dashboard")
         alloc_rows = ph_db.query(ib.ALLOC_SQL, {"team_id": TEAM_ID})
         out["health"]["ph_dashboard"] = "OK"
     except Exception as exc:                            # noqa: BLE001
@@ -275,6 +277,39 @@ def _read_queue(book) -> list:
                     "assignment_date": cell(i_date),
                     "deadline": cell(i_due)})
     return out
+
+
+def _require_ph_dsn(cfg: dict) -> str:
+    """The ph_dashboard DSN, or refuse. Never a fallback to another database.
+
+    `live.LiveDb(None)` does `dsn or read_dsn()`, and `read_dsn()` returns
+    the **order_management_copy** credential. So passing a missing
+    `ph_dashboard_dsn` straight through silently opened the wrong database
+    as `ops_admin` - a role `ph_reader.FORBIDDEN_USERS` exists to keep out
+    of this job - and ran the allocation query there. It was caught only
+    because `ph_allocation_employee` does not exist in that database; a
+    name that happened to collide would have attributed one database's rows
+    to the other's people. Found 2026-11-25 while validating the 17:50
+    checkpoint.
+
+    So: an absent DSN is a configuration failure, and a privileged role in
+    it is refused by name. Raised inside the health try/except, so the run
+    reports `ph_dashboard UNAVAILABLE` and exits 4 with the tabs preserved,
+    exactly as any other unreachable source does.
+    """
+    dsn = (cfg.get("ph_dashboard_dsn") or "").strip()
+    if not dsn:
+        raise RuntimeError(
+            "no ph_dashboard_dsn is configured, and this refuses to fall "
+            "back to another database. Set a READ-ONLY ph_dashboard DSN in "
+            "~/.eod_secrets/team18_three_source.json.")
+    user = (urlsplit(dsn).username or "").lower()
+    if user in pr.FORBIDDEN_USERS:
+        raise RuntimeError(
+            f"the configured ph_dashboard role {user!r} is privileged and "
+            f"is refused for an unattended job (ph_reader.FORBIDDEN_USERS). "
+            f"Use a dedicated read-only role.")
+    return dsn
 
 
 def _connect(dsn: str, label: str):
@@ -433,9 +468,9 @@ def main() -> int:
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--status", action="store_true")
-    ap.add_argument("--checkpoint", choices=("0900", "1500", "1745"),
+    ap.add_argument("--checkpoint", choices=("0900", "1500", "1750"),
                     default="0900",
-                    help="1745 is the assigned-task vs PH-register "
+                    help="1750 is the assigned-task vs PH-register "
                          "reconciliation. It refuses until its time is "
                          "approved in config/team18_pilot.json.")
     ap.add_argument("--live", action="store_true",
@@ -470,11 +505,11 @@ def main() -> int:
             _c = checkpoints.settings(team="team18", reload=True)
             _t = (_c.reconciliation_cutoff.strftime("%H:%M")
                   if _c.reconciliation_cutoff else "NOT CONFIGURED")
-            print(f"1745 checkpoint   {_t} "
+            print(f"1750 checkpoint   {_t} "
                   f"{'APPROVED' if _c.reconciliation_approved else 'REFUSED'}"
                   f" - {_c.reconciliation_detail}")
         except Exception as _exc:                             # noqa: BLE001
-            print(f"1745 checkpoint   unreadable: "
+            print(f"1750 checkpoint   unreadable: "
                   f"{type(_exc).__name__}: {_exc}")
         return 0
 

@@ -1,6 +1,6 @@
 ---
 name: yarl-ph-eod-validation
-version: 1.1.0
+version: 1.2.0
 description: Evidence-first development, operation, and QA handover for the Yarl PH EOD Validation System and its Central Task Queue, starting with Utharsika Team (Team 18).
 owner: Yarl PH EOD Validation project (named code owner still to be confirmed)
 status: project-specific operating skill; claims are tagged VERIFIED or INHERITED, and INHERITED claims must be re-checked before they are relied on
@@ -50,10 +50,12 @@ are all compatible with the employee never seeing the task. §6 is the only acce
 1. Confirm the **user-authored requirement text** on the Developer Dashboard task (D1):
    requester, approver, objective, benefit, validation point, dated binary success rule. A
    Word attachment alone is insufficient.
-2. Read `CLAUDE.md`, this `SKILL.md`, `memory/RESUME.md`, `memory/DECISIONS.md`, and the
-   relevant implementation/test files. **VERIFIED (2026-11-25): `CONTRACT.md` does not
-   exist at the repository root.** v1.0.0 referenced it as if it might; it does not. Report
-   it as absent and create it only with approval.
+2. Read `CLAUDE.md`, **`CONTRACT.md`**, this `SKILL.md`, `memory/RESUME.md`,
+   `memory/DECISIONS.md`, and the relevant implementation/test files.
+   **`CONTRACT.md` now exists** (created 2026-11-25 on the account owner's instruction):
+   it holds the approved values, the approval records and the gates that enforce them.
+   `SKILL.md` says how to work here; `CONTRACT.md` says what has been signed off. Where
+   they disagree about a value, `CONTRACT.md` wins.
 3. Inspect existing capabilities before creating another collector, report, or scheduler
    (S2). Check current Git remote, branch, diffs, access, and previous evidence.
 4. Developer writes their **own, no-LLM D2 objective** before building, naming the existing
@@ -312,6 +314,7 @@ the committed file would wrongly conclude that publishing is blocked. Equally, t
 
 | Purpose | Path | Status |
 | --- | --- | --- |
+| Approved values and approval records | `CONTRACT.md` | VERIFIED, created 2026-11-25 |
 | Collector and business logic | `04_Build/collector/` | VERIFIED |
 | Automation and scheduler | `automation/` | VERIFIED |
 | Automated tests | `06_QA/tests/` | VERIFIED |
@@ -320,7 +323,7 @@ the committed file would wrongly conclude that publishing is blocked. Equally, t
 | Delivery credential + standing approval | `~/.eod_secrets/team18_delivery.json` (outside the repo) | VERIFIED |
 | Google OAuth token | `~/.eod_secrets/gsheets_token.json`, via `automation/google_credentials.py` | VERIFIED |
 | Developer working context | `CLAUDE.md`, `memory/RESUME.md`, `memory/DECISIONS.md` | VERIFIED |
-| Approval/contract specification | `CONTRACT.md` | **ABSENT** — do not cite it as read |
+| Approved scheduler installer | `automation/install_reconciliation_checkpoint_task.ps1` | VERIFIED |
 
 Four facts v1.0.0 got wrong or left stale, all **VERIFIED (2026-11-25)**:
 
@@ -375,6 +378,15 @@ Interactive / LeastPrivilege — S4U and Highest are not available.
     (`STALE_PROCESSING_MINUTES`), alongside `MAX_ATTEMPTS = 3` at line 122. Both are
     technically justified retry timeouts rather than business policy; record that
     distinction rather than converting them to BLOS keys reflexively.
+- **The 17:50 reconciliation checkpoint is the worked example of doing D7 right.**
+  Approved 2026-11-25 at **17:50 Asia/Colombo** (not the requested 17:45, which is the
+  Central Queue publisher's minute). The time lives in `config/team18_pilot.json` ->
+  `reconciliation_checkpoint` with `approved_by`/`approved_at`, and **three layers refuse
+  while either field is blank**: `checkpoints.cutoff_for('1750')` raises,
+  `run_three_source_checkpoint.py --checkpoint 1750` exits 2 with one line, and
+  `install_reconciliation_checkpoint_task.ps1` will not register the Windows trigger even
+  with `-Live`. Clearing either field withdraws the approval with no code change. Full
+  record in `CONTRACT.md` §1.
 - Gate thresholds live in `staging_ai.engine_config`, not in this repository:
   `quality_min_why_chars` (80), `lead_review_mode` (PARALLEL), `lead_review_batch_max` (20),
   `two_objectives_gate` (HOLD). Read them live; do not hard-code them anywhere.
@@ -440,6 +452,18 @@ Each of these cost a day. **VERIFIED** unless marked.
   action (08:30 pass). Exit 4 = source unavailable, DB-derived tabs preserved. Exit 5 =
   `PARTIAL_WRITE`, tabs written but the archive row owed. Never read rc=0 as "the data is
   right".
+- **A missing DSN that silently opened a different database.** Found 2026-11-25 while
+  validating the 17:50 checkpoint. `live_team18.LiveDb.__init__` does `dsn or read_dsn()`,
+  and `read_dsn()` returns the **order_management_copy** credential, so passing an absent
+  `ph_dashboard_dsn` straight through connected source C to the wrong database as
+  `ops_admin` - a role `ph_reader.FORBIDDEN_USERS` exists to keep out of this job - and ran
+  the allocation query there. It surfaced only because `ph_allocation_employee` does not
+  exist in that database; **a colliding table name would have attributed one database's
+  rows to the other's people and reported OK.** Fixed by `_require_ph_dsn`, which refuses an
+  absent DSN and a privileged role in it, importing the one forbidden list rather than
+  holding a second opinion. Tests: `06_QA/tests/test_ph_dsn_no_fallback.py`. **Lesson that
+  generalises: `x or default()` in a connection constructor is a fallback you did not ask
+  for. Check what the default is before passing a maybe-empty value.**
 - **Open queue rows needing a human.** `TMP-18-0002` reads `SYNC_FAILED` + `INCOMPLETE`
   since 2026-11-18 — root cause in §5: `Objective = OBJ-9` tripped MD-094 Q19 and BP-294275
   was held. The `BOT-BP-*` mirror rows raise `MISSING_BP_REF` on every issuer run by design

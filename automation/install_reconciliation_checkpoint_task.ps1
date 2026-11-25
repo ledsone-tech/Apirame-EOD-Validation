@@ -110,7 +110,7 @@ if ([string]::IsNullOrWhiteSpace($by) -or [string]::IsNullOrWhiteSpace($at)) {
     Write-Host '  reconciliation_checkpoint once management has signed the time off.'
     Write-Host '  This refuses rather than register a trigger for an unapproved rule,'
     Write-Host "  and the runner refuses too: run_three_source_checkpoint.py"
-    Write-Host '  --checkpoint 1745 exits 2 with the same reason.'
+    Write-Host '  --checkpoint 1750 exits 2 with the same reason.'
     Write-Host ''
     Write-Host '  Nothing was registered. This is the expected result today.'
     exit 2
@@ -131,34 +131,82 @@ if ($time -eq '17:45') {
     Write-Host '         minute per user. Expect contention. 17:50 or later avoids it.'
 }
 
-# ---- Gate 2: warn about the missing read-only credential -----------------
+# ---- Gate 2: the read-only credential must exist -------------------------
+# Approval instruction of 2026-11-25: "Do not register the task until the
+# credential and approval checks pass." So this refuses rather than warns.
+# A trigger whose job cannot read its source would exit 4 every weekday and
+# bury a real failure in daily noise.
 $secret = Join-Path $env:USERPROFILE '.eod_secrets\team18_three_source.json'
+$credOk = $false
+$credWhy = "$secret is absent; the job has no source configuration"
+
 if (Test-Path $secret) {
     $s = Get-Content -Raw -Path $secret | ConvertFrom-Json
-    if ([string]::IsNullOrWhiteSpace([string]$s.ph_dashboard_dsn) -and
-        [string]::IsNullOrWhiteSpace([string]$s.ph_dashboard_user)) {
-        Write-Host ''
-        Write-Host 'WARNING: no ph_dashboard read-only credential is configured, so every'
-        Write-Host '         run will exit 4 (source unavailable) until one is delivered.'
-        Write-Host '         It must NOT be ph_pgsql (the database owner) or ops_admin;'
-        Write-Host '         collector.ph_reader refuses both by name.'
+    $dsn  = [string]$s.ph_dashboard_dsn
+    $user = [string]$s.ph_dashboard_user
+    $pwd  = [string]$s.ph_dashboard_password
+    if ([string]::IsNullOrWhiteSpace($dsn) -and
+        [string]::IsNullOrWhiteSpace($user)) {
+        $credWhy = 'no ph_dashboard read-only credential is configured'
+    } else {
+        # Identify the role WITHOUT reading the password. A DSN of the form
+        # postgresql://user:...@host/db yields the user before the colon.
+        $role = $user
+        if (-not [string]::IsNullOrWhiteSpace($dsn)) {
+            if ($dsn -match '://([^:/@]+)') { $role = $Matches[1] }
+        }
+        $forbidden = @('ph_pgsql', 'ops_admin', 'postgres')
+        if ($forbidden -contains $role.ToLower()) {
+            $credWhy = ("the configured role '$role' is privileged and is " +
+                        'refused by collector.ph_reader.FORBIDDEN_USERS')
+        } elseif ([string]::IsNullOrWhiteSpace($dsn) -and
+                  [string]::IsNullOrWhiteSpace($pwd)) {
+            $credWhy = "role '$role' is named but its password is absent"
+        } else {
+            $credOk = $true
+            Write-Host ''
+            Write-Host "read-only role   $role (configured)"
+        }
     }
-} else {
+}
+
+if (-not $credOk) {
     Write-Host ''
-    Write-Host "WARNING: $secret is absent; the job has no source configuration."
+    Write-Host 'BLOCKED: the read-only database credential check did not pass.'
+    Write-Host ''
+    Write-Host "  $credWhy."
+    Write-Host ''
+    Write-Host '  The approved time IS recorded, so this is the only remaining gate.'
+    Write-Host '  Required: the password for a read-only role that already holds'
+    Write-Host '  CONNECT on ph_dashboard (dbhub_readonly or ph_ops_readonly), plus a'
+    Write-Host '  pg_hba.conf host rule admitting that role from this machine. No GRANT'
+    Write-Host '  is needed: dbhub_readonly already holds CONNECT, schema USAGE and'
+    Write-Host '  SELECT on the three tables, and no write anywhere.'
+    Write-Host ''
+    Write-Host '  ph_pgsql (the owner) must NOT be used. The safety gate stands.'
+    Write-Host ''
+    Write-Host '  Nothing was registered.'
+    exit 3
 }
 
 # ---- Register -----------------------------------------------------------
-$pythonPath = (Get-Command python).Source
+# The launcher, not python directly, so every run leaves a log with its
+# exit code. A trigger that exists is not a run.
+$launcher = Join-Path $PSScriptRoot 'run_reconciliation_checkpoint.cmd'
+if (-not (Test-Path $launcher)) { throw "launcher not found: $launcher" }
+$logPath = Join-Path $env:LOCALAPPDATA 'team18_eod_reconciliation.log'
 $hh = $parsed.ToString('HH'); $mm = $parsed.ToString('mm')
 
 Write-Host ''
 Write-Host "would register   $TaskName"
-Write-Host "  execute        $pythonPath"
-Write-Host "  arguments      `"$runner`" --checkpoint 1745"
+Write-Host "  execute        $launcher"
 Write-Host "  trigger        ${hh}:${mm} Mon-Fri"
 Write-Host '  principal      Interactive / LeastPrivilege'
-Write-Host '  working dir    ' $repoRoot
+Write-Host "  working dir    $repoRoot"
+Write-Host '  overlap        MultipleInstances IgnoreNew (no concurrent runs)'
+Write-Host '  restart-safe   StartWhenAvailable, 2 retries 10 min apart'
+Write-Host '  time limit     1 hour'
+Write-Host "  log            $logPath"
 
 if (-not $Live) {
     Write-Host ''
@@ -171,8 +219,8 @@ if (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) {
     Write-Host "replaced the existing $TaskName"
 }
 
-$action = New-ScheduledTaskAction -Execute $pythonPath `
-    -Argument "`"$runner`" --checkpoint 1745" -WorkingDirectory $repoRoot
+$action = New-ScheduledTaskAction -Execute $launcher `
+    -WorkingDirectory $repoRoot
 $trigger = New-ScheduledTaskTrigger -Weekly `
     -DaysOfWeek Monday,Tuesday,Wednesday,Thursday,Friday `
     -At $parsed
@@ -180,8 +228,14 @@ $trigger = New-ScheduledTaskTrigger -Weekly `
 # jobs on this machine, and the run needs no elevation.
 $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME `
     -LogonType Interactive -RunLevel Limited
+# IgnoreNew is the overlap guard: a run that is somehow still going at the
+# next trigger is left alone rather than joined by a second copy reading the
+# same sources. StartWhenAvailable plus the two retries make it restart-safe
+# across a sleeping or rebooting machine.
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries `
     -DontStopIfGoingOnBatteries -StartWhenAvailable `
+    -MultipleInstances IgnoreNew `
+    -RestartCount 2 -RestartInterval (New-TimeSpan -Minutes 10) `
     -ExecutionTimeLimit (New-TimeSpan -Hours 1)
 
 Register-ScheduledTask -TaskName $TaskName -Action $action `

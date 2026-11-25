@@ -126,12 +126,12 @@ class CheckpointConfig:
     recent_engine_output_lookback_days: int
     #: The file these values came from, for error messages and evidence.
     source: Path
-    #: 17:45 as requested: the assigned-task vs PH-register reconciliation.
+    #: 17:50 as approved: the assigned-task vs PH-register reconciliation.
     #: `None` when the config carries no `reconciliation_checkpoint` block.
     reconciliation_cutoff: time | None = None
     #: True only when that block records BOTH `approved_by` and
     #: `approved_at`. A time with no approval is not a business rule, so
-    #: `cutoff_for('1745')` refuses while this is False.
+    #: `cutoff_for('1750')` refuses while this is False.
     reconciliation_approved: bool = False
     #: Who approved it and when, or why it is still refused - for the run's
     #: own evidence line.
@@ -149,27 +149,33 @@ class CheckpointConfig:
         return self.eod_deadline.strftime("%H:%M")
 
     def cutoff_for(self, checkpoint: str) -> time:
-        """The cutoff of `0900` / `1500` / `1745`, by the runners' key.
+        """The cutoff of `0900` / `1500` / `1750`, by the runners' key.
 
         The key is the *checkpoint's name*, not its time: `0900` keeps
         meaning "the morning assignment checkpoint" after its cutoff moves,
-        exactly as its run key does. So `1745` keeps its name even if the
-        approved minute turns out to be 17:50.
+        exactly as its run key does. So `1750` keeps its name if the
+        approved minute moves again.
 
-        `1745` refuses until the time is approved. A management-controlled
+        It is named `1750` and not `1745` because 17:50 is the minute the
+        account owner approved on 2026-11-25, and because `1745` already
+        names a different job on this machine - the Central Queue
+        publisher. No archive row carries either label yet, so fixing the
+        name now costs nothing and prevents a permanent confusion.
+
+        `1750` refuses until the time is approved. A management-controlled
         time with no recorded approval is not a business rule, and guessing
         one would be exactly the D7 breach the config block exists to
         prevent.
         """
-        if checkpoint == "1745":
+        if checkpoint == "1750":
             if self.reconciliation_cutoff is None:
                 raise CheckpointConfigError(
-                    f"{self.source}: checkpoint 1745 has no "
+                    f"{self.source}: checkpoint 1750 has no "
                     f"`reconciliation_checkpoint` block, so there is no "
                     f"approved time to run it at")
             if not self.reconciliation_approved:
                 raise CheckpointConfigError(
-                    f"{self.source}: checkpoint 1745 is not approved - "
+                    f"{self.source}: checkpoint 1750 is not approved - "
                     f"{self.reconciliation_detail}. Set approved_by and "
                     f"approved_at in `reconciliation_checkpoint` once "
                     f"management has signed the time off; this refuses "
@@ -182,7 +188,7 @@ class CheckpointConfig:
         except KeyError:
             raise CheckpointConfigError(
                 f"unknown checkpoint {checkpoint!r}; "
-                f"configured: 0900, 1500, 1745") from None
+                f"configured: 0900, 1500, 1750") from None
 
     def at(self, work_date: date, at: time) -> datetime:
         """A wall-clock time on the work date, in the configured zone."""
