@@ -153,6 +153,33 @@ employee who had 9 and 8. Covered by
 already been closed before it — not "created in the last N days", which
 sweeps in hundreds of long-closed posts.
 
+## 7b. `person_sheet_position` is corroboration; the sheet is proof
+
+Verified for one employee on 2026-11-25 by reading her own My Work sheet
+read-only (tab `Untitled`, header row 4, `Ref` in column C):
+
+* All **9** tasks reported as "Tasks in scope" for 2026-11-24 were on the
+  sheet. **0 missing, 0 unexplained.**
+* The sheet also carried the MD-064 notice (on the sheet, not counted as
+  work), **3** tasks closed before the work date (out of scope for it), and
+  a `BP-MSG` UI row that is not a task. The sheet is **weekly**
+  (`week_start`), so it shows more rows than any single day's scope - 14 BP
+  refs against 9 in scope. That difference is expected, not a discrepancy.
+
+**Column B "Updated" is the feed's BUILD stamp, not the employee's edit
+time.** Every row read `13:43 · 25 Nov` while the newest ingested
+`person_board_event` was **23 Nov 13:43 SL**. So the column-A updates
+visible on a sheet (for this employee, 9 of 9 tasks: 7 DONE, 2 Blocked,
+with 6 proof links and 4 notes) **cannot be dated**. They are therefore
+neither credited to nor withheld from the work date, and
+`Claimed done` / `Partial` / `Blocked` / `Not done` / `No update` read
+`NOT VERIFIED` rather than a number. Crediting them would invent
+timeliness; counting them as absent would punish a stale ingestion.
+
+**A known drift to expect:** one post read `CLOSED · quality 4/5` on the
+sheet while `person_board_post.closed_at` was still NULL. The sheet render
+and the post row can disagree, so neither alone settles completion.
+
 ## 8. No score, no PASS
 
 CLAUDE.md: *"No score, rank or PASS is issued: management has not approved a

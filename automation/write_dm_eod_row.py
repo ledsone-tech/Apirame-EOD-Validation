@@ -211,6 +211,10 @@ def main(argv=None) -> int:
     print("\nwrote and read back %s row %d: %d cells match"
           % (TAB, target, len(written)))
 
+    # Compute the base ONCE. Recomputing first_free_row inside the loop
+    # counts the row just written and then adds the offset again, leaving a
+    # blank row between appends (26, 28, 30...).
+    append_base = first_free_row(hw)
     appended = 0
     for hrow in payload.get("health_rows", []):
         existing = duplicate_health_row(hw, hrow[0], hrow[2])
@@ -218,7 +222,7 @@ def main(argv=None) -> int:
             rn = existing
             how = "replaced"
         else:
-            rn = first_free_row(hw) + appended
+            rn = append_base + appended
             appended += 1
             how = "appended"
         write_and_verify(hw, rn, hrow, HEALTH_TAB)
