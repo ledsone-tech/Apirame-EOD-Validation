@@ -308,6 +308,14 @@ written empty, not written with a warning row in place of the data — and the
 last verified reading stays on them. That rule is `collector.source_gate`, and
 `DB_DERIVED_TABS` names the three tabs at risk.
 
+**The five tabs do not exist in the production workbook as at 2026-11-25.**
+`write_tab` returns `REFUSED_MISSING_TAB` rather than creating them — they were
+prepared in the staging workbook, which was cancelled. Their authoritative
+headers are `collector.three_source_report.TABS` (schema `3src-v1`, headers in
+row 1, data from row 2); read them from there rather than retyping, because
+`validate_headers` refuses a tab whose headers differ. Creating five new tabs
+touches no existing row, but it is still a change to the workbook a lead reads.
+
 Live writing is additionally gated by `three_source_enabled` in
 `~/.eod_secrets/team18_three_source.json`, currently **false**. Turning it on
 is a deliberate human act.
@@ -318,11 +326,13 @@ is a deliberate human act.
 
 | # | Item | Owner | Blocks |
 |---|---|---|---|
-| 1 | `dbhub_readonly` password + one `pg_hba.conf` host rule (§3.5). No `GRANT` needed. | DBA | the whole PH side; scheduler registration |
+| 1 | `dbhub_readonly` password + one `pg_hba.conf` host rule (§3.5). No `GRANT` needed — re-verified live 2026-11-25. **The egress IP is dynamic**: `123.231.101.52` on 24 Nov, `123.231.100.182` on 25 Nov, so a `/32` rule will break. See `09_Documentation/TEAM18_1750_REMAINING_WORK.md` §1. | DBA | the whole PH side; scheduler registration |
+| 1b | **The five report tabs do not exist in the production workbook.** `three_source_writer` refuses with `REFUSED_MISSING_TAB` and does not create them. A tab-creation migration is owed (§6, and REMAINING_WORK §3). | account owner | reporting, even after item 1 |
+| 1c | **The 08:30 reconcile pass has crashed on every run since 2026-11-19** — `source_ref_for` raises `TaskRefError` on the `BOT-BP-*` mirror rows that `rows(pending_only=False)` feeds it. Investigated, not modified. REMAINING_WORK §4. | development, on approval | BP-Ref recovery and delivery checks |
 | 2 | Real requester and AL names for `approved_by` (§1.4) | account owner | audit-trail completeness, not function |
 | 3 | D1 requester and dated acceptance criterion on the Developer Dashboard | requester | D1 / S1 compliance |
 | 4 | B-07: `ph_holder_staff_map.confirmed_at` is NULL on all 24 rows | Suman | nothing today; the mapping authorises nothing |
-| 5 | `Team18_Central_Queue_Publisher_0830` returned exit 1 on 2026-11-25 | development | unrelated to this work, but it is a failing scheduled job |
+| 5 | `Team18_Central_Queue_Publisher_0830` exit 1 — **root cause found**, see item 1c | development | superseded by 1c |
 | 6 | `three_source_enabled` is false, so reporting is dry-run only | account owner | report delivery, after item 1 |
 
 ---
