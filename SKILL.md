@@ -93,8 +93,10 @@ Dilaksi pilot): `collector.dm_dashboard_eod`, `automation/run_dm_eod_validation.
 `09_Documentation/DM_DASHBOARD_EOD_SOURCE.md`. They were consolidated into one working
 directory and one repository by instruction, and they are isolated **by configuration, not
 by forked code**: `dm_pilot.json` / `dm_mywork_sources.json` / `~/.eod_secrets/dm_delivery.json`
-against the `team18_*` equivalents, a separate credential (`DM_DASHBOARD_CRED_FILE`), a
-separate workbook and separate scheduled jobs. Neither side opens the other's database.
+against the `team18_*` equivalents, a separate credential (`DM_DASHBOARD_CRED_FILE`) and a
+separate workbook. Neither side opens the other's database. **No Windows scheduled job is
+registered for the DM side** — the six registered jobs are all `Team18_*`; DM runs
+attended, and scheduling it would need its own approval.
 The generic infrastructure (`live_team18.LiveDb`, `automation/google_credentials.py`) is
 **shared, never duplicated** — so a fix to the read-only guard or the Google authoriser
 protects both, and a regression breaks both. Before changing anything in a shared module,
