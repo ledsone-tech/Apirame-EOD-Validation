@@ -49,7 +49,7 @@ def test_absent_block_is_not_an_error(tmp_path):
 def test_absent_block_refuses_1750(tmp_path):
     cfg = checkpoints.load(_write(tmp_path, None))
     with pytest.raises(checkpoints.CheckpointConfigError, match="no "):
-        cfg.cutoff_for("1750")
+        cfg.cutoff_for("1745")
 
 
 def test_unapproved_time_is_refused_not_assumed(tmp_path):
@@ -59,7 +59,7 @@ def test_unapproved_time_is_refused_not_assumed(tmp_path):
     assert cfg.reconciliation_cutoff == time(17, 45)
     assert cfg.reconciliation_approved is False
     with pytest.raises(checkpoints.CheckpointConfigError) as exc:
-        cfg.cutoff_for("1750")
+        cfg.cutoff_for("1745")
     # the refusal has to name what is missing, or nobody can fix it
     assert "approved_by" in str(exc.value)
     assert "17:45" in str(exc.value)
@@ -73,7 +73,7 @@ def test_half_an_approval_is_no_approval(tmp_path, by, at):
         "time": "17:50", "approved_by": by, "approved_at": at}))
     assert cfg.reconciliation_approved is False
     with pytest.raises(checkpoints.CheckpointConfigError):
-        cfg.cutoff_for("1750")
+        cfg.cutoff_for("1745")
 
 
 def test_approved_time_is_returned(tmp_path):
@@ -81,16 +81,16 @@ def test_approved_time_is_returned(tmp_path):
         "time": "17:50", "approved_by": "Suman",
         "approved_at": "2026-11-25"}))
     assert cfg.reconciliation_approved is True
-    assert cfg.cutoff_for("1750") == time(17, 50)
+    assert cfg.cutoff_for("1745") == time(17, 50)
     assert "Suman" in cfg.reconciliation_detail
 
 
 def test_name_survives_a_moved_minute(tmp_path):
-    """`1750` is the checkpoint's name, not its time - as with 0900/1500."""
+    """`1745` is the checkpoint's name, not its time - as with 0900/1500."""
     cfg = checkpoints.load(_write(tmp_path, {
         "time": "18:15", "approved_by": "Suman",
         "approved_at": "2026-11-25"}))
-    assert cfg.cutoff_for("1750") == time(18, 15)
+    assert cfg.cutoff_for("1745") == time(18, 15)
 
 
 def test_must_be_after_the_eod_deadline(tmp_path):
@@ -120,7 +120,7 @@ def test_missing_time_is_refused(tmp_path):
 
 def test_unknown_checkpoint_names_the_three(tmp_path):
     cfg = checkpoints.load(_write(tmp_path, None))
-    with pytest.raises(checkpoints.CheckpointConfigError, match="1750"):
+    with pytest.raises(checkpoints.CheckpointConfigError, match="1745"):
         cfg.cutoff_for("2000")
 
 
@@ -132,31 +132,69 @@ def test_as_dict_carries_the_approval_state(tmp_path):
     assert d["reconciliation_approved"] is False
 
 
-def test_the_live_repository_config_is_the_approved_1750():
+def test_the_live_repository_config_is_the_approved_1745():
     """Guards the shipped file against drift from the recorded approval.
 
-    17:50 was approved by the account owner on 2026-11-25, in place of the
-    requested 17:45, so that this run does not share a minute with
-    Team18_Central_Queue_Publisher_1745. If somebody edits the time back to
-    17:45 or clears an approval field, this fails.
+    Apirame approved cutoff 17:45 with the trigger at 17:55 on 2026-11-25,
+    superseding the account owner's earlier 17:50. If somebody edits either
+    value or clears an approval field, this fails.
     """
     cfg = checkpoints.load(
         Path(__file__).resolve().parents[2] / "config" / "team18_pilot.json")
-    assert cfg.reconciliation_cutoff == time(17, 50)
+    assert cfg.reconciliation_cutoff == time(17, 45)
+    assert cfg.reconciliation_run_at == time(17, 55)
     assert cfg.reconciliation_approved is True
-    assert cfg.cutoff_for("1750") == time(17, 50)
+    assert cfg.cutoff_for("1745") == time(17, 45)
+    assert "Apirame" in cfg.reconciliation_detail
 
 
-def test_the_approved_time_does_not_collide_with_the_publisher():
-    """17:45 is the Central Queue publisher's minute and must stay its own.
+def test_the_trigger_avoids_the_publisher_minute():
+    """The cutoff IS 17:45 by approval. The collision is avoided by the
+    TRIGGER being later, not by moving the business rule.
 
-    Both jobs read Google Sheets, whose quota counts requests per minute
-    per user, so sharing a minute is the contention that broke a 09:00
-    checkpoint on 2026-11-19.
+    Both this job and Team18_Central_Queue_Publisher_1745 read Google
+    Sheets, whose quota counts requests per minute per user - the
+    contention that broke a 09:00 checkpoint on 2026-11-19.
     """
     cfg = checkpoints.load(
         Path(__file__).resolve().parents[2] / "config" / "team18_pilot.json")
-    assert cfg.reconciliation_cutoff != time(17, 45)
+    assert cfg.reconciliation_run_at != time(17, 45)
+    assert cfg.reconciliation_run_at > cfg.reconciliation_cutoff
+
+
+def test_a_trigger_before_the_cutoff_is_refused(tmp_path):
+    with pytest.raises(checkpoints.CheckpointConfigError,
+                       match="before its cutoff"):
+        checkpoints.load(_write(tmp_path, {
+            "time": "17:45", "run_at": "17:30",
+            "approved_by": "Apirame", "approved_at": "2026-11-25"}))
+
+
+def test_run_at_may_equal_the_cutoff(tmp_path):
+    """Allowed: the collision guard is advisory, the ordering is not."""
+    cfg = checkpoints.load(_write(tmp_path, {
+        "time": "17:45", "run_at": "17:45",
+        "approved_by": "Apirame", "approved_at": "2026-11-25"}))
+    assert cfg.reconciliation_run_at == time(17, 45)
+
+
+def test_run_at_is_optional_and_falls_back_to_the_cutoff(tmp_path):
+    cfg = checkpoints.load(_write(tmp_path, {
+        "time": "17:45", "approved_by": "Apirame",
+        "approved_at": "2026-11-25"}))
+    assert cfg.reconciliation_run_at is None
+    assert cfg.cutoff_for("1745") == time(17, 45)
+
+
+def test_management_signoff_is_recorded_as_pending():
+    """Apirame authorised the operational change; Suman has not signed off,
+    and the brief said not to represent one as the other."""
+    import json
+    raw = json.loads((Path(__file__).resolve().parents[2] / "config"
+                      / "team18_pilot.json").read_text(encoding="utf-8"))
+    recon = raw["reconciliation_checkpoint"]
+    assert recon["approved_by"] == "Apirame"
+    assert recon["management_signoff"] == "PENDING"
 
 
 def test_clearing_an_approval_field_withdraws_it(tmp_path):
@@ -166,4 +204,4 @@ def test_clearing_an_approval_field_withdraws_it(tmp_path):
         "approved_at": ""}))
     assert cfg.reconciliation_approved is False
     with pytest.raises(checkpoints.CheckpointConfigError):
-        cfg.cutoff_for("1750")
+        cfg.cutoff_for("1745")

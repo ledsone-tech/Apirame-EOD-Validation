@@ -128,7 +128,7 @@ def collect(cfg: dict, checkpoint: str, *, work_date: str | None = None,
     cutoff_time = ccfg.cutoff_for(checkpoint)
     cutoff_at = ccfg.at(now.date(), cutoff_time)
 
-    if checkpoint in ("1500", "1750") and now < cutoff_at and not force:
+    if checkpoint in ("1500", "1745") and now < cutoff_at and not force:
         label = "15:00 deadline" if checkpoint == "1500" else (
             f"{cutoff_time:%H:%M} reconciliation time")
         raise SetupError(
@@ -415,7 +415,7 @@ def build_blocks(collected: dict) -> dict:
             cutoff_at=collected["cutoff_at"], employee=employee,
             identity=ident, my_work=mw, queue=q, register=rg,
             expected=expected, missing=missing, health=health,
-            basis=basis))
+            basis=basis, checkpoint=checkpoint))
 
         for t in tasks:
             detail.append(tsr.detail_row(
@@ -489,9 +489,9 @@ def main() -> int:
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--status", action="store_true")
-    ap.add_argument("--checkpoint", choices=("0900", "1500", "1750"),
+    ap.add_argument("--checkpoint", choices=("0900", "1500", "1745"),
                     default="0900",
-                    help="1750 is the assigned-task vs PH-register "
+                    help="1745 is the assigned-task vs PH-register "
                          "reconciliation. It refuses until its time is "
                          "approved in config/team18_pilot.json.")
     ap.add_argument("--live", action="store_true",
@@ -526,11 +526,11 @@ def main() -> int:
             _c = checkpoints.settings(team="team18", reload=True)
             _t = (_c.reconciliation_cutoff.strftime("%H:%M")
                   if _c.reconciliation_cutoff else "NOT CONFIGURED")
-            print(f"1750 checkpoint   {_t} "
+            print(f"1745 checkpoint   {_t} "
                   f"{'APPROVED' if _c.reconciliation_approved else 'REFUSED'}"
                   f" - {_c.reconciliation_detail}")
         except Exception as _exc:                             # noqa: BLE001
-            print(f"1750 checkpoint   unreadable: "
+            print(f"1745 checkpoint   unreadable: "
                   f"{type(_exc).__name__}: {_exc}")
         return 0
 
@@ -589,7 +589,26 @@ def main() -> int:
         return 0
 
     import google_credentials as gc
-    target = cfg["staging_spreadsheet_id"]
+    # The staging workbook was cancelled on 2026-11-24 (403 PERMISSION_DENIED
+    # for the automation account), and the decision recorded in the credential
+    # file is that reporting goes to the production Utharsika workbook, which
+    # that account can already write. So `staging_spreadsheet_id` is the
+    # override and the team's own workbook is the default; an absent staging
+    # id used to reach `open_by_key(None)` and fail with a bare 404.
+    #
+    # The five tabs exist there as at 2026-11-25 and the writer still refuses
+    # any workbook whose id is not the target it was given, and any tab whose
+    # headers do not match `three_source_report.TABS` exactly.
+    target = cfg.get("staging_spreadsheet_id")
+    if not target:
+        delivery = Path.home() / ".eod_secrets" / "team18_delivery.json"
+        if delivery.exists():
+            target = json.loads(
+                delivery.read_text(encoding="utf-8")).get("spreadsheet_id")
+    if not target:
+        raise SetupError(
+            "no target workbook: neither staging_spreadsheet_id nor the "
+            "team's spreadsheet_id is set in the credential files.")
     book = gc.authorize().open_by_key(target)
     writer = tsw.ThreeSourceWriter(book=book,
                                    expected_spreadsheet_id=target,

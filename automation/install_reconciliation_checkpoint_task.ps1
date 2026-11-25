@@ -91,12 +91,15 @@ if ($null -eq $recon) {
     exit 2
 }
 
-$time = [string]$recon.time
-$by   = [string]$recon.approved_by
-$at   = [string]$recon.approved_at
+$time  = [string]$recon.time
+$runAt = [string]$recon.run_at
+$by    = [string]$recon.approved_by
+$at    = [string]$recon.approved_at
+if ([string]::IsNullOrWhiteSpace($runAt)) { $runAt = $time }
 
 Write-Host ''
-Write-Host "requested time   $time"
+Write-Host "snapshot cutoff  $time   (the approved business rule)"
+Write-Host "scheduler fires  $runAt   (operational, keeps out of the 17:45 minute)"
 if ([string]::IsNullOrWhiteSpace($by)) { Write-Host 'approved_by      (not recorded)' }
 else { Write-Host "approved_by      $by" }
 if ([string]::IsNullOrWhiteSpace($at)) { Write-Host 'approved_at      (not recorded)' }
@@ -110,25 +113,40 @@ if ([string]::IsNullOrWhiteSpace($by) -or [string]::IsNullOrWhiteSpace($at)) {
     Write-Host '  reconciliation_checkpoint once management has signed the time off.'
     Write-Host '  This refuses rather than register a trigger for an unapproved rule,'
     Write-Host "  and the runner refuses too: run_three_source_checkpoint.py"
-    Write-Host '  --checkpoint 1750 exits 2 with the same reason.'
+    Write-Host '  --checkpoint 1745 exits 2 with the same reason.'
     Write-Host ''
     Write-Host '  Nothing was registered. This is the expected result today.'
     exit 2
 }
 
 # Parse HH:mm only after approval, so a malformed approved value is loud.
+# The TRIGGER is run_at; the cutoff is a business value the runner applies,
+# not a scheduler setting.
 $parsed = [datetime]::MinValue
-if (-not [datetime]::TryParseExact($time, 'HH:mm', $null, 'None', [ref]$parsed)) {
+if (-not [datetime]::TryParseExact($runAt, 'HH:mm', $null, 'None', [ref]$parsed)) {
+    Write-Host ''
+    Write-Host "BLOCKED: reconciliation_checkpoint.run_at '$runAt' is not HH:mm."
+    exit 2
+}
+$cut = [datetime]::MinValue
+if (-not [datetime]::TryParseExact($time, 'HH:mm', $null, 'None', [ref]$cut)) {
     Write-Host ''
     Write-Host "BLOCKED: reconciliation_checkpoint.time '$time' is not HH:mm."
     exit 2
 }
+if ($parsed -lt $cut) {
+    Write-Host ''
+    Write-Host "BLOCKED: run_at '$runAt' is before the cutoff '$time'. A run"
+    Write-Host '         cannot pin a snapshot to a time it has not reached.'
+    exit 2
+}
 
-if ($time -eq '17:45') {
+if ($runAt -eq '17:45') {
     Write-Host ''
     Write-Host 'WARNING: 17:45 is also the trigger of Team18_Central_Queue_Publisher_1745.'
     Write-Host '         Both jobs read Google Sheets, and the quota counts requests per'
-    Write-Host '         minute per user. Expect contention. 17:50 or later avoids it.'
+    Write-Host '         minute per user. Expect contention. Set run_at later than the'
+    Write-Host '         cutoff instead - the cutoff stays 17:45 either way.'
 }
 
 # ---- Gate 2: the read-only credential must exist -------------------------
@@ -226,7 +244,7 @@ $hh = $parsed.ToString('HH'); $mm = $parsed.ToString('mm')
 Write-Host ''
 Write-Host "would register   $TaskName"
 Write-Host "  execute        $launcher"
-Write-Host "  trigger        ${hh}:${mm} Mon-Fri"
+Write-Host "  trigger        ${hh}:${mm} Mon-Fri   (snapshot cutoff $time)"
 Write-Host '  principal      Interactive / LeastPrivilege'
 Write-Host "  working dir    $repoRoot"
 Write-Host '  overlap        MultipleInstances IgnoreNew (no concurrent runs)'

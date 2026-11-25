@@ -24,10 +24,10 @@ REM dying on the console codepage, which would fail a run for no good reason.
 set "PYTHONIOENCODING=utf-8"
 
 echo ============================================================ >> "%LOG%"
-echo [%DATE% %TIME%] starting --checkpoint 1750 >> "%LOG%"
+echo [%DATE% %TIME%] starting --checkpoint 1745 >> "%LOG%"
 
 pushd "%REPO%"
-python "%RUNNER%" --checkpoint 1750 >> "%LOG%" 2>&1
+python "%RUNNER%" --checkpoint 1745 >> "%LOG%" 2>&1
 set "RC=%ERRORLEVEL%"
 popd
 
