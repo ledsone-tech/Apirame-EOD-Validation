@@ -1,10 +1,16 @@
 @echo off
 REM ---------------------------------------------------------------------------
-REM  Launcher for the Team 18 EOD reconciliation checkpoint (17:50 Asia/Colombo).
+REM  Launcher for the Team 18 EOD reconciliation checkpoint:
+REM  a 17:45 Asia/Colombo business cutoff, fired by a 17:55 trigger.
 REM
 REM  Task Scheduler runs this, not python directly, so that every run leaves
 REM  an execution log with its exit code. A trigger that exists is not a run;
 REM  this file is what makes the difference auditable.
+REM
+REM  --live is deliberate and was authorised on 2026-11-25. Without it the
+REM  run reads every source, exits 0 and writes NOTHING, so the scheduled
+REM  validation could never be read back and never verified - an exit code of
+REM  0 from a dry run looks exactly like a successful publish in the log.
 REM
 REM  Exit codes are passed through unchanged, so the scheduler's
 REM  LastTaskResult stays meaningful:
@@ -24,10 +30,10 @@ REM dying on the console codepage, which would fail a run for no good reason.
 set "PYTHONIOENCODING=utf-8"
 
 echo ============================================================ >> "%LOG%"
-echo [%DATE% %TIME%] starting --checkpoint 1745 >> "%LOG%"
+echo [%DATE% %TIME%] starting --checkpoint 1745 --live >> "%LOG%"
 
 pushd "%REPO%"
-python "%RUNNER%" --checkpoint 1745 >> "%LOG%" 2>&1
+python "%RUNNER%" --checkpoint 1745 --live >> "%LOG%" 2>&1
 set "RC=%ERRORLEVEL%"
 popd
 
