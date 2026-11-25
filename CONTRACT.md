@@ -109,6 +109,41 @@ timeouts, sheet layout, a published naming contract, and a mechanical
 comparison — see §2. Converting them would change semantics to satisfy a
 checklist, which §9 of `SKILL.md` forbids.
 
+### 1.6 The DM 15:00 trigger problem — PROPOSED, not installed
+
+**A run at exactly 15:00 cannot see a DM Dashboard EOD.** Measured: the
+pilot employee's report was filed at **17:47:23 SL on 2026-11-25** and
+**17:49:11 SL on 2026-11-24**. MD-064's own breach job runs at **15:55**,
+not 15:00. So a 15:00 checkpoint reports `NOT_SUBMITTED` for a report that
+arrives two and a half hours later — truthfully, but uselessly.
+
+**15:00 stays the cutoff.** It is VERIFIED (MD-064) and it is the deadline
+the My Work figures are measured against. The problem is the *trigger*, not
+the cutoff, and the two must not be conflated: `SNAPSHOT_TABS` exists
+because rebuilding `15-00 EOD Validation` later from later data produces a
+number that looks like a checkpoint reading and is not one.
+
+Simply triggering the 15:00 run later is therefore **refused**: the My Work
+side would be read at 18:00 and a 16:30 sheet edit would walk into the 15:00
+snapshot — the same trap that let a task created at 09:11 into a morning
+snapshot on the Team 18 workbook.
+
+**The proposal, needing approval before anything is installed:**
+
+| | |
+|---|---|
+| `DM_Assignment_QA_0900` | 09:00 SL. Unchanged. |
+| `DM_EOD_Validation_1500` | 15:00 SL trigger, 15:00 cutoff. Writes all 32 columns. The nine DM Dashboard ones will usually read `NOT_SUBMITTED`, which is accurate at 15:00. |
+| `DM_Dashboard_EOD_Sweep_<time>` | **New, unapproved.** A later trigger that fills **only the nine DM Dashboard columns** of the existing 15:00 row for the same work date. It must never touch the twenty-three My Work columns, so the 15:00 pinning survives intact. |
+
+That narrow exception to the snapshot rule — nine columns, same work date,
+append nothing — is the part that needs a decision. The alternative is to
+accept `NOT_SUBMITTED` on every DM row and read the submission from the
+`Source Health` row instead.
+
+**No execution time is approved and no DM job is installed.** `--status`
+reports `NOT INSTALLED (needs approval)` and that is the correct state.
+
 **One D7 breach found and fixed, 2026-11-25.**
 `automation/run_dm_eod_validation.py` published the `Cutoff At` column as the
 literal string `15:00 (VERIFIED, MD-064)`, and
