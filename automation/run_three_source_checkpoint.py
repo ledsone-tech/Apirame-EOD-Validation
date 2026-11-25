@@ -126,10 +126,12 @@ def collect(cfg: dict, checkpoint: str, *, work_date: str | None = None,
     cutoff_time = ccfg.cutoff_for(checkpoint)
     cutoff_at = ccfg.at(now.date(), cutoff_time)
 
-    if checkpoint == "1500" and now < cutoff_at and not force:
+    if checkpoint in ("1500", "1745") and now < cutoff_at and not force:
+        label = "15:00 deadline" if checkpoint == "1500" else (
+            f"{cutoff_time:%H:%M} reconciliation time")
         raise SetupError(
-            f"it is {now:%H:%M} and the 15:00 deadline has not passed. "
-            f"Running the official EOD checkpoint early would judge the "
+            f"it is {now:%H:%M} and the {label} has not passed. "
+            f"Running the official checkpoint early would judge the "
             f"day before it ended. Use --force only if you mean to.")
 
     out: dict = {
@@ -431,8 +433,11 @@ def main() -> int:
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--status", action="store_true")
-    ap.add_argument("--checkpoint", choices=("0900", "1500"),
-                    default="0900")
+    ap.add_argument("--checkpoint", choices=("0900", "1500", "1745"),
+                    default="0900",
+                    help="1745 is the assigned-task vs PH-register "
+                         "reconciliation. It refuses until its time is "
+                         "approved in config/team18_pilot.json.")
     ap.add_argument("--live", action="store_true",
                     help="write the five staging tabs. Refused unless "
                          "three_source_enabled is true in the config.")
@@ -461,6 +466,16 @@ def main() -> int:
             print(f"                  {why}")
         print(f"tabs              {', '.join(tsr.TAB_TITLES)}")
         print(f"schema version    {tsr.SCHEMA_VERSION}")
+        try:
+            _c = checkpoints.settings(team="team18", reload=True)
+            _t = (_c.reconciliation_cutoff.strftime("%H:%M")
+                  if _c.reconciliation_cutoff else "NOT CONFIGURED")
+            print(f"1745 checkpoint   {_t} "
+                  f"{'APPROVED' if _c.reconciliation_approved else 'REFUSED'}"
+                  f" - {_c.reconciliation_detail}")
+        except Exception as _exc:                             # noqa: BLE001
+            print(f"1745 checkpoint   unreadable: "
+                  f"{type(_exc).__name__}: {_exc}")
         return 0
 
     if args.live and not enabled:
@@ -471,6 +486,12 @@ def main() -> int:
         collected = collect(cfg, args.checkpoint, work_date=args.date,
                             force=args.force)
     except SetupError as exc:
+        print(f"blocked: {exc}")
+        return 2
+    except checkpoints.CheckpointConfigError as exc:
+        # An unapproved or malformed checkpoint time is a setup problem, not
+        # a crash. A scheduled run must say so on one line and exit 2; a
+        # traceback in Task Scheduler is how the 2026-11-19 failure hid.
         print(f"blocked: {exc}")
         return 2
 

@@ -50,7 +50,11 @@ REQUIRED_TABLES = ("daily_task", "ph_allocation_employee",
 OPTIONAL_TABLES = ("accounts_user",)
 
 #: Roles that must never be used for the scheduled job.
-FORBIDDEN_USERS = ("ops_admin", "postgres")
+#: Roles an unattended daily job must never hold. `ph_pgsql` is the
+#: `ph_dashboard` OWNER: it carries INSERT/UPDATE/DELETE on every table and
+#: CREATE on the database, and a credential for it sits in the operator's
+#: Downloads folder, so the guard has to name it. Verified 2026-11-25.
+FORBIDDEN_USERS = ("ops_admin", "postgres", "ph_pgsql")
 
 _WRITE = re.compile(
     r"\b(INSERT|UPDATE|DELETE|TRUNCATE|DROP|CREATE|ALTER|GRANT|REVOKE|"
