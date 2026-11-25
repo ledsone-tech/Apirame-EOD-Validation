@@ -355,7 +355,15 @@ def run_reconcile(*, queue, board, sheets, audit: dw.AuditLog,
     posts: dict[str, list[dict]] = {}
     lookup_failed = None
     for row in rows:
-        key = qr.source_ref_for(str(row.get("temp_ref") or "").strip())
+        temp_ref = str(row.get("temp_ref") or "").strip()
+        # A MIRRORED row has no idempotency key and nothing to look up: it
+        # is a view of a task that already exists with its own BP Ref.
+        # `source_ref_for` raises on it by design, and asking anyway is
+        # what crashed this pass on every run from 2026-11-20 to
+        # 2026-11-25. `qr.reconcile` skips these rows too.
+        if ti.is_imported_ref(temp_ref):
+            continue
+        key = qr.source_ref_for(temp_ref)
         if key in posts:
             continue
         try:

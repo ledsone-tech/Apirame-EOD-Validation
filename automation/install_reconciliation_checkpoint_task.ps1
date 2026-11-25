@@ -156,9 +156,35 @@ if (Test-Path $secret) {
             if ($dsn -match '://([^:/@]+)') { $role = $Matches[1] }
         }
         $forbidden = @('ph_pgsql', 'ops_admin', 'postgres')
-        if ($forbidden -contains $role.ToLower()) {
+        $auth = $s.ph_dashboard_privileged_role_authorised
+        $authRole = ''
+        $authBy = ''
+        $authAt = ''
+        if ($null -ne $auth) {
+            $authRole = ([string]$auth.role).ToLower()
+            $authBy = [string]$auth.authorised_by
+            $authAt = [string]$auth.authorised_at
+        }
+        $authorised = ($authRole -eq $role.ToLower() -and
+                       -not [string]::IsNullOrWhiteSpace($authBy) -and
+                       -not [string]::IsNullOrWhiteSpace($authAt))
+
+        if (($forbidden -contains $role.ToLower()) -and (-not $authorised)) {
             $credWhy = ("the configured role '$role' is privileged and is " +
-                        'refused by collector.ph_reader.FORBIDDEN_USERS')
+                        'refused by collector.ph_reader.FORBIDDEN_USERS, ' +
+                        'with no authorisation recorded in ' +
+                        'ph_dashboard_privileged_role_authorised')
+        } elseif (($forbidden -contains $role.ToLower()) -and $authorised) {
+            $credOk = $true
+            Write-Host ''
+            Write-Host "PRIVILEGED ROLE  $role"
+            Write-Host "  authorised by  $authBy"
+            Write-Host "  authorised at  $authAt"
+            Write-Host '  WARNING: this role holds write grants on ph_dashboard.'
+            Write-Host '           Sessions are opened read-only and every statement'
+            Write-Host '           is screened, but a dedicated read-only role would'
+            Write-Host '           not carry the grants at all. Replace it when the'
+            Write-Host '           DBA delivers one, then delete this authorisation.'
         } elseif ([string]::IsNullOrWhiteSpace($dsn) -and
                   [string]::IsNullOrWhiteSpace($pwd)) {
             $credWhy = "role '$role' is named but its password is absent"

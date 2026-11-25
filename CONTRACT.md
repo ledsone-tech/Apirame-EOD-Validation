@@ -101,6 +101,39 @@ sandbox schema. The only sanctioned write path in the wider system is
 `staging_ai.fn_task_submit` through the Central Queue publishing doors, which is
 a product action and not part of this system's reads.
 
+### 3.2a The owner role is authorised, on the record
+
+**2026-11-25.** The account owner explicitly and repeatedly authorised
+`ph_pgsql` — the `ph_dashboard` **owner** — for the scheduled job, having
+stated the risk themselves. It is configured and the 17:50 task is registered.
+
+**`ph_pgsql` was not removed from `FORBIDDEN_USERS`.** The guard still refuses
+every privileged role by default; an authorisation recorded in
+`ph_dashboard_privileged_role_authorised` (keys `role`, `authorised_by`,
+`authorised_at`) permits exactly the role it names. That shape was chosen over
+editing the list because an edit leaves no record of who decided, when, or
+that a decision was made at all.
+
+| Property | Behaviour |
+|---|---|
+| Default | refusal, for every role in `FORBIDDEN_USERS` |
+| Partial authorisation | authorises nothing — both fields required |
+| Revocation | delete either field. No code change. |
+| Scope | the one named role; an authorisation for another role does not open the gate |
+| Visibility | every run prints a WARNING naming the role and the authority, and the launcher appends it to the run log |
+
+**Risk accepted by the owner.** Measured 2026-11-25: `ph_pgsql` holds
+`SELECT`, `INSERT`, `UPDATE`, `DELETE` on `daily_task`,
+`ph_allocation_employee`, `ph_allocation_team` and `accounts_user`, plus
+`CREATE` on the database and on schema `public`. Every session is opened
+`default_transaction_read_only=on` and `ph_reader` screens each statement, so a
+write would take a code change or a misconfiguration — but the grants are
+present, which a dedicated read-only role would not have.
+
+**Replace it** with `dbhub_readonly` or `ph_ops_readonly` when the DBA delivers
+the password and one `pg_hba.conf` host rule (§3.5), then delete the
+authorisation block. No `GRANT` is required for that role.
+
 ### 3.2 Forbidden roles
 
 `collector.ph_reader.FORBIDDEN_USERS` = `("ops_admin", "postgres", "ph_pgsql")`.
@@ -252,7 +285,7 @@ A missing source is `SOURCE_UNAVAILABLE` or `NOT VERIFIED`, **never zero**.
 | Restart-safe | `StartWhenAvailable`, 2 retries 10 minutes apart, 1-hour time limit |
 | Log | `%LOCALAPPDATA%\team18_eod_reconciliation.log`, one timestamped block per run with its exit code |
 | Installer | `automation/install_reconciliation_checkpoint_task.ps1` (dry run by default; `-Live` registers; `-Remove` unregisters) |
-| **Registered?** | **No.** Blocked by §3.5. |
+| **Registered?** | **Yes — 2026-11-25.** `Team18_EOD_Reconciliation`, state Ready, next run 17:50:20. Reads `ph_dashboard` as the authorised owner role (§3.2a). |
 
 ### 5.1 Exit codes
 
@@ -271,10 +304,12 @@ The installer refuses, and these are not advisory:
    **even with `-Live`**. A Windows trigger is a second copy of a business
    rule; registering one for an unapproved time would let whoever typed the
    schedule decide it. *Currently passes.*
-2. **Credential gate** — refuses unless a non-privileged read-only
-   `ph_dashboard` credential is configured, **even with `-Live`**. A trigger
-   whose job cannot read its source would exit 4 every weekday and bury a real
-   failure in daily noise. *Currently blocks (§3.5).*
+2. **Credential gate** — refuses unless a read-only `ph_dashboard`
+   credential is configured, **even with `-Live`**. A trigger whose job cannot
+   read its source would exit 4 every weekday and bury a real failure in daily
+   noise. A privileged role passes only with a recorded authorisation, and the
+   installer prints the role and the authority when it does. *Currently passes
+   on the owner-role authorisation of §3.2a.*
 
 ### 5.3 Jobs that must not be disturbed
 

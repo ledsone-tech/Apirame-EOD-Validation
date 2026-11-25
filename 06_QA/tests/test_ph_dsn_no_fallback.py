@@ -44,8 +44,14 @@ def test_a_good_read_only_dsn_is_returned():
     {"ph_dashboard_dsn": "   "},
 ])
 def test_an_absent_dsn_refuses_instead_of_falling_back(cfg):
-    with pytest.raises(RuntimeError, match="fall back"):
+    """It must RAISE, never return something `LiveDb` would turn into the
+    order_management_copy credential. The message wording is free to change
+    (an absent DSN now falls through to `ph_reader.build_dsn`, which
+    complains about the missing parts); the refusal is not.
+    """
+    with pytest.raises(RuntimeError) as exc:
         rt._require_ph_dsn(cfg)
+    assert "order_management_copy" not in str(exc.value)
 
 
 @pytest.mark.parametrize("role", ["ops_admin", "postgres", "ph_pgsql"])

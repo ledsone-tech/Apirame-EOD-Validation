@@ -299,16 +299,37 @@ def _require_ph_dsn(cfg: dict) -> str:
     """
     dsn = (cfg.get("ph_dashboard_dsn") or "").strip()
     if not dsn:
+        # The config may carry the parts instead of a whole DSN.
+        # `ph_reader.build_dsn` is the one place that assembles them, and it
+        # applies ph_reader's own guard on the way, so this does not become
+        # a second opinion about which roles are allowed.
+        try:
+            dsn = pr.build_dsn(cfg)
+        except pr.ReaderError as exc:
+            raise RuntimeError(str(exc)) from exc
+    if not dsn:
         raise RuntimeError(
-            "no ph_dashboard_dsn is configured, and this refuses to fall "
-            "back to another database. Set a READ-ONLY ph_dashboard DSN in "
-            "~/.eod_secrets/team18_three_source.json.")
+            "no ph_dashboard connection is configured, and this refuses to "
+            "fall back to another database. Set a READ-ONLY ph_dashboard "
+            "DSN, or the ph_dashboard_host/_database/_user/_password parts, "
+            "in ~/.eod_secrets/team18_three_source.json.")
     user = (urlsplit(dsn).username or "").lower()
     if user in pr.FORBIDDEN_USERS:
-        raise RuntimeError(
-            f"the configured ph_dashboard role {user!r} is privileged and "
-            f"is refused for an unattended job (ph_reader.FORBIDDEN_USERS). "
-            f"Use a dedicated read-only role.")
+        allowed, why = pr.privileged_override(cfg)
+        if allowed != user:
+            raise RuntimeError(
+                f"the configured ph_dashboard role {user!r} is privileged "
+                f"and is refused for an unattended job "
+                f"(ph_reader.FORBIDDEN_USERS). Use a dedicated read-only "
+                f"role, or record an authorisation in "
+                f"{pr.PRIVILEGED_OVERRIDE_KEY}. Current state: {why}.")
+        # Authorised, and never quietly: the warning goes to stdout, which
+        # the launcher appends to the run log, so every scheduled run
+        # records that it used a privileged role and on whose authority.
+        print(f"WARNING: ph_dashboard is being read as the privileged role "
+              f"{user!r} - {why}. The session is still opened read-only, "
+              f"but this role holds write grants. Replace it with a "
+              f"dedicated read-only role when one is available.")
     return dsn
 
 

@@ -144,7 +144,7 @@ def build_dsn(cfg: dict) -> str:
     dsn = (cfg.get("ph_dashboard_dsn") or "").strip()
     if dsn:
         user = urlsplit(dsn).username or ""
-        _refuse_forbidden(user)
+        _refuse_forbidden(user, cfg)
         return dsn
 
     host = cfg.get("ph_dashboard_host")
@@ -166,18 +166,59 @@ def build_dsn(cfg: dict) -> str:
             f"role's credential. ops_admin must not be used, and "
             f"tech_user has CONNECT=False on this database.",
             code=NO_SECRET)
-    _refuse_forbidden(user)
+    _refuse_forbidden(user, cfg)
     return (f"postgresql://{quote(str(user))}:{quote(str(pwd))}"
             f"@{host}:{port}/{db}?sslmode={ssl}")
 
 
-def _refuse_forbidden(user: str) -> None:
-    if (user or "").lower() in FORBIDDEN_USERS:
-        raise ReaderError(
-            f"{user!r} must not be used for the scheduled EOD job: it is "
-            f"a privileged role, and an unattended daily job should hold "
-            f"only CONNECT, USAGE and SELECT on three tables. Configure "
-            f"a dedicated read-only role.", code=FORBIDDEN_ROLE)
+#: The config key that can open the gate for ONE named privileged role.
+#:
+#: The guard still refuses by default. This does not remove a role from
+#: FORBIDDEN_USERS and is not a way to turn the check off: it authorises
+#: exactly the role it names, and only while `authorised_by` and
+#: `authorised_at` are both recorded. Deleting either field revokes it with
+#: no code change, which is the property that makes it safer than editing
+#: FORBIDDEN_USERS - an edit there leaves no record of who decided, when,
+#: or that a decision was made at all.
+PRIVILEGED_OVERRIDE_KEY = "ph_dashboard_privileged_role_authorised"
+
+
+def privileged_override(cfg: dict | None) -> tuple[str | None, str]:
+    """`(role, provenance)` the config authorises, or `(None, why not)`."""
+    block = (cfg or {}).get(PRIVILEGED_OVERRIDE_KEY)
+    if not isinstance(block, dict):
+        return None, "no privileged-role authorisation recorded"
+    role = str(block.get("role") or "").strip().lower()
+    by = str(block.get("authorised_by") or "").strip()
+    at = str(block.get("authorised_at") or "").strip()
+    if not role:
+        return None, f"{PRIVILEGED_OVERRIDE_KEY} names no role"
+    if not (by and at):
+        missing = " and ".join(n for n, v in (("authorised_by", by),
+                                              ("authorised_at", at)) if not v)
+        return None, (f"{PRIVILEGED_OVERRIDE_KEY} for {role!r} is missing "
+                      f"{missing}, so it authorises nothing")
+    return role, f"authorised by {by} on {at}"
+
+
+def _refuse_forbidden(user: str, cfg: dict | None = None) -> None:
+    low = (user or "").lower()
+    if low not in FORBIDDEN_USERS:
+        return
+    allowed, why = privileged_override(cfg)
+    if allowed == low:
+        # Permitted, and never quietly. The caller logs this line, so a
+        # privileged role in the daily job is visible in the run's own
+        # output rather than only in a config file nobody opens.
+        return
+    raise ReaderError(
+        f"{user!r} must not be used for the scheduled EOD job: it is "
+        f"a privileged role, and an unattended daily job should hold "
+        f"only CONNECT, USAGE and SELECT on three tables. Configure "
+        f"a dedicated read-only role, or record an explicit "
+        f"authorisation in {PRIVILEGED_OVERRIDE_KEY} "
+        f"(role, authorised_by, authorised_at). Current state: {why}.",
+        code=FORBIDDEN_ROLE)
 
 
 def describe(cfg: dict) -> str:
