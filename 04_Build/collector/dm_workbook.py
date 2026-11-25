@@ -136,7 +136,11 @@ UPDATES_HEADERS = (
     "Update Time", "Source Row", "Feed Health",
 )
 
-EOD_HEADERS = (
+#: Team 18's twenty-three columns, in the published order. **Never
+#: reordered and never inserted into**: a shifted column writes correct
+#: cells into wrong meanings, and rows already published against this
+#: order would silently change what they say.
+EOD_HEADERS_TEAM18 = (
     "Work Date", "Cutoff At", "Collected At", "Employee", "Staff ID",
     "Tasks in scope", "On Employee Sheet", "Not On Sheet", "Overdue",
     "Claimed done", "Evidence provided", "Evidence checked",
@@ -144,6 +148,33 @@ EOD_HEADERS = (
     "Source unavailable", "System closed",
     "Unresolved high-priority (feed band)", "Feed", "Decision", "Reason",
 )
+
+#: The DM Dashboard EOD facts, APPENDED at the right-hand end.
+#:
+#: Digital Marketing people file their EOD in the DM Dashboard, not on a My
+#: Work sheet, so the twenty-three columns above describe only half of a DM
+#: employee's day. These nine carry the other half.
+#:
+#: They are appended rather than inserted for the reason named above, and
+#: this is the same shape `add_gate_columns.py` used on the Team 18 tab. The
+#: lesson from that change is recorded here deliberately: the three Prime
+#: gate columns were appended and the tab's `Required Fields` formula was
+#: NOT widened, so it checked 9 of 12 fields and read a confident `OK` over
+#: blanks for a whole day. **Widen every formula and every header check that
+#: spans this tab when this tuple changes.**
+#:
+#: `EOD Submitted At` is the DM Dashboard's own `created_at`, the real
+#: submission moment - not a sheet build stamp. `Reported Hours` is what the
+#: employee stated; `Calculated Hours` is the sum of the parsed task
+#: durations. They are kept apart because a disagreement between them is a
+#: finding, and one column could not show it.
+EOD_HEADERS_DM_DASHBOARD = (
+    "EOD Submitted", "EOD Submitted At", "EOD Activities",
+    "Reported Hours", "Calculated Hours", "Matched To Assigned",
+    "Unmatched Assigned", "Unmatched EOD Activities", "EOD Source",
+)
+
+EOD_HEADERS = EOD_HEADERS_TEAM18 + EOD_HEADERS_DM_DASHBOARD
 
 LATE_HEADERS_TEAM18 = (
     "Arrival ID", "Work Date", "Detected At", "Employee", "Staff ID",

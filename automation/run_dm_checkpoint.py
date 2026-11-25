@@ -45,6 +45,8 @@ sys.path.insert(0, str(ROOT / "04_Build"))
 sys.path.insert(0, str(ROOT / "automation"))
 
 from collector import checkpoints                      # noqa: E402
+from collector import dm_dashboard_eod as dd           # noqa: E402
+from collector import dm_eod_match as dmm              # noqa: E402
 from collector import dm_expectation as dex            # noqa: E402
 from collector import dm_ledger as dl                   # noqa: E402
 from collector import dm_queue as dq                    # noqa: E402
@@ -339,6 +341,28 @@ def collect(profile: tp.TeamProfile, checkpoint: str) -> dict:
                                  if a.is_employee_concern),
     }
 
+    # The DM Dashboard EOD, read only for the 15:00 checkpoint - the 09:00
+    # one judges assignment, and nobody has filed an EOD by then. It is a
+    # SEPARATE database from order_management_copy, so its state is its own
+    # Source Health row and its failure degrades nine columns rather than
+    # holding the tab.
+    eod_claims: dict = {}
+    eod_claim_state = "NOT_READ"
+    if checkpoint == "1500":
+        eod_claims, eod_claim_state, eod_detail = _dm_eod_claims(
+            roster, work_date)
+        health_rows.append([
+            work_date, out["snapshot_at"], "DM Dashboard eod.daily_reports",
+            f"{len(roster.members)} roster member(s)", eod_claim_state,
+            out["snapshot_at"] if eod_claim_state == "OK" else "",
+            (f"{len(eod_claims)} member(s) resolved by exact name; "
+             f"{sum(1 for r in eod_claims.values() if r is not None)} "
+             f"report(s) found. {eod_detail}")[:400]])
+    out["dm_dashboard_eod"] = {"state": eod_claim_state,
+                               "resolved": len(eod_claims),
+                               "reports": sum(1 for r in eod_claims.values()
+                                              if r is not None)}
+
     # The tabs. A tab built from a source that did not answer is
     # HELD, never written empty.
     db_ok = db_state == "OK"
@@ -371,7 +395,8 @@ def collect(profile: tp.TeamProfile, checkpoint: str) -> dict:
                             classified, sheets_by_staff, schedule, cut_at)
         elif tab.title == "15-00 EOD Validation" and checkpoint == "1500":
             rows = _eod_rows(work_date, out["cutoff"], out["snapshot_at"],
-                             roster, classified, sheets_by_staff)
+                             roster, classified, sheets_by_staff,
+                             claims=eod_claims, claim_state=eod_claim_state)
         elif tab.title == "Late Arrival Reconciliation":
             rows = late_rows
         elif tab.title == "DM Sheet Links":
@@ -444,13 +469,106 @@ def _qa_rows(work_date, snapshot_at, roster, classified, sheets_by_staff,
     return rows
 
 
+#: What the nine DM Dashboard columns read when that source did not answer.
+#: Nine `NOT VERIFIED`, never nine zeros: CLAUDE.md, and a zero here would
+#: say "this employee filed nothing", which is a finding about a person made
+#: from a database outage.
+_EOD_CLAIM_UNAVAILABLE = ["NOT VERIFIED"] * 8 + ["SOURCE_UNAVAILABLE"]
+
+#: And what they read when the source answered but this employee's identity
+#: did not resolve to exactly one Dashboard member.
+_EOD_CLAIM_UNRESOLVED = ["NOT VERIFIED"] * 8 + ["IDENTITY_UNRESOLVED"]
+
+
+def _dm_eod_claims(roster, work_date) -> tuple[dict, str, str]:
+    """Each roster member's own DM Dashboard EOD for the work date.
+
+    This is a SECOND database, separate from `order_management_copy`. It
+    failing must not blank the tab: the twenty-three My Work columns are
+    still valid without it, so the nine Dashboard columns degrade to
+    `SOURCE_UNAVAILABLE` and the rest of the row stands. That is why this
+    catches rather than propagating - and why it returns a state the Source
+    Health tab reports by name.
+
+    Identity is matched on an EXACT, case-insensitive `member_name`. No
+    fuzzy matching: one EOD id already resolves to two different people in
+    the older EOD app, and a near-miss here would attribute one person's
+    report to another. A member with no exact match is `IDENTITY_UNRESOLVED`,
+    which is reported, not guessed.
+    """
+    claims: dict[int, object] = {}
+    try:
+        with dd.DmDashboardReader() as reader:
+            known = {str(m.get("member_name", "")).strip().lower(): m
+                     for m in reader.active_members()}
+            for member in roster.members:
+                label = str(getattr(member, "label", "") or "").strip().lower()
+                if not label or label not in known:
+                    continue
+                name = str(known[label]["member_name"])
+                claims[member.staff_id] = reader.report(name, work_date)
+        return claims, "OK", "read read-only as the configured reader role"
+    except dd.DmDashboardError as exc:
+        return {}, "SOURCE_UNAVAILABLE", str(exc)[:200]
+    except Exception as exc:                                  # noqa: BLE001
+        return {}, "SOURCE_UNAVAILABLE", f"{type(exc).__name__}: {exc}"[:200]
+
+
+def _eod_claim_cells(staff_id, claims, state, actionable_texts) -> list:
+    """The nine DM Dashboard columns for one employee.
+
+    `claims` holds `None` for a member whose identity resolved but who filed
+    nothing - a real "not submitted" - which is why a missing KEY and a
+    `None` VALUE mean different things here and are not collapsed.
+    """
+    if state != "OK":
+        return list(_EOD_CLAIM_UNAVAILABLE)
+    if staff_id not in claims:
+        return list(_EOD_CLAIM_UNRESOLVED)
+
+    report = claims[staff_id]
+    if report is None:
+        # Identity resolved, source answered, no report for this date. The
+        # 15:00 run cannot call this late: see the scheduler note in
+        # CONTRACT.md - a DM Dashboard submission deadline is NOT approved,
+        # and MD-064's 15:00 governs the My Work sheet, not this source.
+        return ["NOT_SUBMITTED", "", 0, "", "", 0, len(actionable_texts), 0,
+                "no report for this work date"]
+
+    result = dmm.match([(k, t) for k, t in actionable_texts],
+                       [t.description for t in report.tasks],
+                       report_blob=report.content or "")
+    reported, _ = dd.parse_reported_total(report.content or "")
+    return [
+        "LEAVE" if report.is_leave else "SUBMITTED",
+        report.created_at.isoformat(timespec="seconds")
+        if report.created_at else "",
+        report.task_count,
+        reported or "NOT STATED",
+        dd.format_minutes(report.calculated_minutes) or "",
+        result.matched,
+        result.unmatched_assigned,
+        result.unmatched_eod,
+        "dm_dashboard eod.daily_reports"
+        + (" (edited after submission)" if report.edited_after_submission
+           else ""),
+    ]
+
+
 def _eod_rows(work_date, cutoff, collected_at, roster, classified,
-              sheets_by_staff) -> list:
-    """`15-00 EOD Validation`: Team 18's twenty-three columns, exactly.
+              sheets_by_staff, claims=None, claim_state="SOURCE_UNAVAILABLE",
+              ) -> list:
+    """`15-00 EOD Validation`: Team 18's 23 columns plus the 9 DM ones.
 
     Proof is reported as PROVIDED or not - never as checked. Nothing
     here opens a link: inspecting a proof page needs a per-employee
     access key this machine does not hold.
+
+    The first 23 columns describe the My Work side. The last 9 describe the
+    DM Dashboard side, and the two are kept SEPARATE on purpose: an employee
+    who filed an EOD in the Dashboard is not missing one because My Work has
+    no entry, and on 2026-11-24 folding the two together would have reported
+    ten compliant people as delinquent.
     """
     by_staff: dict[int, list] = {}
     for post, arrival in classified:
@@ -520,7 +638,9 @@ def _eod_rows(work_date, cutoff, collected_at, roster, classified,
             0 if feed == mw.READ_OK else len(work_only),
             len(system_closed),
             "NOT_VERIFIABLE", feed, decision, reason,
-        ])
+        ] + _eod_claim_cells(
+            member.staff_id, claims or {}, claim_state,
+            [(p["post_id"], p.get("text") or "") for p in work_only]))
     return rows
 
 

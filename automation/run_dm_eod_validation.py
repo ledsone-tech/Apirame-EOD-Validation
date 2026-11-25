@@ -63,6 +63,7 @@ sys.path.insert(0, str(ROOT / "04_Build"))
 
 from collector import checkpoints                                 # noqa: E402
 from collector import dm_dashboard_eod as dd                      # noqa: E402
+from collector import dm_eod_match as dmm                         # noqa: E402
 from collector import dm_sources as dms                           # noqa: E402
 from collector import team_profile                                # noqa: E402
 from collector.live_team18 import LiveDb                          # noqa: E402
@@ -153,13 +154,12 @@ FROM staging_ai.v_staff_directory
 WHERE staff_id = %(staff_id)s
 """
 
-RE_SKU = re.compile(r"\b[A-Z0-9]{5,}(?:\+[A-Z0-9]{4,})*\b")
-SKU_STOPWORDS = {"STEADY", "SHOPIFY", "FACEBOOK", "URGENT", "SHOPIFYGB"}
-
-
-def sku_tokens(text: str) -> set[str]:
-    return {t for t in RE_SKU.findall(text or "")
-            if t not in SKU_STOPWORDS and re.search(r"\d", t)}
+#: Identifier matching lives in `collector.dm_eod_match` so this runner and
+#: `run_dm_checkpoint` - which publishes the tab - share ONE copy. These two
+#: names are re-exported because the tests and callers already import them
+#: from here.
+sku_tokens = dmm.sku_tokens
+RE_SKU = dmm.RE_SKU
 
 
 @dataclass
@@ -252,38 +252,38 @@ class Validation:
         return self.report.task_count if self.report else 0
 
     @property
-    def matches(self) -> list[tuple[int, str]]:
-        """(post_id, token) pairs where an identifier appears in both sides."""
+    def match_result(self) -> "dmm.MatchResult":
+        """The one identifier comparison, from `collector.dm_eod_match`.
+
+        The assigned side is compared against the WHOLE report body, not just
+        its task rows, because an identifier is often named in the report's
+        prose or its evidence list.
+        """
         if not self.report:
-            return []
-        blob = (self.report.content or "").lower()
-        out = []
-        for a in self.actionable:
-            for tok in sorted(sku_tokens(a.text)):
-                if tok.lower() in blob:
-                    out.append((a.post_id, tok))
-        return out
+            return dmm.MatchResult()
+        return dmm.match(
+            [(a.post_id, a.text) for a in self.actionable],
+            [t.description for t in self.report.tasks],
+            report_blob=self.report.content or "")
+
+    @property
+    def matches(self) -> list[tuple[int, str]]:
+        """(post_id, token) pairs where an identifier appears on both sides."""
+        return self.match_result.pairs
 
     @property
     def matched_post_ids(self) -> set[int]:
-        return {p for p, _ in self.matches}
+        return self.match_result.matched_keys
 
     @property
     def unmatched_assigned(self) -> int:
-        return len([a for a in self.actionable
-                    if a.post_id not in self.matched_post_ids])
+        return self.match_result.unmatched_assigned
 
     @property
     def unmatched_eod(self) -> int:
         if not self.report:
             return 0
-        assigned_blob = " ".join(a.text or "" for a in self.actionable).lower()
-        n = 0
-        for t in self.report.tasks:
-            toks = sku_tokens(t.description)
-            if not any(tok.lower() in assigned_blob for tok in toks):
-                n += 1
-        return n
+        return self.match_result.unmatched_eod
 
     @property
     def verified_completed(self) -> int:

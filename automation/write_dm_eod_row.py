@@ -34,6 +34,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "04_Build"))
 
 from automation.google_credentials import authorize          # noqa: E402
+from collector import dm_workbook as dw                      # noqa: E402
 
 CONFIG = Path.home() / ".eod_secrets" / "dm_delivery.json"
 
@@ -43,15 +44,14 @@ HEADER_ROW = 4
 FIRST_DATA_ROW = 5
 
 #: The published column contract of `15-00 EOD Validation`. Verified against
-#: the live tab before any write; never reordered here.
-EXPECTED_HEADERS = [
-    "Work Date", "Cutoff At", "Collected At", "Employee", "Staff ID",
-    "Tasks in scope", "On Employee Sheet", "Not On Sheet", "Overdue",
-    "Claimed done", "Evidence provided", "Evidence checked",
-    "Verified completed", "Partial", "Blocked", "Not done", "No update",
-    "Source unavailable", "System closed",
-    "Unresolved high-priority (feed band)", "Feed", "Decision", "Reason",
-]
+#: the live tab before any write.
+#:
+#: IMPORTED, not restated. This module and `collector.dm_workbook` both write
+#: that tab, and a second literal list here would be a second opinion about
+#: its shape - the kind that drifts on the first change and then writes
+#: correct cells into wrong meanings. `test_the_writer_shares_one_header_
+#: contract_with_the_workbook` fails if anyone copies it back.
+EXPECTED_HEADERS = list(dw.EOD_HEADERS)
 
 EXPECTED_HEALTH_HEADERS = [
     "Work Date", "Checked At", "Source", "Scope", "State",
