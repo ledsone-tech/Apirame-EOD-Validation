@@ -1,0 +1,559 @@
+---
+name: yarl-ph-eod-validation
+version: 1.1.0
+description: Evidence-first development, operation, and QA handover for the Yarl PH EOD Validation System and its Central Task Queue, starting with Utharsika Team (Team 18).
+owner: Yarl PH EOD Validation project (named code owner still to be confirmed)
+status: project-specific operating skill; claims are tagged VERIFIED or INHERITED, and INHERITED claims must be re-checked before they are relied on
+repository: ledsone-tech/Apirame-EOD-Validation
+updated: 2026-11-25
+---
+
+# SKILL.md — Yarl PH EOD Validation System
+
+## 0. How to read this file
+
+Every factual claim carries one of two tags:
+
+- **VERIFIED (2026-11-25)** — re-checked read-only against the live database, the live
+  workbook, or the actual file in this repository on that date. Evidence is named.
+- **INHERITED** — carried from v1.0.0 (2026-11-24), which was itself prepared from the
+  04 Nov 2026 handover plan. **Not re-checked.** Treat as a lead to verify, never as proof.
+
+This file is a working capability/QA guide. It is **not** evidence that a feature is
+deployed, that a threshold is approved, or that an approval has been given.
+
+**What changed in 1.1.0.** A full end-to-end delivery was traced on 2026-11-25
+(TMP-18-0008 held → TMP-18-0009 → BP-479516 on the employee's sheet). It exposed a third
+task gate that v1.0.0 did not mention at all (§5), corrected the delivery-proof chain
+(§6), corrected four stale repository facts (§8), and replaced two "review target"
+constants with their real locations (§9).
+
+## 1. When to use this skill
+
+Use when investigating, changing, testing, scheduling, or reviewing the **Yarl PH EOD
+Validation System** in the company-readable `ledsone-tech` GitHub organization. The system
+is a read-only, evidence-based EOD checker covering PH Dashboard teams **18, 19, 20, 22 and
+23 (23 people)**, publishing one private Google Sheet per team for the team lead; the
+Central Task Queue work described in §5–§7 is the **Team 18 / Utharsika Team** pilot.
+Intended for Grok and Claude Code developers, Apirame (QA), and Suman (supervisor).
+
+**Primary rule:** collect authoritative assignments, verify employee claims with actual
+evidence, reconcile independent systems, and distinguish `PASS`, `FAIL`, `REVIEW`, and
+`NOT VERIFIED`. Never turn missing data into zero, a score, or PASS.
+
+**Second rule, added in 1.1.0:** never report a task as delivered to a person because a
+function returned a task id. A `post_id`, a `SYNCED` cell, and a `SUBMITTED` request row
+are all compatible with the employee never seeing the task. §6 is the only acceptable proof.
+
+## 2. Read before starting
+
+1. Confirm the **user-authored requirement text** on the Developer Dashboard task (D1):
+   requester, approver, objective, benefit, validation point, dated binary success rule. A
+   Word attachment alone is insufficient.
+2. Read `CLAUDE.md`, this `SKILL.md`, `memory/RESUME.md`, `memory/DECISIONS.md`, and the
+   relevant implementation/test files. **VERIFIED (2026-11-25): `CONTRACT.md` does not
+   exist at the repository root.** v1.0.0 referenced it as if it might; it does not. Report
+   it as absent and create it only with approval.
+3. Inspect existing capabilities before creating another collector, report, or scheduler
+   (S2). Check current Git remote, branch, diffs, access, and previous evidence.
+4. Developer writes their **own, no-LLM D2 objective** before building, naming the existing
+   capability, the code tool, and `CONTRACT.md`/`SKILL.md`. AI must not impersonate the
+   developer's personal authorship.
+5. Record the daily D3 plan by **08:30 Asia/Colombo**; push reviewable real work to a
+   company-readable `ledsone-tech` repository by **15:00 Asia/Colombo**. Never backdate a
+   missed checkpoint.
+6. Do not begin source integration or writes without the required access and management
+   approval. Apirame validates; developers code/fix; Suman authorizes or escalates.
+
+## 3. Scope and systems of record
+
+| Concern | Source / role | Critical interpretation |
+| --- | --- | --- |
+| Authoritative assignments | PostgreSQL `order_management_copy`, schema `staging_ai`: `person_board_post`, `person_board_event`, and the **published** Central Task Queue | Only source-verified board tasks and published queue entries count. Unpublished drafts do not. |
+| Employee updates | Authorized My Work Google Sheets | Tab is literally named `Untitled`; header row 4. Status **column A** (`OK`, `DONE`, `50%`, `BLOCKED`), notes **J**, proof URL **K**, `Ref` in **C**. **VERIFIED (2026-11-25).** A link's presence is not proof verification. |
+| PH Dashboard Daily Task Register | Separate `ph_dashboard` PostgreSQL / `public.daily_task` | **Retrospective self-reported EOD evidence; NEVER a new assignment source.** |
+| Identity reconciliation | `staging_ai.v_person_canonical` is the usable view (staff_id, name, department, team_lead, sub_team, review_staff_id, review_level, sheet_url). **VERIFIED (2026-11-25).** | Do not equate unrelated integer ID spaces. Flag unconfirmed mappings. |
+| Listing optimization | Narthanan Listing Tool | INHERITED. Verify listing ids, before/after action, actor, time, evidence; access must be confirmed. |
+| Correction analysis | Ramakrishnan CA Tool | INHERITED. Verify matching correction, version, evaluator output; no invented quality score. |
+| EOD/reporting | The original authorized Utharsika Team Google workbook | Preserve existing tabs, formulas, history and data. Do not create an unapproved substitute workbook. |
+| Questions/escalation | Apirame's My Work Sheet and `#eod-handover-apirame` | Task progress/evidence on the sheet; Discord for blockers only. |
+
+**Pilot roster — VERIFIED (2026-11-25)** against `v_person_canonical`: Utharsika 136
+(sub-team lead, `review_level` STL), Arudchelvi 85, Abinayaa 122, Jathisha 325,
+Yathushan 356 (department `Portfolio Holders`, sub_team `Utharsika Team`, review_staff_id
+136). The older PH employee-ID bridge figures (153→136, 151→85, 150→122, 152→325, 166→356)
+remain **INHERITED** and unconfirmed — check effective dates before joining on them.
+
+**Secrets rule.** No DSN, password, spreadsheet id, Supabase feed key or employee evidence
+appears in this file. Spreadsheet ids live in `config/sheets.json` (git-ignored) and
+`~/.eod_secrets/`; refer to them by config key, never by value — in code, in commits, in
+chat, and in this file.
+
+## 4. Required collection and validation workflow
+
+### A. 09:00 assignment QA
+
+1. Resolve the working day in `Asia/Colombo` and the active Team 18 roster.
+2. Refresh/reconcile **published** Central Task Queue entries through the existing approved
+   workflow, preserving lead-entered rows and archive history.
+3. Read assigned board tasks; classify new-before-cutoff, brought-forward, open-actionable,
+   overdue, priority. Retain source references and timestamps.
+4. Freeze the 09:00 snapshot once per day. A later rerun must not silently overwrite it.
+5. Validate counts against source rows. Mark inaccessible/stale sources
+   `SOURCE_UNAVAILABLE` or `NOT VERIFIED` — **never zero**.
+
+**Never complete a late 09:00 run with a full re-run.** `assignment_facts_live` counts the
+whole work date while `snapshot_at` is only the cutoff, so a re-run at 10:17 inflates the QA
+tab's `New Assignments Today` and restamps it, absorbing a late arrival into the 09:00
+snapshot. Use
+`--checkpoint 0900 --live --only "Today's Assignments" "Employee Task Updates" "Late Arrival Reconciliation"`.
+The late task then lands on `Late Arrival Reconciliation`, the QA tab is untouched, and no
+run key is spent — which also means **no archive row**, so the day stays unrecorded until a
+full run happens.
+
+### B. 15:00 EOD validation
+
+1. Read the day-scoped assigned tasks and the authorized A/J/K employee updates.
+2. Read the PH Dashboard register as an **independent retrospective evidence feed**, not an
+   assignment creator. PH records can arrive after 15:00; report observed timestamps and do
+   not invent a PH registration deadline.
+3. Join by **approved** staff-ID mapping, task reference, date, and listing ID/SKU where
+   applicable. Unmatched records stay in an exception queue.
+4. Distinguish `VERIFIED_COMPLETED`, `CLAIMED_DONE_EVIDENCE_NOT_CHECKED`,
+   `CLAIMED_DONE_NO_PROOF`, `IN_PROGRESS`, `BLOCKED`, `SYSTEM_CLOSED`,
+   `WITHDRAWN_OR_SUPERSEDED`, `AMBIGUOUS`. Adapt to the repository's actual enums; do not
+   silently rename interfaces.
+5. Inspect evidence contents and employee attribution. A URL is a submitted link until it is
+   opened and checked, with permission.
+6. Reconcile Narthanan and Ramakrishnan outcomes only when authorized integrations and join
+   keys actually exist; otherwise `NOT VERIFIED`.
+7. Calculate employee scores only after management approves denominator, exclusions, quality
+   criteria, thresholds and effective dates. Otherwise leave them NULL / NOT VERIFIED.
+8. Write results only through the approved workbook and the existing idempotent workflow;
+   verify read-back and preserve history.
+
+**Never count `closed_at` alone as employee achievement.** System-held, rejected, withdrawn,
+superseded, administrative and bot-only closures stay visible but are excluded from
+employee-completion numerators. This is not a style preference: §5 shows that the most
+common `closed_at` on this system is a gate hold, set in the same microsecond as
+`created_at`, for a task no human ever saw.
+
+## 5. The three task gates — a published task is not a delivered task
+
+**VERIFIED (2026-11-25)** by reading `pg_get_functiondef` for the trigger functions and by
+tracing TMP-18-0008 → BP-444742 (held) and TMP-18-0009 → BP-479516 (delivered).
+
+Any task sent to a PH employee through `staging_ai.fn_task_submit` passes **three** gates
+before it can reach a sheet. A gate hold sets `NEW.closed_at` at insert, so the post gets a
+real `post_id` and is permanently invisible to the feed. v1.0.0 documented none of them.
+
+**Gate 1 — `fn_person_board_content_gate` (MD-067).** Content quality. Q1 `detail` ≥
+`quality_min_why_chars` (80). Q2 passes on `value_gbp_week > 0` **or** the literal token
+`NOT_MEASURED` in the detail — so never invent a £ figure to pass it. Q3 same text to ≥ 3
+other people in one Colombo day. Q5 wrong team. Q7 system language. Q9 duplicate, which
+matches only posts with `closed_at IS NULL` or `close_note LIKE 'LEAD_REVIEW:%'` — a
+gate-held post therefore never blocks a resubmit. Q11 previously rejected. Q18 deadline
+passed / stale date / count-without-list / no-marketplace.
+
+**Gate 2 — `fn_board_post_two_objectives` (MD-094),** for `priority IN ('TASK','URGENT')`.
+Q19 needs `objective IN ('OBJ-1','OBJ-2','BOTH')` **and** `length(btrim(objective_how)) ≥ 20`.
+Q20 matches `source_ref || ' | ' || created_by` against `task_objective_map.match_regex`
+where `held_until > now()`. Holds are per-sender; run the regex read-only with
+`SELECT '<ref> | <creator>' ~ match_regex` before submitting.
+
+> **Worked example — a filled-in field that was wrong.** `TMP-18-0002` carried
+> `Objective = OBJ-9`. The tab's `Required Fields` formula read a confident `OK` because
+> presence is all it judges. `fn_task_submit` accepted the row, MD-094 Q19 tripped on the
+> invalid enum, and BP-294275 was inserted and closed in the same instant with
+> `QUALITY_HOLD`. The employee never saw it and **nothing failed loudly**. That row still
+> reads `SYNC_FAILED` today. This is why `collector.queue_validation` (presence, 12 fields)
+> and `collector.queue_rules` (whether the value is usable) are two different layers, and
+> why `queue_intake` has an `INVALID` state that is never promoted to `PENDING_SYNC`.
+
+**Gate 3 — `staging_ai.send_permit` (R-087).** The one that actually bites, because it is
+**time-dependent**. `TASK_DOOR_SELFTEST` runs every ~15 minutes and `changed_by =
+FailureCatch` closes a scope the moment a named LPT test fails. Anything submitted in that
+window is held with
+`QUALITY_HOLD (MD-067): SEND_PERMIT CLOSED (<scope>): SELFTEST FAIL ...`.
+
+> **Worked example.** TMP-18-0008 was submitted 2026-11-24 at 17:43:12. A self-test had
+> failed at 17:28 — fifteen minutes earlier — closing `KIND:GENERAL`. BP-444742 was created
+> with `closed_at = created_at`, was never routed to anyone, and never appeared on the
+> employee's sheet. The queue row read `SYNC_FAILED`; the request row read `SUBMITTED`.
+> `KIND:GENERAL` was reopened at 23:25 the same night. Resubmitted as TMP-18-0009 the next
+> morning, the identical content passed every gate and reached the sheet in four minutes.
+
+Which scopes the gate checks, from the function body:
+
+- **Task kind is derived from `NEW.text` alone, never `detail`.** No `task_kind_rule`
+  regex match ⇒ `KIND:GENERAL`. So a PPC-heavy detail under a neutral title is judged as
+  GENERAL.
+- `KIND:SALES_PRICING` is **permanently CLOSED** ("no owning team"). A title matching its
+  regex — `reduce/lower/cut/raise price`, `repric*`, `discounts`, `coupons` — can never be
+  delivered. Reword the title or the task is undeliverable.
+- A **missing** permit row is fail-closed **only for `KIND:` scopes**. `BOT:<owner_bot>` is
+  consulted only when a CLOSED row exists, so an absent `BOT:*` row is harmless.
+- `KIND:LEAD_RECIPIENT` applies only when `v_person.review_level = 'IS_LEAD'`.
+- `fn_is_local_llm` is **false** for the MCP role, so MCP submissions are not held as
+  LOCAL_LLM. A local/qwen author would be.
+
+**Read `send_permit` live immediately before every submission.** A clear reading from an
+hour ago means nothing.
+
+**Lead review.** `engine_config lead_review_mode = PARALLEL` **VERIFIED (2026-11-25)**: the
+member's post stays open and lands on their sheet at once, while an `APPROVE` line goes to
+the lead. Under `HOLD` it would instead be closed with `LEAD_REVIEW: waiting for ...`. A
+task from an **approved publisher** is `v_direct`, so no `LEADREV:` mirror is created and no
+lead has to type DONE — confirmed for BP-479516.
+
+**A held post has no release path.** The hold sets `closed_at` at insert;
+`fn_board_hold_release`, `fn_job_lead_review_release` and `fn_claude_audit_release` serve
+other queues. The `source_ref` is **spent**: the idempotency gate will recover the held post
+forever. A held task needs a **new row and a new Task ID** — §7.
+
+## 6. Proof of delivery is four hops, and the last one is a cache
+
+**VERIFIED (2026-11-25)** on BP-479516. Check in this order and stop at the first failure:
+
+1. **The post row.** `closed_at IS NULL` **and** an empty `close_note` in
+   `staging_ai.person_board_post`. A `post_id` on its own proves nothing; neither does a
+   `SYNCED` queue cell or a `SUBMITTED` request row — all three were present for the held
+   BP-444742.
+2. **`staging_ai.person_sheet_position`** (`staff_id, week_start, item_id, pos,
+   first_shown_at`), joined on `item_id = 'BP-' || post_id`. Treat `first_shown_at` as
+   presence proof only, never timing — it records a sync-run instant and can precede the
+   post's own `created_at`.
+3. **The live feed CSV.** GET the URL held in the sheet's own `B3` with any extra `&r=`
+   value; the edge function ignores unknown params. The first data row carries the build
+   stamp (`"09:01 · 25 Nov"`), which tells you which build the feed is serving.
+4. **The sheet's own cells.** Tab `Untitled`, header row 4, `Ref` in column C.
+
+Hops 1–3 can all be correct while the sheet still shows an hour-old build: the Google Sheet
+holds **one formula**, `B4 = =IMPORTDATA(B3&"&r=<token>")`, and Google caches IMPORTDATA per
+URL for about an hour. **Changing the integer token in B4 is the only thing that moves it.**
+Re-running the feed job will not. Observed on BP-479516: the feed served the new build at
+09:01 while the sheet still showed the previous one; bumping the token rendered it
+immediately.
+
+`PERSON_SHEET_FEED` → `fn_job_person_sheet_feed_v2()` is the only job that renders a
+`person_board_post` onto a My Work sheet (it loops `ph_sheet_link kind='PERSON'` and takes
+every post with `closed_at IS NULL`). **Do not quote its cadence** — the worker's own
+message says "about every 40 minutes", older docs say 30, and the live
+`job_registry.next_run_at` showed a **5-minute** interval on 2026-11-25 (08:52 → 08:57 →
+09:01 → 09:06). Read `next_run_at`; never promise an ETA from a document.
+
+`TASKS_TO_SHEET` serves a different queue (`BDT:<task_id>` refs), so never quote its cadence
+as the delivery ETA for a Central Queue post.
+
+## 7. Publishing a Central Queue task, and recovering a held one
+
+**VERIFIED (2026-11-25)** — this is the path that delivered BP-479516.
+
+Three doors exist and they are not interchangeable:
+
+| Door | When it runs | Use for |
+| --- | --- | --- |
+| `run_queue_publisher.py --checkpoint 1745 --live` | refuses before 17:45 | the scheduled evening publish |
+| `run_queue_publisher.py --checkpoint 0830` | read-only in every mode | morning reconciliation and BP-Ref recovery |
+| `publish_request_worker.py` | background task, polls every 20s | **on-demand publishing at any hour** |
+
+The worker is the Apps Script `Publish Selected Task` button's own back end. Apps Script
+cannot reach PostgreSQL, so the click only appends a `PUBLISH_REQUESTED` row to the
+`Publish Requests` tab; the worker polls that tab from the PC where the credential already
+lives. It reuses `queue_validation.REQUIRED`, `queue_rules`, `queue_intake.review`,
+`task_queue.resolve_publisher`, `eligible_rows`, `task_delivery.preflight`,
+`existing_submission` and `fn_task_submit` unmodified — **it adds no rule and relaxes none**,
+so using it is not a bypass.
+
+**To recover a gate-held task** (its Task ID and `source_ref` are spent):
+
+1. Append a new `Central Task Queue` row with the same content and **blank** Task ID,
+   BP Ref, Sync Status, Current Status and Created At. Leave Sync Status blank — the worker
+   promotes it to `PENDING_SYNC` itself.
+2. `python automation/issue_task_ids.py --sheet-id <id> --apply`. Never hand-type a Task ID:
+   the issuer takes the highest sequence on the tab plus one, never a row count, and never
+   rewrites an existing id, which is why re-running it is safe.
+3. Append a `Publish Requests` row: Request ID `<YYYY-MM-DD>:REQ:<TMP id>:1`, State
+   `PUBLISH_REQUESTED`. The live worker claims it within ~20s and writes BP Ref + `SYNCED`
+   back to the queue row **only after** `fn_task_submit` returns a real `post_id`.
+4. Verify by §6. Do **not** stop at the worker's `SUBMITTED` line.
+
+**Two validation layers, and the Apps Script must not drift from them.**
+`collector.queue_validation.REQUIRED` is the single definition of "required field" (12
+fields); the sheet's `Required Fields` / `Missing` formula is *built* from it, and both
+schedules re-check the list in Python rather than trusting the cell — because the three
+Prime-gate columns were appended to the live tab and the formula was not widened, so it
+checked 9 of 12 until it was repaired on 2026-11-18. `collector.queue_rules` then judges
+whether each present value is *usable*, and every rule in it is imported from
+`collector.task_delivery` (the live engine config) or asserted against its source by a test:
+**nothing there is invented**, and no minimum-length or placeholder rule is enforced for
+`Instructions` / `Deliverable` / `Acceptance Criteria` because none has been approved.
+`09_Documentation/team18_queue_validation.gs` mirrors `queue_rules` for Utharsika's
+`Task Queue` menu and `06_QA/tests/test_queue_rules_gs_parity.py` fails on any divergence —
+**change the rule in Python first.** That script writes no cell value (only backgrounds and
+`[VALIDATION]` notes, only in the twelve mandatory columns) and is **not installed on the
+live sheet**; installing it is a human act.
+
+**Ordering is the safety property**: claim → submit → write back → record terminal state. If
+the write-back fails the request becomes `WRITEBACK_PENDING`, not `FAILED`, because the task
+exists and a retry would create a second one; the 08:30 pass recovers the reference from
+`source_ref`. A gate refusal is `REJECTED`, not `FAILED`, and is never retried — retrying a
+held task just holds it again.
+
+**Trust `--status`, not the committed config.** `config/team18_pilot.json` still carries a
+"DEVELOPMENT CONFIGURATION — NOT APPROVED FOR PRODUCTION" banner and `approved_by: null`
+for every publisher, but the STANDING approval in `~/.eod_secrets/team18_delivery.json`
+overrides it at load. **VERIFIED (2026-11-25):** `publish_request_worker.py --status` prints
+`writes permitted True`, `approved publishers ['Utharsika']`, `BLOCKERS none`. Reading only
+the committed file would wrongly conclude that publishing is blocked. Equally, the file's
+`enabled` flag is the live kill switch: set it false to withdraw authority.
+
+## 8. Repository navigation — corrected 2026-11-25
+
+| Purpose | Path | Status |
+| --- | --- | --- |
+| Collector and business logic | `04_Build/collector/` | VERIFIED |
+| Automation and scheduler | `automation/` | VERIFIED |
+| Automated tests | `06_QA/tests/` | VERIFIED |
+| Team configuration | `config/teams.json` | VERIFIED |
+| Protected Sheet ids | `config/sheets.json` (git-ignored); example `config/sheets.example.json` | VERIFIED |
+| Delivery credential + standing approval | `~/.eod_secrets/team18_delivery.json` (outside the repo) | VERIFIED |
+| Google OAuth token | `~/.eod_secrets/gsheets_token.json`, via `automation/google_credentials.py` | VERIFIED |
+| Developer working context | `CLAUDE.md`, `memory/RESUME.md`, `memory/DECISIONS.md` | VERIFIED |
+| Approval/contract specification | `CONTRACT.md` | **ABSENT** — do not cite it as read |
+
+Four facts v1.0.0 got wrong or left stale, all **VERIFIED (2026-11-25)**:
+
+1. **Remote.** Both `origin` and `apirame` now point at
+   `https://github.com/ledsone-tech/Apirame-EOD-Validation.git`. Earlier notes describing
+   `origin` as a separate read-only Peries remote are superseded.
+2. **Branch.** Current working branch is `feature/team18-three-source-eod`, not
+   `dev/team18-central-task-queue`.
+3. **Operational workbook.** `memory/RESUME.md` names an "OPERATIONAL v4" spreadsheet id —
+   **superseded**. The live workbook is the v2 id held as `spreadsheet_id` in
+   `~/.eod_secrets/team18_delivery.json`, which is what the briefs, the real queue rows and
+   every delivered task use.
+4. **Apps Script.** The `09_Documentation/team18_*.gs` path has never been installed and
+   **cannot be inspected from here**: the stored OAuth token carries one scope,
+   `auth/spreadsheets`, so there is no Apps Script or Drive API access. Never report a
+   trigger as installed or absent from API evidence.
+
+Safe commands from the repository root (check flag support first):
+
+```powershell
+python -m pytest 06_QA/tests -q
+python automation/run_live_checkpoint.py --status
+python automation/publish_request_worker.py --status
+python automation/run_queue_publisher.py --checkpoint 0830     # read-only in every mode
+python automation/issue_task_ids.py --sheet-id <id>            # dry run
+git remote -v; git status --short; git diff --check
+```
+
+**Do not run `--live`, deploy, alter scheduled tasks, grant database permissions, or publish
+to Sheets by default.** Get explicit authorization, inspect the current command's behaviour,
+and preserve rollback details. Scheduled tasks previously reported:
+`Team18_Assignment_QA_0900`, `Team18_EOD_Validation_1500`,
+`Team18_Central_Queue_Publisher_1745`, `Team18_Central_Queue_Publisher_0830`; existence and
+configuration must be checked on the actual machine. **The two Central Queue jobs are
+installed dry-run only — their registered actions carry no `--live`**, because live task
+publishing was pending Suman's approval when they were registered; the standing approval in
+§7 was recorded later and in the delivery config, not in the scheduled actions. Audit
+evidence is `~/.eod_secrets/team18_delivery_audit.jsonl`. Scheduled tasks here run
+Interactive / LeastPrivilege — S4U and Highest are not available.
+
+## 9. Business rules and BLOS (D7)
+
+- Never introduce a new hard-coded **management-controlled** threshold or time into Python,
+  SQL, or a scheduler script. Document real key name, type, allowed values, owner, effective
+  date, failure fallback and source in `CONTRACT.md`.
+- v1.0.0 listed two constants as unlocated "review targets". Both are now located,
+  **VERIFIED (2026-11-25)**:
+  - **17:45 publish cutoff** — `automation/run_queue_publisher.py:80,86`
+    (`TASK_TIMES`, `EARLIEST`), *not* `publish_one_approved_task.py`, which only references
+    it. Still an unapproved literal; it belongs in BLOS.
+  - **10-minute stale threshold** — `04_Build/collector/publish_requests.py:117`
+    (`STALE_PROCESSING_MINUTES`), alongside `MAX_ATTEMPTS = 3` at line 122. Both are
+    technically justified retry timeouts rather than business policy; record that
+    distinction rather than converting them to BLOS keys reflexively.
+- Gate thresholds live in `staging_ai.engine_config`, not in this repository:
+  `quality_min_why_chars` (80), `lead_review_mode` (PARALLEL), `lead_review_batch_max` (20),
+  `two_objectives_gate` (HOLD). Read them live; do not hard-code them anywhere.
+- Distinguish clock scheduling, retry timeouts and management business policy. Do not invent
+  BLOS keys or alter semantics to pass a compliance checklist.
+- The 15:00 My Work deadline is historically documented; verify the current approval and the
+  working-day calendar. It does not establish a PH register deadline.
+
+## 10. Access, security, and the database boundary
+
+- **Source databases are read-only for collectors and for all investigation.** No INSERT,
+  UPDATE, DELETE, DDL, or temporary/staging tables — not even in a sandbox schema. To
+  compare a spreadsheet against the database, parse it in memory and inject the rows as an
+  inline `VALUES` CTE. The only sanctioned write path is `fn_task_submit` through the
+  publishing doors in §7, and that is a product action, not an investigation.
+- Two separate database contexts exist: `order_management_copy` (assignment/board) and
+  `ph_dashboard` (retrospective PH evidence). Credentials are **not** interchangeable; never
+  copy a DSN or password between them.
+- The Windows PH read-only role `ph_ops_readonly` previously failed with
+  `no pg_hba.conf entry` — a **network access rule** issue, which does not establish that
+  SELECT grants are missing. An owner account connected, but a privileged account is **not
+  approved for unattended EOD jobs**. INHERITED; re-check.
+- Role `apirame_ro` has SELECT on 36 objects and no write anywhere, but **no SELECT** on
+  `person_sheet_position`, `person_board_event`, `v_mywork_day_record`,
+  `ph_holder_staff_map`, `ph_sheet_link` or `routine_task_catalog` — so it cannot run the §6
+  proof chain. Its password is undelivered (blocker B-12).
+- Keep secrets only in approved local secret storage or environment variables — never in
+  Git, chat, screenshots, logs, sheets, or this file. Rotate anything leaked.
+- No restricted employee Sheet or Discord access without permission. Do not alter production
+  data without explicit authorization.
+
+## 11. Operational failure modes already seen
+
+Each of these cost a day. **VERIFIED** unless marked.
+
+- **Gate-held task reported as delivered.** The whole of §5. Symptom: queue row
+  `SYNC_FAILED`, request row `SUBMITTED`, nothing on the sheet. Diagnosis: read
+  `close_note`.
+- **Stale sheet with a correct feed.** §6 hop 4. Symptom: the database and the feed are
+  current, the employee sees yesterday. Fix: bump the `&r=` token in B4.
+- **Sheets 429 read-quota.** The quota counts **requests per minute per user** (~60), not
+  bytes, so narrow reads are the fix, not smaller payloads: `col_values(1)` for duplicate
+  guards, size clears from `col_count`/`row_count`, and pass values already written into
+  `style_workbook(values_by_tab=...)` instead of reading them back. A full checkpoint makes
+  ~50 reads in one minute.
+- **Checkpoint failing *after* writing its tabs.** On 2026-11-19 a 429 inside
+  `append_archive` left four tabs holding the 09:00 reading while `Daily Archive Index` got
+  no row and the run key was unspent, because `save_ledger` ran *after* `append_archive`.
+  Now ledger-first, with `PARTIAL_WRITE` / exit 5 and
+  `--recover-archive [--reconstruct] --checkpoint <cp> --date <d> --live` to append only the
+  owed index row. **`--status` showing no run for a day does not mean the tabs are stale** —
+  check `%LOCALAPPDATA%\team18_live_checkpoint.log` and the tabs' own banner stamps.
+- **A failed login reading as an empty team.** On 2026-11-18 at 15:00:02 the task database
+  refused the password that had worked at 09:00:02. The run recorded `db=UNAVAILABLE` and
+  carried on with `posts_today = []`; because `write_block` clears the grid before writing,
+  the six assignments the 09:00 run had verified were **deleted**, five employees were
+  reported as having no task in scope, and the run exited `OK` rc=0 — because "OK" only ever
+  meant "Google accepted what we sent". Now `collector.source_gate` holds the state,
+  `DB_DERIVED_TABS` names the three tabs at risk, `SheetWriter.preserve` clears nothing, and
+  the status is `DB_UNAVAILABLE` / `COLLECTION_FAILED` with **exit 4**. A rejected password
+  is not retried; a refused socket is.
+- **Exit codes carry the meaning, not the word "OK".** Exit 3 = a queue row is owed an
+  action (08:30 pass). Exit 4 = source unavailable, DB-derived tabs preserved. Exit 5 =
+  `PARTIAL_WRITE`, tabs written but the archive row owed. Never read rc=0 as "the data is
+  right".
+- **Open queue rows needing a human.** `TMP-18-0002` reads `SYNC_FAILED` + `INCOMPLETE`
+  since 2026-11-18 — root cause in §5: `Objective = OBJ-9` tripped MD-094 Q19 and BP-294275
+  was held. The `BOT-BP-*` mirror rows raise `MISSING_BP_REF` on every issuer run by design
+  (`task_identity.is_temp_ref` rejects a `BOT-` id, which is one of the three guards that
+  stop a read-only mirror becoming a second task). Neither is a regression; do not "fix"
+  them silently.
+
+## 12. Minimum regression and acceptance tests
+
+1. Five roster staff matched against source ids, exceptions visible.
+2. Assignment count equals source rows; unpublished queue drafts excluded.
+3. New-before-09:00 and carried-forward calculated separately; reruns idempotent.
+4. `DONE` plus missing or uninspected proof never becomes verified completion.
+5. System close / withdrawal / rejection never counts as staff-completed.
+6. Wrong SKU, actor, date or CA correction version produces mismatch/review.
+7. An unavailable PH Dashboard / My Work / listing tool propagates `NOT VERIFIED`, never a
+   fabricated zero.
+8. Deadline/timezone checked separately from quality outcomes; a late PH submission is not
+   automatically a policy failure.
+9. No score issued until a signed-off policy exists.
+10. Existing workbook structure and history protected; dry-run before any authorized live
+    write, then read-back verification.
+11. **A task held by any of the three gates is reported as held, never as delivered, and its
+    `close_note` is surfaced verbatim.**
+12. **A delivery claim fails unless all four §6 hops pass.** A test that asserts only a
+    `post_id` is insufficient and must be treated as a coverage gap.
+13. **A resubmission after a hold uses a new Task ID**; reusing a spent `source_ref` must be
+    refused, not retried.
+14. Failures record exact error, source/task reference, expected vs actual, proof reference,
+    severity, escalation owner and retest state.
+15. Cases include happy path, missing evidence, duplicate rows, mapping conflict,
+    late-arriving records, source outages and repeat runs.
+
+**Pilot sign-off:** a dated, user-authored measurable PASS/FAIL criterion must exist on the
+Developer Dashboard before claiming D1/S1 compliance. Do not invent or backdate it. Show run
+identifiers, measured reconciliations, test output, workbook read-back and approver
+sign-off. **Unit test PASS alone is not proof of live EOD success.**
+
+## 13. Roles, outputs, and escalation
+
+| Role | Allowed / required | Must not |
+| --- | --- | --- |
+| Requesting user | Supply objective, benefit, validation point, named requester/approver, dated measurable binary success test on the Dashboard | Replace authored text with attachment-only evidence |
+| Grok / Claude Code | Investigate, implement approved scope only, write tests, push small reviewable commits, produce reproducible proof | Claim an untested integration works; use owner DB credentials for a scheduler; report a gate-held task as delivered |
+| Apirame | Independent evidence-based QA; maintain PASS/FAIL/REVIEW/NOT VERIFIED with source links | Write or fix production code; change production data |
+| Suman | Approve access and escalations, supervise QA, obtain policy sign-off | Assume unapproved thresholds or audit dates |
+
+A useful QA issue entry:
+`Test ID | Work date/timezone | Employee ID | Task/source reference | Expected | Actual | Exact error | Evidence location | Status | Owner | Retest result`.
+
+## 14. Developer Standard compliance evidence checklist
+
+- **D1 / S1** — original user-authored requirement on the Dashboard, named requester and
+  sign-off, timestamped, one dated measurable success rule, **before build**.
+- **D2** — developer's personally written objective before build, naming the existing tool,
+  the code tool, `CONTRACT.md` and `SKILL.md`.
+- **D3** — daily plan by 08:30 SL, timestamps verified, never backdated.
+- **D4** — real code pushed by 15:00 SL to a company-readable `ledsone-tech` repository;
+  check commit id and remote permissions.
+- **D5** — any approved database change represented by versioned, reviewable SQL in Git.
+  Never assume a database change occurred.
+- **D7** — business constants resolved via approved BLOS keys and documented contracts; see
+  §9 for the two now located.
+- **S2–S6** — existing-asset search before building; scoped reviewable changes; tests for
+  substantial logic; no generated or private data in Git; an independent LLM-readable
+  `SKILL.md` and `CONTRACT.md` plus evidence.
+- **S7** — operational benefit measured with baseline, outcome, observation window and
+  reproducible run evidence. Do not fabricate results.
+
+A previous compliance review found D1/D2/D3/D7/S1/S7 **FAIL**, D4 **PASS**, and D5/S2–S6
+**NOT VERIFIED**. This file helps remediate documentation; it **does not** retroactively turn
+those failures into PASS.
+
+## 15. Stop conditions and handover format
+
+Stop, or mark **BLOCKED**, if: access is denied; a mapping is unresolved; evidence cannot be
+inspected; a source timestamp is missing; queue publishing is ambiguous; an unapproved
+business threshold would be required; a collector would make writes; an intended live sheet
+update is unapproved; **or a send permit for the task's resolved `KIND:` scope is CLOSED**
+— in that last case do not submit, because the submission would spend the `source_ref` and
+produce a task no one can ever receive.
+
+End every development or QA session with:
+
+```text
+Objective and Dashboard task ID:
+Date/timezone:
+Existing capability reviewed:
+Files changed / commit / company GitHub link:
+Tests run / exact results:
+Dry-run vs real production check:
+Source coverage and missing evidence:
+Gate verdicts seen (MD-067 / MD-094 / send_permit):
+Delivery proof — all four hops, or which hop failed:
+PASS / FAIL / REVIEW / NOT VERIFIED findings:
+D1-D7 and S1-S7 compliance status:
+Known blockers, owner, next action:
+```
+
+## 16. Provenance and confidence
+
+v1.1.0 revises v1.0.0 (2026-11-24), which was prepared from the project handover
+**Yarl PH EOD Validation System — Utharsika Team Pilot: Technical Workflow & Implementation
+Plan** (04 Nov 2026) and the supplied `CLAUDE.md`.
+
+Everything tagged **VERIFIED (2026-11-25)** was re-checked that day: trigger function bodies
+via `pg_get_functiondef`; `send_permit`, `engine_config`, `task_kind_rule`,
+`task_objective_map`, `job_registry`, `v_person_canonical` and `person_sheet_position` by
+read-only SELECT; the live feed CSV by HTTP GET; the workbook and the employee My Work sheet
+by authorized read; and the repository files and Git remote on this machine. The end-to-end
+trace was TMP-18-0008 → BP-444742 (held by `send_permit`, never delivered) and
+TMP-18-0009 → BP-479516 (delivered and read back on the employee's sheet at 09:01 SL).
+
+Everything tagged **INHERITED** is unverified and may be stale. Live repository files,
+current team membership, permissions, implementation flags, BLOS keys and production runs
+must be re-verified before they are relied on. No passwords, DSNs, spreadsheet ids, feed
+keys or employee evidence are embedded in this file.
