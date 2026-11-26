@@ -50,9 +50,12 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "04_Build"))
 sys.path.insert(0, str(ROOT / "automation"))
 
+from collector import dm_roster                    # noqa: E402
+from collector import dm_sources as ds             # noqa: E402
 from collector import live_team18 as lt            # noqa: E402
 from collector import task_identity as ti          # noqa: E402
 from collector import task_queue as tq             # noqa: E402
+from collector import team_profile as tp           # noqa: E402
 
 SL = ZoneInfo("Asia/Colombo")
 TAB = "Central Task Queue"
@@ -110,30 +113,61 @@ def mirror_row(post: dict, header: list[str], name: str) -> list:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--sheet-id", required=True)
+    ap.add_argument("--team", default="team18",
+                    help="which team's roster, database and workbook to use "
+                         "(default team18, so the Team 18 behaviour is "
+                         "unchanged)")
+    ap.add_argument("--sheet-id", default=None,
+                    help="the workbook; defaults to the team's configured one")
     ap.add_argument("--date", default=datetime.now(SL).strftime("%Y-%m-%d"))
     ap.add_argument("--apply", action="store_true")
     args = ap.parse_args(argv)
 
     import google_credentials as gc
-    pilot = tq.load_pilot_config()
 
-    db = lt.LiveDb()
-    if not db.connect():
+    team = (args.team or "team18").strip().lower()
+    if team == "team18":
+        pilot = tq.load_pilot_config()
+        roster = dict(pilot.roster)
+        db = lt.LiveDb()
+        opened = db.connect()
+        sheet_id = args.sheet_id
+    else:
+        # A second team's roster, database and workbook all come from its
+        # own profile. Nothing of Team 18's is read on this path.
+        profile = tp.get_profile(team)
+        report = dm_roster.load(profile)
+        roster = {m.staff_id: m.label for m in report.members}
+        db = ds.connect(profile)
+        opened = db.connect(attempts=2)
+        sheet_id = args.sheet_id or ds.operational_sheet_id(profile)
+    if not sheet_id:
+        print("no workbook: pass --sheet-id or configure one for the team")
+        return 2
+    if not opened:
         print(f"database unavailable: {db.status} - {db.blocker}")
         return 4
-    posts = db.query("""
-        SELECT post_id, staff_id, priority, text, detail, due_on,
-               created_at, created_by, closed_at, close_note,
-               source_ref, owner_bot, author_llm
-          FROM staging_ai.person_board_post
-         WHERE staff_id = ANY(%s) AND created_at::date = %s
-         ORDER BY staff_id, post_id""",
-        (list(pilot.roster), args.date))
+    posts = db.query(
+        """
+        WITH sp AS (
+          SELECT staff_id, item_id, min(first_shown_at) AS first_shown_at
+            FROM staging_ai.person_sheet_position
+           GROUP BY staff_id, item_id
+        )
+        SELECT p.post_id, p.staff_id, p.priority, p.text, p.detail, p.due_on,
+               p.created_at, p.created_by, p.closed_at, p.close_note,
+               p.source_ref, p.owner_bot, p.author_llm, sp.first_shown_at
+          FROM staging_ai.person_board_post p
+          LEFT JOIN sp ON sp.staff_id = p.staff_id
+                      AND sp.item_id = 'BP-' || p.post_id::text
+         WHERE p.staff_id = ANY(%(staff_ids)s)
+           AND p.created_at::date = %(work_date)s
+         ORDER BY p.staff_id, p.post_id""",
+        {"staff_ids": list(roster), "work_date": args.date})
     db.close()
 
     client = gc.authorize(os.environ.get("EOD_GSHEETS_CRED_FILE"))
-    book = client.open_by_key(args.sheet_id)
+    book = client.open_by_key(sheet_id)
     ws = book.worksheet(TAB)
     header = [h.strip() for h in ws.row_values(HEADER_ROW)]
 
@@ -164,10 +198,19 @@ def main(argv=None) -> int:
         if bp in on_tab:
             skipped.append((bp, "already on the tab"))
             continue
-        name = pilot.roster.get(p["staff_id"])
+        # A post the gates held and closed on insert, never rendered to
+        # the employee's sheet, was never given to them. Mirroring it here
+        # would put tasks on the queue that the employee never received -
+        # on 2026-11-26 that was 59 of one person's 59 posts. They are
+        # reported under `Held / Never Delivered` on the 09:00 tab, which
+        # is where a delivery failure belongs.
+        if ds.is_held_or_undelivered(p):
+            skipped.append((bp, "held by a task gate and never delivered"))
+            continue
+        name = roster.get(p["staff_id"])
         if not name:
-            skipped.append((bp, f"staff {p['staff_id']} is not a Team 18 "
-                                f"member in the pilot config"))
+            skipped.append((bp, f"staff {p['staff_id']} is not a member of "
+                                f"team {team!r} in its configured roster"))
             continue
         new_rows.append(mirror_row(p, header, name))
         print(f"  + {ti.IMPORTED_PREFIX}{bp}  {name:<10} "

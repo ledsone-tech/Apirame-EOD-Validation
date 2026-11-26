@@ -61,12 +61,21 @@ if ($sriLanka -notcontains $localZone) {
 # is false still runs dry. Registered live on 2026-11-26 because the
 # project owner asked for the tabs to be populated by the schedule; set
 # Live = $false to go back to render-only.
+# The Windows task NAME is derived from the approved time, so moving a
+# cutoff in config/dm_pilot.json cannot leave a job called _0900 firing at
+# 06:00. The run-key LABEL does not move with it: `ASSIGNMENT_0900` is an
+# identifier that keeps meaning "the morning assignment checkpoint", so
+# archived rows stay comparable across a time change.
+$assignmentSuffix = ($assignmentTime -replace ':', '')
+$eodSuffix        = ($eodTime -replace ':', '')
+$dashSuffix       = ($dashTime -replace ':', '')
+
 $jobs = @(
-    @{ Name = 'DM_Assignment_QA_0900'; Time = $assignmentTime; Checkpoint = '0900'; Live = $true
-       Desc = "Digital Marketing 09:00 Assignment QA ($zone). Reads the 16 My Work sheets and staging_ai read-only, then publishes the morning tabs." },
-    @{ Name = 'DM_EOD_Validation_1500'; Time = $eodTime; Checkpoint = '1500'; Live = $true
-       Desc = "Digital Marketing 15:00 EOD Validation ($zone), MD-064. Publishes the 15-00 tab and Escalation History." },
-    @{ Name = 'DM_Dashboard_EOD_1755'; Time = $dashTime; Checkpoint = '1755'; Live = $true
+    @{ Name = "DM_Assignment_QA_$assignmentSuffix"; Time = $assignmentTime; Checkpoint = '0900'; Live = $true
+       Desc = "Digital Marketing $assignmentTime Assignment QA ($zone). Reads the 16 My Work sheets and staging_ai read-only, then publishes the morning tabs." },
+    @{ Name = "DM_EOD_Validation_$eodSuffix"; Time = $eodTime; Checkpoint = '1500'; Live = $true
+       Desc = "Digital Marketing $eodTime EOD Validation ($zone), MD-064. Publishes the 15-00 tab and Escalation History." },
+    @{ Name = "DM_Dashboard_EOD_$dashSuffix"; Time = $dashTime; Checkpoint = '1755'; Live = $true
        Desc = "Digital Marketing $dashTime DM Dashboard EOD sweep ($zone). DM people file their EOD in the evening - 17:49 and 17:47 SL on measured days - so the 15:00 run cannot see it. Publishes the dm_dashboard tab: today's assigned tasks beside the EOD filed against them. $dashTime is a READING time, never a submission deadline." }
 )
 

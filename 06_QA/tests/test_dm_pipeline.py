@@ -72,13 +72,21 @@ def test_02b_a_verified_identity_is_not_a_verified_delivery_channel():
 # 3-6. The morning cutoff, and what may be concluded from it
 # ---------------------------------------------------------------------------
 
-def test_03_the_cutoff_is_0900_and_approved():
+def test_03_the_morning_cutoff_is_the_approved_one():
+    """Pinned so a silent config edit is visible here.
+
+    It was 09:00, approved 2026-11-23; moved to 06:00 on 2026-11-26 by the
+    project owner's written instruction, recorded in `_moved_from` in the
+    config with the caveat that DM task creation peaks at 07:00, so a 06:00
+    snapshot is taken before the largest arrival of the day.
+    """
     cfg = json.loads(tp.DM.config_file.read_text(encoding="utf-8"))
-    assert cfg["assignment_checkpoint"] == "09:00"
+    assert cfg["assignment_checkpoint"] == "06:00"
     assert cfg["timezone"] == "Asia/Colombo"
     block = cfg["_checkpoint_verification"]["assignment_checkpoint"]
     assert block["state"] == "APPROVED"
     assert block["approved_by"]
+    assert block["_moved_from"].startswith("09:00")
 
 
 @pytest.mark.parametrize("created, expected", [

@@ -12,7 +12,7 @@
   "team_name": "Digital Marketing",
   "timezone": "Asia/Colombo",
 
-  "assignment_checkpoint": "09:00",
+  "assignment_checkpoint": "06:00",
   "eod_checkpoint": "15:00",
 
   "dashboard_eod_checkpoint": {
@@ -35,8 +35,9 @@
     },
     "assignment_checkpoint": {
       "state": "APPROVED",
-      "approved_by": "Project owner, written instruction 2026-11-23",
-      "approved_at": "2026-11-23",
+      "approved_by": "Project owner, written instruction 2026-11-26",
+      "approved_at": "2026-11-26",
+      "_moved_from": "09:00, approved 2026-11-23 by the same project owner. Moved to 06:00 on 2026-11-26 by written instruction, together with turning the 30-minute refresh off. CAVEAT RECORDED, NOT HIDDEN: DM task creation over the 21 days to 2026-11-23 peaked at 07:00 with 295 posts, so a 06:00 snapshot is taken BEFORE the largest arrival of the day and will show few tasks. Everything arriving after it is reported as a late arrival against the 06:00 cutoff, which is a statement about the clock and never an employee failure. The tabs that are a picture of now are refreshed again by the 15:00 and 17:55 runs.",
       "what_was_approved": "A 09:00 Asia/Colombo Assignment QA checkpoint for Digital Marketing. Its PURPOSE is to check whether the tasks EXPECTED to be assigned before 09:00 actually reached the right employees - it is not a judgement that work arriving later is wrong.",
       "arrival_evidence_still_applies": "The arrival spread below is unchanged by the approval and is the reason `expected_assignment_schedule` exists. A task created at 11:00, 13:00, 15:00 or 19:00 is a LATE ARRIVAL relative to the morning snapshot and may be perfectly legitimate; it is never an employee failure on that ground alone.",
       "evidence": "No management rule for a Digital Marketing morning assignment cutoff was found in any source read on 2026-11-23.",

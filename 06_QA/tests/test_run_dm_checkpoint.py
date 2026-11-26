@@ -270,7 +270,7 @@ def test_status_reports_the_cutoff_verification_states(dm_profile):
     st = rdm.status(dm_profile)
     assert st["cutoff_states"]["eod_checkpoint"] == "VERIFIED"
     assert st["cutoff_states"]["assignment_checkpoint"] == "APPROVED"
-    assert st["checkpoints"]["assignment_checkpoint"] == "09:00"
+    assert st["checkpoints"]["assignment_checkpoint"] == "06:00"
     assert st["checkpoints"]["timezone"] == "Asia/Colombo"
 
 
