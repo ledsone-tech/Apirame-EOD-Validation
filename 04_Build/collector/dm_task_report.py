@@ -309,7 +309,10 @@ def rows(headers: tuple, day: EmployeeDay) -> list[list]:
         "Matching Identifier": f"{len(matched_ids)} matched",
         "Assignment ↔ EOD Match": (
             MATCHED if matched_ids else UNMATCHED_ASSIGNED),
-        "Evidence URL / Reference": f"{len(day.evidence_urls)} links",
+        # The count plus how many URLs no single activity could claim.
+        # Those stay with the DAY rather than being spread across
+        # activities to make the arithmetic look tidy.
+        "Evidence URL / Reference": _evidence_summary(day),
         "Evidence Check": day.evidence_check,
         "Independently Verified Completion":
             verified if verified else NOT_VERIFIED,
@@ -387,8 +390,14 @@ def rows(headers: tuple, day: EmployeeDay) -> list[list]:
             # Said plainly: an unmatched EOD line is the one most
             # likely to be misread as the employee inventing work.
             "Exact Reason / Missing Evidence": "; ".join(x for x in (
-                (not_comparable
-                 or "NO_ASSIGNED_TASK_CARRIED_THIS_IDENTIFIER"),
+                # Only when the activity really resolved nothing. The
+                # day-level code says the ASSIGNED side had no
+                # identifier to compare; printing it beside three
+                # resolved SKUs contradicts the row's own cells.
+                ((not_comparable
+                  or "NO_ASSIGNED_TASK_CARRIED_THIS_IDENTIFIER")
+                 if not act.evidence else
+                 "NO_ASSIGNED_TASK_CARRIED_THIS_IDENTIFIER"),
                 "reported work not tied to an assigned task - NOT a "
                 "finding that it was not done",
                 ("evidence linked to this activity by %s - REVIEW"
@@ -427,6 +436,19 @@ def _status_from_update(raw: str) -> str:
     if "DONE" in text or "100" in text:
         return "DONE"
     return "PROGRESS"
+
+
+def _evidence_summary(day) -> str:
+    """`15 links, 9 not tied to one activity` - the day's evidence at a
+    glance, including what could not be attributed."""
+    total = len(day.evidence_urls)
+    if not total:
+        return ""
+    tied = sum(len(a.evidence) for a in day.activities)
+    loose = total - tied
+    if loose <= 0:
+        return "%d links" % total
+    return "%d links, %d not tied to one activity" % (total, loose)
 
 
 def _attach_evidence(activities, parsed_evidence, query):
