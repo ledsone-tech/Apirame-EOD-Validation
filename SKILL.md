@@ -621,7 +621,7 @@ programs, not a report a human reads.
 | **[D1]** `Employee Task Updates` | 14 | columns A, J, K of the employees' own My Work sheets | `run_dm_checkpoint.py` | both | **replace** | none by design, as above | — |
 | **[D1]** `15-00 EOD Validation` | 32 | `POSTS_IN_SCOPE_SQL` + the My Work sheets + `eod.daily_reports` + `eod.report_versions` + evidence + identity. 23 My Work columns then 9 DM Dashboard ones | **two writers** — `run_dm_checkpoint.py` writes the block; `automation/write_dm_eod_row.py` writes one employee's row | **15:00 only.** `SNAPSHOT_TABS` | checkpoint: **merge by work date**. Single-row writer: **upsert** — finds the existing row by key, else the first free row | **every previous business date kept** by both paths | checkpoint: `Work Date`. Single-row writer: **`(Work Date, Employee)`** — cols A and D |
 | **[D1]** `Escalation History` | 18 | validated mismatches, gate holds, failed sources, approved deadline breaches (`collector.dm_escalation`) | `run_dm_checkpoint.py` | 15:00 only | **append + dedupe** | append-only; nothing is ever removed | `Escalation ID` (col A) |
-| **[D1]** `Source Health` | 7 | which sheets and which database reads answered, and when each last did | `run_dm_checkpoint.py`; also `write_dm_eod_row.py` | both, per source per run | **append + dedupe** | append-only | **`(Work Date, Source)`** — cols A and C. Column A alone is the work date, and keying on it alone let the 09:00 run claim the date and the 15:00 run append nothing |
+| **[D1]** `Source Health` | 7 | which sheets and which database reads answered, and when each last did | `run_dm_checkpoint.py`; also `write_dm_eod_row.py` | both, per source per scope per run | **append + dedupe** | append-only | **`(Work Date, Checked At, Source, Scope)`** — cols A–D. See below: three narrower keys were each tried and each lost a row |
 | `Late Arrival Reconciliation` | 18 | posts created after the morning cutoff | `run_dm_checkpoint.py` | both | **append + dedupe** | append-only | `Arrival ID` (col A) |
 | `Daily Archive Index` | 9 | one row per run key — the proof a checkpoint happened | `run_dm_checkpoint.py` | both | **append + dedupe** | append-only | `Run Key` (col A) |
 | `DM Sheet Links` | 6 | the 16 My Work sheets and whether each could be opened | `run_dm_checkpoint.py` | both | **replace** | reference tab, no checkpoint figure on it | — |
@@ -661,14 +661,14 @@ fixed.** `collector.history_block` landed in `69829de` and the annex, dated
 |---|---|---|
 | Preserve historical work dates | the existing data region is **read first**, grouped by work date, and rewritten with today's block on top and every other date underneath, newest first | `history_block.merge` |
 | Preserve existing employee/date records | a date's whole block is replaced only when that date is the one being written | same |
-| A stable work-date + employee key | `(Work Date, Employee)` for the single-row writer — cols A and D; `(Work Date, Source)` for `Source Health`; the row's own id on the three id-keyed append tabs | `write_dm_eod_row.duplicate_row`, `dm_workbook.dedupe_key` |
+| A stable work-date + employee key | `(Work Date, Employee)` for the single-row writer — cols A and D; `(Work Date, Checked At, Source, Scope)` for `Source Health`; the row's own id on the three id-keyed append tabs | `write_dm_eod_row.duplicate_row`, `dm_workbook.dedupe_key` |
 | Prevent duplicates on repeated runs | a re-run **replaces** the block for its own date rather than appending a second reading. Two readings of one day with no way to tell which was real is the failure this prevents | `history_block.merge`; `dm_writer.append_rows` |
 | Preserve formulas and formatting | only the **data region** is touched, `A5:<last col>`, sized from the sheet's own dimensions. The banner rows, headers, frozen panes and formats are never in range | `dm_writer.write_block` |
 | One checkpoint must not overwrite another's | `SNAPSHOT_TABS` pins `09-00 Assignment QA` to the 09:00 run and `15-00 EOD Validation` to the 15:00 run, and `--only` is refused on both. The `Source Health` key fix is the same rule for an append tab | `run_dm_checkpoint.SNAPSHOT_TABS`; `dm_workbook.DEDUPE_KEY_COLUMNS` |
 | Verify every written row by read-back | what came back must equal what was sent, cell by cell, or `DmWriteError` stops the run. Google accepting a request has never meant the values landed | `dm_writer.write_block`; `write_dm_eod_row.write_and_verify` |
 | A history that cannot be read is not overwritten | if the existing region fails to read, the run **raises**. Writing today's block alone would silently delete the record the tab exists to keep | `dm_writer.write_block` |
 
-**Three limits on that, stated plainly.**
+**Four limits on that, stated plainly.**
 
 1. **Only the two pinned tabs accumulate.** `Today's Assignments`,
    `Employee Task Updates` and `DM Sheet Links` are replaced on every run, by
@@ -680,7 +680,21 @@ fixed.** `collector.history_block` landed in `69829de` and the annex, dated
    `(Work Date, Employee)`. Both preserve other dates, and no test exercises
    one after the other on the same tab. Until one does, the order they run in
    on the same work date is an **untested** path.
-3. **Every preservation test runs against a fake worksheet.** They are the
+3. **`Source Health` cannot be made fully idempotent with the columns it
+   has.** Three narrower keys were tried and each loses a row.
+   `(Work Date)` — the original — let the 09:00 run claim the date and the
+   15:00 run append nothing. `(Work Date, Source)` keeps one of the sixteen
+   `My Work sheet` rows and drops fifteen, because `Source` is the same on all
+   of them and only `Scope` differs. `(Work Date, Source, Scope)` identifies a
+   reading but collapses the 09:00 and 15:00 readings into one, so **a source
+   that answered at 09:00 and failed at 15:00 would lose its failure** — the
+   one row a lead needs. So `Checked At` is in the key, and because it is a
+   wall clock rather than the pinned cutoff, a re-run minutes later appends a
+   second distinctly timestamped set. That is duplication, deliberately
+   chosen over a dropped failure. Closing it properly needs a `Checkpoint` or
+   `Run Key` column — a change to a published schema, and therefore an
+   approval, not a code decision. `CONTRACT.md` §6.1 carries it as an open item.
+4. **Every preservation test runs against a fake worksheet.** They are the
    right tests and they fail when the code is wrong — the `Source Health` key
    defect was caught by one — but a fake Google is not Google. The remaining
    proof is a read-only preview followed by one authorised `--live` write with
