@@ -94,6 +94,11 @@ SNAPSHOT_TAB_OWNER = {
     "09-00 Assignment QA": "0900",
     "15-00 EOD Validation": "1500",
     dw.DASHBOARD_TAB: "1755",
+    # Written by the same 17:55 sweep, from the same reading. They are
+    # two tabs because they hold two different things - the work the bot
+    # assigned, and the EOD the employee filed - but one checkpoint owns
+    # both, so neither can be half-rewritten by the other.
+    dw.EOD_SUMMARY_TAB: "1755",
 }
 
 #: Tabs whose figures are PINNED to a checkpoint's cutoff. `--only` may
@@ -110,7 +115,7 @@ SNAPSHOT_TAB_OWNER = {
 #: `Collected At` column, so refreshing them claims nothing about a
 #: cutoff.
 SNAPSHOT_TABS = ("09-00 Assignment QA", "15-00 EOD Validation",
-                 dw.DASHBOARD_TAB, dw.REPORT_TAB)
+                 dw.DASHBOARD_TAB, dw.REPORT_TAB, dw.EOD_SUMMARY_TAB)
 
 #: What `--only` with no names refreshes: everything that is a picture
 #: of now.

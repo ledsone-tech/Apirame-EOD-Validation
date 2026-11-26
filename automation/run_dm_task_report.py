@@ -207,8 +207,9 @@ def main(argv=None) -> int:
                     help="limit to these staff ids (repeatable)")
     ap.add_argument("--tab", default=None,
                     help="which tab to write: the any-date report by "
-                         "default, or dm_dashboard to back-fill a day the "
-                         "17:55 sweep did not run for")
+                         "default; dm_dashboard or 'EOD Summary' for one "
+                         "side alone; 'both' to write the assigned tasks "
+                         "and the reported EOD to their own tabs")
     ap.add_argument("--live", action="store_true",
                     help="write the tab; without it nothing is sent")
     ap.add_argument("--check-evidence", action="store_true",
@@ -250,13 +251,26 @@ def main(argv=None) -> int:
     # and only for today. Restricted to the two tabs that carry these 25
     # columns: anything else would write the wrong shape.
     tab = args.tab or dw.REPORT_TAB
-    if tab not in (dw.REPORT_TAB, dw.DASHBOARD_TAB):
-        print("--tab must be %r or %r, not %r"
-              % (dw.REPORT_TAB, dw.DASHBOARD_TAB, tab), file=sys.stderr)
+    allowed = (dw.REPORT_TAB, dw.DASHBOARD_TAB, dw.EOD_SUMMARY_TAB, "both")
+    if tab not in allowed:
+        print("--tab must be one of %s, not %r" % (allowed, tab),
+              file=sys.stderr)
         return 2
-    writer.write_block(tab, rows, work_date=result["work_date"])
-    print("\nwrote %s and verified it by read-back: %s"
-          % (tab, writer.read_back.get(tab)))
+
+    # `both` writes the day to the two tabs it belongs on, split by what
+    # each row IS. One tab carrying assigned tasks, reported activities
+    # and summary lines together is what nobody could read.
+    if tab == "both":
+        targets = ((dw.EOD_SUMMARY_TAB, (dtr.SUMMARY, dtr.ASSIGNED_TASK)),
+                   (dw.DASHBOARD_TAB, (dtr.SUMMARY, dtr.EOD_ACTIVITY)))
+    else:
+        targets = ((tab, None),)
+
+    for name, keep in targets:
+        part = rows if keep is None else [r for r in rows if r[-1] in keep]
+        writer.write_block(name, part, work_date=result["work_date"])
+        print("wrote %-28s %3d rows, read-back %s"
+              % (name, len(part), writer.read_back.get(name)))
     return 0
 
 

@@ -204,8 +204,8 @@ def test_the_report_runner_refuses_an_unknown_tab():
     import run_dm_task_report as rtr
 
     src = Path(rtr.__file__).read_text(encoding="utf-8")
-    assert "tab not in (dw.REPORT_TAB, dw.DASHBOARD_TAB)" in src
-    assert "--tab must be" in src
+    assert "allowed = (dw.REPORT_TAB, dw.DASHBOARD_TAB" in src
+    assert "--tab must be one of" in src
 
 
 def test_the_two_task_wise_tabs_share_one_column_contract():
@@ -213,12 +213,16 @@ def test_the_two_task_wise_tabs_share_one_column_contract():
     assert dw.spec(dw.DASHBOARD_TAB).headers == dw.REPORT_HEADERS
 
 
-def test_dm_dashboard_sits_beside_the_15_00_tab():
-    """Read together: the 15:00 tab is the My Work side of a day and
-    dm_dashboard is the DM Dashboard side."""
+def test_the_three_eod_tabs_sit_together_in_reading_order():
+    """A day is read left to right: what the 15:00 checkpoint saw, then
+    the tasks the bot assigned, then what the employee reported that
+    evening. The two assignment universes are deliberately on SEPARATE
+    tabs - one tab carrying assigned tasks, reported activities and
+    summaries together is what nobody could read."""
     titles = list(dw.TAB_TITLES)
-    assert titles[titles.index("15-00 EOD Validation") + 1] == \
-        dw.DASHBOARD_TAB
+    i = titles.index("15-00 EOD Validation")
+    assert titles[i + 1] == dw.EOD_SUMMARY_TAB
+    assert titles[i + 2] == dw.DASHBOARD_TAB
 
 
 # --------------------------------------------------------------------------

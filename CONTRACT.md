@@ -761,7 +761,7 @@ classification), the BLOS integration status block in §1.5, and nine DM open
 items in §7. Everything new was read read-only that day: column names, types,
 keys and row counts from `information_schema` and `pg_constraint` against
 `order_management_copy`; the grants held by the investigation role itself; the
-thirteen tab shapes and their write modes by importing
+fourteen tab shapes and their write modes by importing
 `collector.dm_workbook`; the two scheduled tasks by `Get-ScheduledTask` and
 `Get-ScheduledTaskInfo`; and the test counts by running the suite. `dm_dashboard`
 was **not** re-read — no bridge, and its only credential is DM-4.

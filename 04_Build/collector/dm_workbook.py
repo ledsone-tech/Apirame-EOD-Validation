@@ -267,11 +267,29 @@ REPORT_TAB = "DM Task vs EOD Validation Report"
 #: business date, which is why it has its own runner.
 DASHBOARD_TAB = "dm_dashboard"
 
+#: The BOT side of the same day, on its own tab.
+#:
+#: These are two different universes and mixing them on one tab is what
+#: made it unreadable. A task in `staging_ai.person_board_post` was
+#: assigned by the bot and appears on the employee's My Work sheet. An
+#: activity in `eod.daily_reports` is what she typed into the DM
+#: Dashboard that evening. The DM Dashboard has NO task table at all -
+#: one row holds the whole markdown - so neither source can confirm the
+#: other, and each needs its own verdict.
+#:
+#: Named `DM EOD Summary`, not `EOD Summary`: that exact title is Team
+#: 18's own tab, and `test_tc19b_the_new_tab_is_not_in_the_dm_workbook`
+#: keeps the two from being conflated.
+#:
+#:   EOD_SUMMARY_TAB  the assigned tasks, and the day's totals
+#:   DASHBOARD_TAB    the EOD she filed, and what its evidence resolves to
+EOD_SUMMARY_TAB = "DM EOD Summary"
+
 #: Accumulating tabs: one block per work date, the older dates kept
 #: underneath. The readable report joins them, so re-running a date
 #: corrects that date and leaves every other one alone.
 HISTORY_TABS = ("09-00 Assignment QA", "15-00 EOD Validation", REPORT_TAB,
-                DASHBOARD_TAB)
+                DASHBOARD_TAB, EOD_SUMMARY_TAB)
 
 LATE_HEADERS_TEAM18 = (
     "Arrival ID", "Work Date", "Detected At", "Employee", "Staff ID",
@@ -335,11 +353,19 @@ TABS: tuple[TabSpec, ...] = (
     TabSpec("15-00 EOD Validation", EOD_HEADERS,
             "The 15:00 outcome per employee over the same task set.",
             frozen_columns=5, db_derived=True),
+    TabSpec(EOD_SUMMARY_TAB, REPORT_HEADERS,
+            "The BOT side of the day: every task assigned through the "
+            "employee's My Work sheet, with one summary row per person. "
+            "Read it with dm_dashboard, which holds what she reported "
+            "doing. Neither tab can confirm the other - they come from "
+            "two different systems - so each carries its own verdict.",
+            frozen_columns=4, db_derived=True),
     TabSpec(DASHBOARD_TAB, REPORT_HEADERS,
-            "The 17:55 daily sweep: today's assigned tasks beside the DM "
-            "Dashboard EOD the employee filed this evening. DM people file "
-            "in the evening - 17:49 and 17:47 SL on measured days - so the "
-            "15:00 checkpoint cannot see it and this tab is where it lands.",
+            "The EMPLOYEE side of the day: the EOD she filed in the DM "
+            "Dashboard, each activity beside the product or collection "
+            "its evidence URL resolves to. DM people file in the evening "
+            "- 17:49 and 17:47 SL on measured days - so the 15:00 "
+            "checkpoint cannot see it and this is where it lands.",
             frozen_columns=4, db_derived=True),
     TabSpec("Daily Archive Index", ARCHIVE_HEADERS,
             "One append-only row per run key. The proof that a checkpoint "

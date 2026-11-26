@@ -224,7 +224,7 @@ def test_source_health_is_the_only_tab_team18_does_not_have():
     # out task by task.
     assert set(dw.TAB_TITLES) - set(PARITY) == {
         "Source Health", "DM Task vs EOD Validation Report",
-        "dm_dashboard"}
+        "dm_dashboard", "DM EOD Summary"}
 
 
 def test_the_tab_order_is_the_team18_order():
@@ -235,15 +235,22 @@ def test_the_tab_order_is_the_team18_order():
     has no counterpart for it - DM reads sixteen sheets to Team 18's
     five, so which sources answered is a daily question here.
     """
-    # `dm_dashboard` sits at 5, immediately after `15-00 EOD Validation`,
-    # on the project owner's instruction of 2026-11-26: the two are read
-    # together - the 15:00 tab is the My Work side of a day and the 17:55
-    # tab is the DM Dashboard side - and a reader should not have to cross
-    # the workbook to compare them. It is the one DM tab that breaks the
-    # Team 18 strip, and it breaks it deliberately.
+    # `EOD Summary` and `dm_dashboard` sit at 5 and 6, immediately after
+    # `15-00 EOD Validation`, on the project owner's instruction of
+    # 2026-11-26. They are read together and a reader should not have to
+    # cross the workbook to compare them.
+    #
+    # They are TWO tabs, not one, because they hold two different things
+    # that no single source can reconcile: `EOD Summary` is the work the
+    # bot assigned through My Work, `dm_dashboard` is what the employee
+    # reported in the DM Dashboard that evening. The DM Dashboard has no
+    # task table - one row holds the whole markdown - so neither can
+    # confirm the other. Carrying both on one tab, interleaved with
+    # summary rows, is what made it unreadable.
     assert dw.TAB_TITLES == (
         "Central Task Queue", "09-00 Assignment QA", "Escalation History",
-        "15-00 EOD Validation", "dm_dashboard", "Daily Archive Index",
+        "15-00 EOD Validation", "DM EOD Summary", "dm_dashboard",
+        "Daily Archive Index",
         "Today's Assignments", "Employee Task Updates", "DM Sheet Links",
         "Late Arrival Reconciliation", "Publish Requests", "Source Health",
         "DM Task vs EOD Validation Report")
