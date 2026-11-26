@@ -52,7 +52,7 @@ import json
 import os
 import sys
 from urllib.parse import urlsplit
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -60,6 +60,7 @@ sys.path.insert(0, str(ROOT / "04_Build"))
 sys.path.insert(0, str(ROOT / "automation"))
 
 from collector import checkpoints                      # noqa: E402
+from collector import eod_previous_day as epd        # noqa: E402
 from collector import escalation_source as es          # noqa: E402
 from collector import evidence as ev                   # noqa: E402
 from collector import identity_bridge as ib            # noqa: E402
@@ -126,15 +127,22 @@ def collect(cfg: dict, checkpoint: str, *, work_date: str | None = None,
     now = datetime.now(ccfg.tz)
     work_date = work_date or now.date().isoformat()
     cutoff_time = ccfg.cutoff_for(checkpoint)
-    cutoff_at = ccfg.at(now.date(), cutoff_time)
+    #: The cutoff belongs to the WORK DATE, not to today. Anchoring it to
+    #: `now.date()` meant a `--date 2026-11-25` run on the 26th recorded
+    #: its cutoff as `2026-11-26T17:45` - a time in the future, stamped on
+    #: every row of a report about the day before - and the early-run
+    #: guard below then measured today's clock against today's cutoff, so
+    #: re-running a finished day needed `--force` to get past a deadline
+    #: that had passed fifteen hours earlier.
+    cutoff_at = ccfg.at(date.fromisoformat(work_date), cutoff_time)
 
-    if checkpoint in ("1500", "1750") and now < cutoff_at and not force:
+    if checkpoint in ("1500", "1745") and now < cutoff_at and not force:
         label = "15:00 deadline" if checkpoint == "1500" else (
             f"{cutoff_time:%H:%M} reconciliation time")
         raise SetupError(
-            f"it is {now:%H:%M} and the {label} has not passed. "
-            f"Running the official checkpoint early would judge the "
-            f"day before it ended. Use --force only if you mean to.")
+            f"it is {now:%H:%M} and the {label} for {work_date} has not "
+            f"passed. Running the official checkpoint early would judge "
+            f"the day before it ended. Use --force only if you mean to.")
 
     out: dict = {
         "checkpoint": checkpoint,
@@ -262,6 +270,13 @@ def _read_queue(book) -> list:
     i_to, i_sync = idx("Assigned To"), idx("Sync Status")
     i_title, i_pri = idx("Task Title"), idx("Priority")
     i_date, i_due = idx("Assignment Date"), idx("Deadline")
+    #: The listings a task actually covers live in these three columns,
+    #: never in the title. Without them the EOD cannot be matched to the
+    #: assigned task at all: the task detail carries the title alone, so
+    #: BP-479516 looked like a task naming no listing while its
+    #: Instructions listed eleven.
+    i_inst, i_deliv = idx("Instructions"), idx("Deliverable")
+    i_accept = idx("Acceptance Criteria")
     out = []
     for row in values[4:]:
         if not any(str(c).strip() for c in row):
@@ -275,7 +290,10 @@ def _read_queue(book) -> list:
                     "sync_status": cell(i_sync), "title": cell(i_title),
                     "priority": cell(i_pri),
                     "assignment_date": cell(i_date),
-                    "deadline": cell(i_due)})
+                    "deadline": cell(i_due),
+                    "instructions": cell(i_inst),
+                    "deliverable": cell(i_deliv),
+                    "acceptance_criteria": cell(i_accept)})
     return out
 
 
@@ -380,6 +398,7 @@ def build_blocks(collected: dict) -> dict:
         by_staff_posts.setdefault(p.get("staff_id"), []).append(p)
 
     qa0900, qa1500, detail, register_rows = [], [], [], []
+    eod_summary: list = []
     history = es.History.from_rows([])
     escalations: list = []
 
@@ -415,7 +434,7 @@ def build_blocks(collected: dict) -> dict:
             cutoff_at=collected["cutoff_at"], employee=employee,
             identity=ident, my_work=mw, queue=q, register=rg,
             expected=expected, missing=missing, health=health,
-            basis=basis))
+            basis=basis, checkpoint=checkpoint))
 
         for t in tasks:
             detail.append(tsr.detail_row(
@@ -448,6 +467,13 @@ def build_blocks(collected: dict) -> dict:
             cutoff_label=collected["cutoff_at"][11:16],
             detected_at=detected, checkpoint=checkpoint)
 
+        if checkpoint == "1745":
+            eod_summary.append(_eod_outcome(
+                work_date=work_date, employee=employee, identity=ident,
+                tasks=tasks, register=reg, health=health,
+                cutoff_at=collected["cutoff_at"],
+                queue_rows=mine_queue if q_ok else []))
+
     history.merge(escalations)
 
     return {
@@ -456,7 +482,96 @@ def build_blocks(collected: dict) -> dict:
         tsr.DETAIL.title: detail,
         tsr.REGISTER.title: register_rows,
         tsr.ESCALATIONS.title: tsr.escalation_rows(history),
+        tsr.EOD_SUMMARY.title: (
+            [tsr.eod_summary_row(o, validated_at=collected["run_at"],
+                                 basis=basis) for o in eod_summary]
+            if checkpoint == "1745" else None),
     }
+
+
+def _eod_outcome(*, work_date, employee, identity, tasks, register, health,
+                 cutoff_at, queue_rows=()):
+    """One employee's previous-day EOD outcome, from sources already read.
+
+    Nothing here re-queries anything: the 17:45 collection has all of it.
+    """
+    reg_ok = health.get(sr.PH_DAILY_REGISTER) == "OK"
+    reg_tasks = list(register.tasks) if register else []
+
+    #: Earliest submission is the one that answers "did they file today",
+    #: because `daily_task` stamps every row of a submission alike.
+    stamps = [t.submitted_at for t in reg_tasks if t.submitted_at]
+    submitted_at = min(stamps).isoformat(sep=" ") if stamps else ""
+
+    verdict, why = epd.classify_timeliness(
+        activities=len(reg_tasks), submitted_at=submitted_at,
+        cutoff_at=cutoff_at, source_ok=reg_ok)
+
+    #: An assigned task the employee never received is not their failure.
+    actionable, excluded = [], []
+    for t in tasks:
+        skip, _why = epd.excluded_from_employee(
+            delivered=sr.MY_WORK in t.sources, status=t.status, note=t.note)
+        (excluded if skip else actionable).append(t)
+    delivered = [t for t in actionable if sr.MY_WORK in t.sources]
+
+    #: The two lists, side by side, for a reader to compare. No automatic
+    #: per-task match is attempted: the employee types item IDs and prose,
+    #: the assigned task carries a BP reference and a title, and
+    #: `daily_task` has no reference column. A MATCHED count here read as
+    #: authoritative while meaning nothing.
+    assigned_refs = sorted({t.bp_ref for t in actionable if t.bp_ref})
+
+    #: The text of each assigned task, so its listing ids can be found.
+    #: The task DETAIL carries only the title; the listings a task covers
+    #: live in the queue row's Instructions / Deliverable / Acceptance
+    #: Criteria, which is why those are read here and not the title alone.
+    text_by_ref: dict = {}
+    for t in actionable:
+        if t.bp_ref:
+            text_by_ref.setdefault(t.bp_ref, []).append(t.description or "")
+    for q in (queue_rows or []):
+        ref = str(q.get("bp_ref") or "").strip()
+        if not ref or ref not in text_by_ref:
+            continue
+        text_by_ref[ref].extend(
+            str(q.get(k) or "") for k in
+            ("title", "instructions", "deliverable", "acceptance_criteria"))
+    assigned_text = {r: " ".join(v) for r, v in text_by_ref.items()}
+
+    eod_ids = sorted({str(i).strip().upper()
+                      for t in reg_tasks for i in (t.product_ids or ())
+                      if str(i).strip()})
+    covers = epd.coverage(assigned_text, eod_ids)
+
+    reported_work = [
+        f"[{t.category or 'uncategorised'} | {t.account or 'no account'}] "
+        f"{t.description}".strip()
+        for t in sorted(reg_tasks, key=lambda x: x.task_no)]
+
+    claimed = sum(1 for t in reg_tasks if epd.is_completion_claim(t.status))
+    verified = sum(1 for t in reg_tasks
+                   if epd.verified_completion(
+                       claim=epd.is_completion_claim(t.status),
+                       proof_state=("URL" if t.proof else "NO_PROOF"),
+                       proof_inspected="NO",
+                       review_stored=t.review) == epd.VERIFIED)
+    no_proof = sum(1 for t in reg_tasks if not t.proof)
+    blocked = sum(1 for t in reg_tasks
+                  if t.blocker or not epd.is_completion_claim(t.status))
+
+    return epd.EodOutcome(
+        work_date=work_date, employee=employee,
+        staff_id=identity.staff_id if identity.is_resolved else "NOT VERIFIED",
+        assigned_actionable=len(actionable), delivered=len(delivered),
+        activities=len(reg_tasks), submitted_at=submitted_at,
+        cutoff_at=cutoff_at, timeliness=verdict, timeliness_reason=why,
+        assigned_refs=assigned_refs, reported_work=reported_work,
+        eod_listing_ids=eod_ids, coverage=covers,
+        claimed_done=claimed, verified_done=verified,
+        pending_blocked=blocked, missing_proof=no_proof,
+        source_health=health.get(sr.PH_DAILY_REGISTER, "OK"),
+        excluded_not_employee_fault=len(excluded))
 
 
 def _approved_23(work_date, collected, employee, ident, tasks, mw_ok,
@@ -489,9 +604,9 @@ def main() -> int:
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--status", action="store_true")
-    ap.add_argument("--checkpoint", choices=("0900", "1500", "1750"),
+    ap.add_argument("--checkpoint", choices=("0900", "1500", "1745"),
                     default="0900",
-                    help="1750 is the assigned-task vs PH-register "
+                    help="1745 is the assigned-task vs PH-register "
                          "reconciliation. It refuses until its time is "
                          "approved in config/team18_pilot.json.")
     ap.add_argument("--live", action="store_true",
@@ -500,8 +615,30 @@ def main() -> int:
     ap.add_argument("--force", action="store_true",
                     help="run the 15:00 checkpoint before its deadline")
     ap.add_argument("--date", default=None, help="work date, YYYY-MM-DD")
+    ap.add_argument("--eod-previous-day", action="store_true",
+                    help="the previous APPROVED WORKING day's EOD: implies "
+                         "--checkpoint 1745 and --date <previous working "
+                         "day>, so a Monday run reads Friday. This is what "
+                         "the single 09:00 scheduler uses, and it needs no "
+                         "--force because yesterday's cutoff has passed.")
     ap.add_argument("--out", type=Path, default=None)
     args = ap.parse_args()
+
+    if args.eod_previous_day:
+        if args.date:
+            print("blocked: --eod-previous-day derives the work date, so it "
+                  "cannot be combined with --date. Drop one of them.")
+            return 2
+        today = datetime.now(checkpoints.settings(
+            team="team18", reload=True).tz).date().isoformat()
+        args.checkpoint = "1745"
+        args.date = epd.previous_business_date(today)
+        print(f"eod-previous-day  run date {today} -> EOD work date "
+              f"{args.date}")
+        if not epd.is_working_day(today):
+            print(f"{today} is not a working day (Mon-Fri; no approved "
+                  f"holiday calendar exists). Nothing run.")
+            return 3
 
     try:
         cfg = load_config()
@@ -526,11 +663,11 @@ def main() -> int:
             _c = checkpoints.settings(team="team18", reload=True)
             _t = (_c.reconciliation_cutoff.strftime("%H:%M")
                   if _c.reconciliation_cutoff else "NOT CONFIGURED")
-            print(f"1750 checkpoint   {_t} "
+            print(f"1745 checkpoint   {_t} "
                   f"{'APPROVED' if _c.reconciliation_approved else 'REFUSED'}"
                   f" - {_c.reconciliation_detail}")
         except Exception as _exc:                             # noqa: BLE001
-            print(f"1750 checkpoint   unreadable: "
+            print(f"1745 checkpoint   unreadable: "
                   f"{type(_exc).__name__}: {_exc}")
         return 0
 
@@ -589,7 +726,26 @@ def main() -> int:
         return 0
 
     import google_credentials as gc
-    target = cfg["staging_spreadsheet_id"]
+    # The staging workbook was cancelled on 2026-11-24 (403 PERMISSION_DENIED
+    # for the automation account), and the decision recorded in the credential
+    # file is that reporting goes to the production Utharsika workbook, which
+    # that account can already write. So `staging_spreadsheet_id` is the
+    # override and the team's own workbook is the default; an absent staging
+    # id used to reach `open_by_key(None)` and fail with a bare 404.
+    #
+    # The five tabs exist there as at 2026-11-25 and the writer still refuses
+    # any workbook whose id is not the target it was given, and any tab whose
+    # headers do not match `three_source_report.TABS` exactly.
+    target = cfg.get("staging_spreadsheet_id")
+    if not target:
+        delivery = Path.home() / ".eod_secrets" / "team18_delivery.json"
+        if delivery.exists():
+            target = json.loads(
+                delivery.read_text(encoding="utf-8")).get("spreadsheet_id")
+    if not target:
+        raise SetupError(
+            "no target workbook: neither staging_spreadsheet_id nor the "
+            "team's spreadsheet_id is set in the credential files.")
     book = gc.authorize().open_by_key(target)
     writer = tsw.ThreeSourceWriter(book=book,
                                    expected_spreadsheet_id=target,

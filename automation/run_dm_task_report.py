@@ -51,6 +51,7 @@ from collector import dm_workbook as dw                 # noqa: E402
 from collector import dm_writer as dwr                  # noqa: E402
 from collector import live_team18 as live               # noqa: E402
 from collector import mywork_sheet as mw                # noqa: E402
+from collector import sources as src                    # noqa: E402
 from collector import team_profile as tp                # noqa: E402
 
 import google_credentials as gc                         # noqa: E402
@@ -162,6 +163,21 @@ def collect(profile, work_date: str, staff_ids: list[int] | None,
         out["eod_error"] = f"{type(exc).__name__}: {exc}"[:160]
     out["eod_state"] = eod_state
 
+    # -- source E: the ledsone warehouse, for evidence resolution -------
+    # OPTIONAL. Without it the evidence is still parsed and associated
+    # and every state says NOT_VERIFIABLE_NO_RESOLVER; it never reads as
+    # a clean check that did not happen.
+    led, led_state = None, "NOT_CONFIGURED"
+    try:
+        led = src.ledsone()
+        led_state = "OK" if led.connect(timeout=25) else (
+            "UNAVAILABLE: %s" % (led.blocker or "")[:90])
+        if led_state != "OK":
+            led = None
+    except Exception as exc:                            # noqa: BLE001
+        led, led_state = None, f"UNAVAILABLE: {type(exc).__name__}"
+    out["ledsone_state"] = led_state
+
     # -- assemble one EmployeeDay per member ----------------------------
     # The assembly lives in `collector.dm_task_report` so the 17:55
     # checkpoint can build the same rows from data it has ALREADY read,
@@ -173,7 +189,11 @@ def collect(profile, work_date: str, staff_ids: list[int] | None,
         split_posts=lambda rows: ds.split_posts(rows, profile=profile),
         is_held=ds.is_held_or_undelivered, read_ok=mw.READ_OK,
         eod_state=eod_state, db_state=db_state,
-        validated_at=out["validated_at"], format_minutes=dd.format_minutes)
+        validated_at=out["validated_at"], format_minutes=dd.format_minutes,
+        evidence_query=(led.query if led is not None else None))
+
+    if led is not None:
+        led.close()
 
     out["rows"] = dtr.build(dw.REPORT_HEADERS, days)
     out["days"] = days
@@ -211,6 +231,7 @@ def main(argv=None) -> int:
           % (result["db_state"], result["posts_in_scope"],
              result["completion_reviews"]))
     print("DM Dashboard     %s" % result["eod_state"])
+    print("ledsone          %s" % result.get("ledsone_state"))
     print("report rows      %d" % len(rows))
     by_type: dict[str, int] = {}
     for r in rows:

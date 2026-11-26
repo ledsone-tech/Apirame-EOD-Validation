@@ -404,13 +404,23 @@ def test_an_unapproved_sweep_time_is_refused_not_assumed():
 
 def test_team18_is_unaffected_by_the_dm_sweep():
     """Utharsika Team isolation: Team 18's config carries no such block,
-    and its 17:50 reconciliation keeps its own approved time."""
+    and its own reconciliation keeps its own approved time.
+
+    That checkpoint was renamed `1750` -> `1745` on main (commit 31788fc),
+    which also moved the approved cutoff to 17:45 and split the scheduler
+    trigger out into `run_at` (17:55). This branch was written before that
+    landed, so the assertion below was asserting a key that no longer
+    exists - git merged both sides cleanly and said nothing about it.
+    """
     from collector import checkpoints
 
     t18 = checkpoints.settings(team="team18", reload=True)
     assert t18.dashboard_eod_cutoff is None
     assert t18.dashboard_eod_approved is False
-    assert t18.cutoff_for("1750").strftime("%H:%M") == "17:50"
+    assert t18.cutoff_for("1745").strftime("%H:%M") == "17:45"
+    # The trigger is NOT the cutoff, and the DM sweep must not have
+    # disturbed either of them.
+    assert t18.reconciliation_run_at.strftime("%H:%M") == "17:55"
 
 
 def test_the_daily_tab_and_the_report_share_one_contract():

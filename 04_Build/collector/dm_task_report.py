@@ -47,6 +47,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from collector import dm_evidence as ev
 from . import dm_eod_match as dmm
 
 # -- record types ----------------------------------------------------------
@@ -66,6 +67,10 @@ NOT_COMPARABLE = "NOT_COMPARABLE"
 
 NOT_VERIFIED = "NOT VERIFIED"
 NOT_CHECKED = "NOT CHECKED"
+#: evidence exists but no resolver was supplied to judge it
+NOT_VERIFIABLE_NO_RESOLVER = "NOT_VERIFIABLE_NO_RESOLVER"
+#: the employee supplied no evidence URL at all
+NOT_VERIFIABLE_NO_EVIDENCE = "NOT_VERIFIABLE_NO_EVIDENCE"
 SOURCE_UNAVAILABLE = "SOURCE_UNAVAILABLE"
 IDENTITY_UNRESOLVED = "IDENTITY_UNRESOLVED"
 
@@ -107,6 +112,44 @@ class ActivityFacts:
     description: str = ""
     duration: str = ""
     tier: str = ""
+    #: `dm_evidence.Resolution` objects for the URLs this activity owns.
+    #: Day-level until 2026-11-26: the evidence was parsed and then
+    #: dropped on the floor, so every activity row read NOT CHECKED with
+    #: an empty identifier while thirty-one usable URLs sat in memory.
+    evidence: list = field(default_factory=list)
+    #: HOW the tie-up was made - `dm_evidence.BY_DESCRIPTION` and the
+    #: rest. An inferred basis is shown to the reader, never hidden.
+    association_basis: str = ""
+    #: this activity's own evidence state, not the day's
+    evidence_check: str = NOT_CHECKED
+
+    @property
+    def evidence_is_uncertain(self) -> bool:
+        from . import dm_evidence as _ev
+        return self.association_basis in _ev.UNCERTAIN_BASES
+
+    def identifier_cell(self) -> str:
+        """Every distinct identifier this activity resolved to."""
+        out, seen = [], set()
+        for r in self.evidence:
+            cell = r.identifier_cell()
+            if cell and cell not in seen:
+                seen.add(cell)
+                out.append(cell)
+        return "; ".join(out)
+
+    def evidence_cell(self) -> str:
+        """The URLs as the employee wrote them, not as we normalised."""
+        return chr(10).join(r.ref.source_url for r in self.evidence)
+
+    def evidence_note(self) -> str:
+        """Ambiguity and bundle warnings, deduplicated."""
+        out, seen = [], set()
+        for r in self.evidence:
+            if r.note and r.note not in seen:
+                seen.add(r.note)
+                out.append(r.note)
+        return "; ".join(out)
 
 
 @dataclass
@@ -331,17 +374,28 @@ def rows(headers: tuple, day: EmployeeDay) -> list[list]:
             "EOD Task / Activity Description": _truncate(act.description, 200),
             "EOD Reported Duration": act.duration,
             "EOD Tier": act.tier,
-            "Matching Identifier": "",
+            # The identifiers the employee's own evidence URLs resolve
+            # to. Blank only when she supplied no URL for this activity.
+            "Matching Identifier": act.identifier_cell(),
+            "Evidence URL / Reference": act.evidence_cell(),
             "Assignment ↔ EOD Match": UNMATCHED_EOD,
-            "Evidence Check": day.evidence_check,
+            "Evidence Check": act.evidence_check,
             "Independently Verified Completion": NOT_VERIFIED,
             "Task Validation Result": "REVIEW",
             # Said plainly, because an unmatched EOD line is the one most
             # likely to be misread as the employee inventing work.
-            "Exact Reason / Missing Evidence": (
-                (not_comparable or "NO_ASSIGNED_TASK_CARRIED_THIS_IDENTIFIER")
-                + "; reported work not tied to an assigned task - NOT a "
-                  "finding that it was not done"),
+            # Said plainly: an unmatched EOD line is the one most
+            # likely to be misread as the employee inventing work.
+            "Exact Reason / Missing Evidence": "; ".join(x for x in (
+                (not_comparable
+                 or "NO_ASSIGNED_TASK_CARRIED_THIS_IDENTIFIER"),
+                "reported work not tied to an assigned task - NOT a "
+                "finding that it was not done",
+                ("evidence linked to this activity by %s - REVIEW"
+                 % act.association_basis) if act.evidence_is_uncertain
+                else "",
+                act.evidence_note(),
+            ) if x),
         }, EOD_ACTIVITY)
 
     return out
@@ -375,10 +429,56 @@ def _status_from_update(raw: str) -> str:
     return "PROGRESS"
 
 
+def _attach_evidence(activities, parsed_evidence, query):
+    """Associate parsed evidence with activities and resolve it.
+
+    Returns the DAY's evidence state. Each activity keeps its own, so a
+    day where one activity is resolved and another has nothing does not
+    report a single misleading verdict for both.
+
+    With no `query` the association still happens - it needs no database
+    - but nothing is resolved and every state says so.
+    """
+    refs = [r for r in (ev.normalise(e.url) for e in parsed_evidence) if r]
+    if not refs:
+        for a in activities:
+            a.evidence_check = NOT_VERIFIABLE_NO_EVIDENCE
+        return NOT_VERIFIABLE_NO_EVIDENCE
+
+    associations, _leftover = ev.associate(activities, refs)
+    by_index = {a.activity_index: a for a in associations}
+
+    all_res = []
+    for act in activities:
+        assoc = by_index.get(act.index)
+        if assoc is None or not assoc.refs:
+            act.evidence_check = NOT_VERIFIABLE_NO_EVIDENCE
+            continue
+        act.association_basis = assoc.basis
+        if query is None:
+            # Parsed and associated, but nothing was looked up. Showing
+            # the URLs while claiming a check would be the same fault
+            # this module was written to remove.
+            act.evidence = []
+            act.evidence_check = NOT_VERIFIABLE_NO_RESOLVER
+            continue
+        act.evidence = [ev.resolve(r, query) for r in assoc.refs]
+        act.evidence_check = ev.day_state(act.evidence)
+        all_res.extend(act.evidence)
+
+    if query is None:
+        return NOT_VERIFIABLE_NO_RESOLVER
+    # The leftovers are resolved too: they are the day's evidence even
+    # though no single activity could claim them.
+    all_res.extend(ev.resolve(r, query) for r in _leftover)
+    return ev.day_state(all_res)
+
+
 def assemble_days(*, work_date, members, posts, sheets_by_staff,
                   reports_by_staff, reviews_by_item, split_posts,
                   is_held, read_ok, eod_state, db_state, validated_at,
-                  format_minutes) -> list[EmployeeDay]:
+                  format_minutes,
+                  evidence_query=None) -> list[EmployeeDay]:
     """Build one `EmployeeDay` per member from sources the CALLER read.
 
     Reads nothing itself - no database, no sheet, no HTTP - so the 17:55
@@ -386,6 +486,13 @@ def assemble_days(*, work_date, members, posts, sheets_by_staff,
     and so every branch below is testable without either. The collaborators
     it cannot import without a cycle (`split_posts`, `is_held`,
     `format_minutes`) are passed in.
+
+    `evidence_query(sql, params) -> rows` is the read-only warehouse
+    reader used to turn an evidence URL into SKUs. It is OPTIONAL: when
+    it is absent the evidence is still parsed and associated, and every
+    state reads NOT_VERIFIABLE_NO_RESOLVER rather than pretending the
+    links were checked. A resolver that cannot be reached must never
+    look like a clean result.
     """
     by_staff: dict = {}
     for p in posts:
@@ -433,6 +540,7 @@ def assemble_days(*, work_date, members, posts, sheets_by_staff,
         report = reports_by_staff.get(m.staff_id)
         activities: list[ActivityFacts] = []
         evidence: list[str] = []
+        day_check = NOT_VERIFIABLE_NO_EVIDENCE
         if eod_state != "OK":
             submitted, at = SOURCE_UNAVAILABLE, ""
         elif m.staff_id not in reports_by_staff:
@@ -453,12 +561,14 @@ def assemble_days(*, work_date, members, posts, sheets_by_staff,
                                               t.tier_description) if x))
                 for t in report.tasks]
             evidence = [e.url for e in report.evidence]
+            day_check = _attach_evidence(activities, report.evidence,
+                                         evidence_query)
 
         days.append(EmployeeDay(
             work_date=work_date, employee=m.label, staff_id=m.staff_id,
             tasks=tasks, activities=activities,
             eod_submitted=submitted, eod_submitted_at=at,
-            evidence_urls=evidence, evidence_check=NOT_CHECKED,
+            evidence_urls=evidence, evidence_check=day_check,
             source_health=(f"staging_ai {db_state}; My Work {feed}; "
                            f"DM Dashboard {eod_state}"),
             identity_state=(IDENTITY_UNRESOLVED

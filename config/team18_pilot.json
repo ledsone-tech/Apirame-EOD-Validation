@@ -5,42 +5,89 @@
     "source": "Yarl_PH_Team18_Central_Task_Queue_Requirements_v0.1.docx sections 3, 6, 7, 9; staff ids read read-only from staging_ai.ph_holder_staff_map on 2026-11-16",
     "rule": "A publisher, escalation recipient or priority taxonomy is usable only when approved_by and approved_at are both set. Nothing here is approved. The code refuses to act on an unapproved entry rather than guessing; see collector/task_queue.py:resolve_publisher and collector/escalation.py:resolve_tier."
   },
-
   "team_id": 18,
   "team_name": "Utharsika Team",
   "timezone": "Asia/Colombo",
   "assignment_checkpoint": "09:00",
   "eod_checkpoint": "15:00",
-
-  "reconciliation_checkpoint": {
-    "_note": "The assigned-task vs PH Dashboard EOD reconciliation run. APPROVED at 17:50 Asia/Colombo. collector.checkpoints refuses `cutoff_for('1750')` whenever approved_by or approved_at is blank, so clearing either field withdraws the approval and the runner stops rather than assume a time. This is the D7 shape - a management-controlled time carried in the approved config, never a literal in Python or the scheduler.",
-    "time": "17:50",
-    "approved_by": "Account owner (Yarl PH Team 18 operator); AL approval relayed by the account owner, not confirmed to the tool directly",
-    "approved_at": "2026-11-25T11:02:04+05:30",
-    "requested_by": "Developer Dashboard task; D1 requester identity still to be confirmed on the Dashboard",
-    "_identity_note": "No personal name was supplied to the tool, and the instruction was not to invent approver identities. 'Account owner (Yarl PH Team 18 operator)' is the same wording the standing publish approval in ~/.eod_secrets/team18_delivery.json already uses for this person. Replace both fields with the real requester and AL names when they are available; the refusal gate does not depend on the wording, only on both fields being non-blank.",
-    "_approval_history": "2026-11-25T11:02:04+05:30: approved by the account owner, who also relayed AL approval. Requested time was 17:45; the account owner approved 17:50 instead so the run does not contend with Team18_Central_Queue_Publisher_1745 for the Google Sheets read quota, which counts requests per minute per user (~60) - the failure that broke a 09:00 checkpoint on 2026-11-19 and a publish-worker pass on 2026-11-24. The 17:45 publisher is unchanged.",
-    "_blos_note": "No BLOS API exists in this repository. staging_ai.engine_config holds 46 EOD keys and none is 17:45 or 17:50 (nearest: eod_time_task_cutoff 15:00, eod_time_approval_close 16:00), so adopting engine_config as the source would need a new key plus a recorded approval. A checkpoint must not read its own cutoff from that database in any case: on 2026-11-20 the 09:00 run was refused by it with 'too many connections', and a cutoff fetched from there would have been unavailable exactly when the run needed it."
+  "daily_0900_validation": {
+    "_note": "The single daily 09:00 scheduler: one Windows task running two business dates back to back - today's 09:00 assignment QA, then the previous APPROVED WORKING day's EOD validation. Sequential on purpose: both write the same workbook, and the Sheets quota counts requests per minute per user, which is the contention that killed the 09:00 checkpoint on 2026-11-19. install_daily_0900_validation_task.ps1 refuses to register while approved_by or approved_at is blank, even with -Live.",
+    "run_at": "09:00",
+    "operations": [
+      "B: today's 09:00 assignment QA -> 09-00 Assignment QA",
+      "A: previous working day's EOD -> EOD Summary + three-source tabs"
+    ],
+    "approved_by": "",
+    "approved_at": "",
+    "_approval_status": "NOT APPROVED. The change was requested, built and tested, but activation is BLOCKED: no management scheduling authority has been recorded for a 09:00 job, and Suman's sign-off on the 17:45/17:55 reconciliation it replaces is itself still PENDING. Filling approved_by and approved_at is the whole activation step - no code change is needed.",
+    "_replaces": "Team18_EOD_Reconciliation (17:55), already Disabled on 2026-11-25 at the account owner's instruction. Activating this job must also disable Team18_Assignment_QA_0900, because that job is the 09:00 assignment QA and running both would put two writers in the same minute.",
+    "_holiday_calendar": "NONE EXISTS. previous_business_date steps back over Saturday and Sunday only. collector.eod_previous_day.HOLIDAYS is the single place an approved calendar would be read, and it is deliberately empty rather than guessed."
   },
 
+  "reconciliation_checkpoint": {
+    "_note": "The assigned-task vs PH Dashboard EOD reconciliation. The business SNAPSHOT CUTOFF is `time` (17:45); the scheduler's trigger is `run_at` (17:55). They are deliberately different: 17:45 is the cutoff the requester approved, and 17:55 keeps the job out of the same minute as Team18_Central_Queue_Publisher_1745, which both jobs would otherwise spend contending for the Google Sheets per-minute request quota. The run pins its snapshot to 17:45 and records Snapshot Basis honestly as retrospective. collector.checkpoints refuses cutoff_for('1745') whenever approved_by or approved_at is blank, so clearing either field withdraws the approval with no code change.",
+    "time": "17:45",
+    "run_at": "17:55",
+    "approved_by": "Apirame",
+    "approved_at": "2026-11-25T12:31:27+05:30",
+    "approval_role": "requester of this operational change, recorded as the authorising person at their own instruction",
+    "management_signoff": "PENDING",
+    "_management_signoff_note": "Suman has NOT signed this off. The brief's own rule stands: if organisational policy requires Suman or another authorised approver, that approval is pending and is not bypassed. Apirame is recorded as the person authorising the operational change, which is what was asked for - it is not represented as management sign-off.",
+    "requested_by": "Apirame. D1 requester identity still to be confirmed on the Developer Dashboard.",
+    "_approval_history": "2026-11-25T11:02:04+05:30: account owner approved 17:50 (superseded). 2026-11-25T12:31:27+05:30: Apirame requested and authorised cutoff 17:45 with the trigger moved to 17:55 to avoid the 17:45 publisher. The 17:45 publisher is unchanged throughout.",
+    "_blos_note": "No BLOS API exists in this repository. staging_ai.engine_config holds 46 EOD keys and none is 17:45, 17:50 or 17:55 (nearest: eod_time_task_cutoff 15:00, eod_time_approval_close 16:00). A checkpoint must not read its own cutoff from that database in any case: on 2026-11-20 the 09:00 run was refused by it with 'too many connections'. This file is the approved mechanism until a BLOS key exists."
+  },
   "windows": {
     "_note": "The reporting windows that used to be literals in the code. These are the APPROVED values and the defaults: changing one here changes Python, the Apps Script (via automation/generate_gs_checkpoint_config.py) and the SQL window placeholders together. `collector.checkpoints` is the only reader; it validates every value and refuses to load rather than fall back to a guess. See 09_Documentation/TEAM18_CHECKPOINT_CONFIG.md.",
     "work_date_morning_cutoff": "12:00",
     "task_history_lookback_days": 30,
     "recent_engine_output_lookback_days": 7
   },
-
   "roster": {
     "_note": "The five pilot members. staff_id values are read from ph_holder_staff_map; every row there has confirmed_at NULL, so B-07 is unresolved and mapping_confirmed is false for all five.",
     "members": [
-      {"staff_id": 136, "label": "Utharsika", "staff_user_id": 109, "is_subleader": true,  "mapping_basis": "NAME_EXACT", "mapping_confirmed": false},
-      {"staff_id": 85,  "label": "Arudchelvi", "staff_user_id": 74, "is_subleader": false, "mapping_basis": "NAME_EXACT", "mapping_confirmed": false},
-      {"staff_id": 122, "label": "Abinaya",   "staff_user_id": 94,  "is_subleader": false, "mapping_basis": "NAME_NEAR (Abinaya/Abinayaa)", "mapping_confirmed": false},
-      {"staff_id": 325, "label": "Jathisha",  "staff_user_id": 230, "is_subleader": false, "mapping_basis": "NAME_EXACT", "mapping_confirmed": false},
-      {"staff_id": 356, "label": "Yathushan", "staff_user_id": 254, "is_subleader": false, "mapping_basis": "DIRECTORY 356, EOD-UTHARSIKA-001", "mapping_confirmed": false}
+      {
+        "staff_id": 136,
+        "label": "Utharsika",
+        "staff_user_id": 109,
+        "is_subleader": true,
+        "mapping_basis": "NAME_EXACT",
+        "mapping_confirmed": false
+      },
+      {
+        "staff_id": 85,
+        "label": "Arudchelvi",
+        "staff_user_id": 74,
+        "is_subleader": false,
+        "mapping_basis": "NAME_EXACT",
+        "mapping_confirmed": false
+      },
+      {
+        "staff_id": 122,
+        "label": "Abinaya",
+        "staff_user_id": 94,
+        "is_subleader": false,
+        "mapping_basis": "NAME_NEAR (Abinaya/Abinayaa)",
+        "mapping_confirmed": false
+      },
+      {
+        "staff_id": 325,
+        "label": "Jathisha",
+        "staff_user_id": 230,
+        "is_subleader": false,
+        "mapping_basis": "NAME_EXACT",
+        "mapping_confirmed": false
+      },
+      {
+        "staff_id": 356,
+        "label": "Yathushan",
+        "staff_user_id": 254,
+        "is_subleader": false,
+        "mapping_basis": "DIRECTORY 356, EOD-UTHARSIKA-001",
+        "mapping_confirmed": false
+      }
     ]
   },
-
   "publishers": {
     "_note": "Requirements section 3: only Sathees, Utharsika and MD may publish. An entry is authorised only when staff_id is set AND approved_by/approved_at are set. candidate_staff_id records a lead for Suman to confirm; it is never used for authorisation.",
     "entries": [
@@ -74,35 +121,102 @@
       }
     ]
   },
-
   "priority": {
     "_note": "Requirements section 6. Taxonomy is PROPOSED; approved_by is null so production use is blocked, but ordering is fully implemented and testable.",
     "approved_by": null,
     "approved_at": null,
     "levels": [
-      {"code": "P0", "rank": 0, "label": "Critical", "requires_justification": true},
-      {"code": "P1", "rank": 1, "label": "High",     "requires_justification": false},
-      {"code": "P2", "rank": 2, "label": "Normal",   "requires_justification": false},
-      {"code": "P3", "rank": 3, "label": "Low",      "requires_justification": false}
+      {
+        "code": "P0",
+        "rank": 0,
+        "label": "Critical",
+        "requires_justification": true
+      },
+      {
+        "code": "P1",
+        "rank": 1,
+        "label": "High",
+        "requires_justification": false
+      },
+      {
+        "code": "P2",
+        "rank": 2,
+        "label": "Normal",
+        "requires_justification": false
+      },
+      {
+        "code": "P3",
+        "rank": 3,
+        "label": "Low",
+        "requires_justification": false
+      }
     ],
-    "tie_break": ["due_at", "assigned_at", "task_id"],
-    "existing_kinds_untouched": ["URGENT", "TASK", "NOTICE", "INFO"]
+    "tie_break": [
+      "due_at",
+      "assigned_at",
+      "task_id"
+    ],
+    "existing_kinds_untouched": [
+      "URGENT",
+      "TASK",
+      "NOTICE",
+      "INFO"
+    ]
   },
-
   "escalation": {
     "_note": "Requirements section 9. Tier recipients are UNCONFIRMED. send_enabled is false everywhere: the engine records what it would send and never transmits. Phase 0 Q4 (HR/Arun parallel or sequential) and Q9 (SLAs) are unanswered, so sla_minutes is null and the engine will not auto-advance.",
     "send_enabled": false,
     "approved_by": null,
     "approved_at": null,
     "tiers": [
-      {"tier": 1, "label": "Utharsika",  "role": "Subleader",  "staff_id": 136,  "candidate_staff_id": null, "sla_minutes": null, "resolution": "NAME_EXACT"},
-      {"tier": 2, "label": "Bietrick",   "role": "Main leader","staff_id": null, "candidate_staff_id": null, "sla_minutes": null, "resolution": "NO_MATCH - requirements spell this 'Bietruc', the brief 'Bietrick'; neither resolves to a staff row"},
-      {"tier": 3, "label": "HR / Arun",  "role": "Management", "staff_id": null, "candidate_staff_id": 131,  "sla_minutes": null, "resolution": "Arunraj 131 is a NAME_NEAR candidate only; no HR department exists among the 17 in the directory", "parallel_or_sequential": "UNCONFIRMED"},
-      {"tier": 4, "label": "Suman",      "role": "Supervisor", "staff_id": null, "candidate_staff_id": null, "sla_minutes": null, "resolution": "NOT_RESOLVED - not searched; identity to be supplied by the project"},
-      {"tier": 5, "label": "Rajiv",      "role": "Admin",      "staff_id": null, "candidate_staff_id": null, "sla_minutes": null, "resolution": "NOT_RESOLVED - not searched; identity to be supplied by the project"}
+      {
+        "tier": 1,
+        "label": "Utharsika",
+        "role": "Subleader",
+        "staff_id": 136,
+        "candidate_staff_id": null,
+        "sla_minutes": null,
+        "resolution": "NAME_EXACT"
+      },
+      {
+        "tier": 2,
+        "label": "Bietrick",
+        "role": "Main leader",
+        "staff_id": null,
+        "candidate_staff_id": null,
+        "sla_minutes": null,
+        "resolution": "NO_MATCH - requirements spell this 'Bietruc', the brief 'Bietrick'; neither resolves to a staff row"
+      },
+      {
+        "tier": 3,
+        "label": "HR / Arun",
+        "role": "Management",
+        "staff_id": null,
+        "candidate_staff_id": 131,
+        "sla_minutes": null,
+        "resolution": "Arunraj 131 is a NAME_NEAR candidate only; no HR department exists among the 17 in the directory",
+        "parallel_or_sequential": "UNCONFIRMED"
+      },
+      {
+        "tier": 4,
+        "label": "Suman",
+        "role": "Supervisor",
+        "staff_id": null,
+        "candidate_staff_id": null,
+        "sla_minutes": null,
+        "resolution": "NOT_RESOLVED - not searched; identity to be supplied by the project"
+      },
+      {
+        "tier": 5,
+        "label": "Rajiv",
+        "role": "Admin",
+        "staff_id": null,
+        "candidate_staff_id": null,
+        "sla_minutes": null,
+        "resolution": "NOT_RESOLVED - not searched; identity to be supplied by the project"
+      }
     ]
   },
-
   "feed_health": {
     "_note": "F-10. Thresholds govern when a feed is called unusable. stale_minutes is a development default and is not an approved operational SLA.",
     "stale_minutes": 90,
@@ -110,7 +224,6 @@
     "approved_by": null,
     "approved_at": null
   },
-
   "event_cutoff_rule": {
     "_note": "F-02/F-11. Rule B ('at or before the cutoff') is the development candidate committed in 6d41b8a. Rule A would filter to the work date only and would drop carried-forward claims.",
     "rule": "B",
