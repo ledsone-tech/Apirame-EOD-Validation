@@ -113,7 +113,17 @@ QA_HEADERS_APPROVED = (
     "Highest Priority", "Work on First Task ID", "Updates Verified by 09:00",
     "Feed Health", "Assignment QA Result",
 )
-QA_EXTRA_HEADERS = ("Expected By 09:00", "Missing At 09:00")
+#: `Held / Never Delivered` appended 2026-11-26, and it is not cosmetic.
+#:
+#: Without it the gate-held posts had nowhere to go, so they were counted in
+#: `Total Tasks in Scope`, `New Assignments Today` and `Completed Rows`. On
+#: the first live run the pilot employee's row read 59 new assignments and
+#: 59 completed, when all 59 carried `QUALITY_HOLD`, none had ever rendered
+#: to her sheet, and the honest answer was 0 delivered. Excluding them
+#: without showing them would have been the opposite error - the delivery
+#: failure would have become invisible.
+QA_EXTRA_HEADERS = ("Expected By 09:00", "Missing At 09:00",
+                    "Held / Never Delivered")
 QA_HEADERS = QA_HEADERS_APPROVED + QA_EXTRA_HEADERS
 
 TODAY_HEADERS_TEAM18 = (

@@ -538,8 +538,17 @@ def _qa_rows(work_date, snapshot_at, roster, classified, sheets_by_staff,
     rows = []
     for member in roster.members:
         mine = by_staff.get(member.staff_id, [])
-        work_only = [(p, a) for p, a in mine
-                     if p.get("post_class") == ds.WORK]
+        work_posts = [(p, a) for p, a in mine
+                      if p.get("post_class") == ds.WORK]
+        # A post the gates held and closed on insert, never rendered to the
+        # employee's sheet, was never given to them. Counted apart and
+        # excluded from every actionable figure - the same rule `_eod_rows`
+        # applies. Including them made the first live run report 59 new
+        # assignments and 59 completed for someone who was delivered none.
+        held = [p for p, _ in work_posts if _is_held_or_undelivered(p)]
+        held_ids = {p["post_id"] for p in held}
+        work_only = [(p, a) for p, a in work_posts
+                     if p["post_id"] not in held_ids]
         before = [(p, a) for p, a in work_only
                   if a.arrival_class == dex.ON_TIME]
         open_now = [p for p, _ in work_only if not p.get("closed_at")]
@@ -570,7 +579,7 @@ def _qa_rows(work_date, snapshot_at, roster, classified, sheets_by_staff,
             len(closed), 0, highest, first,
             "NOT_VERIFIABLE",          # the feed carries no update time
             feed, result,
-            expected_cell, missing_cell,
+            expected_cell, missing_cell, len(held),
         ])
     return rows
 

@@ -161,7 +161,13 @@ def test_the_additions_are_these_and_no_others():
               for t in dw.TABS if t.title in PARITY}
     assert extras == {
         "Central Task Queue": ("Authority Ref",),
-        "09-00 Assignment QA": ("Expected By 09:00", "Missing At 09:00"),
+        # `Held / Never Delivered` justification: gate-held posts had no
+        # column, so they were counted as assignments AND as completions.
+        # The first live run reported 59 new assignments and 59 completed
+        # for an employee delivered none of them. Excluding them without
+        # showing them would hide the delivery failure instead.
+        "09-00 Assignment QA": ("Expected By 09:00", "Missing At 09:00",
+                                "Held / Never Delivered"),
         "Today's Assignments": ("Post Class", "Class Decided By", "Arrival",
                                 "Minutes After Cutoff", "Employee Concern"),
         "Employee Task Updates": (),
