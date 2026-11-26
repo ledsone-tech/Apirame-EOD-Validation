@@ -503,3 +503,101 @@ def test_a_tz_aware_submission_compares_with_a_naive_cutoff():
         cutoff_at="2026-11-25T17:45:00+05:30",
         now=datetime(2026, 11, 26, 9, 0))
     assert v == epd.LATE
+
+
+# --- the EOD Summary tab's placement and formatting ----------------------
+
+STYLER = ROOT / "automation" / "style_eod_summary_tab.py"
+
+
+def test_the_summary_sits_beside_the_eod_tab_not_at_the_far_right():
+    """A lead opens 15-00 EOD Validation for EOD; a summary of the
+    previous day's EOD belongs next to it, not behind 30 archive tabs."""
+    src = STYLER.read_text(encoding="utf-8")
+    assert 'NEIGHBOUR = "15-00 EOD Validation"' in src
+    assert 'sheets[NEIGHBOUR]["properties"]["index"] + 1' in src
+
+
+def _styler():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("styler", STYLER)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_the_styler_deletes_before_it_adds():
+    """Conditional formats and bands are additive, so applying twice must
+    replace rather than stack - stacked rules are invisible in the UI and
+    impossible to reason about later.
+
+    Checked on the generated request list, not on the source text: the
+    helper that builds an add-rule is defined above the function that
+    emits the deletes, so textual order proves nothing.
+    """
+    mod = _styler()
+    reqs = mod.build_requests(sheet_id=1, index_now=34, want_index=4,
+                              rows=500, n_rules=7, n_bands=1)
+    kinds = [next(iter(r)) for r in reqs]
+    assert kinds.count("deleteConditionalFormatRule") == 7, \
+        "one delete per existing rule, or the old ones survive"
+    first_add = kinds.index("addConditionalFormatRule")
+    last_delete = max(i for i, k in enumerate(kinds)
+                      if k == "deleteConditionalFormatRule")
+    assert last_delete < first_add
+
+
+def test_a_second_run_leaves_the_same_number_of_rules():
+    """Seven value-colour rules, however many times it is applied."""
+    mod = _styler()
+    fresh = mod.build_requests(sheet_id=1, index_now=34, want_index=4,
+                               rows=500, n_rules=0, n_bands=0)
+    again = mod.build_requests(sheet_id=1, index_now=4, want_index=4,
+                               rows=500, n_rules=7, n_bands=1)
+    adds = lambda rs: sum(1 for r in rs                    # noqa: E731
+                          if "addConditionalFormatRule" in r)
+    assert adds(fresh) == adds(again) == 7
+
+
+def test_moving_is_skipped_when_it_is_already_in_place():
+    """No pointless index write on a tab that has not moved."""
+    mod = _styler()
+    settled = mod.build_requests(sheet_id=1, index_now=4, want_index=4,
+                                 rows=500, n_rules=0, n_bands=0)
+    assert not any(r.get("updateSheetProperties", {})
+                   .get("fields") == "index" for r in settled)
+
+
+def test_the_styler_only_ever_touches_its_own_tab():
+    src = STYLER.read_text(encoding="utf-8")
+    assert "TAB = tsr.EOD_SUMMARY.title" in src
+    # every range is built from the one sheet_id it looked up by title
+    assert src.count('sheets[TAB]') >= 1
+
+
+def test_the_header_uses_the_workbooks_own_palette():
+    """#37474F on white is what style_three_source_columns already uses
+    for row 4 of the live tabs."""
+    src = STYLER.read_text(encoding="utf-8")
+    assert 'HEADER_BG = "#37474F"' in src
+    assert 'HEADER_FG = "#FFFFFF"' in src
+
+
+def test_the_meaningful_columns_are_coloured_by_value():
+    src = STYLER.read_text(encoding="utf-8")
+    for token in ("ON_TIME", "LATE", "NOT_SUBMITTED", "NOT_VERIFIABLE",
+                  "BLOCKED"):
+        assert token in src
+
+
+def test_every_width_names_a_real_column():
+    """A typo in a width key would silently format nothing."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("styler", STYLER)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert set(mod.WIDTHS) <= set(tsr.EOD_SUMMARY.headers)
+    assert set(mod.WIDTHS) == set(tsr.EOD_SUMMARY.headers), \
+        "every column should get a deliberate width"
+    assert mod.WIDTHS["Reason"] > max(
+        v for k, v in mod.WIDTHS.items() if k != "Reason")
