@@ -32,8 +32,13 @@ def test_the_runner_options_are_exactly_these():
     """Asserted against the real parser, not against a comment."""
     options = {s for action in rdm.build_parser()._actions
                for s in action.option_strings}
+    # `--manual` added 2026-11-26: it labels the run on the Daily Archive
+    # Index as a hand-run rather than the scheduled trigger. It changes no
+    # figure and grants no permission - the lateness label is derived from
+    # the clock either way.
     assert options == {"-h", "--help", "--status", "--preview", "--live",
-                       "--force", "--only", "--checkpoint", "--out"}
+                       "--force", "--only", "--checkpoint", "--out",
+                       "--manual"}
 
 
 def test_live_is_a_request_not_a_permission(tmp_path, monkeypatch):

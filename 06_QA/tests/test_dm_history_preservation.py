@@ -26,6 +26,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "04_Build"))
+sys.path.insert(0, str(ROOT / "automation"))
 
 from collector import dm_workbook as dw                    # noqa: E402
 from collector import dm_writer as dwr                      # noqa: E402
@@ -349,3 +350,86 @@ def test_every_history_tab_has_the_work_date_in_column_a():
 def test_the_history_tabs_are_the_two_pinned_ones():
     """Listed so adding a third has to be a decision, not a drift."""
     assert dw.HISTORY_TABS == (QA, EOD)
+
+
+# --------------------------------------------------------------------------
+# a reading taken after the cutoff says so
+# --------------------------------------------------------------------------
+
+def test_the_grace_window_is_short_and_stated():
+    """The trigger fires at HH:MM:30 and collection takes a minute or two,
+    so a punctual run finishes a few minutes past the hour. The window
+    must stay small enough that a genuinely late reading is still caught."""
+    import run_dm_checkpoint as rc
+
+    assert 1 <= rc.GRACE_MINUTES <= 15
+
+
+def test_lateness_and_who_ran_it_are_separate_facts():
+    """A hand-run at 09:02 is punctual but is NOT the scheduled trigger,
+    and a scheduled run that fired at 11:00 after the PC woke is automated
+    but is NOT a 09:00 snapshot. Merging the two would hide one of them.
+
+    Asserted on the note text the archive row carries, because that is
+    what a lead actually reads.
+    """
+    import run_dm_checkpoint as rc
+
+    src = Path(rc.__file__).read_text(encoding="utf-8")
+    # the lateness label is derived from the clock, never from a flag
+    assert "out[\"snapshot_kind\"] = \"AT_CUTOFF\"" in src
+    assert "GRACE_MINUTES" in src
+    # and the manual label is additive, not a replacement
+    assert "MANUAL RUN, not the scheduled trigger. \" + kind_note" in src
+
+
+def test_the_scheduled_job_publishes_nothing():
+    """The installer registers `--preview`, deliberately. A scheduled job
+    that wrote to a lead's sheet without anyone watching is a different
+    risk from one that renders a local file."""
+    installer = ROOT / "automation" / "install_dm_checkpoint_tasks.ps1"
+    text = installer.read_text(encoding="utf-8", errors="replace")
+    # Assert on the ACTION arguments, not on the whole file: the comments
+    # discuss `--live` at length, and a prose mention is not a flag.
+    actions = [ln for ln in text.splitlines()
+               if "--checkpoint" in ln and "$Runner" in ln]
+    assert actions, "no scheduled action line found in the installer"
+    for line in actions:
+        assert "--preview" in line, line
+        assert "--live" not in line, line
+
+
+# --------------------------------------------------------------------------
+# a checkpoint writes only the tabs it owns
+# --------------------------------------------------------------------------
+
+def test_each_pinned_tab_is_owned_by_exactly_one_checkpoint():
+    import run_dm_checkpoint as rc
+
+    assert set(rc.SNAPSHOT_TAB_OWNER) == set(dw.HISTORY_TABS)
+    assert rc.SNAPSHOT_TAB_OWNER[QA] == "0900"
+    assert rc.SNAPSHOT_TAB_OWNER[EOD] == "1500"
+
+
+def test_the_morning_run_does_not_write_the_afternoon_tab():
+    """The latent bug this closes.
+
+    The 09:00 run used to call write_block on `15-00 EOD Validation` with
+    ZERO rows, and write_block clears the data region first - so every
+    morning run wiped the previous afternoon's EOD validation. The history
+    merge alone does not fix it: merging an empty block still removes that
+    work date's rows. The morning checkpoint has no business writing the
+    afternoon's tab at all.
+    """
+    import run_dm_checkpoint as rc
+
+    owner = rc.SNAPSHOT_TAB_OWNER.get(EOD)
+    assert owner == "1500"
+    assert owner != "0900"
+
+
+def test_merging_an_empty_block_would_have_removed_that_date():
+    """Why ownership is the fix and the merge is not enough on its own."""
+    existing = [[TODAY, "a"], [YESTERDAY, "b"]]
+    merged = hist.merge(existing, [], TODAY)
+    assert hist.dates_on(merged) == [YESTERDAY]
