@@ -310,10 +310,13 @@ proof verdict is `staging_ai.completion_review` (`proof_present`,
 | `06_QA/tests/test_dm_history_preservation.py` | a previous business date survives today's run |
 | `06_QA/tests/test_dm_append_dedupe_keys.py` | the dedupe key each append-only tab is identified by |
 
-**410 DM tests passing on 2026-11-26** (`python -m pytest 06_QA/tests -q -k dm`
-over 13 `test_dm_*.py` files), up from 72 across the two files above on
-2026-11-25. All fixtures are synthetic: no staff name, credential, spreadsheet
-id or employee content is committed.
+**DM tests on 2026-11-26.** `python -m pytest 06_QA/tests -q -k dm` →
+**425 passed, 5 failed**; the 13 `test_dm_*.py` files alone → **344 passed,
+5 failed**. The five failures are **pre-existing and not DM**:
+`test_dm_apps_script.py` needs `09_Documentation/team18_queue_request.gs`, a
+Team 18 Apps Script source that lives on the `feature/team18-*` branch and is
+not in this tree. All fixtures are synthetic: no staff name, credential,
+spreadsheet id or employee content is committed.
 
 Run:
 

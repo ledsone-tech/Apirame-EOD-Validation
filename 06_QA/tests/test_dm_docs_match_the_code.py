@@ -1,0 +1,231 @@
+"""The DM documentation must not drift from the DM code.
+
+Why this exists
+---------------
+`SKILL.md` §7b now carries a table of every DM workbook tab with its
+column count, its write mode and its dedupe key, and `CONTRACT.md` §6.1
+carries the output contract. Both were written by reading
+`collector.dm_workbook` rather than from memory - and that is exactly the
+kind of accuracy that lasts until the next column is appended.
+
+The repository already works this way for the Apps Script
+(`test_queue_rules_gs_parity.py`, `test_gs_checkpoint_config.py`): where a
+fact is written down twice, a test fails when the two copies disagree.
+These are those tests for the DM docs. Change the CODE first, then the
+document, and this file tells you if you forgot the second half.
+
+What it does NOT check
+----------------------
+Prose. Nothing here can tell whether a paragraph is honest, whether a
+stated date is the date something was really read, or whether a claim
+tagged VERIFIED was verified. Those stay a human's job. This file checks
+only the facts that exist in both places in a machine-checkable form:
+tab names, column counts, write-mode membership and dedupe keys.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+
+from collector import dm_workbook as dw
+
+ROOT = Path(__file__).resolve().parents[2]
+SKILL = ROOT / "SKILL.md"
+CONTRACT = ROOT / "CONTRACT.md"
+SOURCE_DOC = ROOT / "09_Documentation" / "DM_DASHBOARD_EOD_SOURCE.md"
+
+#: The heading whose table is the tab mapping.
+MAPPING_HEADING = "### Google Sheet output mapping"
+
+
+def _text(path: Path) -> str:
+    assert path.is_file(), f"missing: {path}"
+    return path.read_text(encoding="utf-8")
+
+
+def _section(text: str, heading: str) -> str:
+    """Everything from `heading` to the next heading of the same depth."""
+    start = text.index(heading)
+    depth = len(heading) - len(heading.lstrip("#"))
+    rest = text[start + len(heading):]
+    nxt = re.search(rf"^#{{1,{depth}}} ", rest, re.M)
+    return rest[: nxt.start()] if nxt else rest
+
+
+def _mapping_rows() -> list[list[str]]:
+    """The data rows of the FIRST table under the mapping heading.
+
+    The section carries a second table (`Live execution status`), so
+    collecting stops at the blank line that ends the first one.
+    """
+    out: list[list[str]] = []
+    started = False
+    for line in _section(_text(SKILL), MAPPING_HEADING).splitlines():
+        line = line.strip()
+        if not line.startswith("|"):
+            if started:
+                break
+            continue
+        started = True
+        if set(line) <= set("|- "):                       # separator row
+            continue
+        cells = [c.strip() for c in line.strip("|").split("|")]
+        if cells and cells[0].startswith("Tab"):          # header row
+            continue
+        out.append(cells)
+    return out
+
+
+def _tab_name(cell: str) -> str:
+    """The tab title out of a first cell, which may carry a `[D1]` mark."""
+    m = re.search(r"`([^`]+)`", cell)
+    assert m, f"no tab name in {cell!r}"
+    return m.group(1)
+
+
+# --------------------------------------------------------------------------
+# the tab mapping table against collector.dm_workbook
+# --------------------------------------------------------------------------
+
+def test_the_mapping_table_lists_every_tab_and_invents_none():
+    documented = [_tab_name(r[0]) for r in _mapping_rows()]
+    assert documented, "the mapping table was not found or is empty"
+    assert sorted(documented) == sorted(dw.TAB_TITLES), (
+        "SKILL.md's output mapping and dm_workbook.TABS disagree about "
+        "which tabs exist")
+    assert len(documented) == len(set(documented)), "a tab is listed twice"
+
+
+def test_the_mapping_table_has_the_real_column_counts():
+    for row in _mapping_rows():
+        title = _tab_name(row[0])
+        assert row[1] == str(len(dw.spec(title).headers)), (
+            f"{title}: SKILL.md says {row[1]} columns, dm_workbook has "
+            f"{len(dw.spec(title).headers)}")
+
+
+def test_the_mapping_table_names_the_real_dedupe_key():
+    """Every append-only tab's key column headings must appear in its row."""
+    rows = {_tab_name(r[0]): r for r in _mapping_rows()}
+    for title in dw.APPEND_ONLY_TABS:
+        assert title in rows, f"the mapping table has no row for {title!r}"
+        headers = dw.spec(title).headers
+        cell = rows[title][-1]
+        for col in dw.dedupe_key(title):
+            assert headers[col - 1] in cell, (
+                f"{title}: the key includes {headers[col - 1]!r} and the "
+                f"SKILL.md row does not name it")
+
+
+def test_the_mapping_table_marks_the_input_tabs_as_written_by_nobody():
+    rows = {_tab_name(r[0]): r for r in _mapping_rows()}
+    for title in dw.INPUT_TABS:
+        assert title in rows, f"the mapping table has no row for {title!r}"
+        assert "nobody" in rows[title][3].lower(), (
+            f"{title} is an INPUT tab and the mapping must not name a "
+            f"writer for it")
+
+
+# --------------------------------------------------------------------------
+# the counts the prose states in several places
+# --------------------------------------------------------------------------
+
+@pytest.mark.parametrize("path", [SKILL, CONTRACT])
+def test_the_docs_agree_that_there_are_eleven_tabs(path):
+    assert len(dw.TAB_TITLES) == 11
+    assert "eleven tab" in _text(path), (
+        f"{path.name} states a tab count that is not eleven, or none")
+
+
+@pytest.mark.parametrize("path", [SKILL, CONTRACT])
+def test_the_docs_agree_on_the_eod_schema_width(path):
+    """32 = the 23 approved My Work columns + 9 DM Dashboard ones."""
+    assert len(dw.EOD_HEADERS_TEAM18) == 23
+    assert len(dw.EOD_HEADERS_DM_DASHBOARD) == 9
+    assert len(dw.spec("15-00 EOD Validation").headers) == 32
+    body = _text(path)
+    assert "32 column" in body, f"{path.name} does not state 32 columns"
+    assert "23 My Work" in body or "23 approved My Work" in body
+
+
+def test_the_dm_dashboard_columns_are_appended_not_inserted():
+    """The claim both docs make: the 9 DM columns sit at the right-hand end.
+
+    An inserted column moves every heading to its right, and every rule
+    in this project is keyed on header TEXT.
+    """
+    full = dw.spec("15-00 EOD Validation").headers
+    assert full[:23] == tuple(dw.EOD_HEADERS_TEAM18)
+    assert full[23:] == tuple(dw.EOD_HEADERS_DM_DASHBOARD)
+
+
+# --------------------------------------------------------------------------
+# the rules the docs state as absolute
+# --------------------------------------------------------------------------
+
+def test_the_claim_source_rule_the_docs_state_is_the_one_in_force():
+    from collector import dm_dashboard_eod as dd
+
+    assert dd.CONTRIBUTES_ASSIGNED_COUNT is False
+    for path in (SKILL, CONTRACT, SOURCE_DOC):
+        assert "CONTRIBUTES_ASSIGNED_COUNT" in _text(path), (
+            f"{path.name} relies on this flag and does not name it")
+
+
+def test_the_history_and_snapshot_tabs_are_the_same_two_tabs():
+    """The docs treat `HISTORY_TABS` and `SNAPSHOT_TABS` as one pair: the
+    two tabs pinned to a cutoff are exactly the two that accumulate."""
+    import importlib.util
+
+    runner = ROOT / "automation" / "run_dm_checkpoint.py"
+    spec = importlib.util.spec_from_file_location("_rdc", runner)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert tuple(mod.SNAPSHOT_TABS) == tuple(dw.HISTORY_TABS)
+    assert tuple(dw.HISTORY_TABS) == ("09-00 Assignment QA",
+                                      "15-00 EOD Validation")
+
+
+def test_a_history_tab_carries_the_work_date_in_column_a():
+    """`history_block.merge` groups on column A. A history tab whose first
+    column is not the work date would group on the wrong value."""
+    for title in dw.HISTORY_TABS:
+        assert dw.spec(title).headers[0] == "Work Date", title
+
+
+def test_the_forbidden_roles_the_contract_names_are_the_ones_refused():
+    from collector import ph_reader as pr
+
+    assert set(pr.FORBIDDEN_USERS) == {"ops_admin", "postgres", "ph_pgsql"}
+    body = _text(CONTRACT)
+    for role in pr.FORBIDDEN_USERS:
+        assert f"`{role}`" in body, f"CONTRACT.md does not name {role}"
+
+
+def test_the_roster_size_the_docs_state_is_the_one_the_code_expects():
+    from collector import dm_roster as dr
+
+    assert dr.EXPECTED_HEADCOUNT == 16
+    assert "16 DM member" in _text(SKILL) or "16 member" in _text(SKILL)
+
+
+def test_no_doc_carries_a_dsn_or_a_spreadsheet_id():
+    """D5. These files are committed; a credential in one is a leak.
+
+    A Google spreadsheet id is EXACTLY 44 characters of `[A-Za-z0-9_-]`,
+    which is what is matched. Longer tokens are not ids - the requirement
+    filename is 68 characters - and matching "40 or more" flagged it.
+    """
+    for path in (SKILL, CONTRACT, SOURCE_DOC):
+        body = _text(path)
+        assert "postgresql://" not in body, path.name
+        assert "PGPASSWORD" not in body, path.name
+        for token in re.findall(r"(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{44}"
+                                r"(?![A-Za-z0-9_-])", body):
+            assert not (any(c.isdigit() for c in token)
+                        and any(c.isupper() for c in token)
+                        and any(c.islower() for c in token)), (
+                f"{path.name} carries what looks like an id: {token[:12]}…")
