@@ -311,7 +311,7 @@ proof verdict is `staging_ai.completion_review` (`proof_present`,
 | `06_QA/tests/test_dm_append_dedupe_keys.py` | the dedupe key each append-only tab is identified by |
 
 **DM tests on 2026-11-26.** `python -m pytest 06_QA/tests -q -k dm` →
-**425 passed, 5 failed**; the 13 `test_dm_*.py` files alone → **344 passed,
+**434 passed, 5 failed**; the 13 `test_dm_*.py` files alone → **344 passed,
 5 failed**. The five failures are **pre-existing and not DM**:
 `test_dm_apps_script.py` needs `09_Documentation/team18_queue_request.gs`, a
 Team 18 Apps Script source that lives on the `feature/team18-*` branch and is

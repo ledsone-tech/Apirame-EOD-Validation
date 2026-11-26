@@ -377,7 +377,7 @@ the same in its own words.
 | History preservation | `04_Build/collector/history_block.py` | Today's block on top, every other work date underneath, newest first |
 | Source documentation | `09_Documentation/DM_DASHBOARD_EOD_SOURCE.md` | The verified schema, the traps, the open items |
 | Approved values | `CONTRACT.md` §1.5 | The DM `blos_keys` list and each key's state |
-| Tests | `06_QA/tests/test_dm_*.py` (13 files) | **2026-11-26: `pytest -k dm` → 425 passed, 5 failed**, up from 79 on 2026-11-25. The five are pre-existing and not DM — `test_dm_apps_script.py` needs a Team 18 `.gs` source that is not in this tree. All fixtures synthetic: no staff name, credential, spreadsheet id or employee content is committed |
+| Tests | `06_QA/tests/test_dm_*.py` (13 files) | **2026-11-26: `pytest -k dm` → 434 passed, 5 failed**, up from 79 on 2026-11-25. The five are pre-existing and not DM — `test_dm_apps_script.py` needs a Team 18 `.gs` source that is not in this tree. All fixtures synthetic: no staff name, credential, spreadsheet id or employee content is committed |
 
 ```
 python automation/run_dm_eod_validation.py --member <name> --staff-id <id> --date YYYY-MM-DD
