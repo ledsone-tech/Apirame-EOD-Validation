@@ -60,6 +60,7 @@ sys.path.insert(0, str(ROOT / "04_Build"))
 sys.path.insert(0, str(ROOT / "automation"))
 
 from collector import checkpoints                      # noqa: E402
+from collector import eod_previous_day as epd        # noqa: E402
 from collector import escalation_source as es          # noqa: E402
 from collector import evidence as ev                   # noqa: E402
 from collector import identity_bridge as ib            # noqa: E402
@@ -387,6 +388,7 @@ def build_blocks(collected: dict) -> dict:
         by_staff_posts.setdefault(p.get("staff_id"), []).append(p)
 
     qa0900, qa1500, detail, register_rows = [], [], [], []
+    eod_summary: list = []
     history = es.History.from_rows([])
     escalations: list = []
 
@@ -455,6 +457,12 @@ def build_blocks(collected: dict) -> dict:
             cutoff_label=collected["cutoff_at"][11:16],
             detected_at=detected, checkpoint=checkpoint)
 
+        if checkpoint == "1745":
+            eod_summary.append(_eod_outcome(
+                work_date=work_date, employee=employee, identity=ident,
+                tasks=tasks, register=reg, health=health,
+                cutoff_at=collected["cutoff_at"]))
+
     history.merge(escalations)
 
     return {
@@ -463,7 +471,73 @@ def build_blocks(collected: dict) -> dict:
         tsr.DETAIL.title: detail,
         tsr.REGISTER.title: register_rows,
         tsr.ESCALATIONS.title: tsr.escalation_rows(history),
+        tsr.EOD_SUMMARY.title: (
+            [tsr.eod_summary_row(o, validated_at=collected["run_at"],
+                                 basis=basis) for o in eod_summary]
+            if checkpoint == "1745" else None),
     }
+
+
+def _eod_outcome(*, work_date, employee, identity, tasks, register, health,
+                 cutoff_at):
+    """One employee's previous-day EOD outcome, from sources already read.
+
+    Nothing here re-queries anything: the 17:45 collection has all of it.
+    """
+    reg_ok = health.get(sr.PH_DAILY_REGISTER) == "OK"
+    reg_tasks = list(register.tasks) if register else []
+
+    #: Earliest submission is the one that answers "did they file today",
+    #: because `daily_task` stamps every row of a submission alike.
+    stamps = [t.submitted_at for t in reg_tasks if t.submitted_at]
+    submitted_at = min(stamps).isoformat(sep=" ") if stamps else ""
+
+    verdict, why = epd.classify_timeliness(
+        activities=len(reg_tasks), submitted_at=submitted_at,
+        cutoff_at=cutoff_at, source_ok=reg_ok)
+
+    #: An assigned task the employee never received is not their failure.
+    actionable, excluded = [], []
+    for t in tasks:
+        skip, _why = epd.excluded_from_employee(
+            delivered=sr.MY_WORK in t.sources, status=t.status, note=t.note)
+        (excluded if skip else actionable).append(t)
+    delivered = [t for t in actionable if sr.MY_WORK in t.sources]
+
+    assigned_refs = {t.bp_ref for t in actionable if t.bp_ref}
+    matched = unmatched = no_id = 0
+    for t in reg_tasks:
+        state, _ = epd.match_activity(
+            f"{t.description} {t.outcome} {t.category}", assigned_refs)
+        if state == epd.MATCHED:
+            matched += 1
+        elif state == epd.UNMATCHED:
+            unmatched += 1
+        else:
+            no_id += 1
+
+    claimed = sum(1 for t in reg_tasks if epd.is_completion_claim(t.status))
+    verified = sum(1 for t in reg_tasks
+                   if epd.verified_completion(
+                       claim=epd.is_completion_claim(t.status),
+                       proof_state=("URL" if t.proof else "NO_PROOF"),
+                       proof_inspected="NO",
+                       review_stored=t.review) == epd.VERIFIED)
+    no_proof = sum(1 for t in reg_tasks if not t.proof)
+    blocked = sum(1 for t in reg_tasks
+                  if t.blocker or not epd.is_completion_claim(t.status))
+
+    return epd.EodOutcome(
+        work_date=work_date, employee=employee,
+        staff_id=identity.staff_id if identity.is_resolved else "NOT VERIFIED",
+        assigned_actionable=len(actionable), delivered=len(delivered),
+        activities=len(reg_tasks), submitted_at=submitted_at,
+        cutoff_at=cutoff_at, timeliness=verdict, timeliness_reason=why,
+        matched=matched, unmatched=unmatched, no_identifier=no_id,
+        claimed_done=claimed, verified_done=verified,
+        pending_blocked=blocked, missing_proof=no_proof,
+        source_health=health.get(sr.PH_DAILY_REGISTER, "OK"),
+        excluded_not_employee_fault=len(excluded))
 
 
 def _approved_23(work_date, collected, employee, ident, tasks, mw_ok,
@@ -507,8 +581,30 @@ def main() -> int:
     ap.add_argument("--force", action="store_true",
                     help="run the 15:00 checkpoint before its deadline")
     ap.add_argument("--date", default=None, help="work date, YYYY-MM-DD")
+    ap.add_argument("--eod-previous-day", action="store_true",
+                    help="the previous APPROVED WORKING day's EOD: implies "
+                         "--checkpoint 1745 and --date <previous working "
+                         "day>, so a Monday run reads Friday. This is what "
+                         "the single 09:00 scheduler uses, and it needs no "
+                         "--force because yesterday's cutoff has passed.")
     ap.add_argument("--out", type=Path, default=None)
     args = ap.parse_args()
+
+    if args.eod_previous_day:
+        if args.date:
+            print("blocked: --eod-previous-day derives the work date, so it "
+                  "cannot be combined with --date. Drop one of them.")
+            return 2
+        today = datetime.now(checkpoints.settings(
+            team="team18", reload=True).tz).date().isoformat()
+        args.checkpoint = "1745"
+        args.date = epd.previous_business_date(today)
+        print(f"eod-previous-day  run date {today} -> EOD work date "
+              f"{args.date}")
+        if not epd.is_working_day(today):
+            print(f"{today} is not a working day (Mon-Fri; no approved "
+                  f"holiday calendar exists). Nothing run.")
+            return 3
 
     try:
         cfg = load_config()
