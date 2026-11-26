@@ -37,7 +37,11 @@ REM     4 a required source was unavailable        5 partial write
 REM
 REM  Log: %LOCALAPPDATA%\team18_daily_0900_validation.log
 REM ---------------------------------------------------------------------------
-setlocal
+REM  EnableDelayedExpansion is required: %ERRORLEVEL% inside a
+REM  parenthesised if-block is expanded when the block is PARSED, not
+REM  when it runs, so it would record the exit code from before the
+REM  block. !ERRORLEVEL! reads it at run time.
+setlocal EnableDelayedExpansion
 
 set "LOG=%LOCALAPPDATA%\team18_daily_0900_validation.log"
 set "REPO=%~dp0.."
@@ -63,14 +67,32 @@ python "%~dp0run_three_source_checkpoint.py" --eod-previous-day --live >> "%LOG%
 set "RC_A=%ERRORLEVEL%"
 echo [%DATE% %TIME%] A finished rc=%RC_A% >> "%LOG%"
 
+REM --- A2: the same EOD onto the lead's own 15-00 EOD Validation tab -----
+REM  Only if A succeeded: this step derives its rows from A's collection,
+REM  and writing a block built from a failed read would put a confident
+REM  row on the tab a lead reads. It replaces that date's block and keeps
+REM  every other date, so a rerun corrects rather than duplicates.
+set "RC_A2=0"
+if "%RC_A%"=="0" (
+    echo [%DATE% %TIME%] A2: same EOD onto 15-00 EOD Validation >> "%LOG%"
+    python "%~dp0write_eod_to_1500_tab.py" --live >> "%LOG%" 2>&1
+    set "RC_A2=!ERRORLEVEL!"
+    echo [%DATE% %TIME%] A2 finished rc=!RC_A2! >> "%LOG%"
+) else (
+    echo [%DATE% %TIME%] A2 SKIPPED - A failed rc=%RC_A% >> "%LOG%"
+)
+
 popd
 
+REM  The first failure wins, so a non-zero code is never masked by a
+REM  later success: B, then A, then A2.
 set "RC=%RC_B%"
 if "%RC_B%"=="0" set "RC=%RC_A%"
+if "%RC_B%"=="0" if "%RC_A%"=="0" set "RC=!RC_A2!"
 
-echo [%DATE% %TIME%] finished rc=%RC% (B=%RC_B% A=%RC_A%) >> "%LOG%"
-if not "%RC%"=="0" (
-    echo [%DATE% %TIME%] NON-ZERO EXIT rc=%RC% - see the lines above >> "%LOG%"
+echo [%DATE% %TIME%] finished rc=!RC! (B=%RC_B% A=%RC_A% A2=!RC_A2!) >> "%LOG%"
+if not "!RC!"=="0" (
+    echo [%DATE% %TIME%] NON-ZERO EXIT rc=!RC! - see the lines above >> "%LOG%"
 )
 
 endlocal & exit /b %RC%
