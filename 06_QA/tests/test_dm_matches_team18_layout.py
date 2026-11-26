@@ -201,11 +201,11 @@ def test_the_additions_are_these_and_no_others():
         # `Reported Hours` and `Calculated Hours` are two columns because a
         # disagreement between what the employee stated and what their task
         # durations sum to is a finding, and one column could not show it.
-        "15-00 EOD Validation": ("EOD Submitted", "EOD Submitted At",
-                                 "EOD Activities", "Reported Hours",
-                                 "Calculated Hours", "Matched To Assigned",
-                                 "Unmatched Assigned",
-                                 "Unmatched EOD Activities", "EOD Source"),
+        # Nothing. It carries EXACTLY the Team 18 columns again, on the
+        # project owner's instruction of 2026-11-26: the nine DM
+        # Dashboard columns that used to sit on the right moved to the
+        # two tabs that exist for the Dashboard side.
+        "15-00 EOD Validation": (),
         "Late Arrival Reconciliation": ("Employee Concern",),
         "Escalation History": (),
         "Daily Archive Index": (),
@@ -312,9 +312,17 @@ def test_the_request_tab_has_its_header_on_row_one():
     assert spec.has_banner is False
 
 
+#: The two tabs whose header is row 1, each for its own reason.
+#: `Publish Requests` is read by a program, which needs columns in row
+#: 1. `DM EOD Summary` matches Team 18's own `EOD Summary`, whose header
+#: is on row 1 and which carries no banner - read from the live Team 18
+#: workbook on 2026-11-26, not assumed.
+NO_BANNER = ("Publish Requests", "DM EOD Summary")
+
+
 def test_every_other_tab_keeps_the_four_row_banner():
     for tab in dw.TABS:
-        if tab.title == "Publish Requests":
+        if tab.title in NO_BANNER:
             continue
         assert tab.header_row == dw.R_HEADER, tab.title
         assert tab.has_banner is True, tab.title

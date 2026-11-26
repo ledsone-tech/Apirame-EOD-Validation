@@ -199,7 +199,7 @@ def test_column_letters(n, letter):
 
 
 def test_the_widest_tab_is_inside_a_two_letter_column():
-    """The widest tab is now `15-00 EOD Validation` at 32 columns -> AF.
+    """The widest tab is the any-date audit report at 27 columns -> AA.
 
     It used to be 23 -> W, and this test pinned that single letter as "the
     assumption the ranges are built on". The nine DM Dashboard columns took
@@ -210,8 +210,8 @@ def test_the_widest_tab_is_inside_a_two_letter_column():
     header mismatch that is not there.
     """
     widest = max(len(t.headers) for t in dw.TABS)
-    assert widest == 32
-    assert cw._col(widest) == "AF"
+    assert widest == 27
+    assert cw._col(widest) == "AA"
 
 
 def test_both_column_helpers_agree_past_z():

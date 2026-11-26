@@ -444,7 +444,11 @@ def main() -> int:
                 "gridProperties": {
                     "rowCount": ROWS_PER_TAB,
                     "columnCount": max(len(spec.headers), 26),
-                    "frozenRowCount": dw.R_HEADER,
+                    # Each tab's OWN header row, not the default 4.
+                    # `DM EOD Summary` has its header on row 1 because
+                    # Team 18's `EOD Summary` does, and freezing four
+                    # rows there would hide the first three data rows.
+                    "frozenRowCount": spec.header_row,
                     "frozenColumnCount": spec.frozen_columns}}}})
             have[title] = next_id
             next_id += 1
@@ -461,7 +465,7 @@ def main() -> int:
         spec = dw.spec(title)
         rows = banner(profile, spec)
         data.append({"range": f"{_a1(title)}!A1:"
-                              f"{_col(len(spec.headers))}{dw.R_HEADER}",
+                              f"{_col(len(spec.headers))}{spec.header_row}",
                      "values": rows})
     r = session.post(f"{SHEETS_API}/{target}/values:batchUpdate",
                      json={"valueInputOption": "RAW", "data": data})
@@ -496,7 +500,7 @@ def main() -> int:
             "properties": {
                 "sheetId": have[title],
                 "gridProperties": {
-                    "frozenRowCount": dw.R_HEADER,
+                    "frozenRowCount": spec.header_row,
                     "frozenColumnCount": spec.frozen_columns}},
             "fields": "gridProperties(frozenRowCount,frozenColumnCount)"}})
     r = session.post(f"{SHEETS_API}/{target}:batchUpdate",
@@ -504,7 +508,7 @@ def main() -> int:
     if r.status_code != 200:
         print(f"FAILED freeze [{r.status_code}]: {r.text[:300]}")
         return 1
-    print(f"frozen        {len(freezes)} tabs at row {dw.R_HEADER}")
+    print(f"frozen        {len(freezes)} tabs at row {spec.header_row}")
 
     # 4. The reporting-tab look, matched to the Utharsika Team workbook
     #    so a lead moving between the two books reads the same thing the
@@ -530,8 +534,13 @@ def main() -> int:
     #: colour a cell that merely mentions it.
     EXACT = [
         (GREEN, ["OK", "ASSIGNED", "READ", "YES", "VERIFIED", "SUBMITTED",
-                 "COMPLETED_VERIFIED", "MIRROR"]),
+                 "COMPLETED_VERIFIED", "MIRROR",
+                 # Proof WAS attached. Green says that and only that:
+                 # it is not a pass, and the Reason column still carries
+                 # whether any link resolved to a Shopify record.
+                 "EVIDENCE_SUBMITTED"]),
         (RED, ["NO", "MISSING", "NOT_SUBMITTED", "FAIL", "SOURCE_UNAVAILABLE",
+               "NO_EVIDENCE_SUBMITTED",
                "IDENTITY_UNRESOLVED", "DB_UNAVAILABLE", "LAYOUT_CHANGED",
                "🔴 URGENT", "P0"]),
         (AMBER, ["REVIEW", "BLOCKED", "LOADING", "STALE", "PARTIAL",
@@ -542,8 +551,26 @@ def main() -> int:
                 "NOT_WRITTEN_BY_DESIGN", "UNKNOWN_FEED_UNREADABLE"]),
     ]
 
+    #: Roughly the width of one bold 10pt character, plus the cell's own
+    #: padding. Used only as a FLOOR, so a mis-estimate makes a column a
+    #: little wide rather than unreadable.
+    PX_PER_CHAR, CELL_PADDING = 8, 22
+
+    def heading_floor(heading: str) -> int:
+        """Enough for the heading's longest word to sit on one line.
+
+        A heading may wrap over two lines - the header row is tall
+        enough for that - but it must never break INSIDE a word.
+        `Assigned Actionable` rendering as `Assigned Actionab / le` and
+        `Summary Key` as `Summar / y Key` is what made the tab look
+        broken even though every value in it was right.
+        """
+        longest = max((len(w) for w in heading.split()), default=0)
+        return longest * PX_PER_CHAR + CELL_PADDING
+
     def width_for(heading: str) -> int:
-        """Wide enough for the VALUE, not for the heading.
+        """Wide enough for the VALUE, and never narrower than one word
+        of the heading.
 
         The heading wraps over three lines in a taller header row; the
         value cannot wrap, because a wrapped data row makes every row a
@@ -554,30 +581,69 @@ def main() -> int:
         them to `T_VERIFIABLE_NO_SHE`.
         """
         h = heading.lower()
+        floor = heading_floor(heading)
+
+        def pick(width):
+            return max(width, floor)
+
+        # Free text and list columns. `EOD Reported Work` holds four
+        # activity descriptions joined, `Assigned Tasks` four BP
+        # references; both sat at the 96-pixel count-column default and
+        # showed about eight characters.
+        if "evidence urls" in h:
+            return pick(380)
+        if "reported work" in h:
+            return pick(420)
         if any(k in h for k in ("reason", "detail", "description", "note",
                                 "title")):
-            return 330
+            return pick(330)
+        if "matches task" in h:
+            return pick(300)
+        # A column that holds a LIST or a sentence is capped at 330 and
+        # clips. Fitting the longest value everywhere would mean a
+        # 418-pixel column for `EOD Reported Work` and a tab nobody can
+        # scan sideways; the full text is still in the cell.
+        if any(k in h for k in ("assigned tasks", "listings reported",
+                                "health")):
+            return pick(330)
+        if any(k in h for k in ("match result", "basis")):
+            return pick(280)
+        if "key" in h:                          # `2026-11-25:361`
+            return pick(130)
+        if "vs reported" in h:                  # "16 assigned / 6 reported"
+            return pick(190)
         if "result" in h:                      # NOT_VERIFIABLE_NO_SHEET
-            return 215
+            return pick(215)
         # An ISO stamp is 25 characters and the longest DM name is 28,
         # measured off the live tab - both were clipped at 170 and 165.
+        # An ISO timestamp is 25 characters wide.
         if any(k in h for k in ("snapshot", "collected", "submitted at",
+                                "validated at",
                                 "validation time", "source health",
                                 "verified by", "verified completion")):
-            return 198
+            return pick(198)
         if "employee" in h:
-            return 215
+            return pick(215)
         if any(k in h for k in ("identifier", "task id", "source", "match")):
-            return 165
+            return pick(165)
         if any(k in h for k in ("expected", "missing", "feed", "priority",
                                 "status", "unresolved", "submitted",
                                 "evidence", "cutoff")):
-            return 140
+            # `NO_DASHBOARD_ACCOUNT` is 20 characters and
+            # `2026-11-25 17:55:00` is 19; 140 clipped both.
+            return pick(170)
+        if "cutoff at" in h or "collected at" in h:
+            return pick(200)
         if "date" in h:
-            return 98
+            return pick(98)
         if "staff id" in h:
-            return 72
-        return 96                               # a count column
+            return pick(72)
+        if any(k in h for k in ("resolves", "check")):
+            return pick(230)
+        # A COUNT column, but a count column still has to hold the word
+        # that replaces the count when the figure cannot be measured:
+        # `NOT_VERIFIABLE` is 14 characters and did not fit in 96.
+        return pick(130)
 
     # Existing rules are deleted first. `addConditionalFormatRule` does
     # not replace, it inserts, so a second sync would stack a second copy
@@ -586,9 +652,16 @@ def main() -> int:
     existing = session.get(
         f"{SHEETS_API}/{target}",
         params={"fields": "sheets(properties(sheetId,title),"
-                          "conditionalFormats)"}).json().get("sheets", [])
+                          "conditionalFormats,bandedRanges)"}
+    ).json().get("sheets", [])
+    #: tabs that already alternate. `addBanding` is REFUSED on a range
+    #: that already has alternating colours, so adding one blindly fails
+    #: the whole batch - which is how this sync broke on 2026-11-26.
+    banded_already = set()
     for sh in existing:
         sid_ = sh["properties"]["sheetId"]
+        if sh.get("bandedRanges"):
+            banded_already.add(sh["properties"]["title"])
         for _ in range(len(sh.get("conditionalFormats", []))):
             looks.append({"deleteConditionalFormatRule":
                           {"sheetId": sid_, "index": 0}})
@@ -600,13 +673,17 @@ def main() -> int:
         sid = have[title]
         width = len(spec.headers)
         last = dw.R_DATA - 1 + QUEUE_FORMULA_ROWS
-        grid = {"sheetId": sid, "startRowIndex": dw.R_HEADER - 1,
+        # Each tab's OWN header row. `DM EOD Summary` has its header on
+        # row 1 because Team 18's `EOD Summary` does, and painting the
+        # header band on row 4 there would colour a data row and leave
+        # the real header plain.
+        grid = {"sheetId": sid, "startRowIndex": spec.header_row - 1,
                 "endRowIndex": last, "startColumnIndex": 0,
                 "endColumnIndex": width}
 
         looks.append({"repeatCell": {
-            "range": {**grid, "startRowIndex": dw.R_HEADER - 1,
-                      "endRowIndex": dw.R_HEADER},
+            "range": {**grid, "startRowIndex": spec.header_row - 1,
+                      "endRowIndex": spec.header_row},
             "cell": {"userEnteredFormat": {
                 "backgroundColor": HEADER_BG,
                 "textFormat": {"bold": True, "fontSize": 10,
@@ -635,8 +712,35 @@ def main() -> int:
         # Today` read `New Assignme` and the second line was hidden.
         looks.append({"updateDimensionProperties": {
             "range": {"sheetId": sid, "dimension": "ROWS",
-                      "startIndex": dw.R_HEADER - 1, "endIndex": dw.R_HEADER},
+                      "startIndex": spec.header_row - 1, "endIndex": spec.header_row},
             "properties": {"pixelSize": 54}, "fields": "pixelSize"}})
+
+        # The LIST columns wrap and their rows grow to fit; every other
+        # column clips at a uniform 24 pixels. `Reported Work` holds the
+        # EOD's numbered task list and `Evidence URLs` every link
+        # attached - a clipped 24-pixel row shows line one of nine.
+        wrap_cols = [i for i, h in enumerate(spec.headers)
+                     if h in ("Reported Work", "Evidence URLs")]
+        if wrap_cols:
+            for i in wrap_cols:
+                looks.append({"repeatCell": {
+                    "range": {"sheetId": sid,
+                              "startRowIndex": spec.header_row,
+                              "endRowIndex": last,
+                              "startColumnIndex": i, "endColumnIndex": i + 1},
+                    "cell": {"userEnteredFormat": {
+                        "wrapStrategy": "WRAP",
+                        "verticalAlignment": "TOP"}},
+                    "fields": "userEnteredFormat(wrapStrategy,"
+                              "verticalAlignment)"}})
+            looks.append({"autoResizeDimensions": {"dimensions": {
+                "sheetId": sid, "dimension": "ROWS",
+                "startIndex": spec.header_row, "endIndex": last}}})
+        else:
+            looks.append({"updateDimensionProperties": {
+                "range": {"sheetId": sid, "dimension": "ROWS",
+                          "startIndex": spec.header_row, "endIndex": last},
+                "properties": {"pixelSize": 24}, "fields": "pixelSize"}})
 
         # The title band stops wherever the tab used to end, so a tab
         # that gained columns shows navy to Q and white to T. Repainted
@@ -676,12 +780,33 @@ def main() -> int:
                                               f"=OR({tests})"}]},
                     "format": {"backgroundColor": colour}}}}})
 
+        # Team 18's `15-00 EOD Validation` and `EOD Summary` both carry a
+        # basic filter and one banded range - read from the live Team 18
+        # workbook on 2026-11-26, not assumed. A lead sorts these tabs by
+        # employee, so the filter is part of the layout, not decoration.
+        looks.append({"setBasicFilter": {"filter": {"range": {
+            "sheetId": sid, "startRowIndex": spec.header_row - 1,
+            "endRowIndex": last, "startColumnIndex": 0,
+            "endColumnIndex": width}}}})
+        if title not in banded_already:
+            looks.append({"addBanding": {"bandedRange": {
+                "range": {"sheetId": sid,
+                          "startRowIndex": spec.header_row - 1,
+                          "endRowIndex": last, "startColumnIndex": 0,
+                          "endColumnIndex": width},
+                "rowProperties": {
+                    "headerColor": HEADER_BG,
+                    "firstBandColor": {"red": 1, "green": 1, "blue": 1},
+                    "secondBandColor": {"red": 0.965, "green": 0.969,
+                                        "blue": 0.973}}}}})
+
     if looks:
         r = session.post(f"{SHEETS_API}/{target}:batchUpdate",
                          json={"requests": looks})
         if r.status_code != 200:
             print(f"FAILED look [{r.status_code}]: {r.text[:300]}")
             return 1
+
         print(f"look          {len(looks)} request(s) on "
               f"{sum(1 for t in want if not dw.spec(t).is_input)} tabs")
 

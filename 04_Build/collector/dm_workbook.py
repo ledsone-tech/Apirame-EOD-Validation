@@ -212,7 +212,17 @@ EOD_HEADERS_DM_DASHBOARD = (
     "Unmatched Assigned", "Unmatched EOD Activities", "EOD Source",
 )
 
-EOD_HEADERS = EOD_HEADERS_TEAM18 + EOD_HEADERS_DM_DASHBOARD
+#: EXACTLY Team 18's columns, on the project owner's instruction of
+#: 2026-11-26. The nine DM Dashboard columns used to be appended here and
+#: a lead who knew the Team 18 sheet met a different sheet in DM.
+#:
+#: The DM Dashboard side did not go away - it moved to the two tabs that
+#: exist for it, `DM EOD Summary` and `dm_dashboard`. Keeping it off this
+#: tab is also what stops the two being folded together: an employee who
+#: filed in the Dashboard is not missing an EOD because My Work has no
+#: entry, and on 2026-11-24 folding them would have reported ten
+#: compliant people as delinquent.
+EOD_HEADERS = EOD_HEADERS_TEAM18
 
 #: Tabs that ACCUMULATE one block per work date instead of being replaced.
 #:
@@ -265,6 +275,23 @@ REPORT_TAB = "DM Task vs EOD Validation Report"
 #: daily evening sweep for TODAY, taken at 17:55 once the DM Dashboard
 #: EOD reports are in. `REPORT_TAB` is rebuilt on demand for any past
 #: business date, which is why it has its own runner.
+#: Eleven columns, because the question is small: did this person file
+#: an EOD today, what did they say they did, and does any of it point at
+#: a product we can name. The twenty-five column version carried three
+#: different kinds of row and could not be read.
+DASHBOARD_HEADERS = (
+    "Work Date", "Employee", "Staff ID",
+    "EOD Submitted", "Submitted At", "Activities Reported",
+    # The EOD's own numbered task list, in full - a lead asked to see
+    # WHAT was done, not a count of it.
+    "Reported Work",
+    # The proof the employee attached, as she wrote it, beside the
+    # question that matters: does any of it line up with a task she
+    # listed. Those are two different facts and get two columns.
+    "Evidence URLs", "Evidence Matches Task",
+    "Resolves To", "Evidence Check", "Reason",
+)
+
 DASHBOARD_TAB = "dm_dashboard"
 
 #: The BOT side of the same day, on its own tab.
@@ -285,11 +312,21 @@ DASHBOARD_TAB = "dm_dashboard"
 #:   DASHBOARD_TAB    the EOD she filed, and what its evidence resolves to
 EOD_SUMMARY_TAB = "DM EOD Summary"
 
+#: Team 18's own `EOD Summary` columns, imported rather than retyped, so
+#: the two teams' summaries cannot drift apart. One row per employee per
+#: work date: what was assigned, what came back, and whether the two
+#: answer each other.
+from .three_source_report import EOD_SUMMARY_HEADERS   # noqa: E402
+
 #: Accumulating tabs: one block per work date, the older dates kept
 #: underneath. The readable report joins them, so re-running a date
 #: corrects that date and leaves every other one alone.
+#: `DM EOD Summary` is NOT here: it is append-only and keyed, exactly as
+#: Team 18's own EOD Summary is. Its column A is the summary key, and
+#: this merge groups on column A, so putting it here would group per
+#: employee-date instead of per date.
 HISTORY_TABS = ("09-00 Assignment QA", "15-00 EOD Validation", REPORT_TAB,
-                DASHBOARD_TAB, EOD_SUMMARY_TAB)
+                DASHBOARD_TAB)
 
 LATE_HEADERS_TEAM18 = (
     "Arrival ID", "Work Date", "Detected At", "Employee", "Staff ID",
@@ -353,14 +390,21 @@ TABS: tuple[TabSpec, ...] = (
     TabSpec("15-00 EOD Validation", EOD_HEADERS,
             "The 15:00 outcome per employee over the same task set.",
             frozen_columns=5, db_derived=True),
-    TabSpec(EOD_SUMMARY_TAB, REPORT_HEADERS,
-            "The BOT side of the day: every task assigned through the "
-            "employee's My Work sheet, with one summary row per person. "
-            "Read it with dm_dashboard, which holds what she reported "
-            "doing. Neither tab can confirm the other - they come from "
-            "two different systems - so each carries its own verdict.",
-            frozen_columns=4, db_derived=True),
-    TabSpec(DASHBOARD_TAB, REPORT_HEADERS,
+    TabSpec(EOD_SUMMARY_TAB, EOD_SUMMARY_HEADERS,
+            "One row per employee per work date, in Team 18's own EOD "
+            "Summary columns: what was assigned, what came back, and "
+            "whether the two answer each other. Read it with "
+            "dm_dashboard, which holds the EOD side in full. Neither "
+            "tab can confirm the other - they come from two different "
+            "systems - so each carries its own verdict.",
+            # `header_row=1` with four frozen columns, because that is
+            # what Team 18's own `EOD Summary` has on the LIVE workbook,
+            # read on 2026-11-26 rather than reconstructed. A tab whose
+            # header is row 1 carries no banner - there is nowhere to
+            # put one - and Team 18's does not have one either.
+            header_row=1, frozen_columns=4, db_derived=True,
+            append_only=True),
+    TabSpec(DASHBOARD_TAB, DASHBOARD_HEADERS,
             "The EMPLOYEE side of the day: the EOD she filed in the DM "
             "Dashboard, each activity beside the product or collection "
             "its evidence URL resolves to. DM people file in the evening "

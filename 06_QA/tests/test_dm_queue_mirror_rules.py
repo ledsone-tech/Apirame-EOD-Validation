@@ -208,9 +208,14 @@ def test_the_report_runner_refuses_an_unknown_tab():
     assert "--tab must be one of" in src
 
 
-def test_the_two_task_wise_tabs_share_one_column_contract():
+def test_each_tab_is_shaped_for_its_own_question():
+    """They shared one 25-column contract until 2026-11-26, when the
+    project owner reported the result unreadable. The audit report keeps
+    the wide shape; the reader-facing tabs are shaped for what they
+    answer."""
     assert dw.spec(dw.REPORT_TAB).headers == dw.REPORT_HEADERS
-    assert dw.spec(dw.DASHBOARD_TAB).headers == dw.REPORT_HEADERS
+    assert dw.spec(dw.DASHBOARD_TAB).headers == dw.DASHBOARD_HEADERS
+    assert dw.spec(dw.EOD_SUMMARY_TAB).headers == dw.EOD_SUMMARY_HEADERS
 
 
 def test_the_three_eod_tabs_sit_together_in_reading_order():

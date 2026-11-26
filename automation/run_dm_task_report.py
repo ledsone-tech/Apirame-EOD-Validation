@@ -202,6 +202,11 @@ def collect(profile, work_date: str, staff_ids: list[int] | None,
     except Exception as exc:                                # noqa: BLE001
         eod_state = "SOURCE_UNAVAILABLE"
         out["eod_error"] = f"{type(exc).__name__}: {exc}"[:160]
+    # The DM Dashboard EOD has its OWN approved cutoff (17:55), not the
+    # 15:00 My Work deadline: DM people file in the evening, and judging
+    # a 17:49 submission against 15:00 would call ten compliant people
+    # late.
+    out["eod_cutoff_at"] = "%s %s" % (work_date, cfg.dashboard_eod_cutoff)
     out["eod_state"] = eod_state
     out["no_dashboard_account"] = sorted(no_account)
 
@@ -305,17 +310,36 @@ def main(argv=None) -> int:
     # `both` writes the day to the two tabs it belongs on, split by what
     # each row IS. One tab carrying assigned tasks, reported activities
     # and summary lines together is what nobody could read.
-    if tab == "both":
-        targets = ((dw.EOD_SUMMARY_TAB, (dtr.SUMMARY, dtr.ASSIGNED_TASK)),
-                   (dw.DASHBOARD_TAB, (dtr.SUMMARY, dtr.EOD_ACTIVITY)))
-    else:
-        targets = ((tab, None),)
+    # Each tab has its OWN shape now, not a filtered view of one wide
+    # table. `DM EOD Summary` carries Team 18's EOD Summary columns and
+    # `dm_dashboard` eleven plain ones, because a lead who knows the
+    # Team 18 workbook should not meet a different sheet here.
+    days = result["days"]
+    cut = result.get("eod_cutoff_at", "")
+    built = {
+        dw.REPORT_TAB: lambda: rows,
+        dw.EOD_SUMMARY_TAB: lambda: dtr.summary_rows(
+            dw.EOD_SUMMARY_HEADERS, days, cutoff_at=cut,
+            basis="run_dm_task_report --date %s" % result["work_date"]),
+        dw.DASHBOARD_TAB: lambda: dtr.dashboard_rows(
+            dw.DASHBOARD_HEADERS, days),
+    }
+    names = ((dw.EOD_SUMMARY_TAB, dw.DASHBOARD_TAB) if tab == "both"
+             else (tab,))
 
-    for name, keep in targets:
-        part = rows if keep is None else [r for r in rows if r[-1] in keep]
-        writer.write_block(name, part, work_date=result["work_date"])
-        print("wrote %-28s %3d rows, read-back %s"
-              % (name, len(part), writer.read_back.get(name)))
+    for name in names:
+        part = built[name]()
+        if dw.spec(name).append_only:
+            # Keyed on `<work date>:<staff id>`, so a re-run of the same
+            # date CORRECTS those rows rather than adding a twin. This
+            # is Team 18's behaviour for the same tab.
+            n = writer.append_rows(name, part)
+            print("appended %-25s %3d of %d rows were new" % (name, n,
+                                                              len(part)))
+        else:
+            writer.write_block(name, part, work_date=result["work_date"])
+            print("wrote %-28s %3d rows, read-back %s"
+                  % (name, len(part), writer.read_back.get(name)))
     return 0
 
 

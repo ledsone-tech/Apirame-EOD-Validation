@@ -42,9 +42,14 @@ def test_the_team18_columns_keep_their_published_order():
 
 
 def test_the_dm_columns_are_appended_never_inserted():
-    assert dw.EOD_HEADERS[:23] == dw.EOD_HEADERS_TEAM18
-    assert dw.EOD_HEADERS[23:] == dw.EOD_HEADERS_DM_DASHBOARD
-    assert len(dw.EOD_HEADERS) == 32
+    # The nine are no longer on this tab at all. It carries EXACTLY
+    # Team 18's 23 columns on the project owner's instruction of
+    # 2026-11-26, and the DM Dashboard side moved to its own two tabs.
+    # The constant stays, because those tabs still report the same nine
+    # facts; what changed is where a reader finds them.
+    assert dw.EOD_HEADERS == dw.EOD_HEADERS_TEAM18
+    assert len(dw.EOD_HEADERS) == 23
+    assert len(dw.EOD_HEADERS_DM_DASHBOARD) == 9
 
 
 def test_the_writer_shares_one_header_contract_with_the_workbook():

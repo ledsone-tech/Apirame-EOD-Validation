@@ -314,7 +314,15 @@ def test_the_db_derived_tabs_are_the_ones_a_db_failure_must_hold():
 
 
 def test_the_append_only_tabs_are_never_cleared():
+    # `DM EOD Summary` is append-only and keyed on `<work date>:<staff
+    # id>`, exactly as Team 18's own EOD Summary is: a re-run of a date
+    # CORRECTS those rows instead of adding a twin.
+    # `DM EOD Summary` is append-only and keyed on `<work date>:<staff
+    # id>`, exactly as Team 18's own EOD Summary is: a re-run of a date
+    # CORRECTS those rows instead of adding a twin.
     assert set(dw.APPEND_ONLY_TABS) == {
+        "DM EOD Summary",
+        "DM EOD Summary",
         "Late Arrival Reconciliation", "Escalation History",
         "Daily Archive Index", "Source Health"}
 

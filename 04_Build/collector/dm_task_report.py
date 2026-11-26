@@ -73,6 +73,16 @@ NOT_VERIFIABLE_NO_RESOLVER = "NOT_VERIFIABLE_NO_RESOLVER"
 NOT_VERIFIABLE_NO_EVIDENCE = "NOT_VERIFIABLE_NO_EVIDENCE"
 #: the member has no DM Dashboard account at all
 NO_DASHBOARD_ACCOUNT = "NO_DASHBOARD_ACCOUNT"
+
+#: What the `dm_dashboard` Evidence Check column says, in the team's own
+#: words. `REFERENCE_RESOLVED` and the rest are TECHNICAL states about
+#: whether a URL matched a Shopify record; a lead reading the tab wants
+#: to know whether the employee attached proof at all. Both are kept -
+#: the technical verdict stays on every activity and on the audit
+#: report, and `Reason` carries it here too.
+EVIDENCE_SUBMITTED = "EVIDENCE_SUBMITTED"
+NO_EVIDENCE_SUBMITTED = "NO_EVIDENCE_SUBMITTED"
+SOURCE_UNAVAILABLE_EVIDENCE = "SOURCE_UNAVAILABLE"
 SOURCE_UNAVAILABLE = "SOURCE_UNAVAILABLE"
 IDENTITY_UNRESOLVED = "IDENTITY_UNRESOLVED"
 
@@ -608,3 +618,202 @@ def assemble_days(*, work_date, members, posts, sheets_by_staff,
                          "sheet" if held else ""),
             validated_at=validated_at))
     return days
+
+
+# --------------------------------------------------------------------------
+# the two reader-facing tabs
+# --------------------------------------------------------------------------
+
+def _joined(values, limit=3, sep="; "):
+    """At most `limit` items, then a count. A cell nobody can read is
+    not evidence."""
+    vals = [str(v) for v in values if str(v).strip()]
+    if not vals:
+        return ""
+    head = sep.join(vals[:limit])
+    extra = len(vals) - limit
+    return head + (" +%d more" % extra if extra > 0 else "")
+
+
+def dashboard_rows(headers: tuple, days: list) -> list:
+    """`dm_dashboard`: ONE row per employee, answering one question.
+
+    Did this person file an EOD today, what did they say they did, and
+    does any of it point at a product we can name. The twenty-five
+    column version carried summary lines, assigned tasks and reported
+    activities interleaved, and the project owner could not read it.
+    """
+    out = []
+    for day in days:
+        acts = list(day.activities)
+        resolved, checks = [], set()
+        for a in acts:
+            cell = a.identifier_cell()
+            if cell:
+                resolved.append(cell)
+            checks.add(a.evidence_check)
+
+        # Three plain answers, in this order. The order matters: a
+        # report we could not READ must never be reported as a report
+        # with no evidence, which would read as a finding about the
+        # employee when it is a fact about our own sources.
+        unreadable = day.eod_submitted in (
+            SOURCE_UNAVAILABLE, IDENTITY_UNRESOLVED, NO_DASHBOARD_ACCOUNT)
+        if unreadable:
+            check = SOURCE_UNAVAILABLE_EVIDENCE
+        elif day.evidence_urls:
+            check = EVIDENCE_SUBMITTED
+        else:
+            check = NO_EVIDENCE_SUBMITTED
+
+        reasons = []
+        if day.eod_submitted == NO_DASHBOARD_ACCOUNT:
+            reasons.append("this member has no DM Dashboard account")
+        elif day.eod_submitted == "NO":
+            reasons.append("no EOD report filed for this work date")
+        if day.held_excluded:
+            reasons.append("%d task(s) held by a gate and never shown to "
+                           "them - excluded, not their failure"
+                           % day.held_excluded)
+        if acts and not resolved:
+            reasons.append("reported work carries no product or collection "
+                           "link we could resolve")
+        # Never silent about the ceiling: a resolved link proves WHICH
+        # page was referenced, never that it was changed or by whom.
+        if resolved:
+            reasons.append("%d of %d link(s) resolve to a real product or "
+                           "collection (%s); this is NOT proof the change "
+                           "was made or who made it"
+                           % (len(resolved), len(day.evidence_urls),
+                              ev.REFERENCE_RESOLVED))
+        elif day.evidence_urls and not unreadable:
+            # The technical state is kept rather than dropped: proof was
+            # attached but nothing in it matched a Shopify record.
+            reasons.append("proof attached but no link resolved to a "
+                           "Shopify record (%s)" % ev.REFERENCE_UNRESOLVED)
+
+        # The EOD's own numbered list, in full. Truncating it to four
+        # answered "how many" when the question was "what".
+        work = chr(10).join("%d. %s" % (a.index, a.description)
+                            for a in acts)
+        # Which activities the employee's own evidence lines up with.
+        # `dm_evidence.associate` ties a URL to an activity only on the
+        # employee's own words - the handle's words appearing in her
+        # description - or on a host-and-count agreement it marks for
+        # REVIEW. Never on position alone.
+        tied = [a for a in acts if a.evidence]
+        unsure = [a for a in tied if a.evidence_is_uncertain]
+        if not acts:
+            match = ""
+        elif not day.evidence_urls:
+            match = "NO_EVIDENCE"
+        elif not tied:
+            match = "NO_TASK_MATCHED (%d link(s) not tied to a task)"                 % len(day.evidence_urls)
+        else:
+            match = "%d of %d tasks have matching evidence" % (len(tied),
+                                                               len(acts))
+            if unsure:
+                match += " - %d by inference, REVIEW" % len(unsure)
+
+        cells = {
+            "Work Date": day.work_date,
+            "Employee": day.employee,
+            "Staff ID": day.staff_id,
+            "EOD Submitted": day.eod_submitted,
+            "Submitted At": day.eod_submitted_at,
+            "Activities Reported": len(acts),
+            "Reported Work": work,
+            # As she wrote them, tracking query and all: a reader pastes
+            # these into a browser to check the work.
+            "Evidence URLs": chr(10).join(day.evidence_urls),
+            "Evidence Matches Task": match,
+            "Resolves To": _joined(resolved, limit=3),
+            "Evidence Check": check,
+            "Reason": "; ".join(reasons),
+        }
+        out.append([cells.get(h, "") for h in headers])
+    return out
+
+
+def summary_rows(headers: tuple, days: list, *, cutoff_at: str = "",
+                 basis: str = "") -> list:
+    """`DM EOD Summary`: Team 18's own EOD Summary columns.
+
+    Imported rather than retyped, so a lead who reads one workbook reads
+    the other. One row per employee per work date.
+    """
+    out = []
+    for day in days:
+        tasks = list(day.tasks)
+        acts = list(day.activities)
+        claimed = [t for t in tasks if t.mywork_status == "DONE"]
+        blocked = [t for t in tasks
+                   if t.mywork_status in ("BLOCKED", "PROGRESS")]
+        verified = [t for t in tasks if t.verified_completed == "YES"]
+        no_proof = [t for t in claimed if not t.proof_link]
+        listings = []
+        for a in acts:
+            cell = a.identifier_cell()
+            if cell:
+                listings.append(cell)
+
+        # The SAME identifier comparison the detailed rows use, so
+        # the summary cannot claim a match the detail does not show.
+        result, no_id_code = _match_state(day)
+        paired = {ref for ref, _act in result.pairs}
+        matched = [t for t in tasks if t.task_id in paired]
+        if not tasks:
+            state, result = "NO_TASK_IN_SCOPE", "REVIEW"
+        elif not acts:
+            state, result = "NO_EOD_TO_COMPARE", "REVIEW"
+        elif matched:
+            state, result = "MATCHED", "REVIEW"
+        else:
+            state, result = "NO_SHARED_IDENTIFIER", "REVIEW"
+
+        reason = []
+        if day.held_excluded:
+            reason.append("%d assigned today were held by a gate and never "
+                          "reached their sheet - excluded from the count, "
+                          "not their failure" % day.held_excluded)
+        if state == "NO_SHARED_IDENTIFIER":
+            reason.append("neither side carries an identifier the other "
+                          "does: the assigned text names no SKU and the "
+                          "EOD names no task reference, so no row can be "
+                          "paired without guessing")
+        reason.append("no score, PASS or FAIL is issued")
+
+        cells = {
+            "Summary Key": "%s:%s" % (day.work_date, day.staff_id),
+            "Work Date": day.work_date,
+            "Employee": day.employee,
+            "Staff ID": day.staff_id,
+            "Assigned Actionable": len(tasks),
+            "Delivered": len([t for t in tasks if t.delivered == "YES"]),
+            "EOD Activities": len(acts),
+            "EOD Submitted": day.eod_submitted,
+            "Submitted At": day.eod_submitted_at,
+            "EOD Cutoff At": cutoff_at,
+            "Timeliness": NOT_VERIFIED,
+            "Assigned Tasks": _joined([t.task_id for t in tasks], limit=4),
+            "EOD Listings Reported": _joined(listings, limit=3),
+            "Assigned vs Reported": "%d assigned / %d reported"
+                                    % (len(tasks), len(acts)),
+            "Match State": state,
+            "Match Result": "%d of %d assigned matched an EOD line"
+                            % (len(matched), len(tasks)) if tasks else "",
+            "EOD Reported Work": _joined([a.description for a in acts],
+                                         limit=4),
+            "Claimed Done": len(claimed),
+            "Verified Done": len(verified),
+            "Pending / Blocked": len(blocked),
+            "Missing Proof": len(no_proof),
+            "Excluded Not Employee Fault": day.held_excluded,
+            "Source Health": day.source_health,
+            "Validated At": day.validated_at,
+            "Snapshot Basis": basis,
+            "Result": result,
+            "Reason": "; ".join(reason),
+        }
+        out.append([cells.get(h, "") for h in headers])
+    return out

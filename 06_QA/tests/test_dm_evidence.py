@@ -516,3 +516,115 @@ def test_a_missing_sources_file_yields_no_aliases_not_a_crash():
         sources_file = Path("does-not-exist-anywhere.json")
 
     assert ds.dashboard_names(P()) == {}
+
+
+# --------------------------------------------------------------------------
+# the dashboard says it in the team's own words
+# --------------------------------------------------------------------------
+
+def _day(**kw):
+    d = dtr.EmployeeDay(work_date=kw.pop("work_date", "2026-11-25"),
+                        employee="MEMBER_X", staff_id=51)
+    for k, v in kw.items():
+        setattr(d, k, v)
+    return d
+
+
+def _check(day):
+    from collector import dm_workbook as dw
+    row = dtr.dashboard_rows(dw.DASHBOARD_HEADERS, [day])[0]
+    return dict(zip(dw.DASHBOARD_HEADERS, row))
+
+
+def test_proof_attached_reads_evidence_submitted():
+    """`REFERENCE_RESOLVED` is a statement about whether a URL matched a
+    Shopify record. A lead reading this tab wants to know whether the
+    employee attached proof at all."""
+    r = _check(_day(eod_submitted="YES",
+                    evidence_urls=["https://ledsone.co.uk/products/x"]))
+    assert r["Evidence Check"] == dtr.EVIDENCE_SUBMITTED
+
+
+def test_a_report_with_no_links_reads_no_evidence_submitted():
+    r = _check(_day(eod_submitted="YES", evidence_urls=[]))
+    assert r["Evidence Check"] == dtr.NO_EVIDENCE_SUBMITTED
+
+
+def test_an_unreadable_source_is_never_called_missing_evidence():
+    """The ordering that matters: a report we could not READ must not be
+    reported as a report with no evidence. One is a fact about our
+    sources, the other reads as a finding about the employee."""
+    for state in (dtr.SOURCE_UNAVAILABLE, dtr.IDENTITY_UNRESOLVED,
+                  dtr.NO_DASHBOARD_ACCOUNT):
+        r = _check(_day(eod_submitted=state, evidence_urls=[]))
+        assert r["Evidence Check"] == dtr.SOURCE_UNAVAILABLE_EVIDENCE, state
+        assert r["Evidence Check"] != dtr.NO_EVIDENCE_SUBMITTED
+
+
+def test_an_unresolved_shopify_link_still_counts_as_proof_attached():
+    """Proof was attached; it simply did not match a Shopify record.
+    The technical state is kept in Reason rather than dropped."""
+    r = _check(_day(eod_submitted="YES",
+                    evidence_urls=["https://example.com/thing"]))
+    assert r["Evidence Check"] == dtr.EVIDENCE_SUBMITTED
+    assert ev.REFERENCE_UNRESOLVED in r["Reason"]
+
+
+def test_evidence_submitted_is_never_a_verdict_on_the_work():
+    """It says proof exists. It does not say the change was made, who
+    made it, or that anything passed."""
+    r = _check(_day(eod_submitted="YES",
+                    evidence_urls=["https://ledsone.co.uk/products/x"]))
+    for forbidden in (ev.ACTION_VERIFIED, ev.COMPLETION_VERIFIED,
+                      "PASS", "COMPLETE"):
+        assert forbidden not in str(r["Evidence Check"])
+
+
+def test_the_technical_states_are_kept_not_discarded():
+    from collector import dm_evidence as _ev
+    assert _ev.REFERENCE_RESOLVED and _ev.REFERENCE_UNRESOLVED
+    assert dtr.NOT_VERIFIABLE_NO_EVIDENCE
+
+
+def test_two_dates_are_judged_separately():
+    a = _check(_day(work_date="2026-11-24", eod_submitted="YES",
+                    evidence_urls=["https://ledsone.co.uk/products/x"]))
+    b = _check(_day(work_date="2026-11-25", eod_submitted="YES",
+                    evidence_urls=[]))
+    assert a["Work Date"] == "2026-11-24"
+    assert a["Evidence Check"] == dtr.EVIDENCE_SUBMITTED
+    assert b["Work Date"] == "2026-11-25"
+    assert b["Evidence Check"] == dtr.NO_EVIDENCE_SUBMITTED
+
+
+def test_evidence_submitted_is_coloured_green():
+    src = (ROOT / "automation" / "sync_dm_workbook.py").read_text(
+        encoding="utf-8")
+    i = src.find('(GREEN, [')
+    j = src.find("]", i)
+    assert "EVIDENCE_SUBMITTED" in src[i:j]
+    k = src.find('(RED, [')
+    assert "NO_EVIDENCE_SUBMITTED" in src[k:src.find("]", k)]
+
+
+def test_todays_assignments_excludes_what_nobody_received():
+    """A gate-held post was never rendered to a sheet, so it was not
+    assigned to anyone.
+
+    On 2026-11-26 the tab showed 78 rows while all 78 posts created that
+    day were held with `first_shown_at` NULL and `QUALITY_HOLD (MD-094):
+    Q19 no objective`. A lead reading it saw a full day's work that had
+    reached nobody. The count is not lost - it stays on the 09:00 tab
+    under `Held / Never Delivered`.
+    """
+    src = (ROOT / "automation" / "run_dm_checkpoint.py").read_text(
+        encoding="utf-8")
+    i = src.find('elif tab.title == "Today\'s Assignments":')
+    j = src.find("elif tab.title ==", i + 10)
+    assert "if not ds.is_held_or_undelivered(post)" in src[i:j]
+    # A process notice is not an assignment either. The six that
+    # survived the held-exclusion on 2026-11-26 all read "EOD not
+    # delivered by 15:00 today" from `EOD sheet deadline (MD-064)`.
+    assert 'post.get("post_class") == ds.WORK' in src[i:j]
+    from collector import dm_workbook as dw
+    assert "Held / Never Delivered" in dw.spec("09-00 Assignment QA").headers
