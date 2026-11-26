@@ -998,7 +998,10 @@ def publish(profile: tp.TeamProfile, checkpoint: str, *,
         if spec.append_only:
             tab["appended"] = writer.append_rows(title, rows)
         else:
-            writer.write_block(title, rows)
+            # `work_date` is what the history tabs merge on; the writer
+            # refuses a history tab without it rather than collapsing every
+            # previous business date into one block.
+            writer.write_block(title, rows, work_date=work_date)
         written.append(title)
 
     # The index row is recorded BEFORE it is appended, so a failure

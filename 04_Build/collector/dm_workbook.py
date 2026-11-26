@@ -176,6 +176,23 @@ EOD_HEADERS_DM_DASHBOARD = (
 
 EOD_HEADERS = EOD_HEADERS_TEAM18 + EOD_HEADERS_DM_DASHBOARD
 
+#: Tabs that ACCUMULATE one block per work date instead of being replaced.
+#:
+#: Both are pinned to a checkpoint's cutoff, so each day's block is a
+#: reading that cannot be reproduced later - which is exactly why it must
+#: not be destroyed by the next day's run. `dm_writer.write_block` merges
+#: through `collector.history_block`, the same capability
+#: `run_live_checkpoint` uses for the Team 18 workbook: today's block on
+#: top, every other date underneath, newest first, and the block for a date
+#: that is re-run is REPLACED rather than appended so a recovery run
+#: corrects the day instead of showing it twice.
+#:
+#: Both carry `Work Date` in column A, which is what the merge groups on.
+#: A tab added here whose first column is not the work date would group on
+#: the wrong value, so `test_every_history_tab_has_the_work_date_first`
+#: fails if that ever happens.
+HISTORY_TABS = ("09-00 Assignment QA", "15-00 EOD Validation")
+
 LATE_HEADERS_TEAM18 = (
     "Arrival ID", "Work Date", "Detected At", "Employee", "Staff ID",
     "Queue Task ID", "BP Ref", "Task Title / Description", "Priority",
