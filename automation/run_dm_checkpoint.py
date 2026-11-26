@@ -53,19 +53,26 @@ from collector import dm_ledger as dl                   # noqa: E402
 from collector import dm_queue as dq                    # noqa: E402
 from collector import dm_roster                         # noqa: E402
 from collector import dm_sources as ds                  # noqa: E402
+from collector import dm_task_report as dtr             # noqa: E402
 from collector import dm_workbook as dw                 # noqa: E402
 from collector import dm_writer as dwr                  # noqa: E402
 from collector import live_team18 as live              # noqa: E402
 from collector import mywork_sheet as mw                # noqa: E402
 from collector import source_gate as sg                # noqa: E402
 from collector import team_profile as tp               # noqa: E402
+import delivery_worker as dwk                          # noqa: E402
 from collector import workbook_guard as wg             # noqa: E402
 
 PREVIEW_DIR = ROOT / "03_Data"
 
+#: The cross-job DM lock. Outside the repository, beside the
+#: credential files, because it is machine state and not source.
+DM_LOCK = Path.home() / ".eod_secrets" / "dm_checkpoint.lock"
+
 #: The run-key labels. Identifiers, not clocks: `ASSIGNMENT_0900` keeps
 #: naming the morning checkpoint whatever its cutoff becomes.
-CHECKPOINT_LABELS = {"0900": "ASSIGNMENT_0900", "1500": "EOD_1500"}
+CHECKPOINT_LABELS = {"0900": "ASSIGNMENT_0900", "1500": "EOD_1500",
+                     "1755": "DASHBOARD_EOD_1755"}
 
 #: How far after a cutoff a reading still counts as that cutoff's snapshot.
 #: The trigger fires at HH:MM:30 and collection takes a minute or two over
@@ -86,6 +93,7 @@ GRACE_MINUTES = 10
 SNAPSHOT_TAB_OWNER = {
     "09-00 Assignment QA": "0900",
     "15-00 EOD Validation": "1500",
+    dw.DASHBOARD_TAB: "1755",
 }
 
 #: Tabs whose figures are PINNED to a checkpoint's cutoff. `--only` may
@@ -101,7 +109,8 @@ SNAPSHOT_TAB_OWNER = {
 #: The other tabs are a picture of NOW and say so in their own
 #: `Collected At` column, so refreshing them claims nothing about a
 #: cutoff.
-SNAPSHOT_TABS = ("09-00 Assignment QA", "15-00 EOD Validation")
+SNAPSHOT_TABS = ("09-00 Assignment QA", "15-00 EOD Validation",
+                 dw.DASHBOARD_TAB, dw.REPORT_TAB)
 
 #: What `--only` with no names refreshes: everything that is a picture
 #: of now.
@@ -117,6 +126,102 @@ def _profile() -> tp.TeamProfile:
 # ---------------------------------------------------------------------------
 # --status
 # ---------------------------------------------------------------------------
+
+#: Roles an unattended job must never hold. Imported from the one list
+#: rather than retyped, so this file cannot hold a second opinion about
+#: it. The DM reader does NOT refuse them - see `_role_report`.
+from collector import ph_reader as _phr                  # noqa: E402
+
+FORBIDDEN_DB_ROLES = _phr.FORBIDDEN_USERS
+
+
+def _role_report(db) -> dict:
+    """Which role the DM task-database session actually holds.
+
+    `--status` used to say `CONNECTED` and stop there, which is the
+    smaller half of the answer. Connecting proves a socket opened and a
+    password was accepted; it says nothing about what that password can
+    do. On 2026-11-26 this session's role was `ops_admin`, holding 5,733
+    INSERT / UPDATE / DELETE / TRUNCATE grants.
+
+    Two things keep that from being a write path, and both are real:
+    `live_team18.LiveDb` opens the session `readonly=True`, and
+    `collector.sources.assert_read_only` refuses any statement that does
+    not begin with a read verb. What is NOT in force is the name
+    refusal: `ph_reader.build_dsn` screens against `FORBIDDEN_USERS` and
+    the DM path does not go through it.
+
+    This function only REPORTS. Turning the refusal on would stop the
+    installed preview jobs reading the database from their next run, and
+    which role they should hold is an owner's decision - `CONTRACT.md`
+    open item DM-1 - not one to take inside a status command.
+    """
+    try:
+        rows = db.query("SELECT current_user AS usr", {})
+        role = str(rows[0]["usr"]) if rows else ""
+    except Exception as exc:                            # noqa: BLE001
+        return {"role": "UNKNOWN",
+                "role_state": "UNKNOWN",
+                "role_detail": f"could not read current_user: "
+                               f"{type(exc).__name__}"}
+    if role in FORBIDDEN_DB_ROLES:
+        return {
+            "role": role,
+            "role_state": "FORBIDDEN_ROLE_IN_USE",
+            "role_detail": (
+                f"{role!r} is in collector.ph_reader.FORBIDDEN_USERS - a "
+                f"role an unattended job must never hold. The DM reader "
+                f"applies no name refusal (that guard is in "
+                f"ph_reader.build_dsn, which the DM path does not use), "
+                f"and config/dm_pilot.json records no privileged-role "
+                f"authorisation. The session is still opened readonly=True "
+                f"and every statement passes sources.assert_read_only, so "
+                f"this is not a write path - but the grants are present "
+                f"and nobody signed for them. CONTRACT.md DM-1."),
+        }
+    return {"role": role, "role_state": "OK",
+            "role_detail": "not a role FORBIDDEN_USERS names"}
+
+
+def _installed_report(*task_names: str) -> dict:
+    """Whether the Windows tasks exist, asked of Windows.
+
+    This was the literal string `"NOT INSTALLED (needs approval)"`, which
+    was false from the moment the two preview jobs were registered and
+    would have stayed false however many were added. The same family of
+    fault as the D7 breach this project already fixed: a hard-coded value
+    standing in for one that has to be derived.
+    """
+    import shutil
+    import subprocess
+
+    exe = shutil.which("schtasks")
+    if not exe:
+        return {"installed": "UNKNOWN (schtasks not available)",
+                "installed_detail": "not a Windows host, or no schtasks"}
+    found, missing = [], []
+    for name in task_names:
+        try:
+            done = subprocess.run([exe, "/query", "/tn", name],
+                                  capture_output=True, text=True,
+                                  timeout=30)
+        except Exception as exc:                        # noqa: BLE001
+            return {"installed": "UNKNOWN (query failed)",
+                    "installed_detail": f"{type(exc).__name__}: {exc}"}
+        (found if done.returncode == 0 else missing).append(name)
+    if not found:
+        return {"installed": "NOT INSTALLED",
+                "installed_detail": "neither task is registered"}
+    state = "INSTALLED" if not missing else "PARTIALLY INSTALLED"
+    return {"installed": state,
+            "installed_detail": (
+                f"registered: {', '.join(found)}"
+                + (f"; absent: {', '.join(missing)}" if missing else "")
+                + ". Registration is NOT approval to publish: the "
+                  "installer registers --preview actions with no --live, "
+                  "and live_reporting_enabled must permit a write as well. "
+                  "Check the task actions, not only that they exist.")}
+
 
 def status(profile: tp.TeamProfile) -> dict:
     """Everything a readiness review asks, from the real files."""
@@ -179,11 +284,17 @@ def status(profile: tp.TeamProfile) -> dict:
     except wg.CrossTeamWriteError as exc:
         out["cross_team_isolation"] = f"FAILED: {exc}"
 
-    # Task database
+    # Task database. The ROLE is reported, not only whether a socket
+    # opened: on 2026-11-26 this connected as `ops_admin`, which
+    # `collector.ph_reader.FORBIDDEN_USERS` names as a role an unattended
+    # job must never hold - and the DM path applies no name guard, because
+    # that guard lives in `ph_reader.build_dsn` and the DM reader is
+    # `collector.live_team18`. A status that said only "CONNECTED" hid it.
     try:
         db = ds.connect(profile)
         out["database"] = {"reachable": db.connect(attempts=1),
                            "status": db.status, "blocker": db.blocker}
+        out["database"].update(_role_report(db))
         db.close()
     except ds.DmSourceError as exc:
         out["database"] = {"reachable": False, "status": "NOT_CONFIGURED",
@@ -210,8 +321,10 @@ def status(profile: tp.TeamProfile) -> dict:
     out["input_tabs"] = list(dw.INPUT_TABS)
     out["writable_tabs"] = list(dw.WRITABLE_TABS)
     out["scheduled_jobs"] = {"assignment": profile.assignment_task_name,
-                             "eod": profile.eod_task_name,
-                             "installed": "NOT INSTALLED (needs approval)"}
+                             "eod": profile.eod_task_name}
+    out["scheduled_jobs"].update(
+        _installed_report(profile.assignment_task_name,
+                          profile.eod_task_name))
     out["blockers"] = _blockers(out)
     return out
 
@@ -234,6 +347,15 @@ def _blockers(st: dict) -> list[str]:
     if not st.get("database", {}).get("reachable"):
         out.append(f"task database not reachable: "
                    f"{st.get('database', {}).get('blocker')}")
+    elif st.get("database", {}).get("role_state") == "FORBIDDEN_ROLE_IN_USE":
+        # A reachable database is not a cleared blocker. Reporting only
+        # `CONNECTED` here is what let a privileged, unsigned-for role
+        # read production unnoticed.
+        out.append(f"the task database connects as "
+                   f"{st['database'].get('role')!r}, a role "
+                   f"FORBIDDEN_USERS names and nothing in "
+                   f"config/dm_pilot.json authorises: "
+                   f"{st['database'].get('role_detail')}")
     # APPROVED is the project owner's decision; VERIFIED would mean a
     # source establishes it. Either clears the blocker; anything else
     # does not.
@@ -313,6 +435,7 @@ def collect(profile: tp.TeamProfile, checkpoint: str, *,
     db_detail = ""
     in_scope: list = []
     in_scope_state = "NOT_READ"
+    display: dict = {}
     try:
         db = ds.connect(profile)
         if db.connect(attempts=2):
@@ -325,7 +448,17 @@ def collect(profile: tp.TeamProfile, checkpoint: str, *,
             # The EOD tab needs what the employee was CARRYING on the work
             # date, not what arrived on it. Same connection, one extra
             # query, and only at the checkpoint that judges the day.
-            if checkpoint == "1500":
+            # Every checkpoint needs it now: the morning tab reports
+            # what each employee is CARRYING, not only what arrived.
+            # Names for the reports. A roster label reads `staff 358`
+            # for anyone absent from the git-ignored sources file; the
+            # employment directory has all sixteen. DISPLAY ONLY - the
+            # label stays the identity key, because the DM Dashboard is
+            # matched on it by exact name and a directory name is not the
+            # same string.
+            display = ds.display_names(
+                db, [m.staff_id for m in roster.members])
+            if True:
                 in_scope = db.query(
                     live.POSTS_IN_SCOPE_SQL,
                     live.query_params(staff_ids=roster.staff_ids(),
@@ -391,7 +524,7 @@ def collect(profile: tp.TeamProfile, checkpoint: str, *,
     # work assigned days earlier and still open. Read as its own query
     # rather than filtered out of `posts`, because the carried-over rows are
     # not in `posts` at all.
-    if checkpoint == "1500":
+    if True:
         if in_scope_state == "OK":
             health_rows.append([
                 work_date, out["snapshot_at"], "staging_ai",
@@ -404,7 +537,7 @@ def collect(profile: tp.TeamProfile, checkpoint: str, *,
 
     eod_claims: dict = {}
     eod_claim_state = "NOT_READ"
-    if checkpoint == "1500":
+    if checkpoint in ("1500", "1755"):
         eod_claims, eod_claim_state, eod_detail = _dm_eod_claims(
             roster, work_date)
         health_rows.append([
@@ -430,14 +563,29 @@ def collect(profile: tp.TeamProfile, checkpoint: str, *,
     # escalations and the EOD row carry the same numbers.
     eod_rows: list = []
     eod_facts: list = []
+    dashboard_days: list = []
     sheets_by_staff = {s.staff_id: s for s in sheets}
     if checkpoint == "1500" and db_ok:
         eod_rows = _eod_rows(work_date, out["cutoff"], out["snapshot_at"],
                              roster, in_scope, sheets_by_staff,
                              profile=profile, claims=eod_claims,
                              claim_state=eod_claim_state,
-                             facts_out=eod_facts)
+                             facts_out=eod_facts, display=display)
         out["escalation_refusals"] = desc.refusals(eod_facts)
+    if checkpoint == "1755" and db_ok:
+        # Built from what this run already read: the in-scope posts, the
+        # sheets and the DM Dashboard reports. Same builder as the any-date
+        # report, so the daily tab and a later rebuild cannot disagree.
+        dashboard_days = dtr.assemble_days(
+            work_date=work_date, members=roster.members, posts=in_scope,
+            sheets_by_staff=sheets_by_staff, reports_by_staff=eod_claims,
+            reviews_by_item={},
+            split_posts=lambda rows: ds.split_posts(rows, profile=profile),
+            is_held=ds.is_held_or_undelivered, read_ok=mw.READ_OK,
+            eod_state=eod_claim_state, db_state=db_state,
+            validated_at=out["snapshot_at"],
+            format_minutes=dd.format_minutes)
+        out["dashboard_rows"] = len(dashboard_days)
 
     tabs = {}
     for tab in dw.TABS:
@@ -446,6 +594,17 @@ def collect(profile: tp.TeamProfile, checkpoint: str, *,
                 "state": "NOT_WRITTEN_BY_DESIGN", "rows": 0,
                 "why": "an INPUT tab: the lead types here and a "
                        "checkpoint never writes it",
+                "headers": list(tab.headers)}
+            continue
+        # An accumulating tab that NO checkpoint owns is written by its own
+        # runner, not here. Letting a checkpoint write it with zero rows
+        # would merge an empty block for the work date and so REMOVE that
+        # date - the same way the 09:00 run used to wipe the 15:00 tab.
+        if tab.title in dw.HISTORY_TABS and tab.title not in SNAPSHOT_TAB_OWNER:
+            tabs[tab.title] = {
+                "state": "NOT_WRITTEN_BY_DESIGN", "rows": 0,
+                "why": "accumulates by work date and has its own runner; "
+                       "no checkpoint writes it",
                 "headers": list(tab.headers)}
             continue
         owner = SNAPSHOT_TAB_OWNER.get(tab.title)
@@ -472,9 +631,15 @@ def collect(profile: tp.TeamProfile, checkpoint: str, *,
             rows = _update_rows(work_date, out["snapshot_at"], sheets)
         elif tab.title == "09-00 Assignment QA":
             rows = _qa_rows(work_date, out["snapshot_at"], roster,
-                            classified, sheets_by_staff, schedule, cut_at)
+                            classified, sheets_by_staff, schedule, cut_at,
+                            in_scope=in_scope, profile=profile,
+                            display=display)
         elif tab.title == "15-00 EOD Validation" and checkpoint == "1500":
             rows = eod_rows
+        elif tab.title == dw.DASHBOARD_TAB and checkpoint == "1755":
+            # The same builder the any-date report uses, so the daily tab
+            # and a later rebuild of the same date cannot disagree.
+            rows = dtr.build(tab.headers, dashboard_days)
         elif tab.title == "Escalation History" and checkpoint == "1500":
             rows = desc.rows(tab.headers, work_date, out["snapshot_at"],
                              eod_facts)
@@ -529,17 +694,45 @@ def collect(profile: tp.TeamProfile, checkpoint: str, *,
 
 
 def _qa_rows(work_date, snapshot_at, roster, classified, sheets_by_staff,
-             schedule, cut_at) -> list:
+             schedule, cut_at, in_scope=None, profile=None,
+             display=None) -> list:
     """`09-00 Assignment QA`: Team 18's fifteen columns, then DM's two."""
     by_staff: dict[int, list] = {}
     for post, arrival in classified:
         by_staff.setdefault(post.get("staff_id"), []).append((post, arrival))
+
+    # What each employee is CARRYING on the work date, which is a
+    # different question from what arrived on it.
+    #
+    # This tab used to answer only the second. Every open and overdue
+    # figure was computed over posts created that day, so on 2026-11-26 it
+    # read 0 open and 0 overdue for all sixteen people while they were
+    # actually carrying 49 open tasks, 30 of them overdue. A lead reading
+    # it would have concluded the team had nothing to do.
+    carried: dict[int, list] = {}
+    for post in (in_scope or []):
+        carried.setdefault(post.get("staff_id"), []).append(post)
 
     rows = []
     for member in roster.members:
         mine = by_staff.get(member.staff_id, [])
         work_posts = [(p, a) for p, a in mine
                       if p.get("post_class") == ds.WORK]
+
+        # The carried set, with notices and undelivered work removed by
+        # the same rules the arrival set uses.
+        mine_carried = carried.get(member.staff_id, [])
+        c_work, _c_notices, _c_unknown = ds.split_posts(
+            mine_carried, profile=profile) if mine_carried else ([], [], [])
+        c_open = [p for p in c_work
+                  if not ds.is_held_or_undelivered(p)
+                  and p.get("closed_at") is None]
+        c_overdue = [p for p in c_open
+                     if p.get("due_on") and str(p["due_on"]) < work_date]
+        c_due_today = [p for p in c_open
+                       if p.get("due_on") and str(p["due_on"]) == work_date]
+        c_due_later = [p for p in c_open
+                       if p.get("due_on") and str(p["due_on"]) > work_date]
         # A post the gates held and closed on insert, never rendered to the
         # employee's sheet, was never given to them. Counted apart and
         # excluded from every actionable figure - the same rule `_eod_rows`
@@ -563,9 +756,6 @@ def _qa_rows(work_date, snapshot_at, roster, classified, sheets_by_staff,
                    else ("TASK" if "TASK" in priorities else ""))
         first = f"BP-{before[0][0]['post_id']}" if before else ""
 
-        expected_cell, missing_cell = schedule.for_staff(
-            member.staff_id).as_cells(len(before))
-
         if feed != mw.READ_OK:
             result = f"NOT_VERIFIABLE_{feed}"
         elif not member.is_resolved:
@@ -574,12 +764,23 @@ def _qa_rows(work_date, snapshot_at, roster, classified, sheets_by_staff,
             result = "READ"
 
         rows.append([
-            work_date, snapshot_at, member.label, member.staff_id,
-            len(work_only), len(before), len(open_now), len(overdue),
+            work_date, snapshot_at,
+            (display or {}).get(member.staff_id, member.label),
+            member.staff_id,
+            # In scope = what they are carrying, not what arrived.
+            len(c_open) if in_scope is not None else len(work_only),
+            len(before),                        # new arrivals today
+            len(c_open) if in_scope is not None else len(open_now),
+            len(c_overdue) if in_scope is not None else len(overdue),
             len(closed), 0, highest, first,
-            "NOT_VERIFIABLE",          # the feed carries no update time
-            feed, result,
-            expected_cell, missing_cell, len(held),
+            # `Updates Verified by 09:00`, `Expected By 09:00` and
+            # `Missing At 09:00` were removed on 2026-11-26: each could
+            # only ever read NOT_VERIFIABLE for DM. See
+            # dm_workbook.QA_REMOVED_FROM_TEAM18 for why, and what would
+            # bring the expectation columns back.
+            feed, result, len(held),
+            len(c_due_today) if in_scope is not None else 0,
+            len(c_due_later) if in_scope is not None else 0,
         ])
     return rows
 
@@ -595,41 +796,12 @@ _EOD_CLAIM_UNAVAILABLE = ["NOT VERIFIED"] * 8 + ["SOURCE_UNAVAILABLE"]
 _EOD_CLAIM_UNRESOLVED = ["NOT VERIFIED"] * 8 + ["IDENTITY_UNRESOLVED"]
 
 
-#: A hold stamped by the task gates. The post is accepted into
-#: `person_board_post` and closed in the same instant, so nothing fails
-#: loudly and the employee never sees it.
-_HOLD_PREFIX = "QUALITY_HOLD"
-
-
-def _is_held_or_undelivered(post: dict) -> bool:
-    """Was this post never actually given to the employee?
-
-    Two shapes, both observed live:
-
-    * **Held by a gate** - `close_note` starts `QUALITY_HOLD`. MD-067,
-      MD-094 and the send permit all stamp it.
-    * **Closed in the same instant it was created, and never rendered** -
-      no row in `person_sheet_position`, so `first_shown_at` is NULL.
-
-    `coalesce` is done in Python here for the same reason the SQL needs it:
-    an open post has a NULL `close_note`, and comparing NULL gives neither
-    True nor False. Getting that wrong once reported 367 actionable tasks
-    and 0 overdue for an employee who had 9 and 8.
-
-    A post that reached the sheet and was later closed is NOT this: it was
-    delivered, and whether it was completed is a different question.
-    """
-    note = (post.get("close_note") or "").strip().upper()
-    if note.startswith(_HOLD_PREFIX):
-        return True
-    created, closed = post.get("created_at"), post.get("closed_at")
-    if created and closed and post.get("first_shown_at") is None:
-        try:
-            if abs((closed - created).total_seconds()) < 1:
-                return True
-        except TypeError:
-            return False
-    return False
+#: Delivery classification lives in `collector.dm_sources` so the 09:00
+#: QA rows, the 15:00 EOD rows and the task-wise report share ONE copy.
+#: Re-exported under its old private name because the tests already
+#: import it from here.
+_is_held_or_undelivered = ds.is_held_or_undelivered
+_HOLD_PREFIX = ds.HOLD_PREFIX
 
 
 def _dm_eod_claims(roster, work_date) -> tuple[dict, str, str]:
@@ -727,7 +899,8 @@ def _eod_claim_cells(staff_id, claims, state, actionable_texts) -> list:
 
 def _eod_rows(work_date, cutoff, collected_at, roster, in_scope,
               sheets_by_staff, profile=None, claims=None,
-              claim_state="SOURCE_UNAVAILABLE", facts_out=None) -> list:
+              claim_state="SOURCE_UNAVAILABLE", facts_out=None,
+              display=None) -> list:
     """`15-00 EOD Validation`: Team 18's 23 columns plus the 9 DM ones.
 
     Proof is reported as PROVIDED or not - never as checked. Nothing
@@ -813,7 +986,9 @@ def _eod_rows(work_date, cutoff, collected_at, roster, in_scope,
             [(p["post_id"], p.get("text") or "") for p in work_only])
 
         rows.append([
-            work_date, cutoff, collected_at, member.label, member.staff_id,
+            work_date, cutoff, collected_at,
+            (display or {}).get(member.staff_id, member.label),
+            member.staff_id,
             len(work_only), len(on_sheet), len(not_on_sheet), len(overdue),
             len(claimed), len(with_proof),
             0,                                  # evidence CHECKED: none
@@ -1125,9 +1300,35 @@ def main() -> int:
         return 0
 
     if args.live or args.preview:
-        result = publish(profile, args.checkpoint,
-                         dry_run=not args.live, force=args.force,
-                         only=args.only, manual=args.manual)
+        # One DM pass at a time, across ALL the DM jobs - not just across
+        # repeats of one job, which is what Windows' IgnoreNew already
+        # gives. Four DM jobs now share this machine and the 30-minute
+        # refresh can land on top of a checkpoint; two passes reading the
+        # sixteen sheets together is roughly 60 Google requests in a
+        # minute, and the read quota is counted per minute per user. That
+        # contention is what broke a 09:00 checkpoint on 2026-11-19.
+        #
+        # A refresh that finds the lock held exits 0 and quietly does
+        # nothing: the next one is thirty minutes away and the tab it
+        # would have rewritten is about to be rewritten by whoever holds
+        # the lock. A CHECKPOINT that finds it held exits 5, because a
+        # missed pinned snapshot is not something to pass over in silence.
+        lock = dwk.SingleInstanceLock(DM_LOCK)
+        if not lock.acquire():
+            held = "another DM pass is running"
+            if args.only is not None:
+                print(f"skipped: {held}; the next refresh is in 30 minutes "
+                      f"and the tabs are about to be rewritten anyway")
+                return 0
+            print(f"REFUSED: {held}, so this checkpoint did not run. Its "
+                  f"snapshot is MISSING, not empty.", file=sys.stderr)
+            return 5
+        try:
+            result = publish(profile, args.checkpoint,
+                             dry_run=not args.live, force=args.force,
+                             only=args.only, manual=args.manual)
+        finally:
+            lock.release()
         dest = args.out or (PREVIEW_DIR /
                             f"_dm_{'live' if args.live else 'preview'}_"
                             f"{args.checkpoint}.json")

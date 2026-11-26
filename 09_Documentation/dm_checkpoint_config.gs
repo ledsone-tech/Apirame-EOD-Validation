@@ -30,9 +30,9 @@ function DM_CHECKPOINT_CONFIG_() {
     sourceRefPrefix: "DM-QUEUE-",
     // IANA zone
     tz: "Asia/Colombo",
-    // the assignment checkpoint, 09:00 (APPROVED by the project owner
+    // the assignment checkpoint, 06:00 (APPROVED by the project owner
     // 2026-11-23; see config/dm_pilot.json)
-    cutoffHour: 9,
+    cutoffHour: 6,
     cutoffMin: 0,
     // the EOD deadline, 15:00 (MD-064, a company-wide rule)
     eodHour: 15,

@@ -249,6 +249,17 @@ g AS (
     FROM staging_ai.task_gate_log
    WHERE post_id IS NOT NULL
    ORDER BY post_id, decided_at DESC
+),
+-- ONE row per (staff, item). `person_sheet_position` holds a row per
+-- RENDER, up to four for one task, so joining it raw multiplies the post.
+-- Measured 2026-11-26: 92 rows came back for 76 distinct posts for one
+-- employee, and those 16 duplicates were counted as real tasks.
+sp AS (
+  SELECT staff_id, item_id,
+         min(first_shown_at) AS first_shown_at,
+         min(pos)            AS pos
+    FROM staging_ai.person_sheet_position
+   GROUP BY staff_id, item_id
 )
 SELECT p.post_id, p.staff_id, p.priority, p.text, p.detail, p.due_on,
        p.created_at, p.created_by, p.owner_bot, p.author_llm, p.source_ref,
@@ -259,9 +270,8 @@ SELECT p.post_id, p.staff_id, p.priority, p.text, p.detail, p.due_on,
   FROM staging_ai.person_board_post p
   CROSS JOIN b
   LEFT JOIN g ON g.post_id = p.post_id
-  LEFT JOIN staging_ai.person_sheet_position sp
-         ON sp.staff_id = p.staff_id
-        AND sp.item_id = 'BP-' || p.post_id::text
+  LEFT JOIN sp ON sp.staff_id = p.staff_id
+             AND sp.item_id = 'BP-' || p.post_id::text
  WHERE p.staff_id = ANY(%(staff_ids)s)
    AND p.created_at >= b.day_start
    AND p.created_at <  b.day_end
@@ -304,6 +314,17 @@ g AS (
     FROM staging_ai.task_gate_log
    WHERE post_id IS NOT NULL
    ORDER BY post_id, decided_at DESC
+),
+-- ONE row per (staff, item). `person_sheet_position` holds a row per
+-- RENDER, up to four for one task, so joining it raw multiplies the post.
+-- Measured 2026-11-26: 92 rows came back for 76 distinct posts for one
+-- employee, and those 16 duplicates were counted as real tasks.
+sp AS (
+  SELECT staff_id, item_id,
+         min(first_shown_at) AS first_shown_at,
+         min(pos)            AS pos
+    FROM staging_ai.person_sheet_position
+   GROUP BY staff_id, item_id
 )
 SELECT p.post_id, p.staff_id, p.priority, p.text, p.detail, p.due_on,
        p.created_at, p.created_by, p.owner_bot, p.author_llm, p.source_ref,
@@ -314,9 +335,8 @@ SELECT p.post_id, p.staff_id, p.priority, p.text, p.detail, p.due_on,
   FROM staging_ai.person_board_post p
   CROSS JOIN b
   LEFT JOIN g ON g.post_id = p.post_id
-  LEFT JOIN staging_ai.person_sheet_position sp
-         ON sp.staff_id = p.staff_id
-        AND sp.item_id = 'BP-' || p.post_id::text
+  LEFT JOIN sp ON sp.staff_id = p.staff_id
+             AND sp.item_id = 'BP-' || p.post_id::text
  WHERE p.staff_id = ANY(%(staff_ids)s)
    AND p.created_at < b.day_end
    AND (p.closed_at IS NULL OR p.closed_at >= b.day_start)
