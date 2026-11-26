@@ -143,6 +143,48 @@ def connect(profile: tp.TeamProfile | None = None) -> live.LiveDb:
     return live.LiveDb(read_dsn(profile))
 
 
+#: A hold stamped by the task gates. The post is accepted into
+#: `person_board_post` and closed in the same instant, so nothing fails
+#: loudly and the employee never sees it.
+HOLD_PREFIX = "QUALITY_HOLD"
+
+
+def is_held_or_undelivered(post: dict) -> bool:
+    """Was this post never actually given to the employee?
+
+    Two shapes, both observed live:
+
+    * **Held by a gate** - `close_note` starts `QUALITY_HOLD`. MD-067,
+      MD-094 and the send permit all stamp it.
+    * **Closed in the same instant it was created, and never rendered** -
+      no row in `person_sheet_position`, so `first_shown_at` is NULL.
+
+    `coalesce` is done in Python here for the same reason the SQL needs it:
+    an open post has a NULL `close_note`, and comparing NULL gives neither
+    True nor False. Getting that wrong once reported 367 actionable tasks
+    and 0 overdue for an employee who had 9 and 8.
+
+    A post that reached the sheet and was later closed is NOT this: it was
+    delivered, and whether it was completed is a different question.
+    Conflating them would quietly drop real completed work.
+
+    It lives here rather than in a runner because three callers need it -
+    the 09:00 QA rows, the 15:00 EOD rows and the task-wise report - and
+    three copies would disagree on the first change.
+    """
+    note = (post.get("close_note") or "").strip().upper()
+    if note.startswith(HOLD_PREFIX):
+        return True
+    created, closed = post.get("created_at"), post.get("closed_at")
+    if created and closed and post.get("first_shown_at") is None:
+        try:
+            if abs((closed - created).total_seconds()) < 1:
+                return True
+        except TypeError:
+            return False
+    return False
+
+
 # ---------------------------------------------------------------------------
 # Classification
 # ---------------------------------------------------------------------------

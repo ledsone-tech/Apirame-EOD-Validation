@@ -201,7 +201,38 @@ EOD_HEADERS = EOD_HEADERS_TEAM18 + EOD_HEADERS_DM_DASHBOARD
 #: A tab added here whose first column is not the work date would group on
 #: the wrong value, so `test_every_history_tab_has_the_work_date_first`
 #: fails if that ever happens.
-HISTORY_TABS = ("09-00 Assignment QA", "15-00 EOD Validation")
+#: The readable task-wise report. The 24 columns are the approved request,
+#: in its order, and `Record Type` is APPENDED as the 25th.
+#:
+#: Why a 25th column rather than label rows between sections. The request
+#: asks for three clearly separated sections in one tab. Rows carrying
+#: "--- SECTION B ---" in column A would have no work date, so the history
+#: merge - which groups on column A - would treat them as undated, pile
+#: them at the bottom and multiply them on every run. A `Record Type`
+#: column separates the sections just as clearly, survives the merge, and
+#: a lead can sort or filter on it, which a label row does not allow.
+#:
+#: `SUMMARY` is section A, `ASSIGNED_TASK` section B, `EOD_ACTIVITY`
+#: section C, and rows are emitted in that order per employee.
+REPORT_HEADERS = (
+    "Work Date", "Employee Name", "Staff ID", "Assigned Task ID",
+    "Assignment Date", "Assigned Task Description",
+    "Delivered to My Work", "My Work Status", "My Work Notes",
+    "My Work Proof Link", "DM EOD Submitted", "EOD Submitted At",
+    "EOD Task / Activity Description", "EOD Reported Duration", "EOD Tier",
+    "Matching Identifier", "Assignment ↔ EOD Match",
+    "Evidence URL / Reference", "Evidence Check",
+    "Independently Verified Completion", "Task Validation Result",
+    "Exact Reason / Missing Evidence", "Source Health",
+    "Last Validation Time", "Record Type",
+)
+
+REPORT_TAB = "DM Task vs EOD Validation Report"
+
+#: Accumulating tabs: one block per work date, the older dates kept
+#: underneath. The readable report joins them, so re-running a date
+#: corrects that date and leaves every other one alone.
+HISTORY_TABS = ("09-00 Assignment QA", "15-00 EOD Validation", REPORT_TAB)
 
 LATE_HEADERS_TEAM18 = (
     "Arrival ID", "Work Date", "Detected At", "Employee", "Staff ID",
@@ -298,6 +329,13 @@ TABS: tuple[TabSpec, ...] = (
             "Which of the sixteen sheets and which database reads "
             "answered, and when each last did.",
             append_only=True),
+    TabSpec("DM Task vs EOD Validation Report", REPORT_HEADERS,
+            "Readable, TASK-WISE: one row per assigned task and one per "
+            "unmatched EOD activity, with a summary row per employee. The "
+            "32-column tab beside it stays the machine-readable audit "
+            "record; this one answers 'which task is which' without a "
+            "paragraph in a cell.",
+            frozen_columns=4, db_derived=True),
 )
 
 TAB_TITLES: tuple[str, ...] = tuple(t.title for t in TABS)

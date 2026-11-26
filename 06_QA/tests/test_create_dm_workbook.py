@@ -84,7 +84,7 @@ def test_the_plan_writes_no_data_row(dm_profile):
 
 def test_the_plan_covers_every_declared_tab(dm_profile):
     assert [r["tab"] for r in cw.plan(dm_profile)] == list(dw.TAB_TITLES)
-    assert len(dw.TAB_TITLES) == 11
+    assert len(dw.TAB_TITLES) == 12
 
 
 def test_the_banner_is_four_rows_with_the_header_last(dm_profile):

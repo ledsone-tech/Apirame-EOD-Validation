@@ -347,9 +347,9 @@ def test_every_history_tab_has_the_work_date_in_column_a():
         assert dw.spec(title).headers[0] == "Work Date", title
 
 
-def test_the_history_tabs_are_the_two_pinned_ones():
-    """Listed so adding a third has to be a decision, not a drift."""
-    assert dw.HISTORY_TABS == (QA, EOD)
+def test_the_history_tabs_are_these_three():
+    """Listed so adding a fourth has to be a decision, not a drift."""
+    assert dw.HISTORY_TABS == (QA, EOD, dw.REPORT_TAB)
 
 
 # --------------------------------------------------------------------------
@@ -406,9 +406,15 @@ def test_the_scheduled_job_publishes_nothing():
 def test_each_pinned_tab_is_owned_by_exactly_one_checkpoint():
     import run_dm_checkpoint as rc
 
-    assert set(rc.SNAPSHOT_TAB_OWNER) == set(dw.HISTORY_TABS)
+    # Every tab a CHECKPOINT pins has exactly one owner. The readable
+    # report accumulates by date too, but no checkpoint writes it - it has
+    # its own runner, because it must be buildable for a past date - so it
+    # is in HISTORY_TABS and deliberately NOT in the owner map.
     assert rc.SNAPSHOT_TAB_OWNER[QA] == "0900"
     assert rc.SNAPSHOT_TAB_OWNER[EOD] == "1500"
+    assert set(rc.SNAPSHOT_TAB_OWNER) == {QA, EOD}
+    assert set(dw.HISTORY_TABS) - set(rc.SNAPSHOT_TAB_OWNER) == {
+        dw.REPORT_TAB}
 
 
 def test_the_morning_run_does_not_write_the_afternoon_tab():

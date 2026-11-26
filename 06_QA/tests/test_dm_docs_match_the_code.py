@@ -134,10 +134,10 @@ def test_the_mapping_table_marks_the_input_tabs_as_written_by_nobody():
 # --------------------------------------------------------------------------
 
 @pytest.mark.parametrize("path", [SKILL, CONTRACT])
-def test_the_docs_agree_that_there_are_eleven_tabs(path):
-    assert len(dw.TAB_TITLES) == 11
-    assert "eleven tab" in _text(path), (
-        f"{path.name} states a tab count that is not eleven, or none")
+def test_the_docs_agree_that_there_are_twelve_tabs(path):
+    assert len(dw.TAB_TITLES) == 12
+    assert "twelve tab" in _text(path), (
+        f"{path.name} states a tab count that is not twelve, or none")
 
 
 @pytest.mark.parametrize("path", [SKILL, CONTRACT])
@@ -175,18 +175,31 @@ def test_the_claim_source_rule_the_docs_state_is_the_one_in_force():
             f"{path.name} relies on this flag and does not name it")
 
 
-def test_the_history_and_snapshot_tabs_are_the_same_two_tabs():
-    """The docs treat `HISTORY_TABS` and `SNAPSHOT_TABS` as one pair: the
-    two tabs pinned to a cutoff are exactly the two that accumulate."""
+def test_every_snapshot_tab_accumulates_but_not_every_history_tab_is_pinned():
+    """These two lists were identical until 2026-11-26 and are no longer.
+
+    `SNAPSHOT_TABS` is "pinned to a checkpoint cutoff"; `HISTORY_TABS` is
+    "accumulates one block per work date". The readable task-wise report is
+    the second without being the first: it keeps a block per date, but no
+    checkpoint writes it - it has its own runner so a PAST business date
+    can be rebuilt - so it is not pinned to any cutoff.
+
+    Every pinned tab must still accumulate, which is the direction that
+    matters: a cutoff reading that cannot be reproduced must not be
+    destroyed by the next day's run.
+    """
     import importlib.util
 
     runner = ROOT / "automation" / "run_dm_checkpoint.py"
     spec = importlib.util.spec_from_file_location("_rdc", runner)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    assert tuple(mod.SNAPSHOT_TABS) == tuple(dw.HISTORY_TABS)
+    assert set(mod.SNAPSHOT_TABS) <= set(dw.HISTORY_TABS)
+    assert tuple(mod.SNAPSHOT_TABS) == ("09-00 Assignment QA",
+                                        "15-00 EOD Validation")
     assert tuple(dw.HISTORY_TABS) == ("09-00 Assignment QA",
-                                      "15-00 EOD Validation")
+                                      "15-00 EOD Validation",
+                                      dw.REPORT_TAB)
 
 
 def test_a_history_tab_carries_the_work_date_in_column_a():

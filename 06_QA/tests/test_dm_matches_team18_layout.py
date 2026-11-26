@@ -198,7 +198,12 @@ def test_source_health_is_the_only_tab_team18_does_not_have():
     """`Publish Requests` IS a Team 18 tab - it is the request queue the
     Apps Script appends to and the Python worker drains - so it belongs
     in the parity set, not in the extras."""
-    assert set(dw.TAB_TITLES) - set(PARITY) == {"Source Health"}
+    # Two DM-only tabs now. The readable task-wise report has no Team 18
+    # counterpart either: Team 18's leads read the 23-column tab directly,
+    # while DM's EOD lives in a second system, so DM needs the join spelled
+    # out task by task.
+    assert set(dw.TAB_TITLES) - set(PARITY) == {
+        "Source Health", "DM Task vs EOD Validation Report"}
 
 
 def test_the_tab_order_is_the_team18_order():
@@ -213,7 +218,8 @@ def test_the_tab_order_is_the_team18_order():
         "Central Task Queue", "09-00 Assignment QA", "Escalation History",
         "15-00 EOD Validation", "Daily Archive Index", "Today's Assignments",
         "Employee Task Updates", "DM Sheet Links",
-        "Late Arrival Reconciliation", "Publish Requests", "Source Health")
+        "Late Arrival Reconciliation", "Publish Requests", "Source Health",
+        "DM Task vs EOD Validation Report")
 
 
 # ---------------------------------------------------------------------------

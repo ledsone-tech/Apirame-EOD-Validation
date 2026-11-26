@@ -37,7 +37,7 @@ is now in `CONTRACT.md` §1.5.
 
 **What changed in 1.4.0.** §7b now carries the DM database source mapping (field names
 read from live `information_schema` on 2026-11-26), the end-to-end pipeline with the nine
-rules it is bound by, the Google Sheet output mapping for all eleven tabs with each one's
+rules it is bound by, the Google Sheet output mapping for all twelve tabs with each one's
 writer, write mode and dedupe key, and what historical-data protection actually
 implements. It also **corrects three claims this file previously made**:
 
@@ -453,6 +453,26 @@ python automation/write_dm_eod_row.py --payload <json> --expect-id <workbook id>
     reads the minute through `collector.checkpoints` and the state and authority from
     `config/dm_pilot.json`; the row-2 banner is handed the payload's own cell so one tab
     cannot carry two deadlines. `CONTRACT.md` §1.5 records the breach this replaced.
+13. **A second SQL trap, and it changed published numbers.**
+    `person_sheet_position` holds one row per RENDER - up to **four** for a
+    single task in the live data - so joining it raw multiplies the post.
+    `POSTS_IN_SCOPE_SQL` returned **92 rows for 76 distinct posts** for one
+    employee, and those 16 duplicates were counted as real tasks: the
+    `15-00 EOD Validation` row published on 2026-11-25 read 25 tasks in
+    scope when the true figure was **9**. Both queries now collapse it to
+    one row per `(staff_id, item_id)` in a CTE before joining, taking
+    `min(first_shown_at)` - the earliest render, which is what the column
+    name means. `test_the_sheet_position_join_cannot_multiply_a_post`
+    asserts on the SQL text, because no input makes a fanning join safe.
+14. **The readable report is a VIEW, never a second opinion.**
+    `DM Task vs EOD Validation Report` renders the same verified facts
+    task-wise; it adds no claim the audit tab does not already support. On
+    the audit tab a match COUNT reads `NOT_VERIFIABLE` when neither side
+    carried an identifier, because a count there implies a measurement. On
+    the readable report each row's verdict is `UNMATCHED_ASSIGNED` - which
+    is literally true - and the reason column says whether nothing matched
+    or nothing could be compared. Both are honest; they answer different
+    questions.
 12. **The SQL trap worth naming:** `coalesce(close_note,'')` is required. An open post has a
     NULL `close_note`, and `NOT (NULL LIKE 'QUALITY_HOLD%')` is NULL, so a filter on the
     bare column **silently drops every genuinely open task**. A first run reported 367
@@ -566,7 +586,7 @@ staging_ai.person_board_post            assigned tasks — the ONLY assignment a
   validation classification             VERIFIED_COMPLETED / claimed-unverified / partial /
         |                               blocked / pending / system-held / review-required
         v
-  the EXISTING DM Google workbook       collector.dm_writer → the eleven tabs below
+  the EXISTING DM Google workbook       collector.dm_writer → the twelve tabs below
         |
         v
   read-back verification                every written cell is re-read and compared;
@@ -606,12 +626,16 @@ by code and each has a test that fails if it is reversed:
    policy is approved. `Decision` carries `REVIEW` or `NOT VERIFIED` with a
    reason, and `write_dm_eod_row.py` **refuses** a payload containing `PASS`.
 
-### Google Sheet output mapping — the eleven tabs, and who owns each
+### Google Sheet output mapping — the twelve tabs, and who owns each
 
-All eleven already exist in the DM workbook. **None was created for this
-mapping and none may be.** The seven the D1 v3 requirement names are marked
-**[D1]**; the other four predate it and are listed because leaving them out
-would make the mapping look complete when it is not.
+Eleven already existed in the DM workbook and **none of those was created
+for this mapping**. The twelfth, `DM Task vs EOD Validation Report`, was
+added on 2026-11-26 on an approved change request: the 32-column audit tab
+answers *what are the totals*, and a lead also needs *which assigned task
+does this EOD line correspond to*. It ADDS a readable view and replaces
+nothing. The seven the D1 v3 requirement names are marked **[D1]**; the
+others predate it and are listed because leaving them out would make the
+mapping look complete when it is not.
 
 Layout is the same on every reporting tab: title row 1, note row 2, blank
 row 3, **headers row 4**, data from **row 5**. `Publish Requests` is the one
@@ -631,6 +655,7 @@ programs, not a report a human reads.
 | `Daily Archive Index` | 9 | one row per run key — the proof a checkpoint happened | `run_dm_checkpoint.py` | both | **append + dedupe** | append-only | `Run Key` (col A) |
 | `DM Sheet Links` | 6 | the 16 My Work sheets and whether each could be opened | `run_dm_checkpoint.py` | both | **replace** | reference tab, no checkpoint figure on it | — |
 | `Publish Requests` | 10 | a lead's click in the Apps Script | **nobody in Python writes it as a report** — `INPUT_TABS`. The Apps Script appends; `publish_request_worker.py` drains it | on a click, not a clock point | append by the Apps Script | its own rows | `Request ID` |
+| `DM Task vs EOD Validation Report` | 25 | the READABLE task-wise join: one row per assigned task, one per unmatched EOD activity, one summary per employee-day | `run_dm_task_report.py` (its own runner, so a PAST business date can be rebuilt) | on demand for any work date, not a clock point | **merge by work date** | accumulating (`HISTORY_TABS`) | the whole block for a work date is replaced; `Record Type` separates sections A/B/C |
 
 **Source unavailable, on every tab.** A source that did not answer has no
 rows, and **no rows is not zero rows**. `collector.source_gate` holds the
@@ -1066,7 +1091,7 @@ Everything added in **v1.4.0** was checked on **2026-11-26**, read-only:
   `department = 'Digital Marketing'` in `v_staff_directory` (**16**);
 * the grants held by the investigation role itself, which is how it is on record here that
   `mcp_dbhub` is **not** read-only and does not satisfy prerequisite P1;
-* the eleven tab shapes, write-mode lists and dedupe keys, by importing
+* the twelve tab shapes, write-mode lists and dedupe keys, by importing
   `collector.dm_workbook` and printing them rather than retyping them;
 * the two DM scheduled tasks, their actions, principals, triggers, last run times and last
   results, by `Get-ScheduledTask` / `Get-ScheduledTaskInfo`;
