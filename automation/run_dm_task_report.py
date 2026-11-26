@@ -97,6 +97,27 @@ def _verified_of(review: dict | None) -> tuple[str, str]:
     return ("YES" if ok else "NO"), f"completion_review={verdict or 'NONE'}"
 
 
+def _named(profile, members):
+    """Replace placeholder labels with the directory's own names."""
+    import dataclasses
+
+    want = [m.staff_id for m in members
+            if str(getattr(m, "label", "")).lower().startswith("staff ")]
+    if not want:
+        return members
+    try:
+        db = ds.connect(profile)
+        if not db.connect(attempts=2):
+            return members
+        found = ds.display_names(db, want)
+        db.close()
+    except Exception:                                   # noqa: BLE001
+        return members
+    # `label` is derived from `employee`, so that is the field to set.
+    return [dataclasses.replace(m, employee=found[m.staff_id])
+            if m.staff_id in found else m for m in members]
+
+
 def collect(profile, work_date: str, staff_ids: list[int] | None,
             check_evidence: bool) -> dict:
     cfg = checkpoints.settings(team=profile.key, reload=True)
@@ -107,6 +128,12 @@ def collect(profile, work_date: str, staff_ids: list[int] | None,
     roster = dm_roster.load(profile)
     members = [m for m in roster.members
                if staff_ids is None or m.staff_id in staff_ids]
+    # A member absent from the git-ignored sources file carries the label
+    # `staff 24`, which is an id wearing a word. The employment directory
+    # is read at RUN time so a real name reaches this team's own workbook
+    # without any name being committed. It is a DISPLAY name: it confirms
+    # no identity mapping and authorises nothing.
+    members = _named(profile, members)
     out["members"] = len(members)
 
     # -- source A: assignments, read-only -------------------------------
@@ -148,20 +175,35 @@ def collect(profile, work_date: str, staff_ids: list[int] | None,
 
     # -- source D: the DM Dashboard EOD ---------------------------------
     eod_state, eod_by_name = "NOT_READ", {}
+    no_account: set = set()
     try:
+        # The CONFIGURED name wins over the roster label, because the two
+        # systems spell several people differently. It is still an EXACT
+        # lookup: the config is where a human writes down what "exact"
+        # means for each person, not a licence to match loosely.
+        configured = ds.dashboard_names(profile)
         with dd.DmDashboardReader() as reader:
             known = {str(m.get("member_name", "")).strip().lower(): m
                      for m in reader.active_members()}
             for m in members:
-                label = str(getattr(m, "label", "") or "").strip().lower()
-                if label and label in known:
-                    name = str(known[label]["member_name"])
+                if m.staff_id in configured and not configured[m.staff_id]:
+                    # Recorded as having no DM Dashboard account at all.
+                    # Say that, rather than reporting our own matching as
+                    # the gap.
+                    no_account.add(m.staff_id)
+                    continue
+                wanted = (configured.get(m.staff_id)
+                          or str(getattr(m, "label", "") or ""))
+                key = wanted.strip().lower()
+                if key and key in known:
+                    name = str(known[key]["member_name"])
                     eod_by_name[m.staff_id] = reader.report(name, work_date)
         eod_state = "OK"
     except Exception as exc:                                # noqa: BLE001
         eod_state = "SOURCE_UNAVAILABLE"
         out["eod_error"] = f"{type(exc).__name__}: {exc}"[:160]
     out["eod_state"] = eod_state
+    out["no_dashboard_account"] = sorted(no_account)
 
     # -- source E: the ledsone warehouse, for evidence resolution -------
     # OPTIONAL. Without it the evidence is still parsed and associated
@@ -185,6 +227,7 @@ def collect(profile, work_date: str, staff_ids: list[int] | None,
     days = dtr.assemble_days(
         work_date=work_date, members=members, posts=posts,
         sheets_by_staff=sheets_by_staff, reports_by_staff=eod_by_name,
+        no_account=no_account,
         reviews_by_item=reviews,
         split_posts=lambda rows: ds.split_posts(rows, profile=profile),
         is_held=ds.is_held_or_undelivered, read_ok=mw.READ_OK,
@@ -231,7 +274,9 @@ def main(argv=None) -> int:
     print("staging_ai       %s  (%d posts in scope, %d completion reviews)"
           % (result["db_state"], result["posts_in_scope"],
              result["completion_reviews"]))
-    print("DM Dashboard     %s" % result["eod_state"])
+    print("DM Dashboard     %s  (%d with no account there)"
+          % (result["eod_state"],
+             len(result.get("no_dashboard_account", []))))
     print("ledsone          %s" % result.get("ledsone_state"))
     print("report rows      %d" % len(rows))
     by_type: dict[str, int] = {}

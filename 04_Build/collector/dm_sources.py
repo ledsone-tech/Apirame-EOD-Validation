@@ -93,6 +93,47 @@ def sources_for(report: dm_roster.RosterReport) -> list[dict]:
             for m in report.resolved]
 
 
+#: A member with a mapping whose `dashboard_name` is null has NO DM
+#: Dashboard account. That is a different thing from an identity we could
+#: not resolve, and the two must not be reported the same way: one is a
+#: fact about the set-up, the other is a gap in our own matching.
+NO_DASHBOARD_MEMBER = "NO_DASHBOARD_MEMBER"
+
+
+def dashboard_names(profile: tp.TeamProfile | None = None) -> dict:
+    """staff_id -> the name that member goes by in the DM Dashboard.
+
+    The DM Dashboard and the employment directory spell several people
+    differently - `Jefri` against `Jeffri`, `Robesan` against `Francis
+    Robesan` - and matching on the directory name alone left eleven of
+    sixteen unresolved, which made every EOD column on the 15:00 tab
+    read NOT VERIFIED for them.
+
+    The mapping is READ, never guessed. A near-name match already
+    resolved one EOD to the wrong person in this project, so the
+    resolver still demands an exact hit; this file is where a human
+    records what the exact hit should be.
+
+    Returns `{staff_id: name_or_None}`. `None` means the member has no
+    DM Dashboard account at all.
+    """
+    import json
+
+    profile = profile or tp.get_profile("dm")
+    path = profile.sources_file
+    if not path.exists():
+        return {}
+    block = json.loads(path.read_text(encoding="utf-8")).get(
+        "dashboard_names") or {}
+    out = {}
+    for sid, entry in (block.get("members") or {}).items():
+        try:
+            out[int(sid)] = (entry or {}).get("dashboard_name") or None
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
 # ---------------------------------------------------------------------------
 # The database: same server, its own pointer
 # ---------------------------------------------------------------------------

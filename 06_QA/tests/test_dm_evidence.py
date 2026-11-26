@@ -446,3 +446,72 @@ def test_history_is_preserved_by_the_writer_not_by_this_module():
     that makes the tab a snapshot fails a test that explains why."""
     from collector import dm_workbook as dw
     assert dw.DASHBOARD_TAB in dw.HISTORY_TABS
+
+
+# --------------------------------------------------------------------------
+# the DM Dashboard calls people by different names
+# --------------------------------------------------------------------------
+
+def test_a_member_with_no_dashboard_account_is_not_called_unresolved():
+    """Two of the sixteen have no DM Dashboard account at all.
+
+    Reporting that as IDENTITY_UNRESOLVED blames our own matching for
+    how the team is set up, and buries the people we genuinely cannot
+    resolve among them. They are different facts and read differently.
+    """
+    class M:
+        staff_id, label, is_resolved = 133, "MEMBER_X", True
+
+    days = dtr.assemble_days(
+        work_date="2026-11-25", members=[M()], posts=[],
+        sheets_by_staff={}, reports_by_staff={}, reviews_by_item={},
+        split_posts=lambda rows: ([], [], []),
+        is_held=lambda p: False, read_ok="OK", eod_state="OK",
+        db_state="OK", validated_at="", format_minutes=lambda m: "",
+        no_account={133})
+    assert days[0].eod_submitted == dtr.NO_DASHBOARD_ACCOUNT
+    assert days[0].eod_submitted != dtr.IDENTITY_UNRESOLVED
+
+
+def test_an_unknown_identity_still_reads_unresolved():
+    """The other branch must survive: a member who SHOULD have an
+    account but could not be matched is still a gap in our matching."""
+    class M:
+        staff_id, label, is_resolved = 999, "MEMBER_Y", True
+
+    days = dtr.assemble_days(
+        work_date="2026-11-25", members=[M()], posts=[],
+        sheets_by_staff={}, reports_by_staff={}, reviews_by_item={},
+        split_posts=lambda rows: ([], [], []),
+        is_held=lambda p: False, read_ok="OK", eod_state="OK",
+        db_state="OK", validated_at="", format_minutes=lambda m: "",
+        no_account=set())
+    assert days[0].eod_submitted == dtr.IDENTITY_UNRESOLVED
+
+
+def test_the_alias_map_is_read_never_guessed():
+    """`Jefri` for `Jeffri`, `Robesan` for `Francis Robesan`. Matching
+    on the directory name alone left eleven of sixteen unresolved and
+    every EOD column reading NOT VERIFIED for them.
+
+    The resolver still demands an EXACT hit - a near-name match already
+    sent one EOD to the wrong person in this project. The config is
+    where a human records what exact means, which is why every entry
+    carries a basis and a `confirmed` flag.
+    """
+    from collector import dm_sources as ds
+
+    src = Path(ds.__file__).read_text(encoding="utf-8")
+    assert "def dashboard_names" in src
+    assert "never guessed" in src.lower() or "READ, never guessed" in src
+    # read from the file, never computed from the two name lists
+    assert "difflib" not in src and "SequenceMatcher" not in src
+
+
+def test_a_missing_sources_file_yields_no_aliases_not_a_crash():
+    from collector import dm_sources as ds
+
+    class P:
+        sources_file = Path("does-not-exist-anywhere.json")
+
+    assert ds.dashboard_names(P()) == {}

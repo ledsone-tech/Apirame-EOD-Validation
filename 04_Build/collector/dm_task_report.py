@@ -71,6 +71,8 @@ NOT_CHECKED = "NOT CHECKED"
 NOT_VERIFIABLE_NO_RESOLVER = "NOT_VERIFIABLE_NO_RESOLVER"
 #: the employee supplied no evidence URL at all
 NOT_VERIFIABLE_NO_EVIDENCE = "NOT_VERIFIABLE_NO_EVIDENCE"
+#: the member has no DM Dashboard account at all
+NO_DASHBOARD_ACCOUNT = "NO_DASHBOARD_ACCOUNT"
 SOURCE_UNAVAILABLE = "SOURCE_UNAVAILABLE"
 IDENTITY_UNRESOLVED = "IDENTITY_UNRESOLVED"
 
@@ -500,7 +502,7 @@ def assemble_days(*, work_date, members, posts, sheets_by_staff,
                   reports_by_staff, reviews_by_item, split_posts,
                   is_held, read_ok, eod_state, db_state, validated_at,
                   format_minutes,
-                  evidence_query=None) -> list[EmployeeDay]:
+                  evidence_query=None, no_account=None) -> list[EmployeeDay]:
     """Build one `EmployeeDay` per member from sources the CALLER read.
 
     Reads nothing itself - no database, no sheet, no HTTP - so the 17:55
@@ -565,6 +567,12 @@ def assemble_days(*, work_date, members, posts, sheets_by_staff,
         day_check = NOT_VERIFIABLE_NO_EVIDENCE
         if eod_state != "OK":
             submitted, at = SOURCE_UNAVAILABLE, ""
+        elif m.staff_id in (no_account or ()):
+            # Recorded in the config as having NO DM Dashboard account.
+            # Calling that IDENTITY_UNRESOLVED would blame our own
+            # matching for how the team is simply set up, and would bury
+            # the members we genuinely cannot resolve among them.
+            submitted, at = NO_DASHBOARD_ACCOUNT, ""
         elif m.staff_id not in reports_by_staff:
             # Resolved to no Dashboard member by EXACT name. Never a near
             # name: one EOD id already resolves to two different people.
