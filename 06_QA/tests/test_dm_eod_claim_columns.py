@@ -300,3 +300,67 @@ def test_an_open_post_with_a_null_close_note_is_workload():
     filter built on that drops every genuinely open task - once reported
     as 367 actionable and 0 overdue for someone who had 9 and 8."""
     assert rc._is_held_or_undelivered(_post(close_note=None)) is False
+
+
+# --------------------------------------------------------------------------
+# the 09:00 tab must not count a task nobody was given
+# --------------------------------------------------------------------------
+
+def test_the_qa_tab_excludes_held_tasks_but_still_shows_them():
+    """The defect found on the first live run.
+
+    All 59 posts created that day for the pilot employee carried
+    QUALITY_HOLD and none had ever rendered to her sheet, yet the row read
+    `New Assignments Today 59` and `Completed Rows 59`. Excluding them and
+    saying nothing would be the opposite error: the delivery failure would
+    become invisible.
+    """
+    from datetime import datetime, timedelta, timezone
+
+    sl = timezone(timedelta(hours=5, minutes=30))
+    t = datetime(2026, 11, 26, 8, 0, tzinfo=sl)
+
+    class Arr:
+        arrival_class = rc.dex.ON_TIME
+
+    class Member:
+        staff_id = 51
+        label = MEMBER_X
+        is_resolved = True
+
+    class Sheet:
+        staff_id = 51
+        read_state = rc.mw.READ_OK
+        tasks = ()
+
+    class Roster:
+        members = [Member()]
+
+    class Sched:
+        def for_staff(self, _sid):
+            class C:
+                @staticmethod
+                def as_cells(_n):
+                    return ("NOT_VERIFIABLE", "NOT_VERIFIABLE")
+            return C()
+
+    def post(pid, held):
+        return {"post_id": pid, "staff_id": 51, "post_class": rc.ds.WORK,
+                "priority": "TASK", "text": "x", "due_on": None,
+                "created_at": t,
+                "closed_at": t if held else None,
+                "close_note": "QUALITY_HOLD: MD-094" if held else None,
+                "first_shown_at": None if held else t}
+
+    classified = [(post(n, True), Arr()) for n in range(1, 60)]
+    classified += [(post(100, False), Arr())]
+
+    rows = rc._qa_rows("2026-11-26", "2026-11-26T09:00:00+05:30", Roster(),
+                       classified, {51: Sheet()}, Sched(), t)
+    hdr = list(rc.dw.spec("09-00 Assignment QA").headers)
+    row = dict(zip(hdr, rows[0]))
+
+    assert row["Total Tasks in Scope"] == 1
+    assert row["New Assignments Today"] == 1
+    assert row["Completed Rows"] == 0
+    assert row["Held / Never Delivered"] == 59

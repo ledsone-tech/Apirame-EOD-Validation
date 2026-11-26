@@ -344,6 +344,9 @@ the same in its own words.
 | Piece | Path | What it does |
 | --- | --- | --- |
 | Source reader and parser | `04_Build/collector/dm_dashboard_eod.py` | Opens the DM Dashboard read-only, reads `eod.daily_reports`, parses the report body |
+| The two checkpoints | `automation/run_dm_checkpoint.py` | `--status`, `--preview`, `--live` for `0900` and `1500`. **This is the runner that publishes the tabs.** |
+| Identifier matching | `04_Build/collector/dm_eod_match.py` | The one copy, shared by the checkpoint and the standalone runner |
+| Escalation rows | `04_Build/collector/dm_escalation.py` | `Escalation History` rows, and the refusals |
 | Per-employee validation | `automation/run_dm_eod_validation.py` | Assigned tasks vs the submitted EOD vs evidence; dry run by default |
 | Report writer | `automation/write_dm_eod_row.py` | Writes one row to the DM workbook, then reads every written cell back |
 | Source documentation | `09_Documentation/DM_DASHBOARD_EOD_SOURCE.md` | The verified schema, the traps, the open items |
@@ -429,6 +432,39 @@ python automation/write_dm_eod_row.py --payload <json> --expect-id <workbook id>
     bare column **silently drops every genuinely open task**. A first run reported 367
     actionable tasks and 0 overdue for an employee who had 9 and 8.
 
+### The two checkpoints, and what each tab is for
+
+```
+python automation/run_dm_checkpoint.py --status                      # what is configured and approved
+python automation/run_dm_checkpoint.py --preview --checkpoint 0900   # render locally, no Google
+python automation/run_dm_checkpoint.py --preview --checkpoint 1500
+python automation/run_dm_checkpoint.py --live --checkpoint 1500      # needs live_reporting_enabled too
+```
+
+`--live` **asks**; `live_reporting_enabled` in the credential file outside
+the repo **permits**. A `--live` left in a scheduled job's arguments before
+anyone meant it still runs dry.
+
+| Tab | Written by | Note |
+| --- | --- | --- |
+| `Central Task Queue` | **nobody** | An INPUT tab. The lead types here; a checkpoint never writes it. Reporting into it would overwrite a publisher-owned queue. |
+| `Publish Requests` | **nobody** | The same. |
+| `09-00 Assignment QA` | 09:00 only | Pinned to the 09:00 cutoff. `SNAPSHOT_TABS`; `--only` may never rewrite it. |
+| `15-00 EOD Validation` | 15:00 only | Pinned likewise. 32 columns: 23 My Work + 9 DM Dashboard. |
+| `Escalation History` | 15:00 only | Append-only. Tier 0, recipient `NOT_APPROVED` — DM has no approved recipient. |
+| `Today's Assignments` | both | Posts **created** on the work date, with the class that decided whether they counted. |
+| `Employee Task Updates` | both | Columns A, J, K from the employees' own sheets. |
+| `Late Arrival Reconciliation`, `DM Sheet Links`, `Source Health` | both | A picture of now; each says so in its own `Collected At`. |
+| `Daily Archive Index` | both | One append-only row per run key: the proof a checkpoint happened. |
+
+**Two different questions about one day, and the bug that came of mixing
+them.** `Today's Assignments` wants what ARRIVED on the date
+(`POSTS_CREATED_SQL`); `15-00 EOD Validation` wants what the employee was
+CARRYING (`POSTS_IN_SCOPE_SQL`). The EOD tab was built from the created-today
+set until 2026-11-25, which counted 65 gate-held posts as one employee's
+workload — reporting 65 "not done" — and omitted her 9 carried-over open
+tasks entirely. **VERIFIED (2026-11-25).**
+
 ### Open items — DM
 
 1. **`mapping_confirmed` is false for all 16 DM members.** The directory is a system of
@@ -442,7 +478,15 @@ python automation/write_dm_eod_row.py --payload <json> --expect-id <workbook id>
    (`collector.ph_reader.FORBIDDEN_USERS`). It needs a least-privilege read-only role.
 3. **No DM scheduler is installed, deliberately**: no execution time or access policy is
    approved. `Today's Assignments` and `Employee Task Updates` are
-   `run_dm_checkpoint.py`'s tabs and go stale while that stands.
+   `run_dm_checkpoint.py`'s tabs and go stale while that stands. And a 15:00
+   trigger **cannot see a DM Dashboard EOD**: the pilot employee filed at 17:47
+   SL and 17:49 SL on consecutive days, and MD-064's own breach job runs at
+   15:55. `CONTRACT.md` §1.6 holds the proposal, and why simply moving the
+   trigger later is refused rather than convenient.
+3b. **`config/dm_mywork_sources.json` carries one employee**, the pilot. The
+   other fifteen are deliberately absent so `dm_roster` reports them
+   `UNRESOLVED` rather than letting a placeholder read as a mapping. The
+   fifteen `NO_MY_WORK_SHEET` refusals each 15:00 run are that gap, not a fault.
 4. **`person_board_event` ingestion is stale** since 2026-11-23 13:43 SL — see rule 5.
 5. **The My Work summary endpoint is unavailable** (no access key on this machine),
    reported as `SOURCE_UNAVAILABLE`. The database and `person_sheet_position` are used

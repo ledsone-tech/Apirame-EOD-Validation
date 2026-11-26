@@ -47,6 +47,7 @@ sys.path.insert(0, str(ROOT / "automation"))
 from collector import checkpoints                      # noqa: E402
 from collector import dm_dashboard_eod as dd           # noqa: E402
 from collector import dm_eod_match as dmm              # noqa: E402
+from collector import dm_escalation as desc            # noqa: E402
 from collector import dm_expectation as dex            # noqa: E402
 from collector import dm_ledger as dl                   # noqa: E402
 from collector import dm_queue as dq                    # noqa: E402
@@ -65,6 +66,27 @@ PREVIEW_DIR = ROOT / "03_Data"
 #: The run-key labels. Identifiers, not clocks: `ASSIGNMENT_0900` keeps
 #: naming the morning checkpoint whatever its cutoff becomes.
 CHECKPOINT_LABELS = {"0900": "ASSIGNMENT_0900", "1500": "EOD_1500"}
+
+#: How far after a cutoff a reading still counts as that cutoff's snapshot.
+#: The trigger fires at HH:MM:30 and collection takes a minute or two over
+#: sixteen sheets and two queries, so a genuine run finishes a few minutes
+#: past the hour. Beyond this the reading is labelled RETROSPECTIVE on the
+#: `Daily Archive Index`, because a board read at 09:47 is not what the
+#: employee saw at 09:00.
+GRACE_MINUTES = 10
+
+#: Which checkpoint OWNS each pinned tab. A checkpoint writes only its own.
+#:
+#: Without this the 09:00 run called `write_block` on `15-00 EOD Validation`
+#: with zero rows, and `write_block` cleared the data region first - so
+#: every morning run wiped the previous afternoon's EOD validation. The
+#: history merge alone does not fix it: merging an empty block still
+#: removes that work date's rows. The morning checkpoint simply has no
+#: business writing the afternoon's tab.
+SNAPSHOT_TAB_OWNER = {
+    "09-00 Assignment QA": "0900",
+    "15-00 EOD Validation": "1500",
+}
 
 #: Tabs whose figures are PINNED to a checkpoint's cutoff. `--only` may
 #: never rewrite one.
@@ -240,7 +262,8 @@ def _blockers(st: dict) -> list[str]:
 # --preview
 # ---------------------------------------------------------------------------
 
-def collect(profile: tp.TeamProfile, checkpoint: str) -> dict:
+def collect(profile: tp.TeamProfile, checkpoint: str, *,
+            manual: bool = False) -> dict:
     """Read every live source and build every tab's rows.
 
     One function, used by both `--preview` and `--live`, so a preview
@@ -399,7 +422,23 @@ def collect(profile: tp.TeamProfile, checkpoint: str) -> dict:
     # The tabs. A tab built from a source that did not answer is
     # HELD, never written empty.
     db_ok = db_state == "OK"
+
+    # The EOD rows and the per-employee facts are computed ONCE, before the
+    # tab loop, because `Escalation History` is specified BEFORE
+    # `15-00 EOD Validation` in `dw.TABS` and would otherwise be built from
+    # facts that did not exist yet. Computing them here also guarantees the
+    # escalations and the EOD row carry the same numbers.
+    eod_rows: list = []
+    eod_facts: list = []
     sheets_by_staff = {s.staff_id: s for s in sheets}
+    if checkpoint == "1500" and db_ok:
+        eod_rows = _eod_rows(work_date, out["cutoff"], out["snapshot_at"],
+                             roster, in_scope, sheets_by_staff,
+                             profile=profile, claims=eod_claims,
+                             claim_state=eod_claim_state,
+                             facts_out=eod_facts)
+        out["escalation_refusals"] = desc.refusals(eod_facts)
+
     tabs = {}
     for tab in dw.TABS:
         if tab.is_input:
@@ -407,6 +446,14 @@ def collect(profile: tp.TeamProfile, checkpoint: str) -> dict:
                 "state": "NOT_WRITTEN_BY_DESIGN", "rows": 0,
                 "why": "an INPUT tab: the lead types here and a "
                        "checkpoint never writes it",
+                "headers": list(tab.headers)}
+            continue
+        owner = SNAPSHOT_TAB_OWNER.get(tab.title)
+        if owner is not None and owner != checkpoint:
+            tabs[tab.title] = {
+                "state": "NOT_WRITTEN_BY_DESIGN", "rows": 0,
+                "why": f"pinned to the {owner} checkpoint; the "
+                       f"{checkpoint} run does not write it",
                 "headers": list(tab.headers)}
             continue
         if tab.db_derived and not db_ok:
@@ -427,10 +474,10 @@ def collect(profile: tp.TeamProfile, checkpoint: str) -> dict:
             rows = _qa_rows(work_date, out["snapshot_at"], roster,
                             classified, sheets_by_staff, schedule, cut_at)
         elif tab.title == "15-00 EOD Validation" and checkpoint == "1500":
-            rows = _eod_rows(work_date, out["cutoff"], out["snapshot_at"],
-                             roster, in_scope, sheets_by_staff,
-                             profile=profile, claims=eod_claims,
-                             claim_state=eod_claim_state)
+            rows = eod_rows
+        elif tab.title == "Escalation History" and checkpoint == "1500":
+            rows = desc.rows(tab.headers, work_date, out["snapshot_at"],
+                             eod_facts)
         elif tab.title == "Late Arrival Reconciliation":
             rows = late_rows
         elif tab.title == "DM Sheet Links":
@@ -444,13 +491,38 @@ def collect(profile: tp.TeamProfile, checkpoint: str) -> dict:
     out["tabs"] = tabs
     out["db_state"] = db_state
     out["note_row"] = dw.note_row(out["cutoff"], out["cutoff_state"])
+
+    # Is this reading a genuine snapshot, or one taken after the cutoff?
+    #
+    # Derived from the two timestamps rather than asked for as a flag,
+    # because a flag is the thing a hurried operator forgets, and an
+    # unlabelled retrospective run is indistinguishable on the tab from a
+    # real one. A reading taken at 09:47 against a 09:00 cutoff is not what
+    # the employee's board looked like at 09:00.
+    late_by = int((now - cut_at).total_seconds() // 60)
+    out["snapshot_kind"] = "AT_CUTOFF" if late_by <= GRACE_MINUTES \
+        else "RETROSPECTIVE"
+    out["minutes_after_cutoff"] = max(0, late_by)
+    # Two separate facts, deliberately not merged: HOW LATE the reading is,
+    # and WHO took it. A hand-run taken at 09:02 is punctual but is not the
+    # scheduled trigger, and a scheduled run that fired at 11:00 after the
+    # PC woke up is automated but is not a 09:00 snapshot. A lead reading
+    # the archive needs to know which of the two they are looking at.
+    kind_note = "" if out["snapshot_kind"] == "AT_CUTOFF" else (
+        f"RETROSPECTIVE: collected {out['minutes_after_cutoff']} min after "
+        f"the {out['cutoff']} cutoff, so this is NOT a genuine "
+        f"{out['cutoff']} snapshot. ")
+    if manual:
+        kind_note = ("MANUAL RUN, not the scheduled trigger. " + kind_note)
+
     out["archive_row"] = [
         out["run_key"], work_date, label, out["snapshot_at"],
         len(work), sum(t.get("rows", 0) for n, t in tabs.items()
                        if n == "Employee Task Updates"),
         len(roster.members),
         "OK" if db_ok else f"DB_{db_state}",
-        f"{out['arrivals']['late']} late arrivals, "
+        kind_note
+        + f"{out['arrivals']['late']} late arrivals, "
         f"{len(notices)} process notices not counted as work",
     ]
     return out
@@ -466,8 +538,17 @@ def _qa_rows(work_date, snapshot_at, roster, classified, sheets_by_staff,
     rows = []
     for member in roster.members:
         mine = by_staff.get(member.staff_id, [])
-        work_only = [(p, a) for p, a in mine
-                     if p.get("post_class") == ds.WORK]
+        work_posts = [(p, a) for p, a in mine
+                      if p.get("post_class") == ds.WORK]
+        # A post the gates held and closed on insert, never rendered to the
+        # employee's sheet, was never given to them. Counted apart and
+        # excluded from every actionable figure - the same rule `_eod_rows`
+        # applies. Including them made the first live run report 59 new
+        # assignments and 59 completed for someone who was delivered none.
+        held = [p for p, _ in work_posts if _is_held_or_undelivered(p)]
+        held_ids = {p["post_id"] for p in held}
+        work_only = [(p, a) for p, a in work_posts
+                     if p["post_id"] not in held_ids]
         before = [(p, a) for p, a in work_only
                   if a.arrival_class == dex.ON_TIME]
         open_now = [p for p, _ in work_only if not p.get("closed_at")]
@@ -498,7 +579,7 @@ def _qa_rows(work_date, snapshot_at, roster, classified, sheets_by_staff,
             len(closed), 0, highest, first,
             "NOT_VERIFIABLE",          # the feed carries no update time
             feed, result,
-            expected_cell, missing_cell,
+            expected_cell, missing_cell, len(held),
         ])
     return rows
 
@@ -646,7 +727,7 @@ def _eod_claim_cells(staff_id, claims, state, actionable_texts) -> list:
 
 def _eod_rows(work_date, cutoff, collected_at, roster, in_scope,
               sheets_by_staff, profile=None, claims=None,
-              claim_state="SOURCE_UNAVAILABLE") -> list:
+              claim_state="SOURCE_UNAVAILABLE", facts_out=None) -> list:
     """`15-00 EOD Validation`: Team 18's 23 columns plus the 9 DM ones.
 
     Proof is reported as PROVIDED or not - never as checked. Nothing
@@ -727,6 +808,10 @@ def _eod_rows(work_date, cutoff, collected_at, roster, in_scope,
                       f"a proof link. Proof content was not inspected, so "
                       f"no PASS is issued.")
 
+        claim_cells = _eod_claim_cells(
+            member.staff_id, claims or {}, claim_state,
+            [(p["post_id"], p.get("text") or "") for p in work_only])
+
         rows.append([
             work_date, cutoff, collected_at, member.label, member.staff_id,
             len(work_only), len(on_sheet), len(not_on_sheet), len(overdue),
@@ -737,9 +822,22 @@ def _eod_rows(work_date, cutoff, collected_at, roster, in_scope,
             0 if feed == mw.READ_OK else len(work_only),
             len(system_closed),
             "NOT_VERIFIABLE", feed, decision, reason,
-        ] + _eod_claim_cells(
-            member.staff_id, claims or {}, claim_state,
-            [(p["post_id"], p.get("text") or "") for p in work_only]))
+        ] + claim_cells)
+
+        if facts_out is not None:
+            # The SAME numbers the row above publishes. Handed over rather
+            # than recomputed, so an escalation can never disagree with the
+            # row printed beside it.
+            facts_out.append(desc.EmployeeFacts(
+                staff_id=member.staff_id, employee=member.label, feed=feed,
+                tasks_in_scope=len(work_only),
+                not_on_sheet=len(not_on_sheet), claimed=len(claimed),
+                with_proof=len(with_proof), blocked=len(blocked),
+                no_update=len(no_update), held=len(held),
+                eod_state=str(claim_cells[0]), eod_source=str(claim_cells[-1]),
+                held_refs=[f"BP-{p['post_id']}" for p in held],
+                not_on_sheet_refs=[f"BP-{p['post_id']}"
+                                   for p in not_on_sheet]))
     return rows
 
 
@@ -866,6 +964,9 @@ def build_parser() -> argparse.ArgumentParser:
                          "team credential file, outside the repo")
     ap.add_argument("--force", action="store_true",
                     help="run even though this run key is already spent")
+    ap.add_argument("--manual", action="store_true",
+                    help="label this run on the Daily Archive Index as a "
+                         "MANUAL run rather than the scheduled trigger")
     ap.add_argument("--only", nargs="*", default=None, metavar="TAB",
                     help="refresh only these tabs. No run key is spent "
                          "and no archive row is written, so the morning "
@@ -880,7 +981,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def publish(profile: tp.TeamProfile, checkpoint: str, *,
-            dry_run: bool, force: bool, only: list | None = None) -> dict:
+            dry_run: bool, force: bool, only: list | None = None,
+            manual: bool = False) -> dict:
     """Collect, then write the report into the DM workbook.
 
     The run key is checked BEFORE the sources are read, so a retry of a
@@ -941,7 +1043,7 @@ def publish(profile: tp.TeamProfile, checkpoint: str, *,
             return {"run_key": run_key, "status": "NOT_ACTIVATED",
                     "wrote_to_google": False, "detail": why}
 
-    result = collect(profile, checkpoint)
+    result = collect(profile, checkpoint, manual=manual)
     result["status"] = "OK"
 
     book = gc.authorize().open_by_key(ds.operational_sheet_id(profile))
@@ -964,7 +1066,10 @@ def publish(profile: tp.TeamProfile, checkpoint: str, *,
         if spec.append_only:
             tab["appended"] = writer.append_rows(title, rows)
         else:
-            writer.write_block(title, rows)
+            # `work_date` is what the history tabs merge on; the writer
+            # refuses a history tab without it rather than collapsing every
+            # previous business date into one block.
+            writer.write_block(title, rows, work_date=work_date)
         written.append(title)
 
     # The index row is recorded BEFORE it is appended, so a failure
@@ -1022,7 +1127,7 @@ def main() -> int:
     if args.live or args.preview:
         result = publish(profile, args.checkpoint,
                          dry_run=not args.live, force=args.force,
-                         only=args.only)
+                         only=args.only, manual=args.manual)
         dest = args.out or (PREVIEW_DIR /
                             f"_dm_{'live' if args.live else 'preview'}_"
                             f"{args.checkpoint}.json")

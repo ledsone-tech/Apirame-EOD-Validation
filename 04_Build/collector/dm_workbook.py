@@ -113,7 +113,17 @@ QA_HEADERS_APPROVED = (
     "Highest Priority", "Work on First Task ID", "Updates Verified by 09:00",
     "Feed Health", "Assignment QA Result",
 )
-QA_EXTRA_HEADERS = ("Expected By 09:00", "Missing At 09:00")
+#: `Held / Never Delivered` appended 2026-11-26, and it is not cosmetic.
+#:
+#: Without it the gate-held posts had nowhere to go, so they were counted in
+#: `Total Tasks in Scope`, `New Assignments Today` and `Completed Rows`. On
+#: the first live run the pilot employee's row read 59 new assignments and
+#: 59 completed, when all 59 carried `QUALITY_HOLD`, none had ever rendered
+#: to her sheet, and the honest answer was 0 delivered. Excluding them
+#: without showing them would have been the opposite error - the delivery
+#: failure would have become invisible.
+QA_EXTRA_HEADERS = ("Expected By 09:00", "Missing At 09:00",
+                    "Held / Never Delivered")
 QA_HEADERS = QA_HEADERS_APPROVED + QA_EXTRA_HEADERS
 
 TODAY_HEADERS_TEAM18 = (
@@ -175,6 +185,23 @@ EOD_HEADERS_DM_DASHBOARD = (
 )
 
 EOD_HEADERS = EOD_HEADERS_TEAM18 + EOD_HEADERS_DM_DASHBOARD
+
+#: Tabs that ACCUMULATE one block per work date instead of being replaced.
+#:
+#: Both are pinned to a checkpoint's cutoff, so each day's block is a
+#: reading that cannot be reproduced later - which is exactly why it must
+#: not be destroyed by the next day's run. `dm_writer.write_block` merges
+#: through `collector.history_block`, the same capability
+#: `run_live_checkpoint` uses for the Team 18 workbook: today's block on
+#: top, every other date underneath, newest first, and the block for a date
+#: that is re-run is REPLACED rather than appended so a recovery run
+#: corrects the day instead of showing it twice.
+#:
+#: Both carry `Work Date` in column A, which is what the merge groups on.
+#: A tab added here whose first column is not the work date would group on
+#: the wrong value, so `test_every_history_tab_has_the_work_date_first`
+#: fails if that ever happens.
+HISTORY_TABS = ("09-00 Assignment QA", "15-00 EOD Validation")
 
 LATE_HEADERS_TEAM18 = (
     "Arrival ID", "Work Date", "Detected At", "Employee", "Staff ID",

@@ -279,7 +279,13 @@ def test_dm_keeps_its_own_fifteen_and_team18_has_moved_to_seventeen():
         "Work on First Task ID", "Updates Verified by 09:00",
         "Feed Health", "Assignment QA Result"]
     assert list(dw.QA_HEADERS[:15]) == list(dw.QA_HEADERS_APPROVED)
-    assert dw.QA_EXTRA_HEADERS == ("Expected By 09:00", "Missing At 09:00")
+    # `Held / Never Delivered` added 2026-11-26, DM-only and deliberately
+    # not pushed onto Team 18: changing that team's published tab is not
+    # this work's to make. DM needed it because gate-held posts were being
+    # counted as assignments and as completions on the DM tab.
+    assert dw.QA_EXTRA_HEADERS == ("Expected By 09:00", "Missing At 09:00",
+                                   "Held / Never Delivered")
+    assert "Held / Never Delivered" not in rlc.QA_HEADERS
 
     # What the two still share: the first eight, which is where a reader
     # who knows one tab starts on the other.
