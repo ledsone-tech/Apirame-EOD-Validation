@@ -43,6 +43,11 @@ implements. It also **corrects three claims this file previously made**:
 
 - *"No DM scheduler is installed"* — two jobs **are** installed (preview-only, publishing
   nothing). Open item 3.
+- *"`run_dm_eod_validation.py` cannot reach `order_management_copy`"* — it **reaches it,
+  as `ops_admin`**, a role `FORBIDDEN_USERS` names, with no authorisation recorded and no
+  name refusal on the DM path. Still not a write path — the session is read-only and every
+  statement is screened — but the grants are present and unsigned-for. **Open item 2, and
+  the most important correction in this version.**
 - *"`person_board_event` ingestion is stale"* — it has **resumed**. Open item 4.
 - the D1 v3 annex's history-loss blocker was **already fixed** by `history_block` before
   the annex was written.
@@ -529,7 +534,7 @@ only one of them is a least-privilege read-only role:
 | Path | Role | Privileges | What it is for |
 |---|---|---|---|
 | DM Dashboard, runtime | `dev_reader` on `dm_dashboard` | 192 SELECT grants; `rolsuper` / `rolcreatedb` / `rolcreaterole` / `rolbypassrls` all **false**; no `CREATE`. Checked, not inferred from the name | the only read-only role this project has. Its password is **exposed and awaiting rotation (P4)** |
-| Assignment database, runtime | the `postgres` credential in `dm_delivery.json` | **unusable.** Changed server-side 2026-11-18, and `postgres` is refused by name by `collector.ph_reader.FORBIDDEN_USERS` alongside `ops_admin` and `ph_pgsql` | nothing. This is **prerequisite P1** |
+| Assignment database, runtime | **`ops_admin`** — read by `SELECT current_user` through the runner's own session on 2026-11-26, superseding the earlier record that this credential was an unusable `postgres` one | **5,733** INSERT / UPDATE / DELETE / TRUNCATE grants, 2,797 SELECT; every `rol*` flag false. In `FORBIDDEN_USERS`, and **the DM path applies no name refusal** — that guard is in `ph_reader.build_dsn` and `dm_sources.connect` → `live_team18.LiveDb` does not use it | **it connects, and it should not.** No privileged-role authorisation is recorded in `config/dm_pilot.json`. Two protections are in force and were checked: the session is `readonly=True` and `sources.assert_read_only` refuses any statement not starting with a read verb — it refused a bare `SHOW`. So **not a write path**; the grants are present and unsigned-for. **Prerequisite P1**, `CONTRACT.md` DM-1 and DM-1b |
 | Assignment database, investigation | `mcp_dbhub`, the hosted Database MCP bridge | SELECT on 2,302 objects in `staging_ai` + `registry` — **and INSERT / UPDATE / DELETE / TRUNCATE on 2,291 of them** | verifying schema, read-only **by discipline, not by grant**. It is **not** a substitute for P1 and must never be put in a scheduled job |
 
 Every column list above was obtained through `SELECT` against catalog views
@@ -644,7 +649,8 @@ spends its run key, so the recovery run needs no `--force`.
 | Verified live write | **one.** The pilot employee's single row at `15-00 EOD Validation` row 5 plus 6 `Source Health` rows, written by `write_dm_eod_row.py` on 2026-11-25 for business date 2026-11-24, every cell confirmed by read-back. The 17 pre-existing `Source Health` rows were preserved |
 | Full-roster live write | **never performed.** No run evidence exists, and none may be claimed |
 | Scheduled jobs | **two ARE installed**, contrary to what §1.6 of `CONTRACT.md` and open item 3 below used to say. `DM_Assignment_QA_0900` and `DM_EOD_Validation_1500`, Mon–Fri 09:00 and 15:00 SL, principal `LED 222` / `Interactive` / `Limited`. Verified by `Get-ScheduledTask` on **2026-11-26** |
-| What those jobs write to Google | **nothing.** Their registered arguments are `run_dm_checkpoint.py --checkpoint <n> --preview`, with no `--live`. `install_dm_checkpoint_tasks.ps1` says so in its own header and calls it belt-and-braces: `live_reporting_enabled` would still have to permit a write even if someone added `--live` |
+| What those jobs write to Google | **nothing.** Their registered arguments are `run_dm_checkpoint.py --checkpoint <n> --preview`, with no `--live` |
+| The second gate, and its value | `install_dm_checkpoint_tasks.ps1` calls the missing `--live` belt-and-braces because `live_reporting_enabled` would still have to permit a write. **That flag is `true`** — `--status` on 2026-11-26 reports `live_reporting_enabled: true`, `live_reporting_blocker: ""`. So the braces are the belt: the *only* thing between a run and a live write is the absence of `--live` on the command line. Worth knowing before adding the flag to anything |
 | Their run evidence | `DM_Assignment_QA_0900` last ran **2026-11-26 09:00:30, result 0**. `DM_EOD_Validation_1500` has **never run** (result `267011` = not yet run; next 2026-11-26 15:00:30) |
 | The gap in that evidence | the DM runner writes **no log file** and the installer adds no redirect, so Task Scheduler's `LastTaskResult` is the *only* trace. Team 18 has `%LOCALAPPDATA%\team18_live_checkpoint.log`; DM has nothing equivalent. An exit 0 from a preview run tells you it did not crash and nothing else |
 
@@ -708,10 +714,28 @@ fixed.** `collector.history_block` landed in `69829de` and the annex, dated
    read. 8 of 13 active members do not match on name, and one EOD id already resolves to
    two different people in the older EOD app, so **fuzzy matching must not be used**;
    report `IDENTITY_UNRESOLVED` instead. Flipping the flag is an approval, not a code change.
-2. **`run_dm_eod_validation.py` cannot reach `order_management_copy` unattended** — the
-   configured credential is the `postgres` one changed server-side on 2026-11-18, and
-   `ops_admin` / `postgres` / `ph_pgsql` are refused by name
-   (`collector.ph_reader.FORBIDDEN_USERS`). It needs a least-privilege read-only role.
+2. **It reaches `order_management_copy` — as `ops_admin`, which it should not** —
+   corrected 2026-11-26. This item read *"cannot reach `order_management_copy`
+   unattended — the configured credential is the `postgres` one changed server-side on
+   2026-11-18"*, and that is superseded: `run_dm_checkpoint.py --status` **connects**,
+   and `SELECT current_user` through the runner's own session returns **`ops_admin`**,
+   holding **5,733** `INSERT`/`UPDATE`/`DELETE`/`TRUNCATE` grants and 2,797 `SELECT`.
+   Three things make this worth reading carefully rather than skimming:
+   * **`ops_admin` is in `collector.ph_reader.FORBIDDEN_USERS`** — a role an unattended
+     job must never hold — and **nothing refused it**, because that guard is
+     `ph_reader.build_dsn`'s and the DM reader is `collector.live_team18`, which does not
+     import it. `CONTRACT.md` §3.2 has the table of which paths the refusal covers.
+   * **No authorisation is recorded.** §3.2a's mechanism exists —
+     `role` + `authorised_by` + `authorised_at` — and `config/dm_pilot.json` carries no
+     such block, so unlike Team 18's `ph_pgsql` there is no decision behind this one.
+   * **It is still not a write path, and both reasons were checked.** The session is
+     opened `readonly=True`, and `collector.sources.assert_read_only` refuses any
+     statement that does not begin with a read verb — it refused a bare `SHOW` during
+     this investigation. The grants are present; the route to using them is not.
+   The refusal has deliberately **not** been switched on, because it would stop the two
+   installed preview jobs reading the database from their next run, and which role DM
+   should hold is the owner's decision. `--status` now reports the role and raises it as
+   a named blocker instead of printing a green `CONNECTED`. `CONTRACT.md` DM-1 / DM-1b.
 3. **Two DM jobs ARE installed, preview-only** — corrected 2026-11-26. This item
    read "No DM scheduler is installed, deliberately" and that was wrong.
    `Get-ScheduledTask` today returns `DM_Assignment_QA_0900` and
@@ -1046,6 +1070,14 @@ Everything added in **v1.4.0** was checked on **2026-11-26**, read-only:
   `collector.dm_workbook` and printing them rather than retyping them;
 * the two DM scheduled tasks, their actions, principals, triggers, last run times and last
   results, by `Get-ScheduledTask` / `Get-ScheduledTaskInfo`;
+* the role the DM runner's own task-database session holds, and its grant counts, by
+  `SELECT current_user` and `SELECT count(*) FROM information_schema.table_privileges`
+  through `collector.dm_sources.connect()` itself — not through the investigation bridge,
+  because the question was what the *runner* holds;
+* that `collector.sources.assert_read_only` is in force on that session, by having it
+  refuse a bare `SHOW`;
+* `live_reporting_enabled`, `cross_team_isolation` and the blocker list, by
+  `run_dm_checkpoint.py --status`, which writes nothing;
 * the test counts, by running the suite.
 
 `dm_dashboard` was **not** re-read on 2026-11-26: that server has no MCP bridge and its

@@ -268,6 +268,38 @@ opinion. `ph_pgsql` is the **`ph_dashboard` owner**: it holds
 database, and a credential for it sits in the operator's Downloads folder, so
 the guard has to name it. Added 2026-11-25.
 
+**Which paths the name refusal actually covers — corrected 2026-11-26.** Not
+all of them, and this paragraph used to imply otherwise:
+
+| Path | Name refusal |
+|---|---|
+| `ph_dashboard`, via `ph_reader.build_dsn` | **yes** |
+| the three-source runner, via `_require_ph_dsn` | **yes**, importing the same list |
+| **Digital Marketing**, via `dm_sources.connect` → `live_team18.LiveDb` | **no.** Neither module imports `ph_reader`, so no role is refused by name on the DM path |
+
+That gap is not theoretical. `run_dm_checkpoint.py --status` on 2026-11-26
+connects to `order_management_copy` as **`ops_admin`** — one of the three
+names above — holding **5,733** `INSERT`/`UPDATE`/`DELETE`/`TRUNCATE` grants
+and 2,797 `SELECT`, with `rolsuper` / `rolcreatedb` / `rolcreaterole` /
+`rolbypassrls` all false. `config/dm_pilot.json` records **no**
+privileged-role authorisation, so there is no §3.2a decision behind it: no
+`role`, no `authorised_by`, no `authorised_at`, nobody on the record.
+
+**Two protections are in force, and both were checked on 2026-11-26.**
+`live_team18.LiveDb` opens the session `readonly=True`, and
+`collector.sources.assert_read_only` screens every statement and refuses
+anything not beginning with a read verb — it refused a bare `SHOW` during this
+investigation. So the DM path **is not a write path**, and nothing here says a
+write occurred or could occur without a code change. What is missing is the
+third layer: the name refusal, and a recorded decision about the role.
+
+**It has not been switched on.** Adding the refusal to the DM path would stop
+the two installed preview jobs reading the database from their next run.
+Which role Digital Marketing should hold is the owner's decision, carried as
+**DM-1**, not one to take inside a status command. What changed instead is
+that `--status` now reports the role and raises it as a named blocker rather
+than printing a green `CONNECTED`.
+
 ### 3.3 No fallback to another database
 
 **Fixed 2026-11-25, and it was a live defect.** `live_team18.LiveDb.__init__`
@@ -372,7 +404,7 @@ the `content` column it does not carry.
 | Path | Role | Privileges | Verdict |
 |---|---|---|---|
 | `dm_dashboard`, runtime | `dev_reader` | 192 SELECT grants; `rolsuper` / `rolcreatedb` / `rolcreaterole` / `rolbypassrls` all **false**; no `CREATE`. Checked, not inferred from the name | **permitted.** Its password is exposed and awaiting rotation — prerequisite **P4** — and must be percent-encoded at the same time |
-| `order_management_copy`, runtime | the `postgres` credential in the DM delivery file | **unusable.** Changed server-side 2026-11-18, and `postgres` is refused by name by `collector.ph_reader.FORBIDDEN_USERS` alongside `ops_admin` and `ph_pgsql` | **refused.** This is prerequisite **P1** and it is why CP3, the whole-roster run, stays blocked |
+| `order_management_copy`, runtime | **`ops_admin`** — verified by `SELECT current_user` through the runner's own session, 2026-11-26 | **5,733** INSERT / UPDATE / DELETE / TRUNCATE grants and 2,797 SELECT; `rolsuper` / `rolcreatedb` / `rolcreaterole` / `rolbypassrls` all false. It is in `FORBIDDEN_USERS`, and the DM path applies no name refusal (§3.2) | **connects, and should not.** No §3.2a authorisation is recorded for it. The session is `readonly=True` and every statement passes `sources.assert_read_only`, so it is not a write path — but the grants are present and unsigned-for. This is prerequisite **P1**, and the earlier record that the credential was an unusable `postgres` one is **superseded**: it connects |
 | `order_management_copy`, investigation | `mcp_dbhub`, the hosted Database MCP bridge | SELECT on 2,302 objects in `staging_ai` + `registry` — **and INSERT / UPDATE / DELETE / TRUNCATE on 2,291 of them**, verified 2026-11-26 | **must never appear in a scheduled job or a credential file.** It is read-only by discipline, not by grant, and it **does not satisfy P1** |
 
 That last row is the point of this section. Schema verification through a
@@ -633,7 +665,8 @@ this file carries them too.
 
 | # | Item | Owner | Blocks |
 |---|---|---|---|
-| DM-1 (**P1**) | **A least-privilege read-only role on `order_management_copy`.** The configured credential is the `postgres` one changed server-side 2026-11-18, and `postgres` / `ops_admin` / `ph_pgsql` are refused by name by `collector.ph_reader.FORBIDDEN_USERS`. The `mcp_dbhub` bridge is **not** a substitute: it holds INSERT / UPDATE / DELETE / TRUNCATE (§3.7) | Suman, with infrastructure | reading assigned tasks unattended; CP3, the whole-roster run |
+| DM-1 (**P1**) | **A least-privilege read-only role on `order_management_copy`, and a decision about the one in use.** Restated 2026-11-26: the earlier record — an unusable `postgres` credential — is superseded. The DM runner **connects**, as **`ops_admin`**, holding 5,733 write grants, with **no §3.2a authorisation recorded** and **no name refusal on the DM path** (§3.2). The session is read-only and every statement is screened, so it is not a write path; the grants are present and nobody signed for them. Either record an authorisation under §3.2a or supply a least-privilege role. The `mcp_dbhub` bridge is not a substitute either — it holds the same write grants (§3.7) | Suman, with infrastructure | a role that is either least-privilege or authorised on the record; CP3, the whole-roster run |
+| DM-1b | **The name refusal does not cover the DM path.** `FORBIDDEN_USERS` is enforced in `ph_reader.build_dsn` and the three-source runner; `dm_sources.connect` → `live_team18.LiveDb` imports neither. Switching it on would stop the installed preview jobs reading the database from their next run, so it is **deliberately not switched on** pending DM-1. `--status` reports the role and raises it as a blocker instead | development, on DM-1's outcome | nothing today; it is the guard that should have caught DM-1 |
 | DM-2 (**P2**) | **One human tick on the identity mapping.** `mapping_confirmed` is false for all 16 members. The directory is a system of record for employment, not a sign-off that a given My Work sheet is the one to read. 8 of 13 active Dashboard members do not match on name, and one EOD id already resolves to two different people in the older EOD app — so fuzzy matching must not be used; report `IDENTITY_UNRESOLVED` | Muguntha, with Suman | any per-employee published figure being attributable |
 | DM-3 (**P3**) | **An approved execution time and access policy for a LIVE run.** Two **preview-only** jobs are installed and publish nothing (§1.6); a job that *writes* is not approved and not installed | Suman | `--live` on a schedule; `Today's Assignments` and `Employee Task Updates` going stale |
 | DM-4 (**P4**) | **The `dm_dashboard` password must be rotated** — exposed in a development session transcript on 2026-11-25 — and **percent-encoded** at the same time: it contains `@ # $ & !` un-encoded, so the stored URL is not parseable as a URL | infrastructure | immediate; nothing else waits on it, which is why it is easy to leave undone |
