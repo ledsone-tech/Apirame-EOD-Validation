@@ -276,7 +276,7 @@ def test_tc10f_nothing_filed_still_states_the_comparison():
     o = epd.EodOutcome(
         work_date="2026-11-25", employee="staff 122", staff_id=122,
         assigned_actionable=15, activities=0)
-    assert o.assigned_vs_reported == "0 EOD lines for 15 assigned task(s)"
+    assert o.assigned_vs_reported == "0 EOD line(s) for 15 assigned task(s)"
 
 
 def test_tc10g_an_unavailable_register_is_not_comparable():
@@ -587,7 +587,7 @@ def test_a_second_run_leaves_the_same_number_of_rules():
                                rows=500, n_rules=7, n_bands=1)
     adds = lambda rs: sum(1 for r in rs                    # noqa: E731
                           if "addConditionalFormatRule" in r)
-    assert adds(fresh) == adds(again) == 7
+    assert adds(fresh) == adds(again) == 11
 
 
 def test_moving_is_skipped_when_it_is_already_in_place():
@@ -631,5 +631,129 @@ def test_every_width_names_a_real_column():
     assert set(mod.WIDTHS) == set(tsr.EOD_SUMMARY.headers), \
         "every column should get a deliberate width"
     widest = max(mod.WIDTHS, key=lambda k: mod.WIDTHS[k])
-    assert widest == "EOD Reported Work", (
-        "the column a reader actually reads should be the widest")
+    assert widest == "Match Result", (
+        "the verdict is what a reader reads first, so it gets the room")
+
+
+# --- matching on listing ids, which is what both systems carry -----------
+#
+# Found 2026-11-26 by looking at the data instead of the schema:
+# `daily_task.ids` is a jsonb array of listing ids, and the queue row's
+# Instructions field lists the listings a task covers. Yathushan's EOD
+# carried 313959795509 and 313160284749; his assigned BP-479516 named
+# both. That is an exact join - no prose, no guessing.
+
+def test_listing_ids_finds_ebay_items_and_asins():
+    assert epd.listing_ids("reviewed 313959795509") == {"313959795509"}
+    assert epd.listing_ids("B0GR9445PS") == {"B0GR9445PS"}
+    assert epd.listing_ids("a 5056756302160 and B08THGV6L8") == {
+        "5056756302160", "B08THGV6L8"}, "13-digit EANs are real ids too"
+    assert epd.listing_ids("14872957157754") == {"14872957157754"}
+
+
+def test_listing_ids_ignores_short_numbers_and_prose():
+    assert epd.listing_ids("3 listings, 2026-11-25, 17:45") == set()
+    assert epd.listing_ids("6.75 hours, 4 tasks, 153") == set()
+    assert epd.listing_ids("") == set()
+    assert epd.listing_ids(None) == set()
+
+
+def test_listing_ids_walks_lists():
+    assert epd.listing_ids(["313959795509", "B0GR9445PS"]) == {
+        "313959795509", "B0GR9445PS"}
+
+
+def test_yathushans_real_eod_matches_his_real_assigned_task():
+    """The exact 2026-11-25 case, end to end."""
+    assigned = {"BP-479516": "Sunsone eBay - Review 3 listings "
+                             "313160284749 313959795509 313989958835"}
+    covers = epd.coverage(assigned, ["313959795509", "313160284749",
+                                     "162824277222", "B0GR9445PS"])
+    assert len(covers) == 1
+    c = covers[0]
+    assert c.reported == {"313959795509", "313160284749"}
+    assert c.missing == {"313989958835"}
+    assert c.state == epd.PARTIAL
+
+
+def test_a_fully_reported_task_is_covered():
+    assigned = {"BP-1": "do 111111111111 and 222222222222"}
+    covers = epd.coverage(assigned, ["111111111111", "222222222222"])
+    assert covers[0].state == epd.COVERED
+    assert "all 2 listing(s) reported" in covers[0].describe()
+
+
+def test_a_task_with_no_listing_id_is_skipped_not_failed():
+    """Nothing to match on is not evidence of nothing done."""
+    assert epd.coverage({"BP-1": "Review the account"}, ["313959795509"]) == []
+
+
+def test_spare_eod_listings_are_reported_separately():
+    covers = epd.coverage({"BP-1": "do 111111111111"}, ["111111111111",
+                                                        "999999999999"])
+    v = epd.match_verdict(covers, ["111111111111", "999999999999"],
+                          covers[0].reported)
+    assert "1 EOD listing(s) match no assigned task: 999999999999" in v
+
+
+# --- the scope the queue row states, versus the ids pasted into it -------
+
+def test_stated_scope_reads_the_tasks_own_wording():
+    assert epd.stated_scope("Review all 3 listings with no sales") == 3
+    assert epd.stated_scope("3/3 listings reviewed") == 3
+    assert epd.stated_scope("Sunsone eBay - Optimize 3 No-Sales Listings") == 3
+    assert epd.stated_scope("no number here") is None
+
+
+def test_the_real_queue_row_disagrees_with_itself_and_says_so():
+    """BP-479516's Instructions paste eleven candidate ids while its
+    title and acceptance criteria both say three. Reporting '2 of 10'
+    would look precise and be wrong, so the row is called unclear."""
+    text = ("Sunsone eBay - Review & Optimize 3 No-Sales Listings "
+            "313160284749 313959795509 313989958835 314364198291 "
+            "314419061257 314761589232 314788375821 314850178592 "
+            "318027679589 318362675124 Review all 3 listings")
+    c = epd.coverage({"BP-479516": text},
+                     ["313959795509", "313160284749"])[0]
+    assert c.scope_is_ambiguous
+    d = c.describe()
+    assert "SCOPE UNCLEAR IN THE QUEUE ROW" in d
+    assert "313160284749, 313959795509" in d
+    assert "2 of 10" not in d, "never assert a denominator we cannot defend"
+
+
+def test_an_unambiguous_task_reports_a_plain_fraction():
+    text = "Review all 2 listings 111111111111 222222222222"
+    c = epd.coverage({"BP-1": text}, ["111111111111"])[0]
+    assert not c.scope_is_ambiguous
+    assert "1 of 2 listing(s) reported" in c.describe()
+    assert "missing 222222222222" in c.describe()
+
+
+# --- the per-person match state ------------------------------------------
+
+def test_match_state_tokens_are_the_four_we_colour():
+    o = epd.EodOutcome(work_date="d", employee="e", staff_id=1, activities=0,
+                       assigned_actionable=15)
+    assert o.match_state == epd.NOT_REPORTED
+    o2 = epd.EodOutcome(work_date="d", employee="e", staff_id=1,
+                        activities=2, source_health="SOURCE_UNAVAILABLE")
+    assert o2.match_state == epd.NOT_VERIFIABLE
+
+
+def test_nothing_filed_states_it_plainly():
+    o = epd.EodOutcome(work_date="d", employee="e", staff_id=1,
+                       activities=0, assigned_actionable=15)
+    assert o.match_result == ("nothing filed, so none of 15 assigned "
+                              "task(s) is evidenced")
+
+
+def test_the_runner_reads_the_queue_columns_the_ids_live_in():
+    """The defect: _read_queue never read Instructions, Deliverable or
+    Acceptance Criteria, so every task looked like it named no listing."""
+    src = (ROOT / "automation" / "run_three_source_checkpoint.py").read_text(
+        encoding="utf-8")
+    for col in ('idx("Instructions")', 'idx("Deliverable")',
+                'idx("Acceptance Criteria")'):
+        assert col in src
+    assert '"instructions": cell(i_inst)' in src

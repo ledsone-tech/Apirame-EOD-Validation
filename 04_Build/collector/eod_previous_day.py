@@ -153,6 +153,156 @@ def classify_timeliness(*, activities: int, submitted_at, cutoff_at,
 
 
 # --------------------------------------------------------------------------
+# Matching the EOD to the assigned task - on listing ids, not on prose
+# --------------------------------------------------------------------------
+
+#: A marketplace listing identifier, in the one spelling both systems use:
+#: a 12-digit eBay item number, or an Amazon ASIN.
+#:
+#: THIS is the join key, and it took finding. `daily_task` has no task
+#: reference column, so matching was first attempted on BP references -
+#: which failed for every row ever filed, because employees do not type
+#: BP references. They type listing ids, and so does the assigned task:
+#: `daily_task.ids` is a jsonb array of them, and the queue row's
+#: Instructions field lists the listings the task covers. On 2026-11-25
+#: Yathushan's EOD carried ids 313959795509 and 313160284749, and his
+#: assigned BP-479516 named 313160284749, 313959795509 and 313989958835.
+#: Two of three, exactly, with no guessing - and the third plainly not
+#: reported.
+#: 10-14 digits, or an ASIN. The range is what the live data actually
+#: holds, not a guess: `daily_task.ids` on 2026-11-25 carried 12-digit
+#: eBay item numbers (313959795509), 13-digit EANs (5056756302160), a
+#: 14-digit value (14872957157754) and ASINs (B0GR9445PS). A `{12}` rule
+#: silently dropped two employees' identifiers entirely. Nothing shorter
+#: than 10 digits is accepted, so dates, hours and row counts in prose
+#: cannot be mistaken for a listing.
+LISTING_ID = re.compile(r"\b(?:[0-9]{10,14}|B0[A-Z0-9]{8})\b")
+
+COVERED = "COVERED"
+PARTIAL = "PARTIAL"
+NOT_REPORTED = "NOT_REPORTED"
+NO_LISTING_IDS = "NO_LISTING_IDS"
+
+
+def listing_ids(*texts) -> set[str]:
+    """Every listing id present in the given text(s)."""
+    out: set[str] = set()
+    for t in texts:
+        if isinstance(t, (list, tuple, set)):
+            out |= listing_ids(*t)
+        elif t:
+            out |= set(LISTING_ID.findall(str(t)))
+    return out
+
+
+#: A scope the task states in words: "Review all 3 listings", "3/3
+#: listings reviewed", "3 No-Sales Listings".
+STATED_SCOPE = re.compile(
+    r"\b(?:all\s+)?([1-9][0-9]?)\s*(?:/\s*[1-9][0-9]?\s*)?"
+    r"(?:no-sales\s+)?listings?\b", re.IGNORECASE)
+
+
+def stated_scope(text) -> int | None:
+    """How many listings the task SAYS it covers, if it says.
+
+    This matters because the queue row's Instructions field is free text
+    and people paste a candidate list into it. BP-479516 lists eleven
+    item ids but its title, deliverable and acceptance criteria all say
+    three. Counting the ids would report "2 of 10 reported" about a task
+    whose own acceptance test is "3/3 listings reviewed" - a worse lie
+    than reporting nothing, because it looks precise.
+    """
+    found = {int(m.group(1)) for m in STATED_SCOPE.finditer(str(text or ""))}
+    return min(found) if found else None
+
+
+@dataclass
+class TaskCoverage:
+    """How much of one assigned task the EOD actually accounts for."""
+    bp_ref: str
+    required: set = field(default_factory=set)
+    reported: set = field(default_factory=set)
+    #: What the task says its scope is, when that disagrees with the
+    #: number of ids pasted into it.
+    stated: int | None = None
+
+    @property
+    def scope_is_ambiguous(self) -> bool:
+        return (self.stated is not None
+                and self.required
+                and self.stated != len(self.required))
+
+    @property
+    def missing(self) -> set:
+        return self.required - self.reported
+
+    @property
+    def state(self) -> str:
+        if not self.required:
+            return NO_LISTING_IDS
+        if not self.reported:
+            return NOT_REPORTED
+        return COVERED if not self.missing else PARTIAL
+
+    def describe(self) -> str:
+        if self.state == NO_LISTING_IDS:
+            return f"{self.bp_ref}: the task names no listing id to match on"
+        n, total = len(self.reported), len(self.required)
+
+        if self.scope_is_ambiguous:
+            #: Report the fact, not a fraction. A denominator we cannot
+            #: defend is worse than none.
+            got = (", ".join(sorted(self.reported)) if self.reported
+                   else "none")
+            return (f"{self.bp_ref}: reported {got}. SCOPE UNCLEAR IN THE "
+                    f"QUEUE ROW - its text names {total} listing id(s) but "
+                    f"its own wording says {self.stated}, so how many were "
+                    f"owed cannot be decided from the row")
+
+        if self.state == COVERED:
+            return f"{self.bp_ref}: all {total} listing(s) reported"
+        if self.state == NOT_REPORTED:
+            return (f"{self.bp_ref}: none of its {total} listing(s) appear "
+                    f"in the EOD")
+        return (f"{self.bp_ref}: {n} of {total} listing(s) reported, "
+                f"missing {', '.join(sorted(self.missing))}")
+
+
+def coverage(assigned: dict, eod_ids) -> list[TaskCoverage]:
+    """`assigned` maps BP ref -> the text of that task. Returns one
+    `TaskCoverage` per assigned task that names any listing id.
+
+    A task naming no listing id is skipped rather than reported as
+    unmatched: there is nothing to match it on, and saying "not reported"
+    about it would be a finding manufactured from missing data.
+    """
+    have = {str(i).strip().upper() for i in (eod_ids or ())}
+    out = []
+    for ref, text in sorted(assigned.items()):
+        need = {i.upper() for i in listing_ids(text)}
+        if not need:
+            continue
+        out.append(TaskCoverage(bp_ref=ref, required=need,
+                                reported=need & have,
+                                stated=stated_scope(text)))
+    return out
+
+
+def match_verdict(covers: list, eod_ids, matched_ids) -> str:
+    """One sentence a reader can act on, or the honest absence of one."""
+    if not covers:
+        return ("no assigned task names a listing id, so there is nothing "
+                "to match on")
+    bits = [c.describe() for c in covers
+            if c.state in (PARTIAL, NOT_REPORTED, COVERED)]
+    spare = {str(i).strip().upper() for i in (eod_ids or ())} - set(matched_ids)
+    if spare:
+        bits.append(f"{len(spare)} EOD listing(s) match no assigned task: "
+                    f"{', '.join(sorted(spare))}")
+    return "; ".join(bits)
+
+
+# --------------------------------------------------------------------------
 # Completion claims
 # --------------------------------------------------------------------------
 
@@ -247,6 +397,12 @@ class EodOutcome:
     #: correspondence a counter cannot.
     assigned_refs: list = field(default_factory=list)
     reported_work: list = field(default_factory=list)
+    #: The listing ids the EOD carried, and the per-task coverage derived
+    #: from them. This is the actual answer to "does the reported work
+    #: match the assigned task": an id either appears on both sides or it
+    #: does not.
+    eod_listing_ids: list = field(default_factory=list)
+    coverage: list = field(default_factory=list)
     claimed_done: int = 0
     verified_done: int = 0
     pending_blocked: int = 0
@@ -271,14 +427,47 @@ class EodOutcome:
                           for i, w in enumerate(self.reported_work, start=1))
 
     @property
-    def assigned_vs_reported(self) -> str:
-        """A count comparison, worded so it cannot be read as a per-task
-        match. `4 EOD lines for 15 assigned tasks` is a fact; "4 matched"
-        would be a claim, and an untrue one."""
+    def eod_listings_cell(self) -> str:
+        """The listing ids the employee actually reported against."""
+        return ", ".join(sorted(set(str(i) for i in self.eod_listing_ids)))
+
+    @property
+    def matched_ids(self) -> set:
+        out: set = set()
+        for c in self.coverage:
+            out |= c.reported
+        return out
+
+    @property
+    def match_result(self) -> str:
+        """Per assigned task: covered, partial, or not reported - decided
+        on listing ids, which both systems carry."""
         if self.source_health != "OK":
             return "NOT COMPARABLE - the register did not answer"
         if self.activities == 0:
-            return f"0 EOD lines for {self.assigned_actionable} assigned task(s)"
+            return (f"nothing filed, so none of {self.assigned_actionable} "
+                    f"assigned task(s) is evidenced")
+        return match_verdict(self.coverage, self.eod_listing_ids,
+                             self.matched_ids)
+
+    @property
+    def match_state(self) -> str:
+        """One token for the whole person, for filtering and colouring."""
+        if self.source_health != "OK":
+            return NOT_VERIFIABLE
+        if self.activities == 0:
+            return NOT_REPORTED
+        states = {c.state for c in self.coverage}
+        if not states or states == {NO_LISTING_IDS}:
+            return NO_LISTING_IDS
+        if PARTIAL in states or NOT_REPORTED in states:
+            return PARTIAL
+        return COVERED
+
+    @property
+    def assigned_vs_reported(self) -> str:
+        if self.source_health != "OK":
+            return "NOT COMPARABLE - the register did not answer"
         return (f"{self.activities} EOD line(s) for "
                 f"{self.assigned_actionable} assigned task(s)")
 

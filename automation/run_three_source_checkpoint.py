@@ -270,6 +270,13 @@ def _read_queue(book) -> list:
     i_to, i_sync = idx("Assigned To"), idx("Sync Status")
     i_title, i_pri = idx("Task Title"), idx("Priority")
     i_date, i_due = idx("Assignment Date"), idx("Deadline")
+    #: The listings a task actually covers live in these three columns,
+    #: never in the title. Without them the EOD cannot be matched to the
+    #: assigned task at all: the task detail carries the title alone, so
+    #: BP-479516 looked like a task naming no listing while its
+    #: Instructions listed eleven.
+    i_inst, i_deliv = idx("Instructions"), idx("Deliverable")
+    i_accept = idx("Acceptance Criteria")
     out = []
     for row in values[4:]:
         if not any(str(c).strip() for c in row):
@@ -283,7 +290,10 @@ def _read_queue(book) -> list:
                     "sync_status": cell(i_sync), "title": cell(i_title),
                     "priority": cell(i_pri),
                     "assignment_date": cell(i_date),
-                    "deadline": cell(i_due)})
+                    "deadline": cell(i_due),
+                    "instructions": cell(i_inst),
+                    "deliverable": cell(i_deliv),
+                    "acceptance_criteria": cell(i_accept)})
     return out
 
 
@@ -461,7 +471,8 @@ def build_blocks(collected: dict) -> dict:
             eod_summary.append(_eod_outcome(
                 work_date=work_date, employee=employee, identity=ident,
                 tasks=tasks, register=reg, health=health,
-                cutoff_at=collected["cutoff_at"]))
+                cutoff_at=collected["cutoff_at"],
+                queue_rows=mine_queue if q_ok else []))
 
     history.merge(escalations)
 
@@ -479,7 +490,7 @@ def build_blocks(collected: dict) -> dict:
 
 
 def _eod_outcome(*, work_date, employee, identity, tasks, register, health,
-                 cutoff_at):
+                 cutoff_at, queue_rows=()):
     """One employee's previous-day EOD outcome, from sources already read.
 
     Nothing here re-queries anything: the 17:45 collection has all of it.
@@ -510,6 +521,29 @@ def _eod_outcome(*, work_date, employee, identity, tasks, register, health,
     #: `daily_task` has no reference column. A MATCHED count here read as
     #: authoritative while meaning nothing.
     assigned_refs = sorted({t.bp_ref for t in actionable if t.bp_ref})
+
+    #: The text of each assigned task, so its listing ids can be found.
+    #: The task DETAIL carries only the title; the listings a task covers
+    #: live in the queue row's Instructions / Deliverable / Acceptance
+    #: Criteria, which is why those are read here and not the title alone.
+    text_by_ref: dict = {}
+    for t in actionable:
+        if t.bp_ref:
+            text_by_ref.setdefault(t.bp_ref, []).append(t.description or "")
+    for q in (queue_rows or []):
+        ref = str(q.get("bp_ref") or "").strip()
+        if not ref or ref not in text_by_ref:
+            continue
+        text_by_ref[ref].extend(
+            str(q.get(k) or "") for k in
+            ("title", "instructions", "deliverable", "acceptance_criteria"))
+    assigned_text = {r: " ".join(v) for r, v in text_by_ref.items()}
+
+    eod_ids = sorted({str(i).strip().upper()
+                      for t in reg_tasks for i in (t.product_ids or ())
+                      if str(i).strip()})
+    covers = epd.coverage(assigned_text, eod_ids)
+
     reported_work = [
         f"[{t.category or 'uncategorised'} | {t.account or 'no account'}] "
         f"{t.description}".strip()
@@ -533,6 +567,7 @@ def _eod_outcome(*, work_date, employee, identity, tasks, register, health,
         activities=len(reg_tasks), submitted_at=submitted_at,
         cutoff_at=cutoff_at, timeliness=verdict, timeliness_reason=why,
         assigned_refs=assigned_refs, reported_work=reported_work,
+        eod_listing_ids=eod_ids, coverage=covers,
         claimed_done=claimed, verified_done=verified,
         pending_blocked=blocked, missing_proof=no_proof,
         source_health=health.get(sr.PH_DAILY_REGISTER, "OK"),

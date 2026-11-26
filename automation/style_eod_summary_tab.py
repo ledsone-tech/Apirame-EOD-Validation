@@ -77,9 +77,10 @@ WIDTHS = {
     "Assigned Actionable": 95, "Delivered": 85, "EOD Activities": 95,
     "EOD Submitted": 105, "Submitted At": 165, "EOD Cutoff At": 165,
     "Timeliness": 130,
-    #: The two lists a reader compares by eye, so they get the room.
-    "Assigned Tasks": 300, "EOD Reported Work": 620,
-    "Assigned vs Reported": 190,
+    #: The verdict and the evidence behind it get the room.
+    "Assigned Tasks": 260, "EOD Listings Reported": 230,
+    "Assigned vs Reported": 180,
+    "Match State": 110, "Match Result": 560, "EOD Reported Work": 420,
     "Claimed Done": 100, "Verified Done": 100, "Pending / Blocked": 110,
     "Missing Proof": 100, "Excluded Not Employee Fault": 125,
     "Source Health": 110, "Validated At": 165, "Snapshot Basis": 170,
@@ -169,7 +170,8 @@ def build_requests(sheet_id: int, index_now: int, want_index: int,
         "cell": {"userEnteredFormat": {"verticalAlignment": "TOP",
                                        "wrapStrategy": "CLIP"}},
         "fields": "userEnteredFormat(verticalAlignment,wrapStrategy)"}})
-    for name in ("Assigned Tasks", "EOD Reported Work", "Reason"):
+    for name in ("Assigned Tasks", "EOD Listings Reported",
+                 "Match Result", "EOD Reported Work", "Reason"):
         reqs.append({"repeatCell": {
             "range": {"sheetId": sheet_id, "startRowIndex": 1,
                       "endRowIndex": rows,
@@ -181,7 +183,7 @@ def build_requests(sheet_id: int, index_now: int, want_index: int,
     # -- centre the counts; a right-ragged column of integers is hard to scan
     for name in ("Staff ID", "Assigned Actionable", "Delivered",
                  "EOD Activities", "EOD Submitted", "Timeliness",
-                 "Claimed Done",
+                 "Match State", "Claimed Done",
                  "Verified Done", "Pending / Blocked", "Missing Proof",
                  "Excluded Not Employee Fault", "Result"):
         reqs.append({"repeatCell": {
@@ -219,6 +221,11 @@ def build_requests(sheet_id: int, index_now: int, want_index: int,
                               rows))
     reqs.append(text_rule(sheet_id, col["EOD Submitted"], "NO", RED, rows))
     reqs.append(text_rule(sheet_id, col["Result"], "BLOCKED", RED, rows))
+    for value, colour in (("COVERED", GREEN), ("PARTIAL", AMBER),
+                          ("NOT_REPORTED", RED),
+                          ("NO_LISTING_IDS", GREY)):
+        reqs.append(text_rule(sheet_id, col["Match State"], value, colour,
+                              rows))
     reqs.append(text_rule(sheet_id, col["Source Health"], "OK", GREEN, rows))
 
     # -- filter on the header row
@@ -289,7 +296,7 @@ def main(argv=None) -> int:
     ok = (after["properties"]["index"] == want_index
           and gp.get("frozenRowCount") == 1
           and gp.get("frozenColumnCount") == 4
-          and len(after.get("conditionalFormats", [])) == 7
+          and len(after.get("conditionalFormats", [])) == 11
           and len(after.get("bandedRanges", [])) == 1
           and "basicFilter" in after)
     print("\nSTYLE READ-BACK " + ("PASS" if ok else "MISMATCH"))
