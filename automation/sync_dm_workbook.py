@@ -107,6 +107,15 @@ def _a1(title: str) -> str:
 # The queue tab's look
 # ---------------------------------------------------------------------------
 
+def _col_a1(n: int) -> str:
+    """0 -> A. For the conditional-format anchor cell."""
+    out, n = "", n + 1
+    while n:
+        n, r = divmod(n - 1, 26)
+        out = chr(65 + r) + out
+    return out
+
+
 def queue_requests(sheet_id: int) -> list[dict]:
     """Every formatting request that makes the queue tab readable.
 
@@ -208,6 +217,56 @@ def queue_requests(sheet_id: int) -> list[dict]:
     reqs.append({"setBasicFilter": {"filter": {"range": {
         "sheetId": sheet_id, "startRowIndex": dw.R_HEADER - 1,
         "startColumnIndex": 0, "endColumnIndex": width}}}})
+
+    # Borders. Added last so nothing below repaints over them.
+    #
+    # Three weights, each doing one job:
+    #   SOLID_THICK  the outside edge of the whole grid, and the line
+    #                under the header row - the boundary between what a
+    #                lead reads and what she types into.
+    #   SOLID_MEDIUM between the bands, so `YOU FILL IN` is visibly a
+    #                different territory from `SYSTEM` and `AUTOMATIC`.
+    #   SOLID        every other cell line.
+    #
+    # The grey is deliberately mid-tone: Sheets' own gridlines vanish
+    # against the band fills, which is why the tab read as a wall of
+    # colour with no cell edges.
+    grey = {"red": 0.45, "green": 0.47, "blue": 0.5}
+    dark = {"red": 0.22, "green": 0.24, "blue": 0.27}
+    thin = {"style": "SOLID", "width": 1, "color": grey}
+    med = {"style": "SOLID_MEDIUM", "width": 2, "color": dark}
+    thick = {"style": "SOLID_THICK", "width": 3, "color": dark}
+    last_row = dw.R_DATA - 1 + QUEUE_FORMULA_ROWS
+
+    # 1. every cell line, banner included, so the header block is ruled
+    #    the same way as the data.
+    reqs.append({"updateBorders": {
+        "range": {"sheetId": sheet_id, "startRowIndex": 0,
+                  "endRowIndex": last_row,
+                  "startColumnIndex": 0, "endColumnIndex": width},
+        "innerHorizontal": thin, "innerVertical": thin,
+        "top": thick, "bottom": thick, "left": thick, "right": thick}})
+
+    # 2. a thick rule under the header row.
+    reqs.append({"updateBorders": {
+        "range": {"sheetId": sheet_id,
+                  "startRowIndex": dw.R_HEADER - 1,
+                  "endRowIndex": dw.R_HEADER,
+                  "startColumnIndex": 0, "endColumnIndex": width},
+        "bottom": thick}})
+
+    # 3. a medium rule down each band boundary. Drawn as the LEFT edge of
+    #    each band after the first, so two adjacent bands share one line
+    #    rather than drawing two over each other.
+    for band, start, end in dq.band_spans():
+        if start == 0:
+            continue
+        reqs.append({"updateBorders": {
+            "range": {"sheetId": sheet_id, "startRowIndex": 0,
+                      "endRowIndex": last_row,
+                      "startColumnIndex": start,
+                      "endColumnIndex": start + 1},
+            "left": med}})
     return reqs
 
 
@@ -312,8 +371,13 @@ def publisher_names(profile: tp.TeamProfile) -> list[str]:
     Publisher value. MD's authority goes in `Authority Ref`.
     """
     cfg = json.loads(profile.config_file.read_text(encoding="utf-8"))
-    return [e["label"] for e in cfg.get("publishers", {}).get("entries", [])
-            if e.get("staff_id") is not None]
+    names = [e["label"] for e in cfg.get("publishers", {}).get("entries", [])
+             if e.get("staff_id") is not None]
+    # `BOT` is a publisher value, not a person: the mirrored rows that show
+    # today's bot-assigned work carry it. Without it every mirrored row is
+    # flagged red by the dropdown. It is appended, never substituted, so
+    # the human publishers keep their place at the top of the list.
+    return names + [dq.MIRROR_PUBLISHER]
 
 
 def main() -> int:
@@ -442,12 +506,217 @@ def main() -> int:
         return 1
     print(f"frozen        {len(freezes)} tabs at row {dw.R_HEADER}")
 
+    # 4. The reporting-tab look, matched to the Utharsika Team workbook
+    #    so a lead moving between the two books reads the same thing the
+    #    same way.
+    #
+    #    Three parts, and the colour is the one that does the work: a
+    #    lead scans for the red and the amber, not for the gridlines.
+    #      - header row dark with white bold text
+    #      - status cells coloured by VALUE, through conditional format
+    #        rules so a cell written tomorrow is coloured too
+    #      - column widths sized to content, because `NOT_VERIFIABLE`
+    #        overflowing three columns is what made the DM tab unreadable
+    HEADER_BG = {"red": 0.173, "green": 0.243, "blue": 0.314}
+    GREEN = {"red": 0.851, "green": 0.918, "blue": 0.827}
+    RED = {"red": 0.957, "green": 0.800, "blue": 0.800}
+    AMBER = {"red": 0.988, "green": 0.890, "blue": 0.788}
+    YELLOW = {"red": 1.0, "green": 0.949, "blue": 0.800}
+    GREY = {"red": 0.937, "green": 0.937, "blue": 0.937}
+    thin = {"style": "SOLID", "width": 1,
+            "color": {"red": 0.8, "green": 0.82, "blue": 0.85}}
+
+    #: value -> fill. Matched on the WHOLE cell, so `NO_SHEET` does not
+    #: colour a cell that merely mentions it.
+    EXACT = [
+        (GREEN, ["OK", "ASSIGNED", "READ", "YES", "VERIFIED", "SUBMITTED",
+                 "COMPLETED_VERIFIED", "MIRROR"]),
+        (RED, ["NO", "MISSING", "NOT_SUBMITTED", "FAIL", "SOURCE_UNAVAILABLE",
+               "IDENTITY_UNRESOLVED", "DB_UNAVAILABLE", "LAYOUT_CHANGED",
+               "🔴 URGENT", "P0"]),
+        (AMBER, ["REVIEW", "BLOCKED", "LOADING", "STALE", "PARTIAL",
+                 "HELD", "NEEDS_ATTENTION", "🟠 DUE SOON", "P1"]),
+        (YELLOW, ["🟡 NEEDS TO BE DONE", "P2", "NOT YET DUE"]),
+        (GREY, ["NOT VERIFIED", "NOT_VERIFIABLE", "NOT_VERIFIED",
+                "NO_SHEET", "NOT CHECKED", "NOT_READ",
+                "NOT_WRITTEN_BY_DESIGN", "UNKNOWN_FEED_UNREADABLE"]),
+    ]
+
+    def width_for(heading: str) -> int:
+        """Wide enough for the VALUE, not for the heading.
+
+        The heading wraps over three lines in a taller header row; the
+        value cannot wrap, because a wrapped data row makes every row a
+        different height and the tab stops being scannable. So the width
+        is set by the longest state string a column can hold -
+        `NOT_VERIFIABLE_NO_SHEET` is 23 characters - and the first pass
+        here guessed 92 pixels for several of them, which is what clipped
+        them to `T_VERIFIABLE_NO_SHE`.
+        """
+        h = heading.lower()
+        if any(k in h for k in ("reason", "detail", "description", "note",
+                                "title")):
+            return 330
+        if "result" in h:                      # NOT_VERIFIABLE_NO_SHEET
+            return 215
+        # An ISO stamp is 25 characters and the longest DM name is 28,
+        # measured off the live tab - both were clipped at 170 and 165.
+        if any(k in h for k in ("snapshot", "collected", "submitted at",
+                                "validation time", "source health",
+                                "verified by", "verified completion")):
+            return 198
+        if "employee" in h:
+            return 215
+        if any(k in h for k in ("identifier", "task id", "source", "match")):
+            return 165
+        if any(k in h for k in ("expected", "missing", "feed", "priority",
+                                "status", "unresolved", "submitted",
+                                "evidence", "cutoff")):
+            return 140
+        if "date" in h:
+            return 98
+        if "staff id" in h:
+            return 72
+        return 96                               # a count column
+
+    # Existing rules are deleted first. `addConditionalFormatRule` does
+    # not replace, it inserts, so a second sync would stack a second copy
+    # of every rule and the tab would get slower on each run.
+    looks: list[dict] = []
+    existing = session.get(
+        f"{SHEETS_API}/{target}",
+        params={"fields": "sheets(properties(sheetId,title),"
+                          "conditionalFormats)"}).json().get("sheets", [])
+    for sh in existing:
+        sid_ = sh["properties"]["sheetId"]
+        for _ in range(len(sh.get("conditionalFormats", []))):
+            looks.append({"deleteConditionalFormatRule":
+                          {"sheetId": sid_, "index": 0}})
+
+    for title in want:
+        spec = dw.spec(title)
+        if spec.is_input:
+            continue                 # the queue tab has its own design
+        sid = have[title]
+        width = len(spec.headers)
+        last = dw.R_DATA - 1 + QUEUE_FORMULA_ROWS
+        grid = {"sheetId": sid, "startRowIndex": dw.R_HEADER - 1,
+                "endRowIndex": last, "startColumnIndex": 0,
+                "endColumnIndex": width}
+
+        looks.append({"repeatCell": {
+            "range": {**grid, "startRowIndex": dw.R_HEADER - 1,
+                      "endRowIndex": dw.R_HEADER},
+            "cell": {"userEnteredFormat": {
+                "backgroundColor": HEADER_BG,
+                "textFormat": {"bold": True, "fontSize": 10,
+                               "foregroundColor": {"red": 1, "green": 1,
+                                                   "blue": 1}},
+                "wrapStrategy": "WRAP", "verticalAlignment": "MIDDLE",
+                "horizontalAlignment": "CENTER"}},
+            "fields": "userEnteredFormat(backgroundColor,textFormat,"
+                      "wrapStrategy,verticalAlignment,horizontalAlignment)"}})
+
+        # Data cells: clip rather than overflow into the next column.
+        looks.append({"repeatCell": {
+            "range": {**grid, "startRowIndex": dw.R_DATA - 1},
+            "cell": {"userEnteredFormat": {
+                "wrapStrategy": "CLIP", "verticalAlignment": "MIDDLE",
+                "textFormat": {"fontSize": 10}}},
+            "fields": "userEnteredFormat(wrapStrategy,verticalAlignment,"
+                      "textFormat)"}})
+
+        looks.append({"updateBorders": {
+            "range": grid, "innerHorizontal": thin, "innerVertical": thin,
+            "top": thin, "bottom": thin, "left": thin, "right": thin}})
+
+        # The header wraps to three lines, so the row has to be tall
+        # enough to show them. At the default height `New Assignments
+        # Today` read `New Assignme` and the second line was hidden.
+        looks.append({"updateDimensionProperties": {
+            "range": {"sheetId": sid, "dimension": "ROWS",
+                      "startIndex": dw.R_HEADER - 1, "endIndex": dw.R_HEADER},
+            "properties": {"pixelSize": 54}, "fields": "pixelSize"}})
+
+        # The title band stops wherever the tab used to end, so a tab
+        # that gained columns shows navy to Q and white to T. Repainted
+        # across the real width.
+        looks.append({"repeatCell": {
+            "range": {"sheetId": sid, "startRowIndex": 0, "endRowIndex": 1,
+                      "startColumnIndex": 0, "endColumnIndex": width},
+            "cell": {"userEnteredFormat": {
+                "backgroundColor": HEADER_BG,
+                "textFormat": {"bold": True, "fontSize": 12,
+                               "foregroundColor": {"red": 1, "green": 1,
+                                                   "blue": 1}}}},
+            "fields": "userEnteredFormat(backgroundColor,textFormat)"}})
+
+        for n, heading in enumerate(spec.headers):
+            looks.append({"updateDimensionProperties": {
+                "range": {"sheetId": sid, "dimension": "COLUMNS",
+                          "startIndex": n, "endIndex": n + 1},
+                "properties": {"pixelSize": width_for(heading)},
+                "fields": "pixelSize"}})
+
+        # One rule per colour, as a CUSTOM_FORMULA: conditional formats
+        # have no "one of these" condition - that is a data-validation
+        # type - and one TEXT_EQ rule per value would be sixty rules a
+        # tab. EXACT() keeps it case-sensitive and whole-cell, so
+        # `NO_SHEET` does not colour a cell that merely contains `NO`.
+        # The reference is relative to the range's top-left, so Sheets
+        # moves it across every cell.
+        first = f"{_col_a1(0)}{dw.R_DATA}"
+        for colour, values in EXACT:
+            tests = ",".join(f'EXACT({first},"{v}")' for v in values)
+            looks.append({"addConditionalFormatRule": {"index": 0, "rule": {
+                "ranges": [{**grid, "startRowIndex": dw.R_DATA - 1}],
+                "booleanRule": {
+                    "condition": {"type": "CUSTOM_FORMULA",
+                                  "values": [{"userEnteredValue":
+                                              f"=OR({tests})"}]},
+                    "format": {"backgroundColor": colour}}}}})
+
+    if looks:
+        r = session.post(f"{SHEETS_API}/{target}:batchUpdate",
+                         json={"requests": looks})
+        if r.status_code != 200:
+            print(f"FAILED look [{r.status_code}]: {r.text[:300]}")
+            return 1
+        print(f"look          {len(looks)} request(s) on "
+              f"{sum(1 for t in want if not dw.spec(t).is_input)} tabs")
+
     # 5. The queue tab's design.
     qid = have[dq.TAB_TITLE]
     roster = dm_roster.load(profile)
+    # The `Assigned To` dropdown must offer PEOPLE, not ids. A roster
+    # label is `staff 358` for anyone absent from the git-ignored sources
+    # file, and the mirrored queue rows carry the directory's real name -
+    # so a dropdown built from labels rejects every one of them.
+    #
+    # Resolved read-only from the employment directory, with the labels as
+    # a fallback: a sync must still work when the database cannot be
+    # reached, and offering ids is worse than offering nothing.
+    roster_names = [m.label for m in roster.members]
+    try:
+        _db = ds.connect(profile)
+        if _db.connect(attempts=2):
+            _found = ds.display_names(_db, [m.staff_id
+                                            for m in roster.members])
+            roster_names = [_found.get(m.staff_id, m.label)
+                            for m in roster.members]
+            print(f"assignees      {len(_found)} of "
+                  f"{len(roster.members)} names from the directory")
+        else:
+            print("assignees      directory unavailable; the dropdown "
+                  "keeps the roster labels")
+        _db.close()
+    except Exception as exc:                                # noqa: BLE001
+        print(f"assignees      directory unreadable ({type(exc).__name__}); "
+              f"the dropdown keeps the roster labels")
+
     reqs = queue_requests(qid)
     reqs += validation_requests(
-        qid, roster_names=[m.label for m in roster.members],
+        qid, roster_names=roster_names,
         publishers=publisher_names(profile))
     r = session.post(f"{SHEETS_API}/{target}:batchUpdate",
                      json={"requests": reqs})

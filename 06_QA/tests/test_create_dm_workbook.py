@@ -84,7 +84,7 @@ def test_the_plan_writes_no_data_row(dm_profile):
 
 def test_the_plan_covers_every_declared_tab(dm_profile):
     assert [r["tab"] for r in cw.plan(dm_profile)] == list(dw.TAB_TITLES)
-    assert len(dw.TAB_TITLES) == 11
+    assert len(dw.TAB_TITLES) == 13
 
 
 def test_the_banner_is_four_rows_with_the_header_last(dm_profile):
@@ -129,7 +129,10 @@ def test_the_note_row_states_the_cutoff_and_its_approval_state(dm_profile):
     reporting = [t for t in dw.TABS if not t.is_input][0]
     note = cw.banner(dm_profile, reporting)[dw.R_NOTE - 1][0]
     assert state in note
-    assert "09:00" in note
+    # Read from the config, not pinned: the approved cutoff moved from
+    # 09:00 to 06:00 on 2026-11-26 and the tab must print whatever the
+    # approved value IS, which is the property worth testing.
+    assert cfg["assignment_checkpoint"] in note
     assert "No score, PASS or FAIL is issued" in note
 
 

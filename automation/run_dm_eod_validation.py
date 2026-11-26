@@ -387,8 +387,21 @@ def collect(member_name: str, staff_id: int, work_date: date,
                    member_name=member_name, staff_id=staff_id)
 
     # -- source A/B: order_management_copy, read-only ------------------
+    #
+    # `LiveDb.query` does NOT open the session - it raises "the task
+    # database is not connected" - so `connect()` has to be called first.
+    # It was not, and every run of this script since it was written
+    # reported `order_management_copy UNAVAILABLE` with a bare
+    # `RuntimeError` and drew no conclusion. The cause was recorded as a
+    # credential problem; it was this missing call. The credential works:
+    # with the call, the same three queries return the directory row, 76
+    # posts and 0 reviews for the pilot employee. Fixed 2026-11-26.
     try:
         db = LiveDb(dms.read_dsn())
+        if not db.connect(attempts=1):
+            v.source_states["order_management_copy"] = "UNAVAILABLE"
+            v.errors.append("source A/B unavailable: %s" % db.blocker)
+            return v
         params = {"staff_id": staff_id,
                   "from_date": (work_date - timedelta(days=lookback_days)).isoformat(),
                   "work_date": work_date.isoformat()}
@@ -398,8 +411,16 @@ def collect(member_name: str, staff_id: int, work_date: date,
         v.source_states["order_management_copy"] = "OK"
     except Exception as exc:
         v.source_states["order_management_copy"] = "UNAVAILABLE"
-        v.errors.append("source A/B unavailable: %s" % type(exc).__name__)
+        # The TYPE alone was all this reported, which is how a missing
+        # `connect()` passed for a credential fault for a week.
+        v.errors.append("source A/B unavailable: %s: %s"
+                        % (type(exc).__name__, str(exc).strip()[:200]))
         return v
+    finally:
+        try:
+            db.close()
+        except Exception:                               # noqa: BLE001
+            pass
 
     if directory:
         v.directory_name = directory[0]["name"]

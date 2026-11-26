@@ -1,6 +1,12 @@
 # CONTRACT.md — Yarl PH EOD Validation System
 
-Version 1.1.0 · 2026-11-25 · repository `ledsone-tech/Apirame-EOD-Validation`
+Version 1.2.0 · 2026-11-26 · repository `ledsone-tech/Apirame-EOD-Validation`
+
+> **On the version number.** Two different 1.1.0s were published in parallel:
+> the Team 18 one of 2026-11-25 (the 17:45 cutoff / 17:55 trigger split) and
+> the Digital Marketing one of 2026-11-26 (the DM sources and output
+> contract). This file is the merge of both, so it is **1.2.0**; neither
+> 1.1.0 describes what is in the repository now.
 
 The approved values, the approval records, and the gates that enforce them.
 `SKILL.md` says how to work on this system; this file says what has been
@@ -124,9 +130,26 @@ names the keys would carry, with the approved repository file as the store
 until a BLOS API exists. **A key's state is part of the key.** Nothing marked
 PROPOSED is a management rule, and the code refuses rather than acting on one.
 
+**BLOS integration status: NOT VERIFIED, because there is nothing to
+integrate with.** Re-stated plainly on 2026-11-26 so the table below cannot be
+read as more than it is:
+
+| | |
+|---|---|
+| Does any DM runtime code call a BLOS API? | **No.** No module in `04_Build/collector/` or `automation/` opens an HTTP client against a BLOS endpoint, and no BLOS base URL, key or client exists in the repository or in the credential files it reads |
+| What the `blos_keys` column below is | **the naming contract only** — the key each value *would* carry if a BLOS API existed, so that adopting one later is a change of store and not a change of meaning |
+| Where the values actually come from | `config/dm_pilot.json`, read by `collector.checkpoints` through `collector.team_profile` key `dm`. A committed JSON file, and **a committed JSON file is not proof of BLOS compliance** |
+| The nearest real configuration store | `staging_ai.engine_config` — an observed **cross-check** only (§1.1), never the source. A checkpoint must not need a database to learn its own cutoff |
+| What VERIFIED means in the table | that the **value** was traced to a named authority (e.g. `dm.eod_checkpoint` = 15:00, authority MD-064, quoted verbatim by a live bot). It says nothing about BLOS, and the two must not be conflated |
+
+So: listing a key below is **not** evidence that the runtime reads a BLOS API.
+Nothing here does. Adopting one is a separate, later dependency with its own
+approval.
+
 | `blos_keys` | Value | State | Basis | Enforced by |
 |---|---|---|---|---|
 | `dm.timezone` | `Asia/Colombo` | inherited company standard | — | `collector.checkpoints` |
+| `dm.dashboard_eod_checkpoint` | **`17:55`** | **APPROVED** | project owner, written instruction 2026-11-26. The minute the DM Dashboard EOD is READ at, because DM people file in the evening (17:49:11 SL on 24 Nov, 17:47:23 SL on 25 Nov) and MD-064's breach job runs at 15:55. **A reading time, never a submission deadline** - no DM Dashboard deadline is approved. `collector.checkpoints` refuses `cutoff_for('1755')` while `approved_by` or `approved_at` is blank, and the installer refuses to register the job | `checkpoints.cutoff_for('1755')`; `DM_Dashboard_EOD_1755` |
 | `dm.eod_checkpoint` | **`15:00`** | **VERIFIED** | authority **MD-064**, quoted verbatim by a live bot in `person_board_post.detail`; the enforcing job raises URGENT posts against DM people, so it is a company rule and not a Team 18 setting | `checkpoints.cutoff_for('1500')`; published by `run_dm_eod_validation.eod_cutoff_label` |
 | `dm.assignment_checkpoint` | `09:00` | APPROVED | project owner, written instruction 2026-11-23. **Contrary evidence is recorded, not hidden:** over the 21 days to 2026-11-23 DM task creation spread across the whole working day (peaks 07:00, 13:00, 15:00, 11:00, 19:00), so a 09:00 cutoff calls most DM tasks late arrivals. A late arrival is never an employee failure on that ground alone | `checkpoints.cutoff_for('0900')` |
 | `dm.expected_assignment_schedule` | **absent** | **NOT_VERIFIABLE** | no source anywhere readable declares what any DM bot undertakes to deliver by 09:00 | `collector.dm_expectation` returns `NOT_VERIFIABLE` per employee; `Expected By 09:00` / `Missing At 09:00` read `NOT_VERIFIABLE`, never `0`, and **no employee is ever reported as missing an assignment** |
@@ -147,7 +170,7 @@ timeouts, sheet layout, a published naming contract, and a mechanical
 comparison — see §2. Converting them would change semantics to satisfy a
 checklist, which §9 of `SKILL.md` forbids.
 
-### 1.6 The DM 15:00 trigger problem — PROPOSED, not installed
+### 1.6 The DM 15:00 trigger problem — PROPOSED; two preview jobs installed
 
 **A run at exactly 15:00 cannot see a DM Dashboard EOD.** Measured: the
 pilot employee's report was filed at **17:47:23 SL on 2026-11-25** and
@@ -179,8 +202,30 @@ append nothing — is the part that needs a decision. The alternative is to
 accept `NOT_SUBMITTED` on every DM row and read the submission from the
 `Source Health` row instead.
 
-**No execution time is approved and no DM job is installed.** `--status`
-reports `NOT INSTALLED (needs approval)` and that is the correct state.
+**No execution time for a LIVE run is approved. Two PREVIEW jobs are
+installed** — corrected 2026-11-26. This paragraph read "no DM job is
+installed" and that was wrong. `Get-ScheduledTask` on 2026-11-26 returns:
+
+| Task | Trigger | Arguments | Principal | Last run |
+|---|---|---|---|---|
+| `DM_Assignment_QA_0900` | Mon–Fri 09:00 SL | `run_dm_checkpoint.py --checkpoint 0900 --preview` | `LED 222` / `Interactive` / `Limited` | 2026-11-26 09:00:30, **result 0** |
+| `DM_EOD_Validation_1500` | Mon–Fri 15:00 SL | `run_dm_checkpoint.py --checkpoint 1500 --preview` | same | **never run** (`267011`) |
+
+**Neither publishes anything**, and that is the part the approval gate is
+about. Their registered arguments carry **no `--live`**;
+`automation/install_dm_checkpoint_tasks.ps1` states this in its own header and
+calls it belt-and-braces, because `live_reporting_enabled` in the
+out-of-repository credential file would still have to permit a write even if
+someone added the flag to a task action. What remains unapproved, and
+therefore uninstalled, is a job that **writes**.
+
+Two things follow that are not in the installed jobs' favour. The runner
+writes **no log file** and the installer adds no redirect, so
+`LastTaskResult` is the only trace a scheduled DM run leaves anywhere — Team
+18 has `%LOCALAPPDATA%\team18_live_checkpoint.log` and DM has nothing
+equivalent. And a preview job reads the sixteen My Work sheets and the task
+database on a Mon–Fri schedule with nobody watching the result, which is
+read-only and harmless but is also not evidence of anything.
 
 **One D7 breach found and fixed, 2026-11-25.**
 `automation/run_dm_eod_validation.py` published the `Cutoff At` column as the
@@ -273,6 +318,38 @@ opinion. `ph_pgsql` is the **`ph_dashboard` owner**: it holds
 database, and a credential for it sits in the operator's Downloads folder, so
 the guard has to name it. Added 2026-11-25.
 
+**Which paths the name refusal actually covers — corrected 2026-11-26.** Not
+all of them, and this paragraph used to imply otherwise:
+
+| Path | Name refusal |
+|---|---|
+| `ph_dashboard`, via `ph_reader.build_dsn` | **yes** |
+| the three-source runner, via `_require_ph_dsn` | **yes**, importing the same list |
+| **Digital Marketing**, via `dm_sources.connect` → `live_team18.LiveDb` | **no.** Neither module imports `ph_reader`, so no role is refused by name on the DM path |
+
+That gap is not theoretical. `run_dm_checkpoint.py --status` on 2026-11-26
+connects to `order_management_copy` as **`ops_admin`** — one of the three
+names above — holding **5,733** `INSERT`/`UPDATE`/`DELETE`/`TRUNCATE` grants
+and 2,797 `SELECT`, with `rolsuper` / `rolcreatedb` / `rolcreaterole` /
+`rolbypassrls` all false. `config/dm_pilot.json` records **no**
+privileged-role authorisation, so there is no §3.2a decision behind it: no
+`role`, no `authorised_by`, no `authorised_at`, nobody on the record.
+
+**Two protections are in force, and both were checked on 2026-11-26.**
+`live_team18.LiveDb` opens the session `readonly=True`, and
+`collector.sources.assert_read_only` screens every statement and refuses
+anything not beginning with a read verb — it refused a bare `SHOW` during this
+investigation. So the DM path **is not a write path**, and nothing here says a
+write occurred or could occur without a code change. What is missing is the
+third layer: the name refusal, and a recorded decision about the role.
+
+**It has not been switched on.** Adding the refusal to the DM path would stop
+the two installed preview jobs reading the database from their next run.
+Which role Digital Marketing should hold is the owner's decision, carried as
+**DM-1**, not one to take inside a status command. What changed instead is
+that `--status` now reports the role and raises it as a named blocker rather
+than printing a green `CONNECTED`.
+
 ### 3.3 No fallback to another database
 
 **Fixed 2026-11-25, and it was a live defect.** `live_team18.LiveDb.__init__`
@@ -344,6 +421,51 @@ refuses a person whose mapping does not resolve. Confirmed mapping, 2026-11-25:
 
 All 24 rows of `ph_holder_staff_map` have `confirmed_at IS NULL` (**B-07**,
 open). The mapping is usable for reading and **authorises nothing**.
+
+### 3.7 Digital Marketing — the objects that may be read, and the roles
+
+Digital Marketing reads **two** databases. The authoritative object list, with
+column names, keys and the module that opens each one, is `SKILL.md` §7b; this
+section records what is **permitted** and what is **refused**.
+
+| Database | Objects a DM run may read | Objects it may not read |
+|---|---|---|
+| `order_management_copy` | `staging_ai.person_board_post`, `staging_ai.task_gate_log`, `staging_ai.person_sheet_position`, `staging_ai.completion_review`, `staging_ai.v_staff_directory` | everything else. `registry.dm_eod_reports` and `staging_ai.person_board_event` are **not read by any DM module**; adding either needs a reason recorded here first |
+| `dm_dashboard` | `eod.daily_reports`, `eod.members`, `eod.report_versions` | everything else, including `eod.import_runs` |
+
+**`staging_ai.person_board_post` is the only assignment authority.** Nothing
+else may raise an assigned-task count — not the DM Dashboard, not the Central
+Task Queue tab, not a My Work sheet render.
+`dm_dashboard_eod.CONTRIBUTES_ASSIGNED_COUNT` is `False` and a test fails if
+it flips.
+
+**`registry.dm_eod_reports` must never substitute for `eod.daily_reports`.**
+It holds six columns — `report_id`, `member_name`, `staff_key`,
+`report_date`, `status`, `loaded_at` — and **no report text**. Row 84 of
+`registry.data_location` records that the text is not copied, by design. The
+sync is alive (2,146 rows, 21 distinct members, newest `report_date`
+2026-11-25, `loaded_at` 08:20 SL, verified read-only 2026-11-26), which makes
+it tempting and no less wrong: a submission *status* cannot be validated
+against, because every task line, duration, tier and evidence link is inside
+the `content` column it does not carry.
+
+**Three access paths exist. One is a least-privilege read-only role.**
+
+| Path | Role | Privileges | Verdict |
+|---|---|---|---|
+| `dm_dashboard`, runtime | `dev_reader` | 192 SELECT grants; `rolsuper` / `rolcreatedb` / `rolcreaterole` / `rolbypassrls` all **false**; no `CREATE`. Checked, not inferred from the name | **permitted.** Its password is exposed and awaiting rotation — prerequisite **P4** — and must be percent-encoded at the same time |
+| `order_management_copy`, runtime | **`ops_admin`** — verified by `SELECT current_user` through the runner's own session, 2026-11-26 | **5,733** INSERT / UPDATE / DELETE / TRUNCATE grants and 2,797 SELECT; `rolsuper` / `rolcreatedb` / `rolcreaterole` / `rolbypassrls` all false. It is in `FORBIDDEN_USERS`, and the DM path applies no name refusal (§3.2) | **connects, and should not.** No §3.2a authorisation is recorded for it. The session is `readonly=True` and every statement passes `sources.assert_read_only`, so it is not a write path — but the grants are present and unsigned-for. This is prerequisite **P1**, and the earlier record that the credential was an unusable `postgres` one is **superseded**: it connects |
+| `order_management_copy`, investigation | `mcp_dbhub`, the hosted Database MCP bridge | SELECT on 2,302 objects in `staging_ai` + `registry` — **and INSERT / UPDATE / DELETE / TRUNCATE on 2,291 of them**, verified 2026-11-26 | **must never appear in a scheduled job or a credential file.** It is read-only by discipline, not by grant, and it **does not satisfy P1** |
+
+That last row is the point of this section. Schema verification through a
+read-write bridge is fine when a human is driving and every statement is a
+`SELECT`. It is not a substitute for the role P1 asks for, and a document
+that said "read-only access exists" without naming which role would be
+false in the way that matters.
+
+**The forbidden-role rule is absolute.** `FORBIDDEN_USERS` refuses by name,
+before a connection is attempted, so a DSN that happens to carry one of them
+fails loudly instead of running with privileges nobody approved.
 
 ---
 
@@ -493,6 +615,95 @@ Live writing is additionally gated by `three_source_enabled` in
 a deliberate human act on 2026-11-25. Setting it back to `false` returns
 reporting to dry-run without a code change.
 
+### 6.1 Digital Marketing — the output contract
+
+**One workbook, and it already exists.** Output goes to the **existing** DM
+EOD Validation workbook and never to a second one.
+`collector.workbook_guard.assert_target` refuses a book that is not the DM
+team's, and the id is read from the out-of-repository credential file, never
+committed. **Eleven tabs already exist and no new tab may be created** — the
+seven the D1 requirement names plus `Late Arrival Reconciliation`,
+`Daily Archive Index`, `DM Sheet Links` and `Publish Requests`. A tab the
+writer cannot find is a refusal, not a creation.
+
+**Layout is a published contract**, not a setting (§2): title row 1, note row
+2, blank row 3, headers row 4, data from row 5, on every reporting tab.
+`Publish Requests` has headers on row 1 because it is an interface between two
+programs. The per-tab sources, writers, write modes and dedupe keys are
+`SKILL.md` §7b, generated from `collector.dm_workbook.TABS`; read them there
+rather than retyping them, because a heading spelled differently is a
+different tab to the writer.
+
+**Validation output schema.** `15-00 EOD Validation` carries **32 columns: the
+23 approved My Work columns, then 9 DM Dashboard ones appended at the
+right-hand end.** Appended, never inserted — a column inserted in the middle
+moves every heading to its right and silently re-points every rule keyed on
+header text. What the schema may and may not say:
+
+| | |
+|---|---|
+| `Decision` may be | `REVIEW` or `NOT VERIFIED`, each with a named reason |
+| `Decision` may never be | a score, a rank, `PASS` or `FAIL`. No scoring policy is approved. `automation/write_dm_eod_row.py` **refuses** a payload containing `PASS` |
+| An unknown is | `NOT VERIFIED` or the named state, **never `0`** |
+| An unresolved identity is | `IDENTITY_UNRESOLVED`. `mapping_confirmed` is false for all 16 members, so fuzzy name matching must not be used (§3.6 is the same rule on the PH side) |
+| A gate-held, never-delivered task is | excluded from the workload **and shown** — `Held / Never Delivered` on `09-00 Assignment QA`. Excluding it without showing it would hide the delivery failure |
+| A DM Dashboard submission is | a **claim**. It may never raise an assigned-task count, and it is never inferred from a My Work status or folded into one |
+
+**Historical data preservation — the rules, and what enforces each.**
+
+| Rule | Enforced by |
+|---|---|
+| No historical row is deleted or overwritten | `collector.history_block.merge` — the existing data region is read first, grouped by work date, and rewritten with today's block on top and every other date underneath, newest first |
+| A history tab written without a work date is **refused** | `dm_writer.write_block` raises. Merging against `''` would treat the whole tab as one undated block and replace it |
+| A history tab whose existing rows cannot be READ is **not overwritten** | `dm_writer.write_block` re-raises. Writing today's block alone would silently delete the record the tab exists to keep |
+| A re-run replaces its own date's block, never appends a second reading | `history_block.merge`. Two readings of one day with no way to tell which was real is the failure this prevents |
+| Formulas, headers, frozen panes and formats are never in range | only `A5:<last col>` is touched, sized from the sheet's own dimensions |
+| One checkpoint may not overwrite another's | `run_dm_checkpoint.SNAPSHOT_TABS` pins `09-00 Assignment QA` to 09:00 and `15-00 EOD Validation` to 15:00, and `--only` is refused on both |
+| Every written cell is confirmed by read-back | `dm_writer.write_block` and `write_dm_eod_row.write_and_verify`. A mismatch raises and stops the run — Google accepting a request has never meant the values landed |
+| A destructive live write before preservation tests pass | **refused.** `--live` asks; `live_reporting_enabled` in the out-of-repository credential file permits. A `--live` left in a scheduled job's arguments before anyone meant it still runs dry |
+
+**This supersedes the blocker in D1 v3 §14.** That annex, dated 26 November,
+reports that `write_block` clears the tab before writing and that the runner
+does not preserve other work dates, and concludes a full-roster live write
+could delete the read-back-verified 24 November row. **That was true and it
+was fixed before the annex was written** — `collector.history_block` landed in
+`69829de`. The remaining gap is not the code: it is that every preservation
+test runs against a **fake** worksheet, so the proof still owed is a
+read-only preview, a recoverable backup, then one authorised `--live` write
+with full read-back. That has not happened.
+
+**Source-health classification.** A source that did not answer has no rows,
+and **no rows is not zero rows**. The states are `collector.source_gate`'s,
+not invented per run:
+
+| State | Meaning | Effect on the tabs |
+|---|---|---|
+| `COLLECTED` | the source answered | tabs written normally |
+| `DB_UNAVAILABLE` | the database refused or was unreachable | `DB_DERIVED_TABS` are **held**: `dm_writer.preserve()` writes `HELD: <reason>` into the note row and clears nothing. Run status `DB_UNAVAILABLE`, **exit 4** |
+| `COLLECTION_FAILED` | the read started and failed | as above |
+| `NOT_CONSULTED` | the source was not opened on this run | as above; never reported as a zero |
+| `SOURCE_UNAVAILABLE` | a named source has no access on this machine — e.g. the My Work summary endpoint, which has no key | recorded by name with its reason, on `Source Health` |
+| `SOURCE_THROTTLED` | HTTP 429 after paced retries | a **source fault**, reported separately from a genuine 404, and **never a finding about the employee** |
+| `NOT_VERIFIABLE` | no source anywhere declares the answer — e.g. `dm.expected_assignment_schedule` | the cell reads `NOT_VERIFIABLE`, never `0`, and **no employee is reported as missing an assignment** |
+| `IDENTITY_UNRESOLVED` | the member's mapping is unconfirmed | the employee is reported, not skipped and not guessed |
+
+`DB_DERIVED_TABS` names the four tabs at risk: `09-00 Assignment QA`,
+`15-00 EOD Validation`, `Today's Assignments`, `Late Arrival Reconciliation`.
+Only a successful run spends its run key, so the recovery run needs no
+`--force`.
+
+**Open item — `Source Health` cannot be made fully idempotent as it stands.**
+Its key is `(Work Date, Checked At, Source, Scope)`. Three narrower keys were
+each tried and each loses a row: `(Work Date)` let the 09:00 run claim the
+date and the 15:00 run append nothing; `(Work Date, Source)` keeps one of the
+sixteen `My Work sheet` rows and drops fifteen; `(Work Date, Source, Scope)`
+collapses the two checkpoints, so a source that answered at 09:00 and failed
+at 15:00 would lose its failure. `Checked At` is therefore in the key, and it
+is a wall clock, so **a re-run minutes later appends a second timestamped
+set.** Duplication was chosen over a dropped failure. Closing it needs a
+`Checkpoint` or `Run Key` column on the tab — a change to a published schema,
+and so an approval. Carried in §7 below.
+
 ---
 
 ## 7. Open items
@@ -510,6 +721,24 @@ reporting to dry-run without a code change.
 | 7 | B-07: `ph_holder_staff_map.confirmed_at` is NULL on all 24 rows | Suman | nothing today; the mapping authorises nothing |
 | 8 | `Team18_Central_Queue_Publisher_0830` exit 1 — **root cause found and fixed**, see item 1c | — | — |
 
+**Digital Marketing**, added 2026-11-26. P1–P5 are the prerequisite numbers
+the D1 v3 requirement §7 uses; they are repeated here under their own ids so
+this file carries them too.
+
+| # | Item | Owner | Blocks |
+|---|---|---|---|
+| DM-1 (**P1**) | **A least-privilege read-only role on `order_management_copy`, and a decision about the one in use.** Restated 2026-11-26: the earlier record — an unusable `postgres` credential — is superseded. The DM runner **connects**, as **`ops_admin`**, holding 5,733 write grants, with **no §3.2a authorisation recorded** and **no name refusal on the DM path** (§3.2). The session is read-only and every statement is screened, so it is not a write path; the grants are present and nobody signed for them. Either record an authorisation under §3.2a or supply a least-privilege role. The `mcp_dbhub` bridge is not a substitute either — it holds the same write grants (§3.7) | Suman, with infrastructure | a role that is either least-privilege or authorised on the record; CP3, the whole-roster run |
+| DM-1a | **`run_dm_eod_validation.py` had never read an assigned task** — found and fixed 2026-11-26 (`a608c69`). `collect()` queried `LiveDb` without calling `connect()`, so every run reported `order_management_copy UNAVAILABLE` with a bare `RuntimeError` and `identity UNRESOLVED`. The cause was recorded as the changed `postgres` credential; it was a missing call, and the credential works. **Two runners, two unrelated faults, one shared symptom** — DM-1 is the checkpoint runner's role, this was the validation runner's. Closed, but listed because the earlier record of DM-1 was wrong about it | — | closed |
+| DM-1b | **The name refusal does not cover the DM path.** `FORBIDDEN_USERS` is enforced in `ph_reader.build_dsn` and the three-source runner; `dm_sources.connect` → `live_team18.LiveDb` imports neither. Switching it on would stop the installed preview jobs reading the database from their next run, so it is **deliberately not switched on** pending DM-1. `--status` reports the role and raises it as a blocker instead | development, on DM-1's outcome | nothing today; it is the guard that should have caught DM-1 |
+| DM-2 (**P2**) | **One human tick on the identity mapping.** `mapping_confirmed` is false for all 16 members. The directory is a system of record for employment, not a sign-off that a given My Work sheet is the one to read. 8 of 13 active Dashboard members do not match on name, and one EOD id already resolves to two different people in the older EOD app — so fuzzy matching must not be used; report `IDENTITY_UNRESOLVED` | Muguntha, with Suman | any per-employee published figure being attributable |
+| DM-3 (**P3**) | **An approved execution time and access policy for a LIVE run.** Two **preview-only** jobs are installed and publish nothing (§1.6); a job that *writes* is not approved and not installed | Suman | `--live` on a schedule; `Today's Assignments` and `Employee Task Updates` going stale |
+| DM-4 (**P4**) | **The `dm_dashboard` password must be rotated** — exposed in a development session transcript on 2026-11-25 — and **percent-encoded** at the same time: it contains `@ # $ & !` un-encoded, so the stored URL is not parseable as a URL | infrastructure | immediate; nothing else waits on it, which is why it is easy to leave undone |
+| DM-5 (**P5**) | **The My Work summary endpoint access key** is not supplied. Recorded as `SOURCE_UNAVAILABLE`; the database and `person_sheet_position` are used instead and are stronger delivery evidence | the project | nothing today; it is a weaker source than what replaced it |
+| DM-6 | **`Source Health` has no checkpoint discriminator** (§6.1). Its key has to include the wall-clock `Checked At`, so a re-run appends a second timestamped set. A `Checkpoint` or `Run Key` column would close it — a change to a published schema | account owner | exact re-run idempotency on one tab, not correctness of any figure |
+| DM-7 | **D1 is not complete.** The requirement document itself records `AWAITING REQUESTER CONFIRMATION`: neither Muguntha's requester confirmation nor Suman's sign-off has been posted as text on the Developer Dashboard task. **No approval recorded anywhere in this repository may be read as given** | Muguntha; Suman | D1 / S1 compliance. Nothing technical |
+| DM-8 | **A scheduled DM run leaves almost no evidence.** `team_profile.DM` already declares `log_name = dm_live_checkpoint.log` and `TeamProfile.log_path` already resolves it — but **nothing calls it on the DM path**, the installer adds no redirect, and the file does not exist on this machine. So `LastTaskResult` is the only trace a scheduled DM run leaves anywhere, where Team 18 has `%LOCALAPPDATA%\team18_live_checkpoint.log`. The declaration without the write is the whole of the gap | development | diagnosing any scheduled run, live or preview |
+| DM-9 | **`15-00 EOD Validation` has two writers that have never been run against each other.** `run_dm_checkpoint.py` merges a block keyed on work date; `write_dm_eod_row.py` upserts one row keyed on `(Work Date, Employee)`. Both preserve other dates; no test exercises one after the other on the same tab | development | an untested ordering, before any full-roster live write |
+
 ---
 
 ## 8. Provenance
@@ -524,3 +753,24 @@ scheduled tasks by `Get-ScheduledTask`; the test counts by running the suite
 
 No password, DSN, spreadsheet id or feed key appears in this file. People are
 identified by id and role, following `CLAUDE.md`.
+
+**Version 1.1.0, 2026-11-26.** Added §3.7 (the Digital Marketing objects that
+may be read, and the three access paths), §6.1 (the DM output contract,
+validation output schema, historical-preservation rules and source-health
+classification), the BLOS integration status block in §1.5, and nine DM open
+items in §7. Everything new was read read-only that day: column names, types,
+keys and row counts from `information_schema` and `pg_constraint` against
+`order_management_copy`; the grants held by the investigation role itself; the
+thirteen tab shapes and their write modes by importing
+`collector.dm_workbook`; the two scheduled tasks by `Get-ScheduledTask` and
+`Get-ScheduledTaskInfo`; and the test counts by running the suite. `dm_dashboard`
+was **not** re-read — no bridge, and its only credential is DM-4.
+
+Two statements in version 1.0.0 were **wrong and are corrected, not quietly
+dropped**: §1.6 said no DM job is installed (two preview-only jobs are), and
+the D1 v3 annex's history-loss blocker was already fixed by
+`collector.history_block` before the annex was written.
+
+**No production database row and no Google cell was created, changed or
+deleted.** No approval is recorded here that has not been given: D1 itself is
+`AWAITING REQUESTER CONFIRMATION` (DM-7).

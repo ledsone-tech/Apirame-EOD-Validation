@@ -138,11 +138,17 @@ def test_the_styler_agrees_about_which_row_the_header_is_on():
 
 @pytest.mark.parametrize("title", sorted(PARITY))
 def test_dm_columns_begin_with_the_team18_columns(title):
-    t18 = PARITY[title]
+    # DM must begin with the Team 18 columns, in order and spelled the
+    # same, or the shared styler loses them. A column DM has dropped is
+    # allowed only if it is DECLARED in QA_REMOVED_FROM_TEAM18 - that
+    # list is the whole point: a quiet deletion and a deliberate one look
+    # identical in the headers alone.
+    removed = set(getattr(dw, "QA_REMOVED_FROM_TEAM18", ()))
+    t18 = [h for h in PARITY[title] if h not in removed]
     mine = dw.spec(title).headers
-    assert mine[:len(t18)] == t18, (
-        f"{title}: DM must begin with the Team 18 columns, in order and "
-        f"spelled the same, or the shared styler loses them")
+    assert list(mine[:len(t18)]) == t18, (
+        f"{title}: DM must begin with the Team 18 columns it still "
+        f"carries, in order and spelled the same")
 
 
 @pytest.mark.parametrize("title", sorted(PARITY))
@@ -157,8 +163,16 @@ def test_every_dm_addition_is_appended_never_inserted(title):
 
 def test_the_additions_are_these_and_no_others():
     """Each one is listed so a new column has to be justified here."""
-    extras = {t.title: tuple(t.headers[len(PARITY[t.title]):])
-              for t in dw.TABS if t.title in PARITY}
+    # Measured against the Team 18 columns DM STILL CARRIES, not against
+    # Team 18's full list: a removed column would otherwise shift the
+    # slice and swallow the first genuine addition.
+    removed = set(getattr(dw, "QA_REMOVED_FROM_TEAM18", ()))
+    extras = {}
+    for t in dw.TABS:
+        if t.title not in PARITY:
+            continue
+        kept = [h for h in PARITY[t.title] if h not in removed]
+        extras[t.title] = tuple(t.headers[len(kept):])
     assert extras == {
         "Central Task Queue": ("Authority Ref",),
         # `Held / Never Delivered` justification: gate-held posts had no
@@ -166,8 +180,14 @@ def test_the_additions_are_these_and_no_others():
         # The first live run reported 59 new assignments and 59 completed
         # for an employee delivered none of them. Excluding them without
         # showing them would hide the delivery failure instead.
-        "09-00 Assignment QA": ("Expected By 09:00", "Missing At 09:00",
-                                "Held / Never Delivered"),
+        # `Expected By 09:00` and `Missing At 09:00` were removed on
+        # 2026-11-26: nothing records what a DM employee was due to
+        # receive, so both could only ever read NOT_VERIFIABLE.
+        # `Held / Never Delivered` so a gate-held task is visible instead
+        # of being counted as an assignment; `Due Today` / `Due Later` so
+        # a morning reading shows what is landing, not only what is late.
+        "09-00 Assignment QA": ("Held / Never Delivered", "Due Today",
+                                "Due Later"),
         "Today's Assignments": ("Post Class", "Class Decided By", "Arrival",
                                 "Minutes After Cutoff", "Employee Concern"),
         "Employee Task Updates": (),
@@ -198,7 +218,13 @@ def test_source_health_is_the_only_tab_team18_does_not_have():
     """`Publish Requests` IS a Team 18 tab - it is the request queue the
     Apps Script appends to and the Python worker drains - so it belongs
     in the parity set, not in the extras."""
-    assert set(dw.TAB_TITLES) - set(PARITY) == {"Source Health"}
+    # Two DM-only tabs now. The readable task-wise report has no Team 18
+    # counterpart either: Team 18's leads read the 23-column tab directly,
+    # while DM's EOD lives in a second system, so DM needs the join spelled
+    # out task by task.
+    assert set(dw.TAB_TITLES) - set(PARITY) == {
+        "Source Health", "DM Task vs EOD Validation Report",
+        "dm_dashboard"}
 
 
 def test_the_tab_order_is_the_team18_order():
@@ -209,11 +235,18 @@ def test_the_tab_order_is_the_team18_order():
     has no counterpart for it - DM reads sixteen sheets to Team 18's
     five, so which sources answered is a daily question here.
     """
+    # `dm_dashboard` sits at 5, immediately after `15-00 EOD Validation`,
+    # on the project owner's instruction of 2026-11-26: the two are read
+    # together - the 15:00 tab is the My Work side of a day and the 17:55
+    # tab is the DM Dashboard side - and a reader should not have to cross
+    # the workbook to compare them. It is the one DM tab that breaks the
+    # Team 18 strip, and it breaks it deliberately.
     assert dw.TAB_TITLES == (
         "Central Task Queue", "09-00 Assignment QA", "Escalation History",
-        "15-00 EOD Validation", "Daily Archive Index", "Today's Assignments",
-        "Employee Task Updates", "DM Sheet Links",
-        "Late Arrival Reconciliation", "Publish Requests", "Source Health")
+        "15-00 EOD Validation", "dm_dashboard", "Daily Archive Index",
+        "Today's Assignments", "Employee Task Updates", "DM Sheet Links",
+        "Late Arrival Reconciliation", "Publish Requests", "Source Health",
+        "DM Task vs EOD Validation Report")
 
 
 # ---------------------------------------------------------------------------

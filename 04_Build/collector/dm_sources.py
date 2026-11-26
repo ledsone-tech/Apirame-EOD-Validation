@@ -143,6 +143,81 @@ def connect(profile: tp.TeamProfile | None = None) -> live.LiveDb:
     return live.LiveDb(read_dsn(profile))
 
 
+#: The employment directory's own name for a staff id.
+DIRECTORY_SQL = """
+SELECT staff_id, name
+  FROM staging_ai.v_staff_directory
+ WHERE staff_id = ANY(%(staff_ids)s)
+"""
+
+
+def display_names(db, staff_ids: list[int]) -> dict:
+    """`{staff_id: name}` read live from the employment directory.
+
+    Why live and not from a file. Names are NOT in the repository -
+    CLAUDE.md forbids committing them - and `config/dm_mywork_sources.json`
+    is git-ignored and currently holds one employee, so a roster label
+    falls back to `staff 358` for everyone else. Reading the directory at
+    run time resolves all sixteen, commits nothing, and writes a name only
+    into the team's own workbook, which is what that workbook is for.
+
+    This is a DISPLAY name and nothing more. It is not a confirmed
+    identity mapping: `mapping_confirmed` is false for every DM member and
+    this function does not change that. Nothing that authorises a write, a
+    notification or a submission may key off it.
+
+    A staff id the directory does not carry is simply absent from the
+    result, so a caller falls back rather than inventing a name.
+    """
+    if not staff_ids:
+        return {}
+    rows = db.query(DIRECTORY_SQL, {"staff_ids": list(staff_ids)})
+    return {r["staff_id"]: str(r["name"]).strip()
+            for r in rows if str(r.get("name") or "").strip()}
+
+
+#: A hold stamped by the task gates. The post is accepted into
+#: `person_board_post` and closed in the same instant, so nothing fails
+#: loudly and the employee never sees it.
+HOLD_PREFIX = "QUALITY_HOLD"
+
+
+def is_held_or_undelivered(post: dict) -> bool:
+    """Was this post never actually given to the employee?
+
+    Two shapes, both observed live:
+
+    * **Held by a gate** - `close_note` starts `QUALITY_HOLD`. MD-067,
+      MD-094 and the send permit all stamp it.
+    * **Closed in the same instant it was created, and never rendered** -
+      no row in `person_sheet_position`, so `first_shown_at` is NULL.
+
+    `coalesce` is done in Python here for the same reason the SQL needs it:
+    an open post has a NULL `close_note`, and comparing NULL gives neither
+    True nor False. Getting that wrong once reported 367 actionable tasks
+    and 0 overdue for an employee who had 9 and 8.
+
+    A post that reached the sheet and was later closed is NOT this: it was
+    delivered, and whether it was completed is a different question.
+    Conflating them would quietly drop real completed work.
+
+    It lives here rather than in a runner because three callers need it -
+    the 09:00 QA rows, the 15:00 EOD rows and the task-wise report - and
+    three copies would disagree on the first change.
+    """
+    note = (post.get("close_note") or "").strip().upper()
+    if note.startswith(HOLD_PREFIX):
+        return True
+    created, closed = post.get("created_at"), post.get("closed_at")
+    if created and closed and post.get("first_shown_at") is None:
+        try:
+            if abs((closed - created).total_seconds()) < 1:
+                return True
+        except TypeError:
+            return False
+    return False
+
+
 # ---------------------------------------------------------------------------
 # Classification
 # ---------------------------------------------------------------------------

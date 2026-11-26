@@ -122,8 +122,36 @@ QA_HEADERS_APPROVED = (
 #: to her sheet, and the honest answer was 0 delivered. Excluding them
 #: without showing them would have been the opposite error - the delivery
 #: failure would have become invisible.
-QA_EXTRA_HEADERS = ("Expected By 09:00", "Missing At 09:00",
-                    "Held / Never Delivered")
+#: `Due Today` and `Due Later` appended 2026-11-26.
+#:
+#: The tab already carried `Overdue Tasks`, so a lead could see a backlog
+#: but not what is landing. These two complete the picture a morning
+#: reading is for: what is late, what is due today, what is coming.
+#: Counted over what the employee is CARRYING, not over what arrived -
+#: see `run_dm_checkpoint._qa_rows`.
+QA_EXTRA_HEADERS = ("Held / Never Delivered", "Due Today", "Due Later")
+
+#: Team 18 columns DM does NOT carry, removed 2026-11-26 on the project
+#: owner's instruction. Declared rather than silently dropped, so the
+#: parity guard still has something to check and the reason survives.
+#:
+#: `Updates Verified by 09:00` could never be anything but NOT_VERIFIABLE
+#: for DM. A My Work sheet's column B is the feed's BUILD stamp, not a
+#: per-task edit time, and `person_board_event` - which does carry a
+#: per-task `at` - has recorded NOTHING for any of the sixteen DM staff
+#: since 2026-11-25 15:50, while other teams were producing events the
+#: same minute this was measured. A column that can only ever say "cannot
+#: be checked" costs a reader attention and tells them nothing.
+#:
+#: `Expected By 09:00` and `Missing At 09:00` were DM-only and equally
+#: empty: `expected_assignment_schedule` has `source: None`, so nothing
+#: anywhere records what a DM employee was due to receive. Supplying that
+#: schedule is what would bring them back, and `collector.dm_expectation`
+#: still exists for when it is.
+QA_REMOVED_FROM_TEAM18 = ("Updates Verified by 09:00",)
+
+QA_HEADERS_APPROVED = tuple(h for h in QA_HEADERS_APPROVED
+                            if h not in QA_REMOVED_FROM_TEAM18)
 QA_HEADERS = QA_HEADERS_APPROVED + QA_EXTRA_HEADERS
 
 TODAY_HEADERS_TEAM18 = (
@@ -201,7 +229,49 @@ EOD_HEADERS = EOD_HEADERS_TEAM18 + EOD_HEADERS_DM_DASHBOARD
 #: A tab added here whose first column is not the work date would group on
 #: the wrong value, so `test_every_history_tab_has_the_work_date_first`
 #: fails if that ever happens.
-HISTORY_TABS = ("09-00 Assignment QA", "15-00 EOD Validation")
+#: The readable task-wise report. The 24 columns are the approved request,
+#: in its order, and `Record Type` is APPENDED as the 25th.
+#:
+#: Why a 25th column rather than label rows between sections. The request
+#: asks for three clearly separated sections in one tab. Rows carrying
+#: "--- SECTION B ---" in column A would have no work date, so the history
+#: merge - which groups on column A - would treat them as undated, pile
+#: them at the bottom and multiply them on every run. A `Record Type`
+#: column separates the sections just as clearly, survives the merge, and
+#: a lead can sort or filter on it, which a label row does not allow.
+#:
+#: `SUMMARY` is section A, `ASSIGNED_TASK` section B, `EOD_ACTIVITY`
+#: section C, and rows are emitted in that order per employee.
+REPORT_HEADERS = (
+    "Work Date", "Employee Name", "Staff ID", "Assigned Task ID",
+    "Assignment Date", "Assigned Task Description",
+    "Delivered to My Work", "My Work Status", "My Work Notes",
+    "My Work Proof Link", "DM EOD Submitted", "EOD Submitted At",
+    "EOD Task / Activity Description", "EOD Reported Duration", "EOD Tier",
+    "Matching Identifier", "Assignment ↔ EOD Match",
+    "Evidence URL / Reference", "Evidence Check",
+    "Independently Verified Completion", "Task Validation Result",
+    "Exact Reason / Missing Evidence", "Source Health",
+    "Last Validation Time", "Record Type",
+)
+
+REPORT_TAB = "DM Task vs EOD Validation Report"
+
+#: The 17:55 daily tab. Same 25-column contract and the same builder as
+#: REPORT_TAB, deliberately: one definition of what a task-and-its-EOD row
+#: means, so the daily tab and the any-date rebuild cannot disagree.
+#:
+#: The two differ only in WHEN they are written. `dm_dashboard` is the
+#: daily evening sweep for TODAY, taken at 17:55 once the DM Dashboard
+#: EOD reports are in. `REPORT_TAB` is rebuilt on demand for any past
+#: business date, which is why it has its own runner.
+DASHBOARD_TAB = "dm_dashboard"
+
+#: Accumulating tabs: one block per work date, the older dates kept
+#: underneath. The readable report joins them, so re-running a date
+#: corrects that date and leaves every other one alone.
+HISTORY_TABS = ("09-00 Assignment QA", "15-00 EOD Validation", REPORT_TAB,
+                DASHBOARD_TAB)
 
 LATE_HEADERS_TEAM18 = (
     "Arrival ID", "Work Date", "Detected At", "Employee", "Staff ID",
@@ -265,6 +335,12 @@ TABS: tuple[TabSpec, ...] = (
     TabSpec("15-00 EOD Validation", EOD_HEADERS,
             "The 15:00 outcome per employee over the same task set.",
             frozen_columns=5, db_derived=True),
+    TabSpec(DASHBOARD_TAB, REPORT_HEADERS,
+            "The 17:55 daily sweep: today's assigned tasks beside the DM "
+            "Dashboard EOD the employee filed this evening. DM people file "
+            "in the evening - 17:49 and 17:47 SL on measured days - so the "
+            "15:00 checkpoint cannot see it and this tab is where it lands.",
+            frozen_columns=4, db_derived=True),
     TabSpec("Daily Archive Index", ARCHIVE_HEADERS,
             "One append-only row per run key. The proof that a checkpoint "
             "happened.",
@@ -298,6 +374,13 @@ TABS: tuple[TabSpec, ...] = (
             "Which of the sixteen sheets and which database reads "
             "answered, and when each last did.",
             append_only=True),
+    TabSpec("DM Task vs EOD Validation Report", REPORT_HEADERS,
+            "Readable, TASK-WISE: one row per assigned task and one per "
+            "unmatched EOD activity, with a summary row per employee. The "
+            "32-column tab beside it stays the machine-readable audit "
+            "record; this one answers 'which task is which' without a "
+            "paragraph in a cell.",
+            frozen_columns=4, db_derived=True),
 )
 
 TAB_TITLES: tuple[str, ...] = tuple(t.title for t in TABS)
@@ -309,6 +392,59 @@ DB_DERIVED_TABS: tuple[str, ...] = tuple(
 
 APPEND_ONLY_TABS: tuple[str, ...] = tuple(
     t.title for t in TABS if t.append_only)
+
+#: Which columns identify a row on an append-only tab, 1-based.
+#:
+#: `dm_writer.append_rows` reads these to decide what is already on the tab
+#: and skips a row whose key is there, so a re-run neither duplicates nor
+#: loses a reading. Column A is the right key for three of the four tabs,
+#: because each carries its own id there: `Escalation ID`, `Run Key`,
+#: `Arrival ID`.
+#:
+#: **`Source Health` is the exception, and it was wrong.** Its column A is
+#: the WORK DATE, which every source row of that date shares. On a `(1,)`
+#: key the first run of a date claimed the date and every later run of the
+#: same date appended nothing: the 09:00 run wrote its source states, and
+#: the 15:00 run - whose source states are the evidence for whether the
+#: 15:00 reading can be trusted at all - wrote none, with no error and no
+#: warning. `append_rows` returned 0 and the run carried on reporting OK.
+#:
+#: Why all four columns, and not a tidier two
+#: ------------------------------------------
+#: `(Work Date, Source)` was the first fix and it is not enough. `Source`
+#: is COARSE: one run writes sixteen rows reading `My Work sheet`, told
+#: apart only by `Scope` (`staff <id>`), and two reading `staging_ai`.
+#: `(Work Date, Source, Scope)` identifies a reading, but it still
+#: collapses the 09:00 and 15:00 readings of the same source into one -
+#: so a source that answered at 09:00 and FAILED at 15:00 would have its
+#: failure silently dropped. On this project a failed read that cannot be
+#: seen is the worst of the available outcomes.
+#:
+#: `Checked At` is what distinguishes the two runs, so it is in the key.
+#: The cost is that it is a wall clock, not the pinned cutoff, so a
+#: genuine re-run of one checkpoint appends a second distinctly
+#: timestamped set rather than being skipped. That is duplication, and it
+#: is the lesser fault: two readable timestamped rows lose nothing, while
+#: a dropped row loses the only evidence that a source failed.
+#:
+#: **Full re-run idempotency on this tab needs a checkpoint discriminator
+#: it does not have** - a `Checkpoint` or `Run Key` column, which is a
+#: change to a published schema and needs approval. Recorded as an open
+#: item in `CONTRACT.md` §6.1 rather than decided here.
+DEDUPE_KEY_COLUMNS: dict[str, tuple[int, ...]] = {
+    # Work Date + Checked At + Source + Scope
+    "Source Health": (1, 2, 3, 4),
+}
+
+
+def dedupe_key(title: str) -> tuple[int, ...]:
+    """The 1-based columns that identify a row on an append-only tab.
+
+    Column A unless the tab is named in `DEDUPE_KEY_COLUMNS`, because a
+    tab whose first column is its own id needs nothing else and reading
+    one column costs one request.
+    """
+    return DEDUPE_KEY_COLUMNS.get(title, (1,))
 
 #: The tabs a checkpoint must NEVER write.
 INPUT_TABS: tuple[str, ...] = tuple(t.title for t in TABS if t.is_input)

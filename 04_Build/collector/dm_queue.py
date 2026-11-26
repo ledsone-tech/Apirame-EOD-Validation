@@ -74,6 +74,45 @@ QUEUE_REF_PREFIX = "DM-QUEUE-"
 TASK_ID_PREFIX = "DM-TSK-"
 
 
+#: The `Publisher` value a MIRRORED row carries.
+#:
+#: The Publisher column is a dropdown of people who hold an account and
+#: could ever publish - two named people for Digital Marketing. A
+#: mirrored row was writing the BOT'S NAME into it, which is not one of
+#: the choices, so Google flagged every row red. `BOT` is added to the
+#: choices instead of widening them to arbitrary text, because the point
+#: of the dropdown is that a human publisher is a short closed list.
+#:
+#: The bot's real name is not lost: it goes in `Authority Ref`, which is
+#: where the database already records what authorised a task.
+MIRROR_PUBLISHER = "BOT"
+
+#: What a mirrored row's `Task ID` starts with. Kept here beside
+#: `MIRROR_PUBLISHER` so the formulas and the importer agree, and
+#: equal to `task_identity.IMPORTED_PREFIX` by a test.
+MIRROR_PREFIX = "BOT-"
+
+
+def mirror_priority(due_on, work_date) -> str:
+    """The banded `Priority` a mirrored row carries.
+
+    The Priority column is a dropdown of eight values; a mirrored row was
+    writing the post's raw priority (`TASK`, `URGENT`), which is the
+    DATABASE's vocabulary and not one of them, so every row was flagged.
+
+    Two bands only, and no invented threshold: due on the work date is
+    URGENT, anything later is NEEDS TO BE DONE. A `DUE SOON` band would
+    need a "how many days is soon" number that nobody has approved, and
+    D7 forbids inventing one.
+    """
+    from . import queue_rules as _qr
+
+    urgent, needed = _qr.PRIORITY_VALUES[0], _qr.PRIORITY_VALUES[2]
+    if due_on is None:
+        return needed
+    return urgent if str(due_on)[:10] <= str(work_date)[:10] else needed
+
+
 def source_ref_for(task_id: str) -> str:
     """`DM-QUEUE-DM-TSK-0001`, for building a SUBMISSION.
 
@@ -316,8 +355,20 @@ def required_fields_formula(row: int) -> str:
     """
     cells = ",".join(_required_cells(row))
     missing = f"{_col_letter(index_of('Missing') + 1)}{row}"
+    task_id = f"{_col_letter(index_of('Task ID') + 1)}{row}"
+    # A MIRRORED row reads `MIRROR`, never `INCOMPLETE`.
+    #
+    # The twelve required fields are what a LEAD must type before a task
+    # can be published. A mirror of a task that already exists has no
+    # Deliverable, Acceptance Criteria or Objective because nobody typed
+    # one - the bot that created it did not work that way - and it is
+    # never going to be published from this queue, so there is nothing to
+    # complete. Calling it INCOMPLETE put a red cell on every mirrored
+    # row and told the lead to fix something that is not broken: nine of
+    # nine rows on 2026-11-26.
     return (f'=IF(COUNTA({cells})=0,"",'
-            f'IF({missing}="","OK","INCOMPLETE"))')
+            f'IF(LEFT({task_id},4)="{MIRROR_PREFIX}","MIRROR",'
+            f'IF({missing}="","OK","INCOMPLETE")))')
 
 
 def missing_fields_formula(row: int) -> str:
@@ -340,8 +391,14 @@ def missing_fields_formula(row: int) -> str:
                  f'{deadline}<{assigned}),"deadline before assignment","")')
 
     joined = ",".join(parts)
+    task_id = f"{_col_letter(index_of('Task ID') + 1)}{row}"
+    # Blank on a mirrored row, for the reason in `required_fields_formula`:
+    # nothing is missing from a view of a task that already exists, and
+    # listing five fields a bot was never going to fill tells the lead to
+    # repair something that is not broken.
     return (f'=IF(COUNTA({cells})=0,"",'
-            f'TEXTJOIN(", ",TRUE,{joined}))')
+            f'IF(LEFT({task_id},4)="{MIRROR_PREFIX}","",'
+            f'TEXTJOIN(", ",TRUE,{joined})))')
 
 
 def _col_letter(n: int) -> str:

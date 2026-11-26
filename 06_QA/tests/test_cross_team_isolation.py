@@ -224,14 +224,16 @@ def test_the_dm_workbook_has_the_eight_required_reporting_tabs():
     }
     assert required <= set(dw.WRITABLE_TABS)
     # ... plus the links tab, which Team 18 also has.
-    assert set(dw.WRITABLE_TABS) - required == {"DM Sheet Links"}
+    assert set(dw.WRITABLE_TABS) - required == {
+        "DM Sheet Links", "DM Task vs EOD Validation Report",
+        "dm_dashboard"}
     assert "Publish Requests" not in dw.WRITABLE_TABS
 
 
 def test_the_queue_tab_comes_first_as_it_does_for_team18():
     """A lead opening the workbook lands on the one tab she types into,
     not on a report she only reads."""
-    assert len(dw.TABS) == 11
+    assert len(dw.TABS) == 13
     assert dw.TAB_TITLES[0] == "Central Task Queue"
     # Both INPUT tabs are written by a human or by the publish worker,
     # never by a checkpoint.
@@ -266,7 +268,12 @@ def test_dm_keeps_its_own_fifteen_and_team18_has_moved_to_seventeen():
     """
     import automation.run_live_checkpoint as rlc  # noqa: F401
 
-    assert len(dw.QA_HEADERS_APPROVED) == 15
+    # 14: Team 18's fifteen minus `Updates Verified by 09:00`,
+    # removed on 2026-11-26 and declared in
+    # QA_REMOVED_FROM_TEAM18 with the measurement behind it.
+    assert len(dw.QA_HEADERS_APPROVED) == 14
+    assert dw.QA_REMOVED_FROM_TEAM18 == (
+        "Updates Verified by 09:00",)
     assert len(rlc.QA_HEADERS) == 17
     assert list(dw.QA_HEADERS_APPROVED) != rlc.QA_HEADERS
 
@@ -276,15 +283,15 @@ def test_dm_keeps_its_own_fifteen_and_team18_has_moved_to_seventeen():
         "Total Tasks in Scope", "New Assignments Today",
         "Open Actionable Tasks", "Overdue Tasks", "Completed Rows",
         "Escalated To Them", "Highest Priority",
-        "Work on First Task ID", "Updates Verified by 09:00",
+        "Work on First Task ID",
         "Feed Health", "Assignment QA Result"]
-    assert list(dw.QA_HEADERS[:15]) == list(dw.QA_HEADERS_APPROVED)
+    assert list(dw.QA_HEADERS[:14]) == list(dw.QA_HEADERS_APPROVED)
     # `Held / Never Delivered` added 2026-11-26, DM-only and deliberately
     # not pushed onto Team 18: changing that team's published tab is not
     # this work's to make. DM needed it because gate-held posts were being
     # counted as assignments and as completions on the DM tab.
-    assert dw.QA_EXTRA_HEADERS == ("Expected By 09:00", "Missing At 09:00",
-                                   "Held / Never Delivered")
+    assert dw.QA_EXTRA_HEADERS == ("Held / Never Delivered", "Due Today",
+                                   "Due Later")
     assert "Held / Never Delivered" not in rlc.QA_HEADERS
 
     # What the two still share: the first eight, which is where a reader
@@ -293,9 +300,13 @@ def test_dm_keeps_its_own_fifteen_and_team18_has_moved_to_seventeen():
 
 
 def test_the_db_derived_tabs_are_the_ones_a_db_failure_must_hold():
+    # The readable report is db_derived too: its assigned-task side comes
+    # from staging_ai, so a database failure must HOLD it rather than
+    # publish a report with the assignment half missing.
     assert set(dw.DB_DERIVED_TABS) == {
         "09-00 Assignment QA", "Today's Assignments",
-        "15-00 EOD Validation", "Late Arrival Reconciliation"}
+        "15-00 EOD Validation", "Late Arrival Reconciliation",
+        "DM Task vs EOD Validation Report", "dm_dashboard"}
 
 
 def test_the_append_only_tabs_are_never_cleared():

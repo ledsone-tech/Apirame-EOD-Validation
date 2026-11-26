@@ -227,12 +227,19 @@ class DmSheetWriter:
         return True
 
     def append_rows(self, title: str, rows: list[list],
-                    *, key_column: int = 1) -> int:
-        """Append to an append-only tab, skipping ids already present.
+                    *, key_columns: tuple[int, ...] | None = None) -> int:
+        """Append to an append-only tab, skipping keys already present.
 
-        The duplicate guard reads ONE column, not the whole tab, because
-        the read quota counts requests and this runs on every tab that
-        keeps history.
+        The duplicate guard reads only the KEY columns, not the whole tab,
+        because the read quota counts requests and this runs on every tab
+        that keeps history. It is still one request: the range spans
+        column A to the last key column.
+
+        The key is `dm_workbook.dedupe_key(title)` - column A for the
+        three tabs that carry their own id there, and
+        `(Work Date, Source)` for `Source Health`, whose column A is a
+        date every row of that date shares. Passing `key_columns`
+        overrides it, which only a test should need.
         """
         self._assert_writable(title)
         self._assert_live_allowed()
@@ -243,9 +250,16 @@ class DmSheetWriter:
             return len(rows)
 
         ws = retry(lambda: self.book.worksheet(title))
-        existing = set(retry(lambda: ws.col_values(key_column)))
-        fresh = [r for r in rows
-                 if str(r[key_column - 1]) not in existing]
+        cols = key_columns or dw.dedupe_key(title)
+        span = max(cols)
+        if span == 1:
+            existing = {_row_key([v], (1,))
+                        for v in retry(lambda: ws.col_values(1))}
+        else:
+            grid = retry(lambda: ws.get_values(
+                f"A1:{_col(span)}{max(ws.row_count or 1, 1)}"))
+            existing = {_row_key(r, cols) for r in grid}
+        fresh = [r for r in rows if _row_key(r, cols) not in existing]
         if not fresh:
             return 0
         retry(lambda: ws.append_rows(fresh, value_input_option="RAW"))
@@ -265,6 +279,22 @@ class DmSheetWriter:
         ws = retry(lambda: self.book.worksheet(title))
         retry(lambda: ws.update([[f"HELD: {reason}"]],
                                 f"A{dw.R_NOTE}"))
+
+
+#: Joins the key columns of a row. A unit separator, so a value that
+#: happens to contain a comma or a colon cannot forge another row's key.
+_KEY_SEP = "\x1f"
+
+
+def _row_key(row: list, cols: tuple[int, ...]) -> str:
+    """The duplicate-guard key for one row.
+
+    Values are stripped on BOTH sides of the comparison, because Google
+    hands back whatever a human left in a cell and a trailing space must
+    not defeat the guard.
+    """
+    return _KEY_SEP.join(
+        str(row[c - 1]).strip() if len(row) >= c else "" for c in cols)
 
 
 def _col(n: int) -> str:
