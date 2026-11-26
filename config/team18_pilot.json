@@ -15,15 +15,15 @@
     "run_at": "09:00",
     "operations": [
       "B: today's 09:00 assignment QA -> 09-00 Assignment QA",
-      "A: previous working day's EOD -> EOD Summary + three-source tabs"
+      "A: previous working day's EOD -> EOD Summary + three-source tabs",
+      "A2: the same EOD -> 15-00 EOD Validation (skipped when A fails)"
     ],
-    "approved_by": "",
-    "approved_at": "",
-    "_approval_status": "NOT APPROVED. The change was requested, built and tested, but activation is BLOCKED: no management scheduling authority has been recorded for a 09:00 job, and Suman's sign-off on the 17:45/17:55 reconciliation it replaces is itself still PENDING. Filling approved_by and approved_at is the whole activation step - no code change is needed.",
-    "_replaces": "Team18_EOD_Reconciliation (17:55), already Disabled on 2026-11-25 at the account owner's instruction. Activating this job must also disable Team18_Assignment_QA_0900, because that job is the 09:00 assignment QA and running both would put two writers in the same minute.",
-    "_holiday_calendar": "NONE EXISTS. previous_business_date steps back over Saturday and Sunday only. collector.eod_previous_day.HOLIDAYS is the single place an approved calendar would be read, and it is deliberately empty rather than guessed."
+    "approved_by": "Apirame",
+    "approved_at": "2026-11-26T15:55:35+05:30",
+    "_approval_status": "APPROVED by Apirame on 2026-11-26T15:55:35+05:30 for the 09:00 trigger, recorded at the account owner's instruction on 2026-11-26. This approval covers the SCHEDULING of this job only. Suman's management sign-off on the 17:45/17:55 reconciliation remains PENDING and is a separate open item - it is not granted or implied here.",
+    "_holiday_calendar": "NONE EXISTS. previous_business_date steps back over Saturday and Sunday only. collector.eod_previous_day.HOLIDAYS is the single place an approved calendar would be read, and it is deliberately empty rather than guessed.",
+    "_coexists_with": "Team18_EOD_Reconciliation (17:55) now runs ALONGSIDE this job, by the account owner's decision of 2026-11-26, reversing the original change request's instruction that it be retired. The two answer different questions: 17:55 reads the EOD AT the cutoff (who had filed by 17:45), 09:00 re-reads the same work date the next morning so an EOD filed after the cutoff is counted as LATE rather than missing. They are safe together because they never share a minute, which is what the Sheets per-minute-per-user quota punishes. EOD Summary keys on <work date>:<staff id> with no checkpoint, so the 09:00 retrospective row REPLACES the 17:55 row for that date - intended, because the final row still carries Submitted At and Timeliness, so LATE is not lost. Activating this job must still disable Team18_Assignment_QA_0900, which IS operation B and would be a second writer in the same minute."
   },
-
   "reconciliation_checkpoint": {
     "_note": "The assigned-task vs PH Dashboard EOD reconciliation. The business SNAPSHOT CUTOFF is `time` (17:45); the scheduler's trigger is `run_at` (17:55). They are deliberately different: 17:45 is the cutoff the requester approved, and 17:55 keeps the job out of the same minute as Team18_Central_Queue_Publisher_1745, which both jobs would otherwise spend contending for the Google Sheets per-minute request quota. The run pins its snapshot to 17:45 and records Snapshot Basis honestly as retrospective. collector.checkpoints refuses cutoff_for('1745') whenever approved_by or approved_at is blank, so clearing either field withdraws the approval with no code change.",
     "time": "17:45",

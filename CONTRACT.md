@@ -1,12 +1,14 @@
 # CONTRACT.md — Yarl PH EOD Validation System
 
-Version 1.2.0 · 2026-11-26 · repository `ledsone-tech/Apirame-EOD-Validation`
+Version 1.3.0 · 2026-11-26 · repository `ledsone-tech/Apirame-EOD-Validation`
 
 > **On the version number.** Two different 1.1.0s were published in parallel:
 > the Team 18 one of 2026-11-25 (the 17:45 cutoff / 17:55 trigger split) and
 > the Digital Marketing one of 2026-11-26 (the DM sources and output
-> contract). This file is the merge of both, so it is **1.2.0**; neither
-> 1.1.0 describes what is in the repository now.
+> contract). 1.2.0 was the merge of both, published on each side
+> independently and so colliding in its turn. **1.3.0** is that merge plus
+> the two-scheduler decision of 2026-11-26 (§5.4). No earlier number
+> describes what is in the repository now.
 
 The approved values, the approval records, and the gates that enforce them.
 `SKILL.md` says how to work on this system; this file says what has been
@@ -523,20 +525,20 @@ A missing source is `SOURCE_UNAVAILABLE` or `NOT VERIFIED`, **never zero**.
 
 ---
 
-## 5. The approved scheduler
+## 5. The approved schedulers
 
 | | |
 |---|---|
 | Task name | `Team18_EOD_Reconciliation` |
 | Trigger | **17:55 Asia/Colombo**, Monday–Friday — for the **17:45** cutoff (§1.2) |
-| Action | `automation/run_reconciliation_checkpoint.cmd` → `run_three_source_checkpoint.py --checkpoint 1745` |
+| Action | `automation/run_reconciliation_checkpoint.cmd` → `run_three_source_checkpoint.py --checkpoint 1745 --live` |
 | Principal | Interactive / LeastPrivilege (S4U and Highest are unavailable here, and the run needs no elevation) |
 | Overlap | `MultipleInstances IgnoreNew` — a run still going at the next trigger is left alone, never joined by a second copy reading the same sources |
 | Restart-safe | `StartWhenAvailable`, 2 retries 10 minutes apart, 1-hour time limit |
 | Log | `%LOCALAPPDATA%\team18_eod_reconciliation.log`, one timestamped block per run with its exit code |
 | Installer | `automation/install_reconciliation_checkpoint_task.ps1` (dry run by default; `-Live` registers; `-Remove` unregisters) |
-| **Registered?** | **Yes — 2026-11-25**, updated in place (not duplicated). `Team18_EOD_Reconciliation`, state Ready, next run **17:55:25**. Reads `ph_dashboard` as the authorised owner role (§3.2a). |
-| **Executed?** | **Not yet verified at the time of writing.** Registration is not execution: the first real 17:55 run, its exit code in the log, and the Google Sheet read-back are all still owed. Until those three exist, the scheduled EOD validation is **not** PASS. |
+| **Registered?** | **Yes — 2026-11-25**, updated in place (not duplicated). **State `Disabled` as of 2026-11-26**: the account owner disabled it on 2026-11-25 to run it by hand, then asked on 2026-11-26 for it back (§5.4). Enabling it is one command and is the owner's to run; it was refused to the agent as a destructive action. Reads `ph_dashboard` as the authorised owner role (§3.2a). |
+| **Executed?** | **No — never once, and now measured rather than assumed.** `Get-ScheduledTaskInfo` on 2026-11-26 returns `LastRunTime 30/11/1999` with `LastTaskResult 267011`, which is Windows for *this task has never run*. That is an absence, not a failure. The first real 17:55 run, its exit code in the log, and a Google Sheet read-back are all still owed, and until those three exist the scheduled EOD validation is **not** PASS. |
 
 ### 5.1 Exit codes
 
@@ -582,6 +584,70 @@ reads every morning and has been through three incidents to get where it is.
 Adding a third source to it would put a new database connection, a new Google
 read and a new set of writes inside that job, and the first failure would be in
 production.
+
+### 5.4 The 09:00 job, and why both schedulers now run
+
+| | |
+|---|---|
+| Task name | `Team18_Daily_0900_Validation` |
+| Trigger | **09:00 Asia/Colombo**, Monday-Friday |
+| Action | `automation/run_daily_0900_validation.cmd` - B then A then A2, sequentially |
+| B | today's 09:00 assignment QA -> `09-00 Assignment QA` |
+| A | the **previous approved working day's** EOD -> `EOD Summary` + the three-source tabs |
+| A2 | the same EOD -> `15-00 EOD Validation`, **skipped when A fails** |
+| Approved | **Apirame, 2026-11-26** (`daily_0900_validation.approved_by` / `.approved_at`). Scheduling only; it does **not** grant the sign-off still owed in §7 item 2 |
+| Installer | `automation/install_daily_0900_validation_task.ps1` (dry run by default; `-Live` registers) |
+| **Registered?** | **No.** The approval is now recorded, so the gate that blocked it is satisfied; registering it is a separate step the owner runs |
+| **Executed?** | **No.** Nothing may be reported as PASS before a real run, its exit code in `%LOCALAPPDATA%	eam18_daily_0900_validation.log`, and a Google read-back |
+
+**The original change request said the 17:55 job must not remain active beside
+this one. The account owner reversed that on 2026-11-26** and asked for both.
+Recorded here rather than left as a silent divergence between the document and
+the machine.
+
+The two are not duplicates, because they answer different questions:
+
+* **17:55** reads the EOD **at** the cutoff - who had filed by 17:45. That is
+  the deadline judgement, and it can only be taken on the day.
+* **09:00** re-reads the **same work date** the next morning, when the day is
+  closed and cannot change, so an EOD filed after the cutoff is counted as
+  **LATE** rather than missing. On 2026-11-25 two of five employees filed after
+  17:45, one of them at 08:14 the next morning - exactly the case the evening
+  reading alone records as nothing filed.
+
+Two hazards, and what keeps them shut:
+
+1. **Quota.** The Sheets quota is counted **per minute per user**, which is the
+   contention that killed the 09:00 checkpoint on 2026-11-19. 17:55 and 09:00
+   never share a minute. The installer no longer refuses merely because the
+   17:55 job is enabled; it compares the two triggers and refuses only if they
+   fire **in the same minute**.
+2. **Overwrite.** Both assess the same work date, and `EOD Summary` keys on
+   `<work date>:<staff id>` with **no checkpoint in the key**, so the morning's
+   retrospective row **replaces** the evening's. That is intended: the
+   surviving row still carries `Submitted At` and `Timeliness`, so a late
+   filing stays visible as `LATE`. `Three-Source 09-00 QA` keys **with** the
+   checkpoint, so a 09:00 snapshot still cannot be overwritten by a 17:45
+   reading - the mistake of 2026-11-25.
+
+**A second collision now exists, and it is NOT in this job's gate.** `main`
+PR #19 registered `DM_Dashboard_EOD_1755`, so the DM sweep and
+`Team18_EOD_Reconciliation` both trigger at **17:55**. The reconciliation was
+moved off 17:45 precisely to stop it sharing a minute with
+`Team18_Central_Queue_Publisher_1745`, because both read Google Sheets and the
+quota counts requests per minute **per user** - so the collision it was moved
+to avoid has been recreated against a different job. Both times are approved
+config carrying `approved_by`/`approved_at`, and changing an approved time is
+not a merge decision, so it is reported here and in §7 item 10 rather than
+altered. **Enabling the 17:55 job before one of the two times moves walks
+into that contention.**
+
+`Team18_Assignment_QA_0900` is still a genuine conflict and the installer still
+refuses it: that job **is** operation B, so running it beside this one would put
+two writers in the same minute. `-DisableOldQa0900` retires it, exporting its
+definition first.
+
+---
 
 ---
 
@@ -714,12 +780,15 @@ and so an approval. Carried in §7 below.
 | 1b | ~~The five report tabs do not exist~~ — **CLOSED 2026-11-25.** All five existed when checked (created outside this session); the ADD-ONLY migration verified their schema instead of duplicating them. 25/37/20/27/14 headers all pass. | — | — |
 | 1c | ~~The 08:30 reconcile pass crashes on every run~~ — **CLOSED 2026-11-25.** `is_imported_ref` now skips `BOT-BP-*` mirrors at all three call sites; the pass exits 3 instead of raising. First clean report since 19 Nov. | — | — |
 | 2 | **Management sign-off from Suman (or another authorized approver)** for the 17:45/17:55 schedule. `management_signoff: "PENDING"`. Apirame's approval satisfies the operational gate; this does not bypass it. | Suman | organizational compliance, not function |
-| 3 | **The first real 17:55 execution is unverified** (§5). Needed: the run, its exit code in `%LOCALAPPDATA%\team18_eod_reconciliation.log`, and a Google Sheet read-back. Until all three exist, do not report the scheduled EOD validation as PASS. | — | the PASS claim itself |
+| 3 | **Neither scheduled job has ever executed, and the 17:55 one is `Disabled`.** Measured 2026-11-26: `LastRunTime 30/11/1999`, `LastTaskResult 267011` — never run. **Two owner actions are outstanding:** (a) `Enable-ScheduledTask -TaskName 'Team18_EOD_Reconciliation'` — refused to the agent as a destructive action; (b) run `install_daily_0900_validation_task.ps1 -Live -DisableOldQa0900` to register the 09:00 job. Until each has run, logged an exit code and been read back from Google, neither is PASS. | account owner | the PASS claim itself |
 | 4 | **Five stale rows keyed `2026-11-25:0900:*`** on `Three-Source 09-00 QA` are artefacts of the pre-fix run and describe a 12:34 reading, not a 09:00 snapshot. Left in place rather than silently deleted. A real 09:00 run overwrites them. | account owner | nothing; they mislead a reader of that tab |
 | 5 | Real AL name for the relayed approval (§1.4); `approved_by` now carries a supplied personal name | account owner | audit-trail completeness, not function |
 | 6 | D1 requester and dated acceptance criterion on the Developer Dashboard | requester | D1 / S1 compliance |
 | 7 | B-07: `ph_holder_staff_map.confirmed_at` is NULL on all 24 rows | Suman | nothing today; the mapping authorises nothing |
 | 8 | `Team18_Central_Queue_Publisher_0830` exit 1 — **root cause found and fixed**, see item 1c | — | — |
+| 9 | **The two-scheduler decision of 2026-11-26 reverses the change request's own instruction** that the 17:55 job be retired (§5.4). Recorded, approved by the account owner, and the installer gate narrowed from *17:55 must be disabled* to *the two must not fire in the same minute*. Open only until both jobs have run once and the `EOD Summary` overwrite has been observed behaving as §5.4 describes. | account owner | nothing today; it is a claim awaiting evidence |
+| 10 | **`DM_Dashboard_EOD_1755` and `Team18_EOD_Reconciliation` both fire at 17:55** (§5.4), against a Google quota counted per minute per user. Found by the DM side on its own merge and not altered: both are approved times, and moving one is an approval decision, not a merge decision. One of the two must move before both run. | account owner + DM owner | running the two 17:55 jobs together |
+| 11 | **The suite does not pass from a clean checkout of `main`.** Measured 2026-11-26 on an exported `origin/main` tree: **18 failed, 2494 passed, 12 skipped, 7 errors**, and `test_publish_api_fastapi.py` and `test_publish_requests_gs_parity.py` cannot even be collected. Every cause is a file that exists only as **uncommitted work in the working directory**: the `06_QA/conftest.py` fixture isolating the tests from `~/.eod_secrets/team18_publishers.json` (11 of the failures - that overlay is present on this PC), the untracked `09_Documentation/team18_queue_*.gs` (12 failures and errors), and the untracked `api/` (1 uncollectable file). Any green run reported from this working directory, including this branch's 2,572, depends on them. | account owner | a clean-checkout green suite; nothing in production |
 
 **Digital Marketing**, added 2026-11-26. P1–P5 are the prerequisite numbers
 the D1 v3 requirement §7 uses; they are repeated here under their own ids so
