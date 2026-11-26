@@ -739,10 +739,22 @@ fixed.** `collector.history_block` landed in `69829de` and the annex, dated
    read. 8 of 13 active members do not match on name, and one EOD id already resolves to
    two different people in the older EOD app, so **fuzzy matching must not be used**;
    report `IDENTITY_UNRESOLVED` instead. Flipping the flag is an approval, not a code change.
-2. **It reaches `order_management_copy` — as `ops_admin`, which it should not** —
-   corrected 2026-11-26. This item read *"cannot reach `order_management_copy`
+2. **Both runners reach `order_management_copy` — one as `ops_admin`, and the other
+   only since a missing `connect()` was fixed today.** Corrected twice on 2026-11-26.
+   This item read *"`run_dm_eod_validation.py` cannot reach `order_management_copy`
    unattended — the configured credential is the `postgres` one changed server-side on
-   2026-11-18"*, and that is superseded: `run_dm_checkpoint.py --status` **connects**,
+   2026-11-18"*. **The symptom was real and the diagnosis was wrong, for both runners
+   and in two different ways.** Keep them apart:
+   * **`run_dm_eod_validation.py`** failed because `collect()` built `LiveDb(...)` and
+     queried it without calling `connect()`. `LiveDb.query` does not open the session, so
+     every run reported `order_management_copy UNAVAILABLE` with a bare `RuntimeError`,
+     `identity UNRESOLVED`, and no conclusion — it **never read a single assigned task**.
+     The credential was never the problem. Fixed in `a608c69`; the except branch now
+     keeps the exception message, which is what hid it.
+   * **`run_dm_checkpoint.py`** always connected, and that is the one with the role
+     problem below.
+
+   `run_dm_checkpoint.py --status` **connects**,
    and `SELECT current_user` through the runner's own session returns **`ops_admin`**,
    holding **5,733** `INSERT`/`UPDATE`/`DELETE`/`TRUNCATE` grants and 2,797 `SELECT`.
    Three things make this worth reading carefully rather than skimming:
