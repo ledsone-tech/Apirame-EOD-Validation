@@ -104,10 +104,11 @@ def dashboard_names(profile: tp.TeamProfile | None = None) -> dict:
     """staff_id -> the name that member goes by in the DM Dashboard.
 
     The DM Dashboard and the employment directory spell several people
-    differently - `Jefri` against `Jeffri`, `Robesan` against `Francis
-    Robesan` - and matching on the directory name alone left eleven of
-    sixteen unresolved, which made every EOD column on the 15:00 tab
-    read NOT VERIFIED for them.
+    differently: one system drops a letter, another uses a single given
+    name where the directory holds the full one. Matching on the
+    directory name alone left eleven of sixteen unresolved, which made
+    every EOD column on the 15:00 tab read NOT VERIFIED for them. The
+    pairs themselves are in the git-ignored config, not here.
 
     The mapping is READ, never guessed. A near-name match already
     resolved one EOD to the wrong person in this project, so the

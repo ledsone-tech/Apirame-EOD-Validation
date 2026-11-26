@@ -490,9 +490,10 @@ def test_an_unknown_identity_still_reads_unresolved():
 
 
 def test_the_alias_map_is_read_never_guessed():
-    """`Jefri` for `Jeffri`, `Robesan` for `Francis Robesan`. Matching
-    on the directory name alone left eleven of sixteen unresolved and
-    every EOD column reading NOT VERIFIED for them.
+    """One system drops a letter from a name; another uses a single
+    given name where the directory holds the full one. Matching on the
+    directory name alone left eleven of sixteen unresolved and every
+    EOD column reading NOT VERIFIED for them.
 
     The resolver still demands an EXACT hit - a near-name match already
     sent one EOD to the wrong person in this project. The config is
