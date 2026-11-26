@@ -60,9 +60,14 @@ from collector import live_team18 as live              # noqa: E402
 from collector import mywork_sheet as mw                # noqa: E402
 from collector import source_gate as sg                # noqa: E402
 from collector import team_profile as tp               # noqa: E402
+import delivery_worker as dwk                          # noqa: E402
 from collector import workbook_guard as wg             # noqa: E402
 
 PREVIEW_DIR = ROOT / "03_Data"
+
+#: The cross-job DM lock. Outside the repository, beside the
+#: credential files, because it is machine state and not source.
+DM_LOCK = Path.home() / ".eod_secrets" / "dm_checkpoint.lock"
 
 #: The run-key labels. Identifiers, not clocks: `ASSIGNMENT_0900` keeps
 #: naming the morning checkpoint whatever its cutoff becomes.
@@ -104,7 +109,8 @@ SNAPSHOT_TAB_OWNER = {
 #: The other tabs are a picture of NOW and say so in their own
 #: `Collected At` column, so refreshing them claims nothing about a
 #: cutoff.
-SNAPSHOT_TABS = ("09-00 Assignment QA", "15-00 EOD Validation")
+SNAPSHOT_TABS = ("09-00 Assignment QA", "15-00 EOD Validation",
+                 dw.DASHBOARD_TAB, dw.REPORT_TAB)
 
 #: What `--only` with no names refreshes: everything that is a picture
 #: of now.
@@ -1242,9 +1248,35 @@ def main() -> int:
         return 0
 
     if args.live or args.preview:
-        result = publish(profile, args.checkpoint,
-                         dry_run=not args.live, force=args.force,
-                         only=args.only, manual=args.manual)
+        # One DM pass at a time, across ALL the DM jobs - not just across
+        # repeats of one job, which is what Windows' IgnoreNew already
+        # gives. Four DM jobs now share this machine and the 30-minute
+        # refresh can land on top of a checkpoint; two passes reading the
+        # sixteen sheets together is roughly 60 Google requests in a
+        # minute, and the read quota is counted per minute per user. That
+        # contention is what broke a 09:00 checkpoint on 2026-11-19.
+        #
+        # A refresh that finds the lock held exits 0 and quietly does
+        # nothing: the next one is thirty minutes away and the tab it
+        # would have rewritten is about to be rewritten by whoever holds
+        # the lock. A CHECKPOINT that finds it held exits 5, because a
+        # missed pinned snapshot is not something to pass over in silence.
+        lock = dwk.SingleInstanceLock(DM_LOCK)
+        if not lock.acquire():
+            held = "another DM pass is running"
+            if args.only is not None:
+                print(f"skipped: {held}; the next refresh is in 30 minutes "
+                      f"and the tabs are about to be rewritten anyway")
+                return 0
+            print(f"REFUSED: {held}, so this checkpoint did not run. Its "
+                  f"snapshot is MISSING, not empty.", file=sys.stderr)
+            return 5
+        try:
+            result = publish(profile, args.checkpoint,
+                             dry_run=not args.live, force=args.force,
+                             only=args.only, manual=args.manual)
+        finally:
+            lock.release()
         dest = args.out or (PREVIEW_DIR /
                             f"_dm_{'live' if args.live else 'preview'}_"
                             f"{args.checkpoint}.json")

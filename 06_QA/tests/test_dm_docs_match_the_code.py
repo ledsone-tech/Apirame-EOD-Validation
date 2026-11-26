@@ -194,12 +194,17 @@ def test_every_snapshot_tab_accumulates_but_not_every_history_tab_is_pinned():
     spec = importlib.util.spec_from_file_location("_rdc", runner)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    assert set(mod.SNAPSHOT_TABS) <= set(dw.HISTORY_TABS)
+    # SNAPSHOT_TABS is now what `--only` must REFUSE to rewrite, which is
+    # every accumulating tab: the three a checkpoint pins plus the any-date
+    # report. The 30-minute refresh points `--only` at the three live tabs
+    # and this list is what stops it ever being pointed at a snapshot.
+    assert set(mod.SNAPSHOT_TABS) == set(dw.HISTORY_TABS)
     assert tuple(mod.SNAPSHOT_TABS) == ("09-00 Assignment QA",
-                                        "15-00 EOD Validation")
-    assert tuple(dw.HISTORY_TABS) == ("09-00 Assignment QA",
-                                      "15-00 EOD Validation",
-                                      dw.REPORT_TAB, dw.DASHBOARD_TAB)
+                                        "15-00 EOD Validation",
+                                        dw.DASHBOARD_TAB, dw.REPORT_TAB)
+    assert set(dw.HISTORY_TABS) == {"09-00 Assignment QA",
+                                    "15-00 EOD Validation",
+                                    dw.REPORT_TAB, dw.DASHBOARD_TAB}
 
 
 def test_a_history_tab_carries_the_work_date_in_column_a():
