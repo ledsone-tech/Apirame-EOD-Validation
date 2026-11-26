@@ -34,6 +34,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "04_Build"))
 
 from automation.google_credentials import authorize          # noqa: E402
+from collector import dm_workbook as dw                      # noqa: E402
 
 CONFIG = Path.home() / ".eod_secrets" / "dm_delivery.json"
 
@@ -43,15 +44,14 @@ HEADER_ROW = 4
 FIRST_DATA_ROW = 5
 
 #: The published column contract of `15-00 EOD Validation`. Verified against
-#: the live tab before any write; never reordered here.
-EXPECTED_HEADERS = [
-    "Work Date", "Cutoff At", "Collected At", "Employee", "Staff ID",
-    "Tasks in scope", "On Employee Sheet", "Not On Sheet", "Overdue",
-    "Claimed done", "Evidence provided", "Evidence checked",
-    "Verified completed", "Partial", "Blocked", "Not done", "No update",
-    "Source unavailable", "System closed",
-    "Unresolved high-priority (feed band)", "Feed", "Decision", "Reason",
-]
+#: the live tab before any write.
+#:
+#: IMPORTED, not restated. This module and `collector.dm_workbook` both write
+#: that tab, and a second literal list here would be a second opinion about
+#: its shape - the kind that drifts on the first change and then writes
+#: correct cells into wrong meanings. `test_the_writer_shares_one_header_
+#: contract_with_the_workbook` fails if anyone copies it back.
+EXPECTED_HEADERS = list(dw.EOD_HEADERS)
 
 EXPECTED_HEALTH_HEADERS = [
     "Work Date", "Checked At", "Source", "Scope", "State",
@@ -63,14 +63,24 @@ EXPECTED_HEALTH_HEADERS = [
 #: ("a proof link is reported as provided, never as checked") stopped being
 #: true once evidence inspection was added, and a caveat that contradicts
 #: the row beside it misleads the reader it exists to protect.
-BANNER_NOTE = (
+#:
+#: D7: the EOD deadline is NOT written here. It arrives in `cutoff_label`,
+#: which is the payload's own `Cutoff At` cell, which `run_dm_eod_validation`
+#: built from `config/dm_pilot.json`. A second literal in this banner could
+#: disagree with the column beside it after an approved time moved, and a
+#: caveat that contradicts the figures is worse than none.
+def banner_note(cutoff_label: str) -> str:
+    return _BANNER_NOTE_TEMPLATE % cutoff_label
+
+
+_BANNER_NOTE_TEMPLATE = (
     "NOT VERIFIED. Sources, both read-only: staging_ai in "
     "order_management_copy for assigned tasks and sheet delivery, and "
     "eod.daily_reports on the DM Dashboard for the employee's own EOD. "
     "DM Dashboard EOD submission is kept SEPARATE from My Work EOD status "
     "and is never inferred from it: an employee who filed an EOD in the "
     "Dashboard is not missing one because My Work has no entry. EOD "
-    "deadline 15:00 SL (VERIFIED, MD-064). A task held by a task gate and "
+    "deadline, Asia/Colombo: %s. A task held by a task gate and "
     "never rendered to the employee's sheet is excluded from their "
     "workload - it was never given to them. Process notices are classified "
     "by created_by, a source field, never by task wording. Task, duration, "
@@ -232,7 +242,7 @@ def main(argv=None) -> int:
     if args.update_banner:
         banner = ("Yarl PH - Digital Marketing | 15-00 EOD Validation | "
                   "work date %s" % row[0])
-        for cell, text in (("A1", banner), ("A2", BANNER_NOTE)):
+        for cell, text in (("A1", banner), ("A2", banner_note(row[1]))):
             ws.update(values=[[text]], range_name=cell,
                       value_input_option="RAW")
             back = ws.get_values(cell)[0][0]

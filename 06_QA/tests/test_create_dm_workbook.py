@@ -195,7 +195,30 @@ def test_column_letters(n, letter):
     assert cw._col(n) == letter
 
 
-def test_the_widest_tab_is_still_inside_one_letter():
-    """23 columns -> W. A two-letter column would be fine too, but this
-    is the assumption the ranges are built on."""
-    assert cw._col(max(len(t.headers) for t in dw.TABS)) == "W"
+def test_the_widest_tab_is_inside_a_two_letter_column():
+    """The widest tab is now `15-00 EOD Validation` at 32 columns -> AF.
+
+    It used to be 23 -> W, and this test pinned that single letter as "the
+    assumption the ranges are built on". The nine DM Dashboard columns took
+    it past Z, so the assumption is now asserted instead of assumed: both
+    places that build an A1 range have their own `_col`, and
+    `test_both_column_helpers_agree_past_z` below checks they agree. A
+    silently wrong letter would read back the wrong range and report a
+    header mismatch that is not there.
+    """
+    widest = max(len(t.headers) for t in dw.TABS)
+    assert widest == 32
+    assert cw._col(widest) == "AF"
+
+
+def test_both_column_helpers_agree_past_z():
+    """Two copies of `_col` exist - one per module that builds a range.
+
+    They must not disagree. `create_dm_workbook` reads every tab's header
+    row by range and `dm_writer` writes blocks by range; one of them
+    off-by-one past Z would compare a header against the wrong column.
+    """
+    from collector.dm_writer import _col as writer_col
+
+    for n in (1, 23, 26, 27, 32, 52, 53, 702, 703):
+        assert cw._col(n) == writer_col(n), n

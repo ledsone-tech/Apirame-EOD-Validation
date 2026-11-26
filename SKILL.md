@@ -1,11 +1,11 @@
 ---
 name: yarl-ph-eod-validation
-version: 1.3.0
-description: Evidence-first development, operation, and QA handover for the Yarl PH EOD Validation System and its Central Task Queue, starting with Utharsika Team (Team 18), in a repository it now shares with the DM (Digital Marketing) EOD validation module.
+version: 1.4.0
+description: Evidence-first development, operation, and QA handover for the Yarl PH EOD Validation System, its Central Task Queue, and the Digital Marketing EOD validation that extends it - starting with Utharsika Team (Team 18).
 owner: Yarl PH EOD Validation project (named code owner still to be confirmed)
 status: project-specific operating skill; claims are tagged VERIFIED or INHERITED, and INHERITED claims must be re-checked before they are relied on
 repository: ledsone-tech/Apirame-EOD-Validation
-updated: 2026-11-25
+updated: 2026-11-26
 ---
 
 # SKILL.md — Yarl PH EOD Validation System
@@ -28,6 +28,13 @@ task gate that v1.0.0 did not mention at all (§5), corrected the delivery-proof
 (§6), corrected four stale repository facts (§8), and replaced two "review target"
 constants with their real locations (§9).
 
+**What changed in 1.3.0.** The Digital Marketing extension is documented for the first
+time: a fourth source (the DM Dashboard's own EOD database, on a separate server), the
+tool that reads it, and why a DM Dashboard submission and a My Work EOD status are two
+different facts that must never be folded into one (§7b). One D7 breach in that tool was
+found and fixed — the EOD deadline was a literal in Python — and the DM `blos_keys` list
+is now in `CONTRACT.md` §1.5.
+
 ## 1. When to use this skill
 
 Use when investigating, changing, testing, scheduling, or reviewing the **Yarl PH EOD
@@ -36,6 +43,11 @@ is a read-only, evidence-based EOD checker covering PH Dashboard teams **18, 19,
 23 (23 people)**, publishing one private Google Sheet per team for the team lead; the
 Central Task Queue work described in §5–§7 is the **Team 18 / Utharsika Team** pilot.
 Intended for Grok and Claude Code developers, Apirame (QA), and Suman (supervisor).
+
+Also use it for the **Digital Marketing (DM) EOD validation** in §7b. DM is a
+*department*, not a PH allocation team, it has no team id, and its people file their EOD
+in a different system altogether — so §7b is the section to read before touching anything
+DM, and `CONTRACT.md` §1.5 holds its approved values.
 
 **Primary rule:** collect authoritative assignments, verify employee claims with actual
 evidence, reconcile independent systems, and distinguish `PASS`, `FAIL`, `REVIEW`, and
@@ -74,6 +86,7 @@ are all compatible with the employee never seeing the task. §6 is the only acce
 | Authoritative assignments | PostgreSQL `order_management_copy`, schema `staging_ai`: `person_board_post`, `person_board_event`, and the **published** Central Task Queue | Only source-verified board tasks and published queue entries count. Unpublished drafts do not. |
 | Employee updates | Authorized My Work Google Sheets | Tab is literally named `Untitled`; header row 4. Status **column A** (`OK`, `DONE`, `50%`, `BLOCKED`), notes **J**, proof URL **K**, `Ref` in **C**. **VERIFIED (2026-11-25).** A link's presence is not proof verification. |
 | PH Dashboard Daily Task Register | Separate `ph_dashboard` PostgreSQL / `public.daily_task` | **Retrospective self-reported EOD evidence; NEVER a new assignment source.** |
+| Digital Marketing EOD submissions | **DM Dashboard** application, its own PostgreSQL server, `eod.daily_reports`, role `dev_reader`. **VERIFIED (2026-11-25).** | **Source D: what a DM employee says they did.** `CONTRIBUTES_ASSIGNED_COUNT` is `False`. Never inferred from, and never folded into, My Work EOD status — §7b. |
 | Identity reconciliation | `staging_ai.v_person_canonical` is the usable view (staff_id, name, department, team_lead, sub_team, review_staff_id, review_level, sheet_url). **VERIFIED (2026-11-25).** | Do not equate unrelated integer ID spaces. Flag unconfirmed mappings. |
 | Listing optimization | Narthanan Listing Tool | INHERITED. Verify listing ids, before/after action, actor, time, evidence; access must be confirmed. |
 | Correction analysis | Ramakrishnan CA Tool | INHERITED. Verify matching correction, version, evaluator output; no invented quality score. |
@@ -326,6 +339,178 @@ overrides it at load. **VERIFIED (2026-11-25):** `publish_request_worker.py --st
 the committed file would wrongly conclude that publishing is blocked. Equally, the file's
 `enabled` flag is the live kill switch: set it false to withdraw authority.
 
+## 7b. Digital Marketing EOD validation — the fourth source
+
+**The problem this solves.** Digital Marketing people do not file their EOD on a My Work
+sheet. They file it in the **DM Dashboard**, a separate application with its own
+PostgreSQL server. Every EOD check this repository had was therefore blind to them, and
+the one status it *could* see said the opposite of the truth. Measured on 2026-11-24:
+the DM Dashboard held **10 submitted** reports and one `leave`, while
+`staging_ai.eod_deadline_result` rated four of those same people **MISSING** and did not
+evaluate six of them at all — its `eod_text` read *"No EOD: nothing written on the My Work
+sheet"*, which is true about the sheet and false about the EOD. Folding the two statuses
+into one would have reported ten compliant people as delinquent. **VERIFIED (2026-11-25).**
+
+**The rule that follows.** A DM Dashboard submission is never inferred from My Work, in
+either direction. The two travel as separate columns. `registry.data_location` row 84 says
+the same in its own words.
+
+### What the tool is
+
+| Piece | Path | What it does |
+| --- | --- | --- |
+| Source reader and parser | `04_Build/collector/dm_dashboard_eod.py` | Opens the DM Dashboard read-only, reads `eod.daily_reports`, parses the report body |
+| The two checkpoints | `automation/run_dm_checkpoint.py` | `--status`, `--preview`, `--live` for `0900` and `1500`. **This is the runner that publishes the tabs.** |
+| Identifier matching | `04_Build/collector/dm_eod_match.py` | The one copy, shared by the checkpoint and the standalone runner |
+| Escalation rows | `04_Build/collector/dm_escalation.py` | `Escalation History` rows, and the refusals |
+| Per-employee validation | `automation/run_dm_eod_validation.py` | Assigned tasks vs the submitted EOD vs evidence; dry run by default |
+| Report writer | `automation/write_dm_eod_row.py` | Writes one row to the DM workbook, then reads every written cell back |
+| Source documentation | `09_Documentation/DM_DASHBOARD_EOD_SOURCE.md` | The verified schema, the traps, the open items |
+| Approved values | `CONTRACT.md` §1.5 | The DM `blos_keys` list and each key's state |
+| Tests | `06_QA/tests/test_dm_dashboard_eod.py`, `test_dm_eod_validation.py` | 79 on 2026-11-25; all fixtures synthetic |
+
+```
+python automation/run_dm_eod_validation.py --member <name> --staff-id <id> --date YYYY-MM-DD
+python automation/write_dm_eod_row.py --payload <json> --expect-id <workbook id>          # dry run
+python automation/write_dm_eod_row.py --payload <json> --expect-id <workbook id> --live   # needs go-ahead
+```
+
+### Where the data is, and what is not there
+
+* Database `dm_dashboard`, PostgreSQL **16.15**, on its own host, role **`dev_reader`**.
+  Read-only was **checked, not inferred from the name**: 192 SELECT grants, every
+  `rolsuper` / `rolcreatedb` / `rolcreaterole` / `rolbypassrls` false, no `CREATE`.
+  `sslmode=require` is passed explicitly because the stored URL carries none.
+* `eod.daily_reports` — `member_name`, `staff_key`, `report_date`, `status`
+  (`submitted` | `leave`), **`content` TEXT NOT NULL**, `source`, `created_at` (the real
+  submission time), and **UNIQUE (member_name, report_date)**, so one report per person
+  per day is enforced at source and needs no de-duplication downstream.
+* **There is no task table.** Task descriptions, per-task durations, tiers, the employee's
+  own reported total and the evidence links are all inside `content` and are therefore
+  **parsed, never read from a column**. `EodReport` keeps stored columns and parsed values
+  as separate attributes so no caller can confuse the two.
+* The PostgreSQL copy cannot substitute. `registry.dm_eod_reports` holds **name, date and
+  status only** — row 84 of `registry.data_location` says the report text is not copied, by
+  design — and `registry.eod_task_log`'s last Digital Marketing row is **30 October 2026**.
+
+### Reuse rules, each one load-bearing
+
+1. **Source D is a claim, never an assignment.** It sits in the same class as source C
+   (`PH_DAILY_REGISTER`): work an employee *says* they did.
+   `dm_dashboard_eod.CONTRIBUTES_ASSIGNED_COUNT` is `False` and a test fails if it flips.
+   The only assignment authority remains `staging_ai.person_board_post`.
+2. **Match on identifiers only** — a shared SKU token or URL path. Wording similarity is
+   not evidence that two descriptions are the same task; unmatched items are reported as
+   `UNMATCHED_ASSIGNED` / `UNMATCHED_EOD_ACTIVITY` for a lead to investigate.
+3. **Delivery is checked, not assumed.** On 2026-11-24/25 one DM employee's board took
+   **131 posts**: 130 held at insert by MD-094 and one by the MD-067 send permit,
+   `closed_at = created_at` on every one, and **none in `person_sheet_position`**. Counting
+   them would have reported someone as failing 131 tasks they were never shown. They are
+   reported separately under `System closed`. §5 is the same three gates.
+4. **`person_sheet_position` is corroboration; the sheet is proof.** Google caches
+   `IMPORTDATA` per URL, so a sheet can render an older build than the feed. Verified for
+   one employee on 2026-11-25 by reading her own sheet: all 9 tasks reported in scope were
+   present, 0 missing, 0 unexplained. The sheet is **weekly**, so it carries more rows than
+   one day's scope (14 BP refs against 9) — expected, not a discrepancy.
+5. **Column B `Updated` on a My Work sheet is the feed's BUILD stamp, not the employee's
+   edit time.** Every row read `13:43 · 25 Nov` while the newest ingested
+   `person_board_event` was **23 Nov 13:43 SL**, so the column-A updates on a sheet
+   **cannot be dated**. They are neither credited to nor withheld from the work date, and
+   the claimed/partial/blocked/not-done/no-update columns read `NOT VERIFIED` rather than a
+   number. Crediting them would invent timeliness; counting them as absent would punish a
+   stale ingestion.
+6. **Two parsing traps.** Report rows carry **five cells against a four-column header**
+   (the tier is written `C | Operational Necessity`), so a parser that trusts the header
+   count loses either the duration or the tier; the parser handles both shapes and *warns*
+   rather than resolving it quietly. And **evidence is a flat list, not a per-task column**,
+   so proof cannot be attributed to one task without a heuristic and none is invented —
+   `missing_evidence` is a count, never an attribution.
+7. **An unreadable duration is `None`, never `0`.** A zero would shrink the calculated
+   total and make an inconsistent report look consistent. `totals_agree` returns `None`
+   when no total was stated, because "cannot be checked" is not "disagrees".
+8. **Do not count narrative fragments as separate completed tasks**, and do not read a
+   historical `verified=true` flag as independent validation until its semantics are
+   established. The only source with a real proof verdict is
+   `staging_ai.completion_review`.
+9. **Evidence: an HTTP 429 is `SOURCE_THROTTLED`, a source fault** — reported separately
+   from a genuine 404, and never a finding about the employee. A reachable page showing a
+   meta description proves the attribute **exists now**, not who changed it or when, so no
+   task is marked `VERIFIED_COMPLETED` from a page fetch alone.
+10. **No score, no PASS, no FAIL** (CLAUDE.md). `Decision` carries `REVIEW` or
+    `NOT VERIFIED` with a reason, and `write_dm_eod_row.py` **refuses** a payload containing
+    `PASS`. `FAIL` would be wrong anyway on a day when the gates delivered nothing.
+11. **D7: the EOD deadline is not a literal.** `run_dm_eod_validation.eod_cutoff_label()`
+    reads the minute through `collector.checkpoints` and the state and authority from
+    `config/dm_pilot.json`; the row-2 banner is handed the payload's own cell so one tab
+    cannot carry two deadlines. `CONTRACT.md` §1.5 records the breach this replaced.
+12. **The SQL trap worth naming:** `coalesce(close_note,'')` is required. An open post has a
+    NULL `close_note`, and `NOT (NULL LIKE 'QUALITY_HOLD%')` is NULL, so a filter on the
+    bare column **silently drops every genuinely open task**. A first run reported 367
+    actionable tasks and 0 overdue for an employee who had 9 and 8.
+
+### The two checkpoints, and what each tab is for
+
+```
+python automation/run_dm_checkpoint.py --status                      # what is configured and approved
+python automation/run_dm_checkpoint.py --preview --checkpoint 0900   # render locally, no Google
+python automation/run_dm_checkpoint.py --preview --checkpoint 1500
+python automation/run_dm_checkpoint.py --live --checkpoint 1500      # needs live_reporting_enabled too
+```
+
+`--live` **asks**; `live_reporting_enabled` in the credential file outside
+the repo **permits**. A `--live` left in a scheduled job's arguments before
+anyone meant it still runs dry.
+
+| Tab | Written by | Note |
+| --- | --- | --- |
+| `Central Task Queue` | **nobody** | An INPUT tab. The lead types here; a checkpoint never writes it. Reporting into it would overwrite a publisher-owned queue. |
+| `Publish Requests` | **nobody** | The same. |
+| `09-00 Assignment QA` | 09:00 only | Pinned to the 09:00 cutoff. `SNAPSHOT_TABS`; `--only` may never rewrite it. |
+| `15-00 EOD Validation` | 15:00 only | Pinned likewise. 32 columns: 23 My Work + 9 DM Dashboard. |
+| `Escalation History` | 15:00 only | Append-only. Tier 0, recipient `NOT_APPROVED` — DM has no approved recipient. |
+| `Today's Assignments` | both | Posts **created** on the work date, with the class that decided whether they counted. |
+| `Employee Task Updates` | both | Columns A, J, K from the employees' own sheets. |
+| `Late Arrival Reconciliation`, `DM Sheet Links`, `Source Health` | both | A picture of now; each says so in its own `Collected At`. |
+| `Daily Archive Index` | both | One append-only row per run key: the proof a checkpoint happened. |
+
+**Two different questions about one day, and the bug that came of mixing
+them.** `Today's Assignments` wants what ARRIVED on the date
+(`POSTS_CREATED_SQL`); `15-00 EOD Validation` wants what the employee was
+CARRYING (`POSTS_IN_SCOPE_SQL`). The EOD tab was built from the created-today
+set until 2026-11-25, which counted 65 gate-held posts as one employee's
+workload — reporting 65 "not done" — and omitted her 9 carried-over open
+tasks entirely. **VERIFIED (2026-11-25).**
+
+### Open items — DM
+
+1. **`mapping_confirmed` is false for all 16 DM members.** The directory is a system of
+   record for employment, not a human sign-off that a given My Work sheet is the one to
+   read. 8 of 13 active members do not match on name, and one EOD id already resolves to
+   two different people in the older EOD app, so **fuzzy matching must not be used**;
+   report `IDENTITY_UNRESOLVED` instead. Flipping the flag is an approval, not a code change.
+2. **`run_dm_eod_validation.py` cannot reach `order_management_copy` unattended** — the
+   configured credential is the `postgres` one changed server-side on 2026-11-18, and
+   `ops_admin` / `postgres` / `ph_pgsql` are refused by name
+   (`collector.ph_reader.FORBIDDEN_USERS`). It needs a least-privilege read-only role.
+3. **No DM scheduler is installed, deliberately**: no execution time or access policy is
+   approved. `Today's Assignments` and `Employee Task Updates` are
+   `run_dm_checkpoint.py`'s tabs and go stale while that stands. And a 15:00
+   trigger **cannot see a DM Dashboard EOD**: the pilot employee filed at 17:47
+   SL and 17:49 SL on consecutive days, and MD-064's own breach job runs at
+   15:55. `CONTRACT.md` §1.6 holds the proposal, and why simply moving the
+   trigger later is refused rather than convenient.
+3b. **`config/dm_mywork_sources.json` carries one employee**, the pilot. The
+   other fifteen are deliberately absent so `dm_roster` reports them
+   `UNRESOLVED` rather than letting a placeholder read as a mapping. The
+   fifteen `NO_MY_WORK_SHEET` refusals each 15:00 run are that gap, not a fault.
+4. **`person_board_event` ingestion is stale** since 2026-11-23 13:43 SL — see rule 5.
+5. **The My Work summary endpoint is unavailable** (no access key on this machine),
+   reported as `SOURCE_UNAVAILABLE`. The database and `person_sheet_position` are used
+   instead and are stronger delivery evidence.
+6. **A known drift:** one post read `CLOSED · quality 4/5` on an employee's sheet while
+   `person_board_post.closed_at` was still NULL. The sheet render and the post row can
+   disagree, so neither alone settles completion.
+
 ## 8. Repository navigation — corrected 2026-11-25
 
 | Purpose | Path | Status |
@@ -335,6 +520,9 @@ the committed file would wrongly conclude that publishing is blocked. Equally, t
 | Automation and scheduler | `automation/` | VERIFIED |
 | Automated tests | `06_QA/tests/` | VERIFIED |
 | Team configuration | `config/teams.json` | VERIFIED |
+| Digital Marketing values (`blos_keys` in `CONTRACT.md` §1.5) | `config/dm_pilot.json`, via `collector.team_profile` key `dm` | VERIFIED 2026-11-25 |
+| Digital Marketing EOD source, parser, runner, writer | `04_Build/collector/dm_dashboard_eod.py`, `automation/run_dm_eod_validation.py`, `automation/write_dm_eod_row.py` → §7b | VERIFIED 2026-11-25 |
+| Digital Marketing source documentation | `09_Documentation/DM_DASHBOARD_EOD_SOURCE.md` | VERIFIED 2026-11-25 |
 | Protected Sheet ids | `config/sheets.json` (git-ignored); example `config/sheets.example.json` | VERIFIED |
 | Delivery credential + standing approval | `~/.eod_secrets/team18_delivery.json` (outside the repo) | VERIFIED |
 | Google OAuth token | `~/.eod_secrets/gsheets_token.json`, via `automation/google_credentials.py` | VERIFIED |
@@ -419,8 +607,16 @@ Interactive / LeastPrivilege — S4U and Highest are not available.
 - Gate thresholds live in `staging_ai.engine_config`, not in this repository:
   `quality_min_why_chars` (80), `lead_review_mode` (PARALLEL), `lead_review_batch_max` (20),
   `two_objectives_gate` (HOLD). Read them live; do not hard-code them anywhere.
+- **Digital Marketing has its own `blos_keys` list: `CONTRACT.md` §1.5.** Every DM key
+  carries its state, and PROPOSED is not a management rule. One breach was found and fixed
+  on 2026-11-25: the DM EOD deadline was published as the literal `15:00 (VERIFIED, MD-064)`
+  from `run_dm_eod_validation.py` and repeated in the writer's banner. Both now derive it
+  from `config/dm_pilot.json`, and a source scan test fails on any `"HH:MM"` literal on an
+  executable line of the runner.
 - Distinguish clock scheduling, retry timeouts and management business policy. Do not invent
-  BLOS keys or alter semantics to pass a compliance checklist.
+  BLOS keys or alter semantics to pass a compliance checklist. `CONTRACT.md` §1.5 names what
+  is **deliberately not** a BLOS key — timeouts, sheet layout, published column headings —
+  so the list is not padded with things that only look like settings.
 - The 15:00 My Work deadline is historically documented; verify the current approval and the
   working-day calendar. It does not establish a PH register deadline.
 

@@ -18,6 +18,8 @@
   "_checkpoint_verification": {
     "eod_checkpoint": {
       "state": "VERIFIED",
+      "authority": "MD-064",
+      "_authority_note": "The authority reference the EOD deadline rests on, split out of `evidence` so a report can cite it without a reader parsing prose. D7: the report's `Cutoff At` column is built from `eod_checkpoint` plus `state` plus this field, so changing the approved deadline here changes what the report publishes. It used to be the literal string '15:00 (VERIFIED, MD-064)' in automation/run_dm_eod_validation.py, which is the shape D7 forbids.",
       "evidence": "MD-064, quoted verbatim by a live bot in staging_ai.person_board_post.detail: 'every item on your sheet needs an update by 15:00 SL each working day - DONE with a proof link, a progress note, or why you are stuck.' The enforcing job (created_by = 'EOD sheet deadline (MD-064)') raises an URGENT post against people in several departments, Digital Marketing among them, so the 15:00 deadline is a company rule and not a Team 18 setting.",
       "caveat": "The enforcing job runs at 15:55, not 15:00. 15:00 is the DEADLINE; 15:55 is when the breach is posted. A DM EOD checkpoint timed at 15:00 measures the deadline; one timed later would also catch the breach notice and must not count that notice as the employee's own update."
     },

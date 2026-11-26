@@ -39,6 +39,7 @@ import time as _time
 from dataclasses import dataclass, field
 
 from . import dm_workbook as dw
+from . import history_block as hist
 from . import team_profile as tp
 from . import workbook_guard as wg
 
@@ -153,17 +154,55 @@ class DmSheetWriter:
     # -- writes ----------------------------------------------------------
 
     def write_block(self, title: str, rows: list[list],
-                    *, start_row: int = dw.R_DATA) -> bool:
-        """Replace this tab's data block. Returns True when it landed."""
+                    *, start_row: int = dw.R_DATA,
+                    work_date: str = "") -> bool:
+        """Write this tab's data block. Returns True when it landed.
+
+        For a tab in `dw.HISTORY_TABS` the block ACCUMULATES: today's rows
+        go on top and every other work date is kept underneath, newest
+        first, through `collector.history_block.merge`. For every other tab
+        the data region is replaced, which is correct because those tabs
+        say in their own `Collected At` that they are a picture of now.
+
+        `work_date` is required for a history tab and refused if absent -
+        the merge groups on it, and merging against `''` would treat the
+        whole tab as one undated block and then replace it.
+        """
         self._assert_writable(title)
         self._assert_live_allowed()
         if self.dry_run:
             self.written.append(title)
             return True
 
+        if title in dw.HISTORY_TABS and not str(work_date).strip():
+            raise DmWriteError(
+                f"refusing to write {title!r} without a work date: it is a "
+                f"history tab, and the merge that preserves the other dates "
+                f"groups on that value. Writing blind would collapse every "
+                f"previous business date into one block and replace it.")
+
         ws = retry(lambda: self.book.worksheet(title))
         width = len(dw.spec(title).headers)
         end_col = _col(width)
+
+        if title in dw.HISTORY_TABS:
+            # One extra read, and it is the thing that stops a run which
+            # clears the grid from destroying the record it exists to keep.
+            try:
+                old = retry(lambda: ws.get_values(
+                    f"A{start_row}:{end_col}"
+                    f"{max(ws.row_count or 0, start_row)}"))
+            except Exception:                           # noqa: BLE001
+                # A tab whose history cannot be READ is a tab whose history
+                # cannot be preserved. Writing today's block alone would
+                # silently delete it, so the run fails instead.
+                raise
+            # `merge` returns separators as zero-width rows and the grid
+            # pads every row out to `width`, so a ragged row would fail the
+            # read-back against what was sent. Normalised here, where the
+            # width is known.
+            rows = [list(r) + [""] * (width - len(r))
+                    for r in hist.merge(old, rows, str(work_date).strip())]
 
         # Clear only the data region, sized from the sheet's own
         # dimensions rather than from a full read: the quota counts
