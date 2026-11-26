@@ -480,20 +480,59 @@ def test_tc16e_the_installer_refuses_a_second_0900_writer():
     assert "Team18_EOD_Reconciliation" in src
 
 
+def test_tc16e2_the_1755_job_may_coexist_but_not_in_the_same_minute():
+    """The owner reversed the retire-it instruction on 2026-11-26, so the
+    17:55 job being active is no longer a refusal. The hazard it was
+    guarding stays guarded: two writers in one minute against a per-minute
+    per-user quota."""
+    src = INSTALLER.read_text(encoding="utf-8")
+    assert "$eodAt -contains $block.run_at" in src,         "the same-minute check is the whole remaining gate"
+    assert "coexistence OK" in src
+    assert "fires in the same minute" in src
+
+
+def test_tc16e3_the_overwrite_between_the_two_jobs_is_stated_not_hidden():
+    """Both jobs assess the same work date and EOD Summary has no
+    checkpoint in its key, so the morning row replaces the evening one.
+    That is a choice, and a choice has to be written down."""
+    src = INSTALLER.read_text(encoding="utf-8")
+    assert "REPLACES" in src
+    cfg = json.loads(PILOT.read_text(encoding="utf-8"))
+    note = cfg["daily_0900_validation"]["_coexists_with"]
+    assert "REPLACES" in note and "Timeliness" in note
+    assert "_replaces" not in cfg["daily_0900_validation"],         "it no longer replaces the 17:55 job; the key would lie"
+
+
 def test_tc16f_activation_is_gated_on_a_recorded_approval():
     src = INSTALLER.read_text(encoding="utf-8")
     assert "approved_by" in src and "approved_at" in src
     assert "ACTIVATION BLOCKED" in src
 
 
-def test_tc16g_the_schedule_is_not_approved_and_so_not_active():
-    """Pins the honest state: built and tested, activation blocked. If
-    someone fills these in, this test should be updated deliberately."""
+def test_tc16g_the_schedule_now_carries_a_recorded_approval():
+    """Updated deliberately on 2026-11-26, as the previous version of this
+    test asked. It used to pin `approved_by == ""` because activation was
+    blocked; the account owner has since named Apirame as approver, so what
+    is pinned now is that the trail is REAL - a name and a parseable
+    timestamp, not a placeholder that would let the gate pass on nothing."""
+    from datetime import datetime
     cfg = json.loads(PILOT.read_text(encoding="utf-8"))
     block = cfg["daily_0900_validation"]
     assert block["run_at"] == "09:00"
-    assert block["approved_by"] == ""
-    assert block["approved_at"] == ""
+    assert block["approved_by"].strip(), "a blank approver is not approval"
+    assert block["approved_by"].lower() not in (
+        "tbd", "pending", "n/a", "none", "unknown", "someone")
+    stamp = datetime.fromisoformat(block["approved_at"])
+    assert stamp.tzinfo is not None, "an approval time without a zone is not a time"
+
+
+def test_tc16g2_approving_the_0900_job_did_not_grant_the_pending_signoff():
+    """Two different approvals. The 09:00 scheduling is recorded; Suman's
+    management sign-off on the 17:45/17:55 reconciliation is not, and one
+    must never be quietly read as the other."""
+    cfg = json.loads(PILOT.read_text(encoding="utf-8"))
+    assert cfg["reconciliation_checkpoint"]["management_signoff"] == "PENDING"
+    assert "PENDING" in cfg["daily_0900_validation"]["_approval_status"]
 
 
 def test_tc16h_the_privileged_role_exception_is_not_hidden():

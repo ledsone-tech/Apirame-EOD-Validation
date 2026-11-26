@@ -138,6 +138,13 @@ if ($oldQa) {
             "  exported its definition to $xml"
             Disable-ScheduledTask -TaskName $OldQaTask | Out-Null
             "  disabled $OldQaTask (operation B now runs inside $TaskName)"
+        } elseif ($DisableOldQa0900) {
+            # Dry run with the flag: say what -Live would do and carry on,
+            # so the remaining checks are actually reachable without
+            # changing anything. Refusing here made the dry run useless
+            # whenever the old job was enabled, which is always.
+            "  DRY RUN: would export its definition and disable it."
+            "  Nothing changed. The checks below still ran."
         } else {
             "  REFUSED: $OldQaTask is still enabled and IS operation B."
             "  Registering this task too would put two writers in the same"
@@ -153,9 +160,28 @@ $oldEod = Get-ScheduledTask -TaskName $OldEodTask -ErrorAction SilentlyContinue
 if ($oldEod) {
     "  $OldEodTask : $($oldEod.State)"
     if ($oldEod.State -ne 'Disabled') {
-        "  REFUSED: the 17:55 EOD reconciliation is still active. This task"
-        "  replaces it; running both would validate the same day twice."
-        exit 2
+        # Coexistence is INTENDED as of 2026-11-26 (approved_by Apirame),
+        # reversing the original change request's instruction to retire it.
+        # 17:55 reads the EOD AT the cutoff - who had filed by 17:45. This
+        # job re-reads the same work date the next morning, so an EOD filed
+        # after the cutoff counts as LATE rather than missing. What is still
+        # forbidden is the two of them writing the workbook in the SAME
+        # MINUTE, because the Sheets quota is counted per minute per user.
+        $eodAt = @($oldEod.Triggers | Where-Object { $_.StartBoundary } |
+            ForEach-Object { ([datetime]$_.StartBoundary).ToString('HH:mm') })
+        "  its trigger(s) $($eodAt -join ', ') vs this task $($block.run_at)"
+        if ($eodAt -contains $block.run_at) {
+            "  REFUSED: $OldEodTask fires in the same minute as this task."
+            "  Both write the same Google workbook and the Sheets quota is"
+            "  counted per minute per user, which is the contention that"
+            "  killed the 09:00 checkpoint on 2026-11-19. Move one first."
+            exit 2
+        }
+        "  coexistence OK: different minutes, so no quota contention."
+        "  Note: both assess the same work date, and EOD Summary keys on"
+        "  <work date>:<staff id>, so this job's retrospective row REPLACES"
+        "  the 17:55 row. That is intended - the final row still carries"
+        "  Submitted At and Timeliness, so a late filing stays visible."
     }
 }
 "  PASS"
