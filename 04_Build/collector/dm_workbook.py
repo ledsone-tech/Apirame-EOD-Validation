@@ -325,9 +325,32 @@ APPEND_ONLY_TABS: tuple[str, ...] = tuple(
 #: the 15:00 run - whose source states are the evidence for whether the
 #: 15:00 reading can be trusted at all - wrote none, with no error and no
 #: warning. `append_rows` returned 0 and the run carried on reporting OK.
-#: The key is the pair the tab is actually about.
+#:
+#: Why all four columns, and not a tidier two
+#: ------------------------------------------
+#: `(Work Date, Source)` was the first fix and it is not enough. `Source`
+#: is COARSE: one run writes sixteen rows reading `My Work sheet`, told
+#: apart only by `Scope` (`staff <id>`), and two reading `staging_ai`.
+#: `(Work Date, Source, Scope)` identifies a reading, but it still
+#: collapses the 09:00 and 15:00 readings of the same source into one -
+#: so a source that answered at 09:00 and FAILED at 15:00 would have its
+#: failure silently dropped. On this project a failed read that cannot be
+#: seen is the worst of the available outcomes.
+#:
+#: `Checked At` is what distinguishes the two runs, so it is in the key.
+#: The cost is that it is a wall clock, not the pinned cutoff, so a
+#: genuine re-run of one checkpoint appends a second distinctly
+#: timestamped set rather than being skipped. That is duplication, and it
+#: is the lesser fault: two readable timestamped rows lose nothing, while
+#: a dropped row loses the only evidence that a source failed.
+#:
+#: **Full re-run idempotency on this tab needs a checkpoint discriminator
+#: it does not have** - a `Checkpoint` or `Run Key` column, which is a
+#: change to a published schema and needs approval. Recorded as an open
+#: item in `CONTRACT.md` §6.1 rather than decided here.
 DEDUPE_KEY_COLUMNS: dict[str, tuple[int, ...]] = {
-    "Source Health": (1, 3),            # Work Date + Source
+    # Work Date + Checked At + Source + Scope
+    "Source Health": (1, 2, 3, 4),
 }
 
 
