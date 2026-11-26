@@ -1,0 +1,307 @@
+"""Place and format the `EOD Summary` tab.
+
+Two jobs, both idempotent:
+
+1. **Position.** Move it to sit directly beside `15-00 EOD Validation`,
+   because that is the tab a lead opens for EOD, and a summary of the
+   previous day's EOD belongs next to it rather than at the far right
+   behind thirty archive tabs.
+
+2. **Format.** The tab was created with a header row and nothing else -
+   no frozen panes, no banding, no filter, 0 formatted cells - so it read
+   as a raw dump next to the workbook's styled tabs. This gives it the
+   same visual language the rest of the workbook already uses:
+
+       header        #37474F on white, bold, wrapped    (as row 4 of the
+                                                         live tabs)
+       frozen        row 1, and the four identity columns
+       banding       so a 24-column row is readable across
+       filter        on the header row
+       widths        Reason wide, counts narrow
+
+   And the colours that carry meaning, as CONDITIONAL formats on the
+   values rather than static fills:
+
+       Timeliness    ON_TIME green  LATE amber  NOT_SUBMITTED red
+                     NOT_VERIFIABLE grey
+       EOD Submitted NO red
+       Result        BLOCKED red
+
+   Conditional, not static, for the same reason `Escalation History` uses
+   rules: a static fill has to be re-applied for every row the next run
+   adds, and a run that dies between writing a row and colouring it
+   leaves a row that looks like a different verdict. A rule colours
+   whatever is there, including rows written months from now.
+
+Idempotence
+-----------
+Conditional formats and banded ranges are additive, so applying this
+twice would stack duplicate rules that are invisible in the UI and
+impossible to reason about later - which is how the DM queue dropdowns
+ended up on the wrong columns. So this script DELETES every rule and
+band on this one tab before adding its own, and it only ever touches the
+sheet whose title is `EOD Summary`.
+
+    python automation/style_eod_summary_tab.py           # dry run
+    python automation/style_eod_summary_tab.py --live
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "04_Build"))
+sys.path.insert(0, str(ROOT / "automation"))
+
+from collector import three_source_report as tsr       # noqa: E402
+
+TAB = tsr.EOD_SUMMARY.title
+NEIGHBOUR = "15-00 EOD Validation"
+
+HEADER_BG = "#37474F"
+HEADER_FG = "#FFFFFF"
+
+GREEN = "#E8F5E9"
+AMBER = "#FFF8E1"
+RED = "#FFEBEE"
+GREY = "#ECEFF1"
+
+#: Per-column pixel widths. `Reason` carries a sentence and everything
+#: else is a count or a short token, so a uniform width wastes the one
+#: column that needs room.
+WIDTHS = {
+    "Summary Key": 135, "Work Date": 95, "Employee": 115, "Staff ID": 75,
+    "Assigned Actionable": 95, "Delivered": 85, "EOD Activities": 95,
+    "EOD Submitted": 105, "Submitted At": 165, "EOD Cutoff At": 165,
+    "Timeliness": 130,
+    #: The verdict and the evidence behind it get the room.
+    "Assigned Tasks": 260, "EOD Listings Reported": 230,
+    "Assigned vs Reported": 180,
+    "Match State": 110, "Match Result": 560, "EOD Reported Work": 420,
+    "Claimed Done": 100, "Verified Done": 100, "Pending / Blocked": 110,
+    "Missing Proof": 100, "Excluded Not Employee Fault": 125,
+    "Source Health": 110, "Validated At": 165, "Snapshot Basis": 170,
+    "Result": 90, "Reason": 520,
+}
+
+
+def rgb(hex_colour: str) -> dict:
+    h = hex_colour.lstrip("#")
+    return {"red": int(h[0:2], 16) / 255, "green": int(h[2:4], 16) / 255,
+            "blue": int(h[4:6], 16) / 255}
+
+
+def _target() -> str:
+    cfg = json.loads((Path.home() / ".eod_secrets" / "team18_three_source.json")
+                     .read_text(encoding="utf-8"))
+    tid = cfg.get("staging_spreadsheet_id")
+    if not tid:
+        tid = json.loads((Path.home() / ".eod_secrets"
+                          / "team18_delivery.json")
+                         .read_text(encoding="utf-8"))["spreadsheet_id"]
+    return tid
+
+
+def text_rule(sheet_id: int, col: int, value: str, bg: str,
+              rows: int) -> dict:
+    """Colour one column's cell when its text equals `value` exactly."""
+    return {"addConditionalFormatRule": {"rule": {
+        "ranges": [{"sheetId": sheet_id, "startRowIndex": 1,
+                    "endRowIndex": rows,
+                    "startColumnIndex": col, "endColumnIndex": col + 1}],
+        "booleanRule": {
+            "condition": {"type": "TEXT_EQ",
+                          "values": [{"userEnteredValue": value}]},
+            "format": {"backgroundColor": rgb(bg)}}},
+        "index": 0}}
+
+
+def build_requests(sheet_id: int, index_now: int, want_index: int,
+                   rows: int, n_rules: int, n_bands: int) -> list:
+    headers = list(tsr.EOD_SUMMARY.headers)
+    ncols = len(headers)
+    col = {h: i for i, h in enumerate(headers)}
+    reqs: list = []
+
+    # -- clear what we own, so a second run replaces instead of stacking
+    for _ in range(n_rules):
+        reqs.append({"deleteConditionalFormatRule":
+                     {"sheetId": sheet_id, "index": 0}})
+
+    # -- position and frozen panes
+    if index_now != want_index:
+        reqs.append({"updateSheetProperties": {
+            "properties": {"sheetId": sheet_id, "index": want_index},
+            "fields": "index"}})
+    reqs.append({"updateSheetProperties": {
+        "properties": {"sheetId": sheet_id,
+                       "gridProperties": {"frozenRowCount": 1,
+                                          "frozenColumnCount": 4}},
+        "fields": ("gridProperties.frozenRowCount,"
+                   "gridProperties.frozenColumnCount")}})
+
+    # -- header row
+    reqs.append({"repeatCell": {
+        "range": {"sheetId": sheet_id, "startRowIndex": 0, "endRowIndex": 1,
+                  "startColumnIndex": 0, "endColumnIndex": ncols},
+        "cell": {"userEnteredFormat": {
+            "backgroundColor": rgb(HEADER_BG),
+            "horizontalAlignment": "CENTER",
+            "verticalAlignment": "MIDDLE",
+            "wrapStrategy": "WRAP",
+            "textFormat": {"bold": True, "fontSize": 10,
+                           "foregroundColor": rgb(HEADER_FG)}}},
+        "fields": ("userEnteredFormat(backgroundColor,horizontalAlignment,"
+                   "verticalAlignment,wrapStrategy,textFormat)")}})
+    reqs.append({"updateDimensionProperties": {
+        "range": {"sheetId": sheet_id, "dimension": "ROWS",
+                  "startIndex": 0, "endIndex": 1},
+        "properties": {"pixelSize": 56}, "fields": "pixelSize"}})
+
+    # -- data rows: top-aligned and wrapped, so a long Reason does not
+    #    push every other column's text out of sight
+    reqs.append({"repeatCell": {
+        "range": {"sheetId": sheet_id, "startRowIndex": 1,
+                  "endRowIndex": rows, "startColumnIndex": 0,
+                  "endColumnIndex": ncols},
+        "cell": {"userEnteredFormat": {"verticalAlignment": "TOP",
+                                       "wrapStrategy": "CLIP"}},
+        "fields": "userEnteredFormat(verticalAlignment,wrapStrategy)"}})
+    for name in ("Assigned Tasks", "EOD Listings Reported",
+                 "Match Result", "EOD Reported Work", "Reason"):
+        reqs.append({"repeatCell": {
+            "range": {"sheetId": sheet_id, "startRowIndex": 1,
+                      "endRowIndex": rows,
+                      "startColumnIndex": col[name],
+                      "endColumnIndex": col[name] + 1},
+            "cell": {"userEnteredFormat": {"wrapStrategy": "WRAP"}},
+            "fields": "userEnteredFormat.wrapStrategy"}})
+
+    # -- centre the counts; a right-ragged column of integers is hard to scan
+    for name in ("Staff ID", "Assigned Actionable", "Delivered",
+                 "EOD Activities", "EOD Submitted", "Timeliness",
+                 "Match State", "Claimed Done",
+                 "Verified Done", "Pending / Blocked", "Missing Proof",
+                 "Excluded Not Employee Fault", "Result"):
+        reqs.append({"repeatCell": {
+            "range": {"sheetId": sheet_id, "startRowIndex": 1,
+                      "endRowIndex": rows, "startColumnIndex": col[name],
+                      "endColumnIndex": col[name] + 1},
+            "cell": {"userEnteredFormat": {"horizontalAlignment": "CENTER"}},
+            "fields": "userEnteredFormat.horizontalAlignment"}})
+
+    # -- widths
+    for name, px in WIDTHS.items():
+        if name not in col:
+            continue
+        reqs.append({"updateDimensionProperties": {
+            "range": {"sheetId": sheet_id, "dimension": "COLUMNS",
+                      "startIndex": col[name], "endIndex": col[name] + 1},
+            "properties": {"pixelSize": px}, "fields": "pixelSize"}})
+
+    # -- banding. Existing bands are deleted by the caller, which is the
+    #    only place that knows their ids.
+    reqs.append({"addBanding": {"bandedRange": {
+        "range": {"sheetId": sheet_id, "startRowIndex": 0,
+                  "endRowIndex": rows, "startColumnIndex": 0,
+                  "endColumnIndex": ncols},
+        "rowProperties": {
+            "headerColor": rgb(HEADER_BG),
+            "firstBandColor": rgb("#FFFFFF"),
+            "secondBandColor": rgb("#F7F9FA")}}}})
+
+    # -- the colours that carry meaning
+    for value, colour in (("ON_TIME", GREEN), ("LATE", AMBER),
+                          ("NOT_SUBMITTED", RED),
+                          ("NOT_VERIFIABLE", GREY)):
+        reqs.append(text_rule(sheet_id, col["Timeliness"], value, colour,
+                              rows))
+    reqs.append(text_rule(sheet_id, col["EOD Submitted"], "NO", RED, rows))
+    reqs.append(text_rule(sheet_id, col["Result"], "BLOCKED", RED, rows))
+    for value, colour in (("COVERED", GREEN), ("PARTIAL", AMBER),
+                          ("NOT_REPORTED", RED),
+                          ("NO_LISTING_IDS", GREY)):
+        reqs.append(text_rule(sheet_id, col["Match State"], value, colour,
+                              rows))
+    reqs.append(text_rule(sheet_id, col["Source Health"], "OK", GREEN, rows))
+
+    # -- filter on the header row
+    reqs.append({"setBasicFilter": {"filter": {"range": {
+        "sheetId": sheet_id, "startRowIndex": 0, "endRowIndex": rows,
+        "startColumnIndex": 0, "endColumnIndex": ncols}}}})
+    return reqs
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--live", action="store_true")
+    args = ap.parse_args(argv)
+
+    import google_credentials as gc
+
+    sh = gc.authorize().open_by_key(_target())
+    meta = sh.fetch_sheet_metadata()
+
+    sheets = {s["properties"]["title"]: s for s in meta["sheets"]}
+    if TAB not in sheets:
+        print(f"{TAB!r} does not exist. Run add_eod_summary_tab.py --live "
+              f"first.")
+        return 2
+    if NEIGHBOUR not in sheets:
+        print(f"{NEIGHBOUR!r} not found, so there is nothing to sit beside.")
+        return 2
+
+    me = sheets[TAB]
+    sheet_id = me["properties"]["sheetId"]
+    index_now = me["properties"]["index"]
+    rows = me["properties"]["gridProperties"]["rowCount"]
+    want_index = sheets[NEIGHBOUR]["properties"]["index"] + 1
+    n_rules = len(me.get("conditionalFormats", []))
+    bands = me.get("bandedRanges", [])
+
+    print(f"{TAB!r}: index {index_now} -> {want_index} "
+          f"(beside {NEIGHBOUR!r})")
+    print(f"  existing rules to replace : {n_rules}")
+    print(f"  existing bands to replace : {len(bands)}")
+
+    reqs = [{"deleteBanding": {"bandedRangeId": b["bandedRangeId"]}}
+            for b in bands]
+    reqs += build_requests(sheet_id, index_now, want_index, rows,
+                           n_rules, len(bands))
+    print(f"  requests                  : {len(reqs)}")
+
+    if not args.live:
+        print("DRY RUN: nothing was sent to Google.")
+        return 0
+
+    sh.batch_update({"requests": reqs})
+
+    meta = sh.fetch_sheet_metadata()
+    after = {s["properties"]["title"]: s for s in meta["sheets"]}[TAB]
+    gp = after["properties"]["gridProperties"]
+    print("\nread back from Google:")
+    print(f"  index        : {after['properties']['index']} "
+          f"(expected {want_index})")
+    print(f"  frozenRows   : {gp.get('frozenRowCount')}")
+    print(f"  frozenCols   : {gp.get('frozenColumnCount')}")
+    print(f"  condFormats  : {len(after.get('conditionalFormats', []))}")
+    print(f"  bandedRanges : {len(after.get('bandedRanges', []))}")
+    print(f"  basicFilter  : {'basicFilter' in after}")
+    print(f"  neighbour    : index "
+          f"{ {s['properties']['title']: s for s in meta['sheets']}[NEIGHBOUR]['properties']['index'] }")
+
+    ok = (after["properties"]["index"] == want_index
+          and gp.get("frozenRowCount") == 1
+          and gp.get("frozenColumnCount") == 4
+          and len(after.get("conditionalFormats", [])) == 11
+          and len(after.get("bandedRanges", [])) == 1
+          and "basicFilter" in after)
+    print("\nSTYLE READ-BACK " + ("PASS" if ok else "MISMATCH"))
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

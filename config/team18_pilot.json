@@ -10,6 +10,20 @@
   "timezone": "Asia/Colombo",
   "assignment_checkpoint": "09:00",
   "eod_checkpoint": "15:00",
+  "daily_0900_validation": {
+    "_note": "The single daily 09:00 scheduler: one Windows task running two business dates back to back - today's 09:00 assignment QA, then the previous APPROVED WORKING day's EOD validation. Sequential on purpose: both write the same workbook, and the Sheets quota counts requests per minute per user, which is the contention that killed the 09:00 checkpoint on 2026-11-19. install_daily_0900_validation_task.ps1 refuses to register while approved_by or approved_at is blank, even with -Live.",
+    "run_at": "09:00",
+    "operations": [
+      "B: today's 09:00 assignment QA -> 09-00 Assignment QA",
+      "A: previous working day's EOD -> EOD Summary + three-source tabs"
+    ],
+    "approved_by": "",
+    "approved_at": "",
+    "_approval_status": "NOT APPROVED. The change was requested, built and tested, but activation is BLOCKED: no management scheduling authority has been recorded for a 09:00 job, and Suman's sign-off on the 17:45/17:55 reconciliation it replaces is itself still PENDING. Filling approved_by and approved_at is the whole activation step - no code change is needed.",
+    "_replaces": "Team18_EOD_Reconciliation (17:55), already Disabled on 2026-11-25 at the account owner's instruction. Activating this job must also disable Team18_Assignment_QA_0900, because that job is the 09:00 assignment QA and running both would put two writers in the same minute.",
+    "_holiday_calendar": "NONE EXISTS. previous_business_date steps back over Saturday and Sunday only. collector.eod_previous_day.HOLIDAYS is the single place an approved calendar would be read, and it is deliberately empty rather than guessed."
+  },
+
   "reconciliation_checkpoint": {
     "_note": "The assigned-task vs PH Dashboard EOD reconciliation. The business SNAPSHOT CUTOFF is `time` (17:45); the scheduler's trigger is `run_at` (17:55). They are deliberately different: 17:45 is the cutoff the requester approved, and 17:55 keeps the job out of the same minute as Team18_Central_Queue_Publisher_1745, which both jobs would otherwise spend contending for the Google Sheets per-minute request quota. The run pins its snapshot to 17:45 and records Snapshot Basis honestly as retrospective. collector.checkpoints refuses cutoff_for('1745') whenever approved_by or approved_at is blank, so clearing either field withdraws the approval with no code change.",
     "time": "17:45",

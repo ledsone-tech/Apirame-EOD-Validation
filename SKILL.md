@@ -1,11 +1,11 @@
 ---
 name: yarl-ph-eod-validation
-version: 1.3.0
+version: 1.4.0
 description: Evidence-first development, operation, and QA handover for the Yarl PH EOD Validation System, its Central Task Queue, and the Digital Marketing EOD validation that extends it - starting with Utharsika Team (Team 18).
 owner: Yarl PH EOD Validation project (named code owner still to be confirmed)
 status: project-specific operating skill; claims are tagged VERIFIED or INHERITED, and INHERITED claims must be re-checked before they are relied on
 repository: ledsone-tech/Apirame-EOD-Validation
-updated: 2026-11-25
+updated: 2026-11-26
 ---
 
 # SKILL.md — Yarl PH EOD Validation System
@@ -98,6 +98,22 @@ are all compatible with the employee never seeing the task. §6 is the only acce
 Yathushan 356 (department `Portfolio Holders`, sub_team `Utharsika Team`, review_staff_id
 136). The older PH employee-ID bridge figures (153→136, 151→85, 150→122, 152→325, 166→356)
 remain **INHERITED** and unconfirmed — check effective dates before joining on them.
+
+**Two teams, one repository — VERIFIED (2026-11-25).** This repository holds the PH side
+(Utharsika, Team 18), which this file governs, and the **DM side** (Digital Marketing,
+Dilaksi pilot): `collector.dm_dashboard_eod`, `automation/run_dm_eod_validation.py`,
+`automation/write_dm_eod_row.py`, documented in
+`09_Documentation/DM_DASHBOARD_EOD_SOURCE.md`. They were consolidated into one working
+directory and one repository by instruction, and they are isolated **by configuration, not
+by forked code**: `dm_pilot.json` / `dm_mywork_sources.json` / `~/.eod_secrets/dm_delivery.json`
+against the `team18_*` equivalents, a separate credential (`DM_DASHBOARD_CRED_FILE`) and a
+separate workbook. Neither side opens the other's database. **No Windows scheduled job is
+registered for the DM side** — the six registered jobs are all `Team18_*`; DM runs
+attended, and scheduling it would need its own approval.
+The generic infrastructure (`live_team18.LiveDb`, `automation/google_credentials.py`) is
+**shared, never duplicated** — so a fix to the read-only guard or the Google authoriser
+protects both, and a regression breaks both. Before changing anything in a shared module,
+run the whole suite, not one team's tests.
 
 **Secrets rule.** No DSN, password, spreadsheet id, Supabase feed key or employee evidence
 appears in this file. Spreadsheet ids live in `config/sheets.json` (git-ignored) and
@@ -566,15 +582,28 @@ Interactive / LeastPrivilege — S4U and Highest are not available.
     (`STALE_PROCESSING_MINUTES`), alongside `MAX_ATTEMPTS = 3` at line 122. Both are
     technically justified retry timeouts rather than business policy; record that
     distinction rather than converting them to BLOS keys reflexively.
-- **The 17:50 reconciliation checkpoint is the worked example of doing D7 right.**
-  Approved 2026-11-25 at **17:50 Asia/Colombo** (not the requested 17:45, which is the
-  Central Queue publisher's minute). The time lives in `config/team18_pilot.json` ->
-  `reconciliation_checkpoint` with `approved_by`/`approved_at`, and **three layers refuse
-  while either field is blank**: `checkpoints.cutoff_for('1750')` raises,
-  `run_three_source_checkpoint.py --checkpoint 1750` exits 2 with one line, and
-  `install_reconciliation_checkpoint_task.ps1` will not register the Windows trigger even
-  with `-Live`. Clearing either field withdraws the approval with no code change. Full
-  record in `CONTRACT.md` §1.
+- **The 17:45 reconciliation checkpoint is the worked example of doing D7 right.**
+  Approved 2026-11-25 by **Apirame** at **17:45 Asia/Colombo**, and this is the lesson:
+  **a cutoff and a trigger are two different settings.** `time` (17:45) is the business
+  snapshot cutoff the requester approved; `run_at` (17:55) is when Windows fires the job,
+  clear of `Team18_Central_Queue_Publisher_1745`'s minute and its Sheets quota contention.
+  An earlier attempt moved the *cutoff* to 17:50 to dodge the collision, which quietly
+  changed the business rule to solve a scheduling problem — the wrong layer. The run pins
+  its snapshot to 17:45 and labels the basis `RETROSPECTIVE_NOT_A_CHECKPOINT_SNAPSHOT`;
+  it never claims to have observed 17:45, and `load()` refuses a `run_at` before its
+  cutoff. Both live in `config/team18_pilot.json` -> `reconciliation_checkpoint` with
+  `approved_by`/`approved_at`, and **three layers refuse while either field is blank**:
+  `checkpoints.cutoff_for('1745')` raises, `run_three_source_checkpoint.py --checkpoint
+  1745` exits 2 with one line, and `install_reconciliation_checkpoint_task.ps1` will not
+  register the Windows trigger even with `-Live`. Clearing either field withdraws the
+  approval with no code change. `management_signoff` is held **PENDING** — an operational
+  approval is not a management sign-off, and neither is written as the other. Full record
+  in `CONTRACT.md` §1.
+- **A merge key must carry every dimension that distinguishes a row.** `qa_0900_row`
+  hardcoded `0900` into `Snapshot Key`, which is the `Three-Source 09-00 QA` tab's merge
+  key — so the 17:45 reading of an employee silently *replaced* their 09:00 snapshot for
+  the same date. One literal broke two stated rules at once. Found only by reading back a
+  live write, not by any test that existed. `test_snapshot_key_carries_checkpoint.py`.
 - Gate thresholds live in `staging_ai.engine_config`, not in this repository:
   `quality_min_why_chars` (80), `lead_review_mode` (PARALLEL), `lead_review_batch_max` (20),
   `two_objectives_gate` (HOLD). Read them live; do not hard-code them anywhere.
@@ -649,7 +678,7 @@ Each of these cost a day. **VERIFIED** unless marked.
   `PARTIAL_WRITE`, tabs written but the archive row owed. Never read rc=0 as "the data is
   right".
 - **A missing DSN that silently opened a different database.** Found 2026-11-25 while
-  validating the 17:50 checkpoint. `live_team18.LiveDb.__init__` does `dsn or read_dsn()`,
+  validating the reconciliation checkpoint. `live_team18.LiveDb.__init__` does `dsn or read_dsn()`,
   and `read_dsn()` returns the **order_management_copy** credential, so passing an absent
   `ph_dashboard_dsn` straight through connected source C to the wrong database as
   `ops_admin` - a role `ph_reader.FORBIDDEN_USERS` exists to keep out of this job - and ran
@@ -761,9 +790,13 @@ Known blockers, owner, next action:
 
 ## 16. Provenance and confidence
 
-v1.1.0 revises v1.0.0 (2026-11-24), which was prepared from the project handover
-**Yarl PH EOD Validation System — Utharsika Team Pilot: Technical Workflow & Implementation
-Plan** (04 Nov 2026) and the supplied `CLAUDE.md`.
+v1.3.0 revises v1.2.0 (2026-11-25), which revised v1.0.0 (2026-11-24), prepared from the
+project handover **Yarl PH EOD Validation System — Utharsika Team Pilot: Technical Workflow
+& Implementation Plan** (04 Nov 2026) and the supplied `CLAUDE.md`.
+
+v1.3.0 records the 17:45 cutoff / 17:55 trigger split and its approval (Apirame,
+management sign-off PENDING), the snapshot-key defect, and the consolidation of the DM
+Dilaksi module into this repository. Suite at that point: **2,255 passed, 5 skipped**.
 
 Everything tagged **VERIFIED (2026-11-25)** was re-checked that day: trigger function bodies
 via `pg_get_functiondef`; `send_permit`, `engine_config`, `task_kind_rule`,

@@ -1,10 +1,20 @@
 # CONTRACT.md — Yarl PH EOD Validation System
 
-Version 1.0.0 · 2026-11-25 · repository `ledsone-tech/Apirame-EOD-Validation`
+Version 1.1.0 · 2026-11-25 · repository `ledsone-tech/Apirame-EOD-Validation`
 
 The approved values, the approval records, and the gates that enforce them.
 `SKILL.md` says how to work on this system; this file says what has been
 **signed off** and what is still **refused**.
+
+This repository now holds **two** EOD validation systems, in one working
+directory and one repository by instruction: the PH side (Utharsika, Team 18),
+which everything below governs, and the **DM side** (Digital Marketing,
+Dilaksi pilot), which is `collector.dm_dashboard_eod` +
+`automation/run_dm_eod_validation.py` and is governed by
+`09_Documentation/DM_DASHBOARD_EOD_SOURCE.md`. They share the generic
+infrastructure (`live_team18.LiveDb`, `google_credentials`) and share **no
+configuration, credential, workbook or scheduled job**. Nothing in this file
+approves anything on the DM side.
 
 A value is in force here only when its approval fields are filled. Nothing in
 this repository may hold a second opinion about a value recorded below.
@@ -18,17 +28,26 @@ this repository may hold a second opinion about a value recorded below.
 | `timezone` | `Asia/Colombo` | inherited, pre-dates this file | — | `collector.checkpoints` |
 | `assignment_checkpoint` | `09:00` | inherited, pre-dates this file | — | `collector.checkpoints` |
 | `eod_checkpoint` | `15:00` | inherited, pre-dates this file | — | `collector.checkpoints` |
-| `reconciliation_checkpoint.time` | **`17:50`** | Account owner (Yarl PH Team 18 operator); AL approval relayed by the account owner, not confirmed to the tool directly | `2026-11-25T11:02:04+05:30` | `collector.checkpoints.cutoff_for('1750')` |
+| `reconciliation_checkpoint.time` | **`17:45`** (business snapshot cutoff) | **Apirame**, recorded as the person authorising this requested operational change | `2026-11-25T12:31:27+05:30` | `collector.checkpoints.cutoff_for('1745')` |
+| `reconciliation_checkpoint.run_at` | **`17:55`** (scheduler trigger) | same approval record | same | the installer's trigger; `load()` refuses `run_at < time` |
 
-All four live in `config/team18_pilot.json`. `collector.checkpoints` is the
+All five live in `config/team18_pilot.json`. `collector.checkpoints` is the
 only reader; it validates every value and refuses to load rather than fall
 back to a guess.
+
+**Management sign-off is PENDING.** `management_signoff: "PENDING"` is recorded
+in the same block: Suman has **not** signed this off, and nothing here
+represents it as though they had. The operational gate (both `approved_by` and
+`approved_at` non-blank) is satisfied by Apirame's approval; the organizational
+sign-off is a separate, still-open item — §7.
+`test_management_signoff_is_recorded_as_pending` fails if that field is quietly
+turned into an approval.
 
 ### 1.1 Why the repository file and not BLOS
 
 There is **no BLOS API in this repository**. The nearest configuration store
 is `staging_ai.engine_config`, read read-only on 2026-11-25: 46 EOD-related
-keys, and **none of them is 17:45 or 17:50**. The nearest are
+keys, and **none of them is 17:45, 17:50 or 17:55**. The nearest are
 `eod_time_task_cutoff` 15:00 and `eod_time_approval_close` 16:00.
 
 Adopting `engine_config` as the source of truth would need those keys added
@@ -42,34 +61,53 @@ So `engine_config` stays an observed cross-check in `extract.py`, which reports
 `DISAGREES` when the database value differs from the approved one. Adopting it
 is a separate, later dependency.
 
-### 1.2 Why 17:50 and not the requested 17:45
+### 1.2 The cutoff is 17:45; the trigger is 17:55
+
+These are two different things, and conflating them is what made the earlier
+17:50 compromise look necessary.
 
 `Team18_Central_Queue_Publisher_1745` already triggers at 17:45. Both jobs read
 Google Sheets, whose quota counts **requests per minute per user** (~60) — the
 contention that broke a 09:00 checkpoint on 2026-11-19 and a publish-worker
-pass on 2026-11-24. The account owner approved 17:50 instead. **The 17:45
-publisher is unchanged.**
+pass on 2026-11-24. So the requested **17:45 is honoured as the business
+snapshot cutoff**, while the job **fires at 17:55**, clear of the publisher's
+minute. **The 17:45 publisher is unchanged.**
 
-`test_the_approved_time_does_not_collide_with_the_publisher` fails if the
-approved time is ever set back to 17:45.
+A run therefore reports `Snapshot Basis = RETROSPECTIVE_NOT_A_CHECKPOINT_SNAPSHOT`:
+it is a 17:55 reading of a 17:45 cutoff, and it never claims to have observed
+17:45. `load()` refuses `run_at` earlier than `time`, because a run cannot pin a
+snapshot to a time it has not reached.
+
+Guards: `test_the_trigger_avoids_the_publisher_minute`,
+`test_a_trigger_before_the_cutoff_is_refused`, and
+`test_the_live_repository_config_is_the_approved_1745`, which fails if the
+approved cutoff moves off 17:45.
+
+The earlier 17:50 approval (account owner, `2026-11-25T11:02:04+05:30`) is
+**superseded**, and is kept verbatim in `_approval_history` in
+`config/team18_pilot.json` rather than deleted.
 
 ### 1.3 Withdrawing the approval
 
-Clear either `approved_by` or `approved_at`. `cutoff_for('1750')` then raises,
+Clear either `approved_by` or `approved_at`. `cutoff_for('1745')` then raises,
 the runner exits 2, and the installer refuses to register. No code change is
 needed to withdraw, and partial approval is not approval:
 `test_half_an_approval_is_no_approval` covers four such shapes.
 
 ### 1.4 Approver identity — open item
 
-No personal name was supplied to the tool, and the instruction was not to
-invent approver identities. `approved_by` therefore carries the same wording
-the standing publish approval in `~/.eod_secrets/team18_delivery.json` already
-uses for this person. **Replace it with the real requester and AL names when
-they are available.** The gate depends only on both fields being non-blank, not
-on the wording.
+`approved_by` now carries a supplied personal name — **Apirame** — given to the
+tool as the person authorizing this requested operational change, with the
+actual timestamp at which it was given. `approval_role` records exactly what
+that is: *requester of this operational change, recorded as the authorising
+person at their own instruction*. It is not a claim of management sign-off, and
+no approver identity was invented.
 
-The D1 requester identity is still to be confirmed on the Developer Dashboard.
+What is still owed: **Suman's (or another authorized approver's) management
+sign-off**, held as `management_signoff: "PENDING"` — §7 item 3. The D1
+requester identity is still to be confirmed on the Developer Dashboard, and no
+D1 requester approval or D2 developer-authored objective is asserted anywhere in
+this repository.
 
 ### 1.5 Digital Marketing — a second file, and the `blos_keys` list
 
@@ -160,15 +198,20 @@ Five tests cover it, including a source scan that fails on any
 
 ## 2. Checkpoint names are identifiers, not settings
 
-`0900`, `1500`, `1750` and the run keys `ASSIGNMENT_0900` / `EOD_1500` are
+`0900`, `1500`, `1745` and the run keys `ASSIGNMENT_0900` / `EOD_1500` are
 **names**. Move a cutoff and the name does not move with it, because the name
 is what a reader has to find in the `Daily Archive Index` of every day already
 published.
 
-`1750` is the one exception made deliberately and once: it was briefly named
-`1745` before any run existed, and was renamed when 17:50 was approved, because
-no archive row carried either label and `1745` already names a different job on
-this machine. After the first run, this name is frozen like the others.
+This checkpoint's name was moved **twice, deliberately, before any run of it
+existed**: `1745` → `1750` when 17:50 was approved, then back to **`1745`** when
+17:45 was approved as the cutoff. Both moves were safe for one reason only — **no
+archive row ever carried either label**, because the only run under the `1750`
+name exited 2 before writing anything. The name is now frozen like the others.
+
+The name tracks the **cutoff**, not the trigger: it is `1745`, not `1755`,
+following the convention `ASSIGNMENT_0900` and `EOD_1500` already set.
+`test_name_survives_a_moved_minute` covers this.
 
 The approved column headings — `New By 09:00`, `Updates Verified by 09:00`,
 `Minutes After 09:00` — are a published contract. The computation behind them is
@@ -363,14 +406,15 @@ A missing source is `SOURCE_UNAVAILABLE` or `NOT VERIFIED`, **never zero**.
 | | |
 |---|---|
 | Task name | `Team18_EOD_Reconciliation` |
-| Trigger | **17:50 Asia/Colombo**, Monday–Friday |
-| Action | `automation/run_reconciliation_checkpoint.cmd` → `run_three_source_checkpoint.py --checkpoint 1750` |
+| Trigger | **17:55 Asia/Colombo**, Monday–Friday — for the **17:45** cutoff (§1.2) |
+| Action | `automation/run_reconciliation_checkpoint.cmd` → `run_three_source_checkpoint.py --checkpoint 1745` |
 | Principal | Interactive / LeastPrivilege (S4U and Highest are unavailable here, and the run needs no elevation) |
 | Overlap | `MultipleInstances IgnoreNew` — a run still going at the next trigger is left alone, never joined by a second copy reading the same sources |
 | Restart-safe | `StartWhenAvailable`, 2 retries 10 minutes apart, 1-hour time limit |
 | Log | `%LOCALAPPDATA%\team18_eod_reconciliation.log`, one timestamped block per run with its exit code |
 | Installer | `automation/install_reconciliation_checkpoint_task.ps1` (dry run by default; `-Live` registers; `-Remove` unregisters) |
-| **Registered?** | **Yes — 2026-11-25.** `Team18_EOD_Reconciliation`, state Ready, next run 17:50:20. Reads `ph_dashboard` as the authorised owner role (§3.2a). |
+| **Registered?** | **Yes — 2026-11-25**, updated in place (not duplicated). `Team18_EOD_Reconciliation`, state Ready, next run **17:55:25**. Reads `ph_dashboard` as the authorised owner role (§3.2a). |
+| **Executed?** | **Not yet verified at the time of writing.** Registration is not execution: the first real 17:55 run, its exit code in the log, and the Google Sheet read-back are all still owed. Until those three exist, the scheduled EOD validation is **not** PASS. |
 
 ### 5.1 Exit codes
 
@@ -398,9 +442,17 @@ The installer refuses, and these are not advisory:
 
 ### 5.3 Jobs that must not be disturbed
 
-`Team18_Assignment_QA_0900`, `Team18_EOD_Validation_1500`,
-`Team18_Central_Queue_Publisher_1745`, `Team18_Central_Queue_Publisher_0830`,
-`Team18_Publish_Request_Worker`. Verified unchanged 2026-11-25 after this work.
+`Team18_Assignment_QA_0900`, `Team18_Central_Queue_Publisher_1745`,
+`Team18_Central_Queue_Publisher_0830`, `Team18_Publish_Request_Worker`.
+Verified unchanged 2026-11-25 after this work.
+`test_the_installer_does_not_touch_the_two_existing_qa_schedules` guards the
+installer against them.
+
+**`Team18_EOD_Validation_1500` is the one exception, and it was disabled on
+explicit instruction** on 2026-11-25 — disabled only: not deleted, its history
+not cleared. Its full definition was exported to
+`~/.eod_secrets/Team18_EOD_Validation_1500.disabled_2026-11-25.xml` **before**
+the change, so it can be restored exactly. No other job was touched.
 
 The reconciliation runs in `run_three_source_checkpoint.py`, deliberately
 **separate** from `run_live_checkpoint.py`, which produces the report a lead
@@ -437,8 +489,9 @@ row 1, data from row 2); read them from there rather than retyping, because
 touches no existing row, but it is still a change to the workbook a lead reads.
 
 Live writing is additionally gated by `three_source_enabled` in
-`~/.eod_secrets/team18_three_source.json`, currently **false**. Turning it on
-is a deliberate human act.
+`~/.eod_secrets/team18_three_source.json`, which is now **true** — turned on as
+a deliberate human act on 2026-11-25. Setting it back to `false` returns
+reporting to dry-run without a code change.
 
 ---
 
@@ -447,13 +500,15 @@ is a deliberate human act.
 | # | Item | Owner | Blocks |
 |---|---|---|---|
 | 1 | `dbhub_readonly` password + one `pg_hba.conf` host rule (§3.5). No `GRANT` needed — re-verified live 2026-11-25. **The egress IP is dynamic**: `123.231.101.52` on 24 Nov, `123.231.100.182` on 25 Nov, so a `/32` rule will break. See `09_Documentation/TEAM18_1750_REMAINING_WORK.md` §1. | DBA | the whole PH side; scheduler registration |
-| 1b | **The five report tabs do not exist in the production workbook.** `three_source_writer` refuses with `REFUSED_MISSING_TAB` and does not create them. A tab-creation migration is owed (§6, and REMAINING_WORK §3). | account owner | reporting, even after item 1 |
-| 1c | **The 08:30 reconcile pass has crashed on every run since 2026-11-19** — `source_ref_for` raises `TaskRefError` on the `BOT-BP-*` mirror rows that `rows(pending_only=False)` feeds it. Investigated, not modified. REMAINING_WORK §4. | development, on approval | BP-Ref recovery and delivery checks |
-| 2 | Real requester and AL names for `approved_by` (§1.4) | account owner | audit-trail completeness, not function |
-| 3 | D1 requester and dated acceptance criterion on the Developer Dashboard | requester | D1 / S1 compliance |
-| 4 | B-07: `ph_holder_staff_map.confirmed_at` is NULL on all 24 rows | Suman | nothing today; the mapping authorises nothing |
-| 5 | `Team18_Central_Queue_Publisher_0830` exit 1 — **root cause found**, see item 1c | development | superseded by 1c |
-| 6 | `three_source_enabled` is false, so reporting is dry-run only | account owner | report delivery, after item 1 |
+| 1b | ~~The five report tabs do not exist~~ — **CLOSED 2026-11-25.** All five existed when checked (created outside this session); the ADD-ONLY migration verified their schema instead of duplicating them. 25/37/20/27/14 headers all pass. | — | — |
+| 1c | ~~The 08:30 reconcile pass crashes on every run~~ — **CLOSED 2026-11-25.** `is_imported_ref` now skips `BOT-BP-*` mirrors at all three call sites; the pass exits 3 instead of raising. First clean report since 19 Nov. | — | — |
+| 2 | **Management sign-off from Suman (or another authorized approver)** for the 17:45/17:55 schedule. `management_signoff: "PENDING"`. Apirame's approval satisfies the operational gate; this does not bypass it. | Suman | organizational compliance, not function |
+| 3 | **The first real 17:55 execution is unverified** (§5). Needed: the run, its exit code in `%LOCALAPPDATA%\team18_eod_reconciliation.log`, and a Google Sheet read-back. Until all three exist, do not report the scheduled EOD validation as PASS. | — | the PASS claim itself |
+| 4 | **Five stale rows keyed `2026-11-25:0900:*`** on `Three-Source 09-00 QA` are artefacts of the pre-fix run and describe a 12:34 reading, not a 09:00 snapshot. Left in place rather than silently deleted. A real 09:00 run overwrites them. | account owner | nothing; they mislead a reader of that tab |
+| 5 | Real AL name for the relayed approval (§1.4); `approved_by` now carries a supplied personal name | account owner | audit-trail completeness, not function |
+| 6 | D1 requester and dated acceptance criterion on the Developer Dashboard | requester | D1 / S1 compliance |
+| 7 | B-07: `ph_holder_staff_map.confirmed_at` is NULL on all 24 rows | Suman | nothing today; the mapping authorises nothing |
+| 8 | `Team18_Central_Queue_Publisher_0830` exit 1 — **root cause found and fixed**, see item 1c | — | — |
 
 ---
 
@@ -465,7 +520,7 @@ repository on **2026-11-25**, read-only: trigger function bodies via
 `job_registry` and `v_person_canonical` by `SELECT`; `daily_task`'s 25 columns
 and `dbhub_readonly`'s privileges by `SELECT` against `ph_dashboard`; the
 scheduled tasks by `Get-ScheduledTask`; the test counts by running the suite
-(2,147 passed, 5 skipped).
+(**2,255 passed, 5 skipped** on 2026-11-25, after the DM pilot was merged in).
 
 No password, DSN, spreadsheet id or feed key appears in this file. People are
 identified by id and role, following `CLAUDE.md`.

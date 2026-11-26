@@ -201,7 +201,76 @@ ESCALATIONS = TabSpec(
 )
 
 
-TABS: tuple = (QA_0900, QA_1500, DETAIL, REGISTER, ESCALATIONS)
+# ---------------------------------------------------------------------------
+# 6. EOD Summary - one row per employee per work date
+# ---------------------------------------------------------------------------
+
+EOD_SUMMARY_HEADERS = (
+    "Summary Key",
+    "Work Date", "Employee", "Staff ID",
+    # what was owed, and what came back
+    "Assigned Actionable", "Delivered", "EOD Activities",
+    "EOD Submitted", "Submitted At", "EOD Cutoff At", "Timeliness",
+    # Does the reported work answer the assigned task? Decided on
+    # LISTING IDS, which both sides genuinely carry - `daily_task.ids`
+    # and the queue row's Instructions - not on BP references, which no
+    # employee types, and not on prose. `Match Result` names the task and
+    # what is missing from it; `EOD Reported Work` stays last as the raw
+    # text behind that verdict.
+    "Assigned Tasks", "EOD Listings Reported", "Assigned vs Reported",
+    "Match State", "Match Result", "EOD Reported Work",
+    "Claimed Done", "Verified Done", "Pending / Blocked", "Missing Proof",
+    "Excluded Not Employee Fault",
+    # provenance
+    "Source Health", "Validated At", "Snapshot Basis", "Result", "Reason",
+)
+
+EOD_SUMMARY = TabSpec(
+    title="EOD Summary",
+    headers=EOD_SUMMARY_HEADERS,
+    key_column="Summary Key",
+    purpose=("One row per employee per work date, for the previous "
+             "working day's EOD assessed on the next working morning. "
+             "`Result` is REVIEW or BLOCKED only: no score, no PASS, no "
+             "FAIL, because no scoring policy is approved."),
+    append_only=True,
+)
+
+
+def eod_summary_key(work_date: str, staff_id) -> str:
+    """`<work date>:<staff id>` - the idempotency key for a rerun.
+
+    Deliberately NOT carrying the checkpoint: there is one EOD assessment
+    per employee per work date, and a second run of the same morning must
+    correct that row rather than add a twin. `Three-Source 09-00 QA` keys
+    on the checkpoint instead, because a 09:00 and a 17:45 reading of the
+    same date are two different readings - conflating those two needs is
+    what let a 17:45 run overwrite a 09:00 snapshot on 2026-11-25.
+    """
+    return f"{work_date}:{staff_id}"
+
+
+def eod_summary_row(outcome, *, validated_at: str, basis: str) -> list:
+    """One `EOD Summary` row from an `eod_previous_day.EodOutcome`."""
+    return [
+        eod_summary_key(outcome.work_date, outcome.staff_id),
+        outcome.work_date, outcome.employee, outcome.staff_id,
+        outcome.assigned_actionable, outcome.delivered, outcome.activities,
+        outcome.submitted, outcome.submitted_at, outcome.cutoff_at,
+        outcome.timeliness,
+        outcome.assigned_tasks_cell, outcome.eod_listings_cell,
+        outcome.assigned_vs_reported,
+        outcome.match_state, outcome.match_result,
+        outcome.reported_work_cell,
+        outcome.claimed_done, outcome.verified_done,
+        outcome.pending_blocked, outcome.missing_proof,
+        outcome.excluded_not_employee_fault,
+        outcome.source_health, validated_at, basis,
+        outcome.result, outcome.reason,
+    ]
+
+
+TABS: tuple = (QA_0900, QA_1500, DETAIL, REGISTER, ESCALATIONS, EOD_SUMMARY)
 TAB_TITLES: tuple = tuple(t.title for t in TABS)
 
 
