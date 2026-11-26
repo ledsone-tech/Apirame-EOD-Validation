@@ -5,6 +5,13 @@ file it in the DM Dashboard, whose database is a **separate server**. This
 document records what that source actually is, verified by read-only
 connection on **2026-11-25**, and how the validation uses it.
 
+**§3b and the corrections dated 2026-11-26** were read that day from live
+`information_schema` / `pg_constraint` against `order_management_copy`, and
+from `Get-ScheduledTask`. `dm_dashboard` itself was **not** re-read on
+2026-11-26 — it has no MCP bridge and its only credential is the one awaiting
+rotation (§11 item 1) — so everything about the `eod` schema still carries its
+2026-11-25 date.
+
 No credential, password, spreadsheet id or employee content appears here.
 
 ---
@@ -70,6 +77,76 @@ the employee's own reported total and the evidence links are all inside
 `content` and are therefore **parsed, never read from a column**.
 `EodReport` keeps stored columns and parsed values as separate attributes so
 no caller can confuse the two.
+
+**Which of those columns the code actually binds.** The schema above is what
+the source holds; this is what is read, so the list cannot be mistaken for an
+integration it is not:
+
+| Object | Bound by | Columns in the query |
+|---|---|---|
+| `eod.daily_reports` | `Q_REPORT` | `id`, `member_name`, `staff_key`, `report_date`, `status`, `content`, `word_count`, `content_hash`, `source`, `submitted_by`, `created_at`, `updated_at` |
+| `eod.daily_reports` | `submission_times` | `report_date`, `created_at`, `status` |
+| `eod.members` | `Q_MEMBER`, `Q_MEMBERS_ACTIVE` | `member_name`, `staff_key`, `display_name`, `team`, `active`, `first_report_date`, `last_report_date` |
+| `eod.report_versions` | `Q_VERSIONS` | **`report_id` only, and only as `count(*)`.** `status`, `content`, `changed_by`, `changed_at` and `reason` are documented above and bound by nothing. So an edited report is **detectable** — the count is non-zero — and the edit itself is **not readable** by any current code |
+| `eod.import_runs` | nothing | documented only |
+| `github_path`, `github_sha` | nothing | documented only |
+
+## 3b. The assignment side — `order_management_copy`
+
+Source D answers *what the employee said they did*. It cannot answer *what
+they were given*, and must never be asked to: `CONTRIBUTES_ASSIGNED_COUNT` is
+`False` (§5). The assignment side is a different database on a different
+server, and these are its fields. Column names, types, nullability and keys
+were read from live `information_schema.columns` and `pg_constraint` on
+**2026-11-26**, read-only.
+
+| Object | Columns the DM queries bind | Keys |
+|---|---|---|
+| `staging_ai.person_board_post` — **the only assignment authority** | `post_id` bigint · `staff_id` int · `priority` · `text` · `detail` · `due_on` date · `created_at` timestamptz · `created_by` · `closed_at` · `close_note` · `author_llm` · `owner_bot` · `source_ref`. Also present and unbound: `capture_field`, `value_gbp_week`, `result_gbp_week`, `value_kind`, `objective`, `objective_how` — 19 columns in all | PK `(post_id)`. **No foreign key to staff**: `staff_id` matches `v_staff_directory.staff_id` by convention only |
+| `staging_ai.task_gate_log` — the gate verdict | `post_id` bigint · `verdict` · `rule` · `reason` · `decided_at`. Also present: `staff_id`, `bot`, `author_llm`, `created_by`, `source_ref` | PK `(post_id)` — **one row per post.** The `DISTINCT ON (post_id) … ORDER BY decided_at DESC` in the queries is therefore defensive, not required |
+| `staging_ai.person_sheet_position` — delivery corroboration (§7b) | `staff_id` int · `week_start` date · `item_id` text · `pos` int · `first_shown_at` timestamptz — 5 columns | PK `(staff_id, week_start, item_id)` |
+| `staging_ai.completion_review` — the only proof verdict (§9) | `item_id` · `item_text` · `claimed_at` · `claim_action` · `proof_present` · `proof_is_link` · `proof_matches_task` · `proof_reachable` · `on_time` · `score` int · `verdict`. 29 columns in all; the rest, including `human_verdict` and `result_verdict`, are unbound | PK `(review_id)`, UNIQUE `(staff_id, item_id, claimed_at)` |
+| `staging_ai.v_staff_directory` — identity | `staff_id` int · `name` · `department` · `team`. Also present: `designation`, `staff_type`, `staff_level`, `joined_date` (**text**, not a date) | a **VIEW**: no PK, no constraints, every column nullable |
+
+**The join is a constructed string, not a key.** Nothing in
+`person_board_post` carries an `item_id`. `person_sheet_position`,
+`completion_review` and `person_board_event` all identify a task as
+`'BP-' || post_id::text`, and every DM query joins on exactly that:
+
+```sql
+LEFT JOIN staging_ai.person_sheet_position sp
+       ON sp.staff_id = p.staff_id
+      AND sp.item_id  = 'BP-' || p.post_id::text
+```
+
+Two consequences worth stating. A `BP-` prefix typo produces **zero rows, not
+an error** — there is no constraint to violate — so a delivery check that
+silently matched nothing would look identical to a task that was never
+delivered. And because `person_sheet_position` is keyed on `week_start` too,
+one post can hold several position rows across weeks; the queries take the row
+for the employee and the ref without pinning the week, which is right for
+"did this ever render" and wrong for "which week did it render in".
+
+**Who reads what, and what nothing reads.** Listing an object is not evidence
+that the runtime opens it:
+
+| Object | Read by |
+|---|---|
+| `person_board_post`, `task_gate_log`, `person_sheet_position` | `collector.live_team18` (`POSTS_IN_SCOPE_SQL`, `POSTS_CREATED_SQL`) via `run_dm_checkpoint.py`; `run_dm_eod_validation.Q_TASKS` |
+| `completion_review` | **`run_dm_eod_validation.Q_REVIEWS` only.** `run_dm_checkpoint.py`, the runner that publishes the tabs, does not read it — so **no published tab carries a `completion_review` verdict** |
+| `v_staff_directory` | **`run_dm_eod_validation.Q_DIRECTORY` only**, one staff id at a time. `collector.dm_roster` does **not** query it at runtime; it reads the reviewed snapshot in `config/dm_pilot.json`, taken read-only on 2026-11-23 and still matching live (16 rows for `department = 'Digital Marketing'`, re-counted 2026-11-26) |
+| `staging_ai.person_board_event` | **nothing in the DM path.** `collector.extract` reads it on the PH side; `collector.dm_escalation` only names it in a refusal message |
+| `registry.dm_eod_reports` | **nothing** — see §1 for why it cannot substitute |
+
+**Access is not symmetric with `dm_dashboard`.** Source D has a verified
+read-only role (`dev_reader`, §2). This side does **not**: the configured
+credential is the `postgres` one changed server-side on 2026-11-18, and
+`postgres` / `ops_admin` / `ph_pgsql` are refused by name by
+`collector.ph_reader.FORBIDDEN_USERS`. The schema above was read through the
+hosted Database MCP bridge as `mcp_dbhub`, which holds **INSERT / UPDATE /
+DELETE / TRUNCATE** as well as SELECT — read-only by discipline, not by grant.
+It is not a substitute for the least-privilege role, and it must never appear
+in a scheduled job. `CONTRACT.md` §3.7 and open item **DM-1** carry this.
 
 ## 4. The report format, and two traps in it
 
@@ -176,6 +253,18 @@ neither credited to nor withheld from the work date, and
 `NOT VERIFIED` rather than a number. Crediting them would invent
 timeliness; counting them as absent would punish a stale ingestion.
 
+**Update, 2026-11-26: `person_board_event` ingestion has resumed.** Read
+read-only today, `max(at)` is **2026-11-26 07:52:01 SL**, with events on every
+day since — including **50 on 24 Nov and 114 on 25 Nov**. The paragraph above
+is a correct record of 2026-11-25 and must not be read as the current state of
+the table. Two things follow, and only one is good news. The ingestion gap is
+closed going forward. But the finding above **stands unchanged**: column B is
+still the feed's build stamp, and a now-populated event table does not
+retroactively date an edit that was read off a sheet on 25 Nov. Whether these
+rows can date the pilot's 24 Nov column-A updates is a question to settle
+**against the rows**, not to assume either way — and since nothing in the DM
+path reads the table (§3b), no published figure changes either way today.
+
 **A known drift to expect:** one post read `CLOSED · quality 4/5` on the
 sheet while `person_board_post.closed_at` was still NULL. The sheet render
 and the post row can disagree, so neither alone settles completion.
@@ -213,8 +302,18 @@ proof verdict is `staging_ai.completion_review` (`proof_present`,
 | `04_Build/collector/dm_dashboard_eod.py` | the reader, the parser, `EodReport` |
 | `automation/run_dm_eod_validation.py` | per-employee validation, dry run by default |
 | `automation/write_dm_eod_row.py` | writes one row to the DM workbook, then reads every cell back |
-| `06_QA/tests/test_dm_dashboard_eod.py` | 47 tests: parser shapes, credential handling, read-only contract |
-| `06_QA/tests/test_dm_eod_validation.py` | 25 tests: classification, matching, the decision |
+| `automation/run_dm_checkpoint.py` | the runner that publishes the tabs; reads the assignment side of §3b |
+| `04_Build/collector/dm_writer.py` | the Google writer: write, hold, append, and read every written cell back |
+| `04_Build/collector/history_block.py` | keeps every previous business date on the two pinned tabs |
+| `06_QA/tests/test_dm_dashboard_eod.py` | parser shapes, credential handling, read-only contract |
+| `06_QA/tests/test_dm_eod_validation.py` | classification, matching, the decision |
+| `06_QA/tests/test_dm_history_preservation.py` | a previous business date survives today's run |
+| `06_QA/tests/test_dm_append_dedupe_keys.py` | the dedupe key each append-only tab is identified by |
+
+**410 DM tests passing on 2026-11-26** (`python -m pytest 06_QA/tests -q -k dm`
+over 13 `test_dm_*.py` files), up from 72 across the two files above on
+2026-11-25. All fixtures are synthetic: no staff name, credential, spreadsheet
+id or employee content is committed.
 
 Run:
 
@@ -245,5 +344,37 @@ python automation/write_dm_eod_row.py --payload <json> --expect-id <workbook id>
    machine), reported as `SOURCE_UNAVAILABLE`. The database and
    `person_sheet_position` are used instead and are stronger delivery
    evidence.
-6. **No DM scheduler is installed**, deliberately: an execution time and
-   access policy are not approved.
+6. **Two DM jobs ARE installed, preview-only** — corrected 2026-11-26. This
+   item read "No DM scheduler is installed" and that was wrong.
+   `DM_Assignment_QA_0900` and `DM_EOD_Validation_1500` are registered Mon–Fri
+   at 09:00 and 15:00 SL, principal `Interactive` / `Limited`, both `Ready`.
+   **Neither publishes anything**: their arguments are
+   `run_dm_checkpoint.py --checkpoint <n> --preview` with no `--live`. What is
+   still true, and is what the approval gate is about, is that **no execution
+   time or access policy for a LIVE run is approved**. `CONTRACT.md` §1.6 has
+   the task table and the run results.
+7. **`eod.report_versions` is read only as a count** (§3). An edited report is
+   detectable; the edit itself is not readable by any current code.
+
+---
+
+## 12. Where the rest of this is written down
+
+Deliberately not repeated here. Each of these is the authority for its own
+part, and a second copy of a field list is a second thing to go stale:
+
+| For | Go to |
+|---|---|
+| The requirement this source serves, with its §12 database mapping, §13 tab mapping and §14 live-write gate | `01_Requirements/DM_Team_EOD_D1_User_Requirement_Muguntha_2026-11-26_v3_Source_Mapping.docx`, with v1 and v2 beside it |
+| The full nine-object mapping across both databases, the end-to-end pipeline, and the Google Sheet output mapping for all eleven tabs | `SKILL.md` §7b |
+| What may be read and what is refused, and the three access paths with a verdict each | `CONTRACT.md` §3.7 |
+| The output contract: validation schema, historical-preservation rules, source-health states | `CONTRACT.md` §6.1 |
+| The DM `blos_keys` list, each key's state, and the BLOS integration status | `CONTRACT.md` §1.5 |
+| The 15:00 trigger problem, and the scheduled tasks actually installed | `CONTRACT.md` §1.6 |
+| The DM open items with owners (P1–P5 and DM-6 to DM-9) | `CONTRACT.md` §7 |
+| The read-only investigation this document was first written from | `09_Documentation/DM_SOURCE_INVESTIGATION.md` |
+
+**One thing no document here establishes.** The D1 requirement records itself
+as `AWAITING REQUESTER CONFIRMATION`: neither Muguntha's requester
+confirmation nor Suman's sign-off has been posted. Nothing in this repository
+may be read as an approval that has not been given.
