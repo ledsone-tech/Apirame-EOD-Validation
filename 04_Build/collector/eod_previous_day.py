@@ -21,10 +21,17 @@ Three rules this module exists to enforce
 2. **A system-closed task is not an employee completion.** Gate holds set
    `closed_at` in the same microsecond as `created_at` for tasks no human
    ever saw; on this system that is the *most common* kind of closure.
-3. **A match is found, never made.** `daily_task` has no canonical BP
-   reference column, so a match exists only where an identifier is
-   literally present in what the employee typed. Everything else is
-   `UNMATCHED`, which is an absence of evidence and not a finding.
+3. **No per-task match is claimed at all.** `daily_task` has no task
+   reference column; the employee types item IDs and prose while the
+   assigned task carries a BP reference and a title. On 2026-11-25 not
+   one of the twelve EOD lines named a BP reference, so a matcher could
+   only ever have returned "no match" - a number that looks
+   authoritative and means nothing. Instead the report shows BOTH lists,
+   `Assigned Tasks` and `EOD Reported Work`, side by side with a count
+   comparison worded so it cannot be read as a match, and leaves the
+   judgement to the reader who can see that "Ebay - Sunsone - UK,
+   reviewed listing 313959795509" answers a task titled "Sunsone eBay -
+   Review & Optimize 3 No-Sales Listings".
 """
 from __future__ import annotations
 
@@ -146,43 +153,6 @@ def classify_timeliness(*, activities: int, submitted_at, cutoff_at,
 
 
 # --------------------------------------------------------------------------
-# Matching EOD activities to assigned tasks
-# --------------------------------------------------------------------------
-
-#: A BP reference as it appears in free text the employee typed.
-BP_IN_TEXT = re.compile(r"\bBP[-\s]?(\d{2,})\b", re.IGNORECASE)
-
-MATCHED = "MATCHED"
-UNMATCHED = "UNMATCHED"
-NO_IDENTIFIER = "NO_IDENTIFIER"
-
-
-def refs_in_text(text: str) -> list[str]:
-    """Every BP reference literally present in `text`, normalised."""
-    return [f"BP-{m.group(1)}" for m in BP_IN_TEXT.finditer(str(text or ""))]
-
-
-def match_activity(text: str, assigned_refs) -> tuple[str, str]:
-    """`(state, detail)` for one register row against the assigned set.
-
-    `daily_task` has no task-reference column, so the only identifier
-    available is one the employee happened to type. No match is inferred
-    from wording, category, hours or order - a reference is present or it
-    is not.
-    """
-    assigned = {str(r).strip().upper() for r in (assigned_refs or ())}
-    found = refs_in_text(text)
-    if not found:
-        return NO_IDENTIFIER, ("the register row names no BP reference, so "
-                               "it cannot be matched to an assigned task")
-    hits = [r for r in found if r.upper() in assigned]
-    if hits:
-        return MATCHED, "matches assigned " + ", ".join(sorted(set(hits)))
-    return UNMATCHED, ("names " + ", ".join(sorted(set(found)))
-                       + ", which is not in this employee's assigned set")
-
-
-# --------------------------------------------------------------------------
 # Completion claims
 # --------------------------------------------------------------------------
 
@@ -268,9 +238,15 @@ class EodOutcome:
     cutoff_at: str = ""
     timeliness: str = NOT_VERIFIABLE
     timeliness_reason: str = ""
-    matched: int = 0
-    unmatched: int = 0
-    no_identifier: int = 0
+    #: The BP references actually assigned to this person for the date,
+    #: and the work they described in their own EOD. Two lists, shown
+    #: side by side, because there is no reliable automatic link between
+    #: them: the employee types item IDs and prose, the assigned task
+    #: carries a BP reference and a title, and `daily_task` has no task
+    #: reference column at all. A reader comparing the two can see the
+    #: correspondence a counter cannot.
+    assigned_refs: list = field(default_factory=list)
+    reported_work: list = field(default_factory=list)
     claimed_done: int = 0
     verified_done: int = 0
     pending_blocked: int = 0
@@ -282,6 +258,29 @@ class EodOutcome:
     @property
     def submitted(self) -> str:
         return "YES" if self.activities > 0 else "NO"
+
+    @property
+    def assigned_tasks_cell(self) -> str:
+        """The assigned BP references, as the 15-00 tab already lists them."""
+        return ", ".join(sorted(set(self.assigned_refs)))
+
+    @property
+    def reported_work_cell(self) -> str:
+        """What the employee said they did, numbered as they filed it."""
+        return " | ".join(f"{i}. {str(w).strip()}"
+                          for i, w in enumerate(self.reported_work, start=1))
+
+    @property
+    def assigned_vs_reported(self) -> str:
+        """A count comparison, worded so it cannot be read as a per-task
+        match. `4 EOD lines for 15 assigned tasks` is a fact; "4 matched"
+        would be a claim, and an untrue one."""
+        if self.source_health != "OK":
+            return "NOT COMPARABLE - the register did not answer"
+        if self.activities == 0:
+            return f"0 EOD lines for {self.assigned_actionable} assigned task(s)"
+        return (f"{self.activities} EOD line(s) for "
+                f"{self.assigned_actionable} assigned task(s)")
 
     @property
     def result(self) -> str:
@@ -299,9 +298,6 @@ class EodOutcome:
         if self.missing_proof:
             bits.append(f"{self.missing_proof} of {self.activities} "
                         f"activities carry no proof")
-        if self.no_identifier:
-            bits.append(f"{self.no_identifier} activity(ies) name no BP "
-                        f"reference, so they cannot be matched")
         if self.excluded_not_employee_fault:
             bits.append(f"{self.excluded_not_employee_fault} assigned "
                         f"task(s) excluded as never delivered, held, "
@@ -317,7 +313,6 @@ def team_totals(outcomes) -> dict:
         "submitted": 0, "not_submitted": 0,
         "on_time": 0, "late": 0, "not_verifiable": 0,
         "assigned_actionable": 0, "activities": 0,
-        "matched": 0, "unmatched": 0, "no_identifier": 0,
         "claimed_done": 0, "verified_done": 0,
         "missing_proof": 0, "pending_blocked": 0,
         "blocked_results": 0,
@@ -330,9 +325,6 @@ def team_totals(outcomes) -> dict:
         out["not_verifiable"] += 1 if o.timeliness == NOT_VERIFIABLE else 0
         out["assigned_actionable"] += int(o.assigned_actionable or 0)
         out["activities"] += int(o.activities or 0)
-        out["matched"] += int(o.matched or 0)
-        out["unmatched"] += int(o.unmatched or 0)
-        out["no_identifier"] += int(o.no_identifier or 0)
         out["claimed_done"] += int(o.claimed_done or 0)
         out["verified_done"] += int(o.verified_done or 0)
         out["missing_proof"] += int(o.missing_proof or 0)

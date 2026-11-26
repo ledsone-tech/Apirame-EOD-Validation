@@ -49,6 +49,12 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--live", action="store_true",
                     help="actually create the tab (default: inspect only)")
+    ap.add_argument("--rewrite-header", action="store_true",
+                    help="repair a header that no longer matches the spec. "
+                         "Rewrites row 1 ONLY and touches no data row. The "
+                         "next run upserts every row by its key, so a "
+                         "column set that changed shape is refilled rather "
+                         "than left half-meaning the old columns.")
     args = ap.parse_args(argv)
 
     import google_credentials as gc
@@ -69,7 +75,24 @@ def main(argv=None) -> int:
         if not ok:
             print(f"  expected: {want}")
             print(f"  found   : {head}")
-            return 1
+            if not (args.live and args.rewrite_header):
+                print("  Re-run with --live --rewrite-header to repair row 1 "
+                      "only. No data row is touched.")
+                return 1
+            rows_before = len([r for r in ws.get_values(f"A{tsr.R_DATA}:A2000")
+                               if str(r[0]).strip()])
+            ws.update([want], f"A{tsr.R_HEADER}")
+            back = ws.get_values(f"A{tsr.R_HEADER}:ZZ{tsr.R_HEADER}")
+            back = [h.strip() for h in (back[0] if back else [])]
+            if back != want:
+                print("  READ-BACK FAILED: row 1 is not what was sent")
+                return 1
+            rows_after = len([r for r in ws.get_values(f"A{tsr.R_DATA}:A2000")
+                              if str(r[0]).strip()])
+            print(f"  header rewritten and read back, {len(back)} columns")
+            print(f"  data rows {rows_before} -> {rows_after} "
+                  f"{'PASS' if rows_before == rows_after else 'CHANGED !!'}")
+            return 0 if rows_before == rows_after else 1
         print("SCHEMA READ-BACK PASS")
         return 0
 

@@ -222,40 +222,69 @@ def test_tc08b_excluded_tasks_are_reported_not_counted_as_failures():
     assert "excluded as never delivered, held, rejected" in o.reason
 
 
-# --- TC09 / TC10 matching -------------------------------------------------
+# --- TC09 / TC10 the two lists, and no claimed match --------------------
+#
+# The brief originally asked for identifier-based assignment/EOD matching.
+# It was built, run against the real 2026-11-25 data, and returned
+# NO_IDENTIFIER for all twelve activities - because `daily_task` has no
+# task reference column and not one employee typed a BP reference. The
+# requester then said plainly that BP matching was not wanted: show the
+# assigned tasks and the submitted EOD, and let a person judge.
+#
+# So the matcher was REMOVED rather than left returning zeroes that look
+# like findings. These tests hold that decision in place.
 
-def test_tc09_tc10_a_reference_in_the_text_matches():
-    state, detail = epd.match_activity("Fixed BP-479516 listing", ["BP-479516"])
-    assert state == epd.MATCHED
-    assert "BP-479516" in detail
-
-
-def test_tc10b_no_identifier_is_not_a_match_and_not_a_failure():
-    state, detail = epd.match_activity(
-        "Fine tuning and compare Price add check", ["BP-479516"])
-    assert state == epd.NO_IDENTIFIER
-    assert "cannot be matched" in detail
-
-
-def test_tc10c_a_reference_not_assigned_to_them_is_unmatched():
-    state, _ = epd.match_activity("worked on BP-111111", ["BP-479516"])
-    assert state == epd.UNMATCHED
+def test_tc09_tc10_no_matching_api_remains_to_be_misread():
+    assert not hasattr(epd, "match_activity")
+    assert not hasattr(epd, "refs_in_text")
+    assert not hasattr(epd, "MATCHED")
 
 
-def test_tc10d_no_match_is_invented_from_wording():
-    """Every 2026-11-25 register description, none of which names a BP
-    reference. All must be NO_IDENTIFIER - never guessed from category."""
-    for text in ("Fine tuning and compare Price add check",
-                 "Fine tuning and campaign add and recheck Listings",
-                 "New Listing Create & Competitor Analysis",
-                 "competitors analys, ppc check, optimize, find keywords"):
-        state, _ = epd.match_activity(text, ["BP-479516", "BP-444742"])
-        assert state == epd.NO_IDENTIFIER
+def test_tc10b_the_summary_carries_both_lists_instead():
+    h = list(tsr.EOD_SUMMARY_HEADERS)
+    assert "Assigned Tasks" in h
+    assert "EOD Reported Work" in h
+    assert "Assigned vs Reported" in h
+    for gone in ("Matched", "Unmatched", "No Identifier"):
+        assert gone not in h
 
 
-def test_tc10e_reference_spellings_are_normalised():
-    for text in ("bp-479516", "BP 479516", "BP479516"):
-        assert epd.refs_in_text(text) == ["BP-479516"]
+def test_tc10c_assigned_tasks_lists_the_references_assigned():
+    o = epd.EodOutcome(
+        work_date="2026-11-25", employee="staff 356", staff_id=356,
+        assigned_refs=["BP-479516", "BP-491390", "BP-479516"])
+    assert o.assigned_tasks_cell == "BP-479516, BP-491390"
+
+
+def test_tc10d_reported_work_is_numbered_as_the_employee_filed_it():
+    o = epd.EodOutcome(
+        work_date="2026-11-25", employee="staff 356", staff_id=356,
+        reported_work=["changed images", "sent dimensions"])
+    assert o.reported_work_cell == "1. changed images | 2. sent dimensions"
+
+
+def test_tc10e_the_comparison_is_a_count_and_never_claims_a_match():
+    o = epd.EodOutcome(
+        work_date="2026-11-25", employee="staff 356", staff_id=356,
+        assigned_actionable=15, activities=4)
+    cell = o.assigned_vs_reported
+    assert cell == "4 EOD line(s) for 15 assigned task(s)"
+    assert "match" not in cell.lower()
+
+
+def test_tc10f_nothing_filed_still_states_the_comparison():
+    o = epd.EodOutcome(
+        work_date="2026-11-25", employee="staff 122", staff_id=122,
+        assigned_actionable=15, activities=0)
+    assert o.assigned_vs_reported == "0 EOD lines for 15 assigned task(s)"
+
+
+def test_tc10g_an_unavailable_register_is_not_comparable():
+    o = epd.EodOutcome(
+        work_date="2026-11-25", employee="staff 356", staff_id=356,
+        assigned_actionable=15, activities=0,
+        source_health="SOURCE_UNAVAILABLE")
+    assert "NOT COMPARABLE" in o.assigned_vs_reported
 
 
 # --- TC11 no unsupported verified-completion claims -----------------------
@@ -349,7 +378,8 @@ def _the_real_25_nov_team():
             cutoff_at=cut, timeliness=v, timeliness_reason=why,
             claimed_done=acts, verified_done=0,
             missing_proof=acts if sid != 325 else 0,
-            no_identifier=acts))
+            assigned_refs=[f"BP-{sid}000{n}" for n in range(assigned)],
+            reported_work=[f"line {n}" for n in range(1, acts + 1)]))
     return out
 
 
@@ -362,6 +392,7 @@ def test_tc14_tc20_the_five_employee_summary_is_accurate():
     assert t["late"] == 2                    # 18:18 and next-morning 08:14
     assert t["not_verifiable"] == 0
     assert t["activities"] == 12
+    assert "matched" not in t, "no match counter should survive"
     assert t["claimed_done"] == 12
     assert t["verified_done"] == 0
     assert t["missing_proof"] == 10           # only staff 325's 2 had proof
@@ -599,5 +630,6 @@ def test_every_width_names_a_real_column():
     assert set(mod.WIDTHS) <= set(tsr.EOD_SUMMARY.headers)
     assert set(mod.WIDTHS) == set(tsr.EOD_SUMMARY.headers), \
         "every column should get a deliberate width"
-    assert mod.WIDTHS["Reason"] > max(
-        v for k, v in mod.WIDTHS.items() if k != "Reason")
+    widest = max(mod.WIDTHS, key=lambda k: mod.WIDTHS[k])
+    assert widest == "EOD Reported Work", (
+        "the column a reader actually reads should be the widest")

@@ -211,8 +211,13 @@ EOD_SUMMARY_HEADERS = (
     # what was owed, and what came back
     "Assigned Actionable", "Delivered", "EOD Activities",
     "EOD Submitted", "Submitted At", "EOD Cutoff At", "Timeliness",
-    # what the EOD actually evidences
-    "Matched", "Unmatched", "No Identifier",
+    # the two lists side by side, so a reader can judge the correspondence
+    # themselves. There is no reliable automatic per-task link: the
+    # employee types item IDs and prose, the assigned task carries a BP
+    # reference and a title, and `daily_task` has no reference column at
+    # all. Showing both and saying so beats a MATCHED count that looks
+    # authoritative and means nothing.
+    "Assigned Tasks", "EOD Reported Work", "Assigned vs Reported",
     "Claimed Done", "Verified Done", "Pending / Blocked", "Missing Proof",
     "Excluded Not Employee Fault",
     # provenance
@@ -252,7 +257,8 @@ def eod_summary_row(outcome, *, validated_at: str, basis: str) -> list:
         outcome.assigned_actionable, outcome.delivered, outcome.activities,
         outcome.submitted, outcome.submitted_at, outcome.cutoff_at,
         outcome.timeliness,
-        outcome.matched, outcome.unmatched, outcome.no_identifier,
+        outcome.assigned_tasks_cell, outcome.reported_work_cell,
+        outcome.assigned_vs_reported,
         outcome.claimed_done, outcome.verified_done,
         outcome.pending_blocked, outcome.missing_proof,
         outcome.excluded_not_employee_fault,

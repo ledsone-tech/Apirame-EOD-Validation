@@ -504,17 +504,16 @@ def _eod_outcome(*, work_date, employee, identity, tasks, register, health,
         (excluded if skip else actionable).append(t)
     delivered = [t for t in actionable if sr.MY_WORK in t.sources]
 
-    assigned_refs = {t.bp_ref for t in actionable if t.bp_ref}
-    matched = unmatched = no_id = 0
-    for t in reg_tasks:
-        state, _ = epd.match_activity(
-            f"{t.description} {t.outcome} {t.category}", assigned_refs)
-        if state == epd.MATCHED:
-            matched += 1
-        elif state == epd.UNMATCHED:
-            unmatched += 1
-        else:
-            no_id += 1
+    #: The two lists, side by side, for a reader to compare. No automatic
+    #: per-task match is attempted: the employee types item IDs and prose,
+    #: the assigned task carries a BP reference and a title, and
+    #: `daily_task` has no reference column. A MATCHED count here read as
+    #: authoritative while meaning nothing.
+    assigned_refs = sorted({t.bp_ref for t in actionable if t.bp_ref})
+    reported_work = [
+        f"[{t.category or 'uncategorised'} | {t.account or 'no account'}] "
+        f"{t.description}".strip()
+        for t in sorted(reg_tasks, key=lambda x: x.task_no)]
 
     claimed = sum(1 for t in reg_tasks if epd.is_completion_claim(t.status))
     verified = sum(1 for t in reg_tasks
@@ -533,7 +532,7 @@ def _eod_outcome(*, work_date, employee, identity, tasks, register, health,
         assigned_actionable=len(actionable), delivered=len(delivered),
         activities=len(reg_tasks), submitted_at=submitted_at,
         cutoff_at=cutoff_at, timeliness=verdict, timeliness_reason=why,
-        matched=matched, unmatched=unmatched, no_identifier=no_id,
+        assigned_refs=assigned_refs, reported_work=reported_work,
         claimed_done=claimed, verified_done=verified,
         pending_blocked=blocked, missing_proof=no_proof,
         source_health=health.get(sr.PH_DAILY_REGISTER, "OK"),

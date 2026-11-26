@@ -77,7 +77,9 @@ WIDTHS = {
     "Assigned Actionable": 95, "Delivered": 85, "EOD Activities": 95,
     "EOD Submitted": 105, "Submitted At": 165, "EOD Cutoff At": 165,
     "Timeliness": 130,
-    "Matched": 80, "Unmatched": 90, "No Identifier": 100,
+    #: The two lists a reader compares by eye, so they get the room.
+    "Assigned Tasks": 300, "EOD Reported Work": 620,
+    "Assigned vs Reported": 190,
     "Claimed Done": 100, "Verified Done": 100, "Pending / Blocked": 110,
     "Missing Proof": 100, "Excluded Not Employee Fault": 125,
     "Source Health": 110, "Validated At": 165, "Snapshot Basis": 170,
@@ -167,18 +169,19 @@ def build_requests(sheet_id: int, index_now: int, want_index: int,
         "cell": {"userEnteredFormat": {"verticalAlignment": "TOP",
                                        "wrapStrategy": "CLIP"}},
         "fields": "userEnteredFormat(verticalAlignment,wrapStrategy)"}})
-    reqs.append({"repeatCell": {
-        "range": {"sheetId": sheet_id, "startRowIndex": 1,
-                  "endRowIndex": rows,
-                  "startColumnIndex": col["Reason"],
-                  "endColumnIndex": col["Reason"] + 1},
-        "cell": {"userEnteredFormat": {"wrapStrategy": "WRAP"}},
-        "fields": "userEnteredFormat.wrapStrategy"}})
+    for name in ("Assigned Tasks", "EOD Reported Work", "Reason"):
+        reqs.append({"repeatCell": {
+            "range": {"sheetId": sheet_id, "startRowIndex": 1,
+                      "endRowIndex": rows,
+                      "startColumnIndex": col[name],
+                      "endColumnIndex": col[name] + 1},
+            "cell": {"userEnteredFormat": {"wrapStrategy": "WRAP"}},
+            "fields": "userEnteredFormat.wrapStrategy"}})
 
     # -- centre the counts; a right-ragged column of integers is hard to scan
     for name in ("Staff ID", "Assigned Actionable", "Delivered",
-                 "EOD Activities", "EOD Submitted", "Timeliness", "Matched",
-                 "Unmatched", "No Identifier", "Claimed Done",
+                 "EOD Activities", "EOD Submitted", "Timeliness",
+                 "Claimed Done",
                  "Verified Done", "Pending / Blocked", "Missing Proof",
                  "Excluded Not Employee Fault", "Result"):
         reqs.append({"repeatCell": {
