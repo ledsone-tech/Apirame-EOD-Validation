@@ -62,8 +62,17 @@ def test_the_ported_file_is_as_well_formed_as_its_source(stem):
     equal-to-each-other would fail on a file that was already fine."""
     src = (DOCS / f"team18_{stem}.gs").read_text(encoding="utf-8")
     out = (DOCS / f"dm_{stem}.gs").read_text(encoding="utf-8")
+    # Plus whatever DM declares it adds. The DM menu offers three
+    # publish-request items Team 18's does not, with the two functions
+    # behind them, so the counts differ by exactly those - and the
+    # addition itself is the measure, not a number typed here.
+    added = "".join(new for _find, new in gen.DM_ADDITIONS.get(stem, ()))
+    removed = "".join(find for find, _new in gen.DM_ADDITIONS.get(stem, ()))
     for ch in "{}()":
-        assert out.count(ch) == src.count(ch), f"{stem}: {ch!r}"
+        want = src.count(ch) + added.count(ch) - removed.count(ch)
+        assert out.count(ch) == want, (
+            "%s: %r - the file no longer matches its source plus its "
+            "declared additions" % (stem, ch))
 
 
 @pytest.mark.parametrize("stem", gen.PORTED)
@@ -71,7 +80,23 @@ def test_every_function_survived_the_substitution(stem):
     src = (DOCS / f"team18_{stem}.gs").read_text(encoding="utf-8")
     out = (DOCS / f"dm_{stem}.gs").read_text(encoding="utf-8")
     names = lambda t: set(re.findall(r"^function ([A-Za-z0-9_]+)", t, re.M))
-    assert names(out) == names(src), stem
+
+    # Nothing Team 18 has may go missing - that is the half that
+    # matters, because a dropped function is a menu item that fails on
+    # click.
+    assert names(src) <= names(out), (
+        "%s: these Team 18 functions did not survive: %s"
+        % (stem, sorted(names(src) - names(out))))
+
+    # Anything EXTRA must be declared in the generator, not hand-typed
+    # into a file whose own header says DO NOT EDIT. That is how
+    # `qvCheckMenuWiring` and `qvPublishClientPresent_` came to sit in a
+    # generated file for a week while the generator could not run.
+    declared = "".join(new for _f, new in gen.DM_ADDITIONS.get(stem, ()))
+    for extra in sorted(names(out) - names(src)):
+        assert "function %s" % extra in declared, (
+            "%s: %s is in the DM file but not declared in "
+            "generate_dm_apps_script.DM_ADDITIONS" % (stem, extra))
 
 
 # ---------------------------------------------------------------------------
