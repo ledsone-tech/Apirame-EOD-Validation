@@ -353,3 +353,118 @@ def build(headers: tuple, days: list[EmployeeDay]) -> list[list]:
     for day in days:
         out.extend(rows(headers, day))
     return out
+
+
+# --------------------------------------------------------------------------
+# assembling the facts from already-read sources
+# --------------------------------------------------------------------------
+
+def _status_from_update(raw: str) -> str:
+    """The employee's own column A, in this report's vocabulary.
+
+    Column A only. Column I is the system's computed status and is not the
+    employee speaking, so it never reaches this report.
+    """
+    text = (raw or "").strip().upper()
+    if not text:
+        return NOT_VERIFIED
+    if "BLOCK" in text:
+        return "BLOCKED"
+    if "DONE" in text or "100" in text:
+        return "DONE"
+    return "PROGRESS"
+
+
+def assemble_days(*, work_date, members, posts, sheets_by_staff,
+                  reports_by_staff, reviews_by_item, split_posts,
+                  is_held, read_ok, eod_state, db_state, validated_at,
+                  format_minutes) -> list[EmployeeDay]:
+    """Build one `EmployeeDay` per member from sources the CALLER read.
+
+    Reads nothing itself - no database, no sheet, no HTTP - so the 17:55
+    checkpoint can pass the data it already has rather than query twice,
+    and so every branch below is testable without either. The collaborators
+    it cannot import without a cycle (`split_posts`, `is_held`,
+    `format_minutes`) are passed in.
+    """
+    by_staff: dict = {}
+    for p in posts:
+        by_staff.setdefault(p.get("staff_id"), []).append(p)
+
+    days: list[EmployeeDay] = []
+    for m in members:
+        mine = by_staff.get(m.staff_id, [])
+        work_posts, _notices, _unknown = split_posts(mine)
+        held = [p for p in work_posts if is_held(p)]
+        held_ids = {p["post_id"] for p in held}
+        actionable = [p for p in work_posts if p["post_id"] not in held_ids]
+
+        sheet = sheets_by_staff.get(m.staff_id)
+        feed = sheet.read_state if sheet else "NO_SHEET"
+        on_sheet = {t.bp_ref: t for t in (
+            sheet.tasks if sheet and sheet.read_state == read_ok else ())}
+
+        tasks = []
+        for p in actionable:
+            ref = f"BP-{p['post_id']}"
+            st = on_sheet.get(ref)
+            review = reviews_by_item.get(ref)
+            verdict = str((review or {}).get("verdict") or "").upper()
+            verified = (
+                "YES" if (verdict == "COMPLETED_VERIFIED"
+                          and (review or {}).get("proof_is_link")
+                          and (review or {}).get("proof_matches_task"))
+                else ("NO" if review else NOT_VERIFIED))
+            tasks.append(TaskFacts(
+                task_id=ref,
+                assigned_at=(p["created_at"].isoformat(timespec="seconds")
+                             if p.get("created_at") else ""),
+                description=p.get("text") or "",
+                delivered=("YES" if st is not None
+                           else ("NO" if feed == read_ok else NOT_VERIFIED)),
+                mywork_status=(_status_from_update(
+                    getattr(st, "employee_update_raw", ""))
+                    if st is not None else NOT_VERIFIED),
+                mywork_note=(getattr(st, "note", "") or "") if st else "",
+                proof_link=(getattr(st, "proof_link", "") or "") if st else "",
+                verified_completed=verified,
+                review_note=f"completion_review={verdict or 'NONE'}"))
+
+        report = reports_by_staff.get(m.staff_id)
+        activities: list[ActivityFacts] = []
+        evidence: list[str] = []
+        if eod_state != "OK":
+            submitted, at = SOURCE_UNAVAILABLE, ""
+        elif m.staff_id not in reports_by_staff:
+            # Resolved to no Dashboard member by EXACT name. Never a near
+            # name: one EOD id already resolves to two different people.
+            submitted, at = IDENTITY_UNRESOLVED, ""
+        elif report is None:
+            submitted, at = "NO", ""
+        else:
+            submitted = "LEAVE" if report.is_leave else "YES"
+            at = (report.submitted_at.isoformat(timespec="seconds")
+                  if report.submitted_at else "")
+            activities = [
+                ActivityFacts(
+                    index=t.index, description=t.description,
+                    duration=(format_minutes(t.minutes) or t.time_raw or ""),
+                    tier=" ".join(x for x in (t.tier_code,
+                                              t.tier_description) if x))
+                for t in report.tasks]
+            evidence = [e.url for e in report.evidence]
+
+        days.append(EmployeeDay(
+            work_date=work_date, employee=m.label, staff_id=m.staff_id,
+            tasks=tasks, activities=activities,
+            eod_submitted=submitted, eod_submitted_at=at,
+            evidence_urls=evidence, evidence_check=NOT_CHECKED,
+            source_health=(f"staging_ai {db_state}; My Work {feed}; "
+                           f"DM Dashboard {eod_state}"),
+            identity_state=(IDENTITY_UNRESOLVED
+                            if submitted == IDENTITY_UNRESOLVED else ""),
+            held_excluded=len(held),
+            held_reason=("gate-held, closed on insert, never rendered to the "
+                         "sheet" if held else ""),
+            validated_at=validated_at))
+    return days

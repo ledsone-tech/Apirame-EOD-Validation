@@ -15,6 +15,16 @@
   "assignment_checkpoint": "09:00",
   "eod_checkpoint": "15:00",
 
+  "dashboard_eod_checkpoint": {
+    "_note": "The DM Dashboard EOD sweep. Digital Marketing people file their EOD in the DM Dashboard in the EVENING, so the 15:00 checkpoint can never see it: measured submissions were 17:49:11 SL on 2026-11-24 and 17:47:23 SL on 2026-11-25, and MD-064's own breach job runs at 15:55. 15:00 remains the DEADLINE the My Work figures are measured against; this is only the minute the Dashboard is READ at. collector.checkpoints refuses cutoff_for('1755') while approved_by or approved_at is blank, so clearing either withdraws the approval with no code change.",
+    "time": "17:55",
+    "approved_by": "Project owner, written instruction 2026-11-26",
+    "approved_at": "2026-11-26",
+    "what_was_approved": "A 17:55 Asia/Colombo run that reads the DM Dashboard EOD submissions for today and publishes them beside that day's assigned tasks on the `dm_dashboard` tab.",
+    "_deadline_note": "This time is a READING time, NOT a submission deadline. No DM Dashboard submission deadline has been approved by anybody, so a report absent at 17:55 is reported as NOT SUBMITTED for that reading and is never escalated as a deadline breach. See collector/dm_escalation.py.",
+    "_blos_note": "No BLOS API exists in this repository; the approved repository config is the store. staging_ai.engine_config holds no key for this minute either - the nearest are eod_time_task_cutoff 15:00 and eod_time_approval_close 16:00 - and a checkpoint must not read its own cutoff from the database it may fail to reach."
+  },
+
   "_checkpoint_verification": {
     "eod_checkpoint": {
       "state": "VERIFIED",

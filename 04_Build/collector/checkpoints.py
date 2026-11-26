@@ -136,6 +136,16 @@ class CheckpointConfig:
     #: Who approved it and when, or why it is still refused - for the run's
     #: own evidence line.
     reconciliation_detail: str = "no reconciliation_checkpoint configured"
+    #: 17:55 as approved: the DM Dashboard EOD sweep. Digital Marketing
+    #: people file their EOD in the DM Dashboard in the EVENING - 17:47 and
+    #: 17:49 SL on consecutive measured days - so a 15:00 run can never see
+    #: it. This is the minute the sweep reads it at. `None` when the config
+    #: carries no `dashboard_eod_checkpoint` block.
+    dashboard_eod_cutoff: time | None = None
+    #: True only when that block records BOTH `approved_by` and
+    #: `approved_at`, so `cutoff_for('1755')` refuses while it is False.
+    dashboard_eod_approved: bool = False
+    dashboard_eod_detail: str = "no dashboard_eod_checkpoint configured"
 
     # -- the shapes other layers need -------------------------------------
 
@@ -182,6 +192,21 @@ class CheckpointConfig:
                     f"rather than assume "
                     f"{self.reconciliation_cutoff.strftime('%H:%M')}.")
             return self.reconciliation_cutoff
+        if checkpoint == "1755":
+            if self.dashboard_eod_cutoff is None:
+                raise CheckpointConfigError(
+                    f"{self.source}: checkpoint 1755 has no "
+                    f"`dashboard_eod_checkpoint` block, so there is no "
+                    f"approved time to run it at")
+            if not self.dashboard_eod_approved:
+                raise CheckpointConfigError(
+                    f"{self.source}: checkpoint 1755 is not approved - "
+                    f"{self.dashboard_eod_detail}. Set approved_by and "
+                    f"approved_at in `dashboard_eod_checkpoint` once "
+                    f"management has signed the time off; this refuses "
+                    f"rather than assume "
+                    f"{self.dashboard_eod_cutoff.strftime('%H:%M')}.")
+            return self.dashboard_eod_cutoff
         try:
             return {"0900": self.assignment_cutoff,
                     "1500": self.eod_deadline}[checkpoint]
@@ -315,10 +340,53 @@ def load(path: Path | None = None) -> CheckpointConfig:
                 f"eod_checkpoint ({eod.strftime('%H:%M')}) - it reconciles "
                 f"what the EOD checkpoint has already measured")
 
+    # The DM Dashboard EOD sweep. Same approval shape, same refusal.
+    dash_at: time | None = None
+    dash_ok = False
+    dash_detail = "no dashboard_eod_checkpoint configured"
+    dash = raw.get("dashboard_eod_checkpoint")
+    if dash is not None:
+        if not isinstance(dash, dict):
+            raise CheckpointConfigError(
+                f"{source}: `dashboard_eod_checkpoint` must be a JSON "
+                f"object carrying time, approved_by and approved_at")
+        if "time" not in dash:
+            raise CheckpointConfigError(
+                f"{source}: `dashboard_eod_checkpoint.time` is missing")
+        dash_at = _parse_hhmm(dash["time"],
+                              key="dashboard_eod_checkpoint.time",
+                              source=source)
+        dby = dash.get("approved_by") or ""
+        dat = dash.get("approved_at") or ""
+        dby = dby.strip() if isinstance(dby, str) else ""
+        dat = dat.strip() if isinstance(dat, str) else ""
+        dash_ok = bool(dby and dat)
+        if dash_ok:
+            dash_detail = f"approved by {dby} on {dat}"
+        else:
+            missing = " and ".join(
+                n for n, v in (("approved_by", dby), ("approved_at", dat))
+                if not v)
+            dash_detail = (
+                f"{missing} not recorded in dashboard_eod_checkpoint")
+        # It reads an EOD that is filed AFTER the deadline it is measured
+        # against, so it must come later than that deadline. A sweep at or
+        # before 15:00 would report every evening submission as missing.
+        if dash_at <= eod:
+            raise CheckpointConfigError(
+                f"{source}: dashboard_eod_checkpoint "
+                f"{dash_at.strftime('%H:%M')} is at or before the EOD "
+                f"deadline {eod.strftime('%H:%M')}. It reads reports filed "
+                f"after that deadline, so an earlier sweep would report "
+                f"every evening submission as missing.")
+
     return CheckpointConfig(
         reconciliation_cutoff=recon_at,
         reconciliation_approved=recon_ok,
         reconciliation_detail=recon_detail,
+        dashboard_eod_cutoff=dash_at,
+        dashboard_eod_approved=dash_ok,
+        dashboard_eod_detail=dash_detail,
         timezone_name=str(raw["timezone"]).strip(),
         tz=tz,
         assignment_cutoff=assignment,

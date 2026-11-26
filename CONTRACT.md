@@ -105,6 +105,7 @@ approval.
 | `blos_keys` | Value | State | Basis | Enforced by |
 |---|---|---|---|---|
 | `dm.timezone` | `Asia/Colombo` | inherited company standard | — | `collector.checkpoints` |
+| `dm.dashboard_eod_checkpoint` | **`17:55`** | **APPROVED** | project owner, written instruction 2026-11-26. The minute the DM Dashboard EOD is READ at, because DM people file in the evening (17:49:11 SL on 24 Nov, 17:47:23 SL on 25 Nov) and MD-064's breach job runs at 15:55. **A reading time, never a submission deadline** - no DM Dashboard deadline is approved. `collector.checkpoints` refuses `cutoff_for('1755')` while `approved_by` or `approved_at` is blank, and the installer refuses to register the job | `checkpoints.cutoff_for('1755')`; `DM_Dashboard_EOD_1755` |
 | `dm.eod_checkpoint` | **`15:00`** | **VERIFIED** | authority **MD-064**, quoted verbatim by a live bot in `person_board_post.detail`; the enforcing job raises URGENT posts against DM people, so it is a company rule and not a Team 18 setting | `checkpoints.cutoff_for('1500')`; published by `run_dm_eod_validation.eod_cutoff_label` |
 | `dm.assignment_checkpoint` | `09:00` | APPROVED | project owner, written instruction 2026-11-23. **Contrary evidence is recorded, not hidden:** over the 21 days to 2026-11-23 DM task creation spread across the whole working day (peaks 07:00, 13:00, 15:00, 11:00, 19:00), so a 09:00 cutoff calls most DM tasks late arrivals. A late arrival is never an employee failure on that ground alone | `checkpoints.cutoff_for('0900')` |
 | `dm.expected_assignment_schedule` | **absent** | **NOT_VERIFIABLE** | no source anywhere readable declares what any DM bot undertakes to deliver by 09:00 | `collector.dm_expectation` returns `NOT_VERIFIABLE` per employee; `Expected By 09:00` / `Missing At 09:00` read `NOT_VERIFIABLE`, never `0`, and **no employee is ever reported as missing an assignment** |
@@ -699,7 +700,7 @@ classification), the BLOS integration status block in §1.5, and nine DM open
 items in §7. Everything new was read read-only that day: column names, types,
 keys and row counts from `information_schema` and `pg_constraint` against
 `order_management_copy`; the grants held by the investigation role itself; the
-twelve tab shapes and their write modes by importing
+thirteen tab shapes and their write modes by importing
 `collector.dm_workbook`; the two scheduled tasks by `Get-ScheduledTask` and
 `Get-ScheduledTaskInfo`; and the test counts by running the suite. `dm_dashboard`
 was **not** re-read — no bridge, and its only credential is DM-4.

@@ -37,7 +37,7 @@ is now in `CONTRACT.md` §1.5.
 
 **What changed in 1.4.0.** §7b now carries the DM database source mapping (field names
 read from live `information_schema` on 2026-11-26), the end-to-end pipeline with the nine
-rules it is bound by, the Google Sheet output mapping for all twelve tabs with each one's
+rules it is bound by, the Google Sheet output mapping for all thirteen tabs with each one's
 writer, write mode and dedupe key, and what historical-data protection actually
 implements. It also **corrects three claims this file previously made**:
 
@@ -586,7 +586,7 @@ staging_ai.person_board_post            assigned tasks — the ONLY assignment a
   validation classification             VERIFIED_COMPLETED / claimed-unverified / partial /
         |                               blocked / pending / system-held / review-required
         v
-  the EXISTING DM Google workbook       collector.dm_writer → the twelve tabs below
+  the EXISTING DM Google workbook       collector.dm_writer → the thirteen tabs below
         |
         v
   read-back verification                every written cell is re-read and compared;
@@ -626,7 +626,7 @@ by code and each has a test that fails if it is reversed:
    policy is approved. `Decision` carries `REVIEW` or `NOT VERIFIED` with a
    reason, and `write_dm_eod_row.py` **refuses** a payload containing `PASS`.
 
-### Google Sheet output mapping — the twelve tabs, and who owns each
+### Google Sheet output mapping — the thirteen tabs, and who owns each
 
 Eleven already existed in the DM workbook and **none of those was created
 for this mapping**. The twelfth, `DM Task vs EOD Validation Report`, was
@@ -656,6 +656,7 @@ programs, not a report a human reads.
 | `DM Sheet Links` | 6 | the 16 My Work sheets and whether each could be opened | `run_dm_checkpoint.py` | both | **replace** | reference tab, no checkpoint figure on it | — |
 | `Publish Requests` | 10 | a lead's click in the Apps Script | **nobody in Python writes it as a report** — `INPUT_TABS`. The Apps Script appends; `publish_request_worker.py` drains it | on a click, not a clock point | append by the Apps Script | its own rows | `Request ID` |
 | `DM Task vs EOD Validation Report` | 25 | the READABLE task-wise join: one row per assigned task, one per unmatched EOD activity, one summary per employee-day | `run_dm_task_report.py` (its own runner, so a PAST business date can be rebuilt) | on demand for any work date, not a clock point | **merge by work date** | accumulating (`HISTORY_TABS`) | the whole block for a work date is replaced; `Record Type` separates sections A/B/C |
+| `dm_dashboard` | 25 | the 17:55 DAILY sweep: today's assigned tasks beside the DM Dashboard EOD filed against them this evening | `run_dm_checkpoint.py --checkpoint 1755` | **17:55** | **merge by work date** | accumulating (`HISTORY_TABS`) | the whole block for a work date is replaced; same builder and same 25 columns as the report tab, so the two cannot disagree |
 
 **Source unavailable, on every tab.** A source that did not answer has no
 rows, and **no rows is not zero rows**. `collector.source_gate` holds the
@@ -1103,7 +1104,7 @@ Everything added in **v1.4.0** was checked on **2026-11-26**, read-only:
   `department = 'Digital Marketing'` in `v_staff_directory` (**16**);
 * the grants held by the investigation role itself, which is how it is on record here that
   `mcp_dbhub` is **not** read-only and does not satisfy prerequisite P1;
-* the twelve tab shapes, write-mode lists and dedupe keys, by importing
+* the thirteen tab shapes, write-mode lists and dedupe keys, by importing
   `collector.dm_workbook` and printing them rather than retyping them;
 * the two DM scheduled tasks, their actions, principals, triggers, last run times and last
   results, by `Get-ScheduledTask` / `Get-ScheduledTaskInfo`;

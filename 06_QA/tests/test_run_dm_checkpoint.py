@@ -129,11 +129,11 @@ def test_status_reports_sixteen_resolved_people(dm_profile):
 
 def test_status_lists_every_tab_and_says_which_it_may_write(dm_profile):
     st = rdm.status(dm_profile)
-    assert len(st["tabs"]) == 12
+    assert len(st["tabs"]) == 13
     assert "Source Health" in st["tabs"]
     assert "DM Sheet Links" in st["tabs"]
     assert st["input_tabs"] == ["Central Task Queue", "Publish Requests"]
-    assert len(st["writable_tabs"]) == 10
+    assert len(st["writable_tabs"]) == 11
     assert "Central Task Queue" not in st["writable_tabs"]
 
 
@@ -389,8 +389,13 @@ def test_a_configured_workbook_clears_that_blocker(dm_profile):
 def test_the_run_key_labels_are_identifiers_not_clocks():
     """`ASSIGNMENT_0900` keeps naming the morning checkpoint after its
     cutoff moves, exactly as it does for Team 18."""
+    # `DASHBOARD_EOD_1755` names the evening DM Dashboard sweep. Like the
+    # other two it is an IDENTIFIER: it keeps meaning "the sweep that reads
+    # the Dashboard after the reports are filed" if the approved minute
+    # moves, because the run key it stamps must stay comparable across days.
     assert rdm.CHECKPOINT_LABELS == {"0900": "ASSIGNMENT_0900",
-                                     "1500": "EOD_1500"}
+                                     "1500": "EOD_1500",
+                                     "1755": "DASHBOARD_EOD_1755"}
 
 
 def test_dm_run_keys_cannot_be_mistaken_for_team18_keys(dm_profile):

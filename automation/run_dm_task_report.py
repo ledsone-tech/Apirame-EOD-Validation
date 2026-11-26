@@ -163,81 +163,17 @@ def collect(profile, work_date: str, staff_ids: list[int] | None,
     out["eod_state"] = eod_state
 
     # -- assemble one EmployeeDay per member ----------------------------
-    by_staff: dict[int, list] = {}
-    for p in posts:
-        by_staff.setdefault(p.get("staff_id"), []).append(p)
-
-    days: list[dtr.EmployeeDay] = []
-    for m in members:
-        mine = by_staff.get(m.staff_id, [])
-        work_posts, _notices, _unknown = ds.split_posts(mine, profile=profile)
-        held = [p for p in work_posts if ds.is_held_or_undelivered(p)]
-        held_ids = {p["post_id"] for p in held}
-        actionable = [p for p in work_posts if p["post_id"] not in held_ids]
-
-        sheet = sheets_by_staff.get(m.staff_id)
-        feed = sheet.read_state if sheet else "NO_SHEET"
-        on_sheet = {t.bp_ref: t for t in (
-            sheet.tasks if sheet and sheet.read_state == mw.READ_OK else ())}
-
-        tasks = []
-        for p in actionable:
-            ref = f"BP-{p['post_id']}"
-            st = on_sheet.get(ref)
-            verified, review_note = _verified_of(reviews.get(ref))
-            tasks.append(dtr.TaskFacts(
-                task_id=ref,
-                assigned_at=(p["created_at"].isoformat(timespec="seconds")
-                             if p.get("created_at") else ""),
-                description=p.get("text") or "",
-                delivered=("YES" if st is not None else
-                           ("NO" if feed == mw.READ_OK else dtr.NOT_VERIFIED)),
-                mywork_status=(_status_of(st) if st is not None
-                               else dtr.NOT_VERIFIED),
-                mywork_note=(getattr(st, "note", "") or "") if st else "",
-                proof_link=(getattr(st, "proof_link", "") or "") if st else "",
-                verified_completed=verified, review_note=review_note))
-
-        report = eod_by_name.get(m.staff_id)
-        if eod_state != "OK":
-            submitted, at = dtr.SOURCE_UNAVAILABLE, ""
-            activities, evidence = [], []
-        elif m.staff_id not in eod_by_name:
-            submitted, at = dtr.IDENTITY_UNRESOLVED, ""
-            activities, evidence = [], []
-        elif report is None:
-            submitted, at = "NO", ""
-            activities, evidence = [], []
-        else:
-            submitted = "LEAVE" if report.is_leave else "YES"
-            at = (report.submitted_at.isoformat(timespec="seconds")
-                  if report.submitted_at else "")
-            activities = [
-                dtr.ActivityFacts(
-                    index=t.index, description=t.description,
-                    duration=(dd.format_minutes(t.minutes) or t.time_raw
-                              or ""),
-                    tier=" ".join(x for x in (t.tier_code,
-                                              t.tier_description) if x))
-                for t in report.tasks]
-            evidence = [e.url for e in report.evidence]
-
-        health = f"staging_ai {db_state}; My Work {feed}; DM Dashboard " \
-                 f"{eod_state}"
-        days.append(dtr.EmployeeDay(
-            work_date=work_date, employee=m.label, staff_id=m.staff_id,
-            tasks=tasks, activities=activities,
-            eod_submitted=submitted, eod_submitted_at=at,
-            evidence_urls=evidence,
-            evidence_check=(dtr.NOT_CHECKED if not check_evidence
-                            else "NOT CHECKED (--check-evidence not built)"),
-            source_health=health,
-            identity_state=(dtr.IDENTITY_UNRESOLVED
-                            if submitted == dtr.IDENTITY_UNRESOLVED else ""),
-            held_excluded=len(held),
-            held_reason=("gate-held, closed on insert, never rendered to the "
-                         "sheet" if held else ""),
-            validated_at=out["validated_at"]))
+    # The assembly lives in `collector.dm_task_report` so the 17:55
+    # checkpoint can build the same rows from data it has ALREADY read,
+    # rather than querying the sources a second time.
+    days = dtr.assemble_days(
+        work_date=work_date, members=members, posts=posts,
+        sheets_by_staff=sheets_by_staff, reports_by_staff=eod_by_name,
+        reviews_by_item=reviews,
+        split_posts=lambda rows: ds.split_posts(rows, profile=profile),
+        is_held=ds.is_held_or_undelivered, read_ok=mw.READ_OK,
+        eod_state=eod_state, db_state=db_state,
+        validated_at=out["validated_at"], format_minutes=dd.format_minutes)
 
     out["rows"] = dtr.build(dw.REPORT_HEADERS, days)
     out["days"] = days

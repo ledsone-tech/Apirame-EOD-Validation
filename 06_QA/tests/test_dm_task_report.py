@@ -347,3 +347,92 @@ def test_the_sheet_position_join_cannot_multiply_a_post():
         assert "GROUP BY staff_id, item_id" in sql
         assert "LEFT JOIN staging_ai.person_sheet_position" not in sql
         assert "LEFT JOIN sp ON" in sql
+
+
+# --------------------------------------------------------------------------
+# the 17:55 DM Dashboard sweep
+# --------------------------------------------------------------------------
+
+def test_the_1755_time_is_approved_config_not_a_literal():
+    """D7. A management-controlled time is never written in Python, and
+    the reader refuses rather than assume one."""
+    from collector import checkpoints
+
+    cfg = checkpoints.settings(team="dm", reload=True)
+    assert cfg.cutoff_for("1755").strftime("%H:%M") == "17:55"
+    assert cfg.dashboard_eod_approved is True
+    assert "approved by" in cfg.dashboard_eod_detail
+
+
+def test_the_sweep_must_come_after_the_eod_deadline():
+    """A sweep at or before 15:00 would report every evening submission as
+    missing, so the loader refuses that configuration outright."""
+    import json
+    import tempfile
+
+    from collector import checkpoints
+
+    raw = json.loads((ROOT / "config" / "dm_pilot.json")
+                     .read_text(encoding="utf-8"))
+    raw["dashboard_eod_checkpoint"]["time"] = "14:30"
+    with tempfile.TemporaryDirectory() as d:
+        path = Path(d) / "dm_pilot.json"
+        path.write_text(json.dumps(raw), encoding="utf-8")
+        with pytest.raises(checkpoints.CheckpointConfigError,
+                           match="at or before the EOD deadline"):
+            checkpoints.load(path)
+
+
+def test_an_unapproved_sweep_time_is_refused_not_assumed():
+    import json
+    import tempfile
+
+    from collector import checkpoints
+
+    raw = json.loads((ROOT / "config" / "dm_pilot.json")
+                     .read_text(encoding="utf-8"))
+    raw["dashboard_eod_checkpoint"]["approved_by"] = ""
+    with tempfile.TemporaryDirectory() as d:
+        path = Path(d) / "dm_pilot.json"
+        path.write_text(json.dumps(raw), encoding="utf-8")
+        cfg = checkpoints.load(path)
+        assert cfg.dashboard_eod_approved is False
+        with pytest.raises(checkpoints.CheckpointConfigError,
+                           match="not approved"):
+            cfg.cutoff_for("1755")
+
+
+def test_team18_is_unaffected_by_the_dm_sweep():
+    """Utharsika Team isolation: Team 18's config carries no such block,
+    and its 17:50 reconciliation keeps its own approved time."""
+    from collector import checkpoints
+
+    t18 = checkpoints.settings(team="team18", reload=True)
+    assert t18.dashboard_eod_cutoff is None
+    assert t18.dashboard_eod_approved is False
+    assert t18.cutoff_for("1750").strftime("%H:%M") == "17:50"
+
+
+def test_the_daily_tab_and_the_report_share_one_contract():
+    """Two tabs, one definition of what a task-and-its-EOD row means."""
+    assert dw.spec(dw.DASHBOARD_TAB).headers == dw.REPORT_HEADERS
+    assert dw.spec(dw.REPORT_TAB).headers == dw.REPORT_HEADERS
+    assert dw.DASHBOARD_TAB in dw.HISTORY_TABS
+
+
+def test_the_daily_tab_is_owned_by_the_1755_checkpoint_only():
+    import run_dm_checkpoint as rc
+
+    assert rc.SNAPSHOT_TAB_OWNER[dw.DASHBOARD_TAB] == "1755"
+    assert rc.CHECKPOINT_LABELS["1755"] == "DASHBOARD_EOD_1755"
+
+
+def test_assemble_days_reads_nothing_itself():
+    """It takes what the caller already read, so the 17:55 checkpoint does
+    not query the sources a second time - and so this is testable with no
+    database, no sheet and no HTTP."""
+    import inspect
+
+    src = inspect.getsource(dtr.assemble_days)
+    for forbidden in ("db.query", "authorize(", "requests.", "connect("):
+        assert forbidden not in src, forbidden

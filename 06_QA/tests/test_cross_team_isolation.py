@@ -225,14 +225,15 @@ def test_the_dm_workbook_has_the_eight_required_reporting_tabs():
     assert required <= set(dw.WRITABLE_TABS)
     # ... plus the links tab, which Team 18 also has.
     assert set(dw.WRITABLE_TABS) - required == {
-        "DM Sheet Links", "DM Task vs EOD Validation Report"}
+        "DM Sheet Links", "DM Task vs EOD Validation Report",
+        "dm_dashboard"}
     assert "Publish Requests" not in dw.WRITABLE_TABS
 
 
 def test_the_queue_tab_comes_first_as_it_does_for_team18():
     """A lead opening the workbook lands on the one tab she types into,
     not on a report she only reads."""
-    assert len(dw.TABS) == 12
+    assert len(dw.TABS) == 13
     assert dw.TAB_TITLES[0] == "Central Task Queue"
     # Both INPUT tabs are written by a human or by the publish worker,
     # never by a checkpoint.
@@ -300,7 +301,7 @@ def test_the_db_derived_tabs_are_the_ones_a_db_failure_must_hold():
     assert set(dw.DB_DERIVED_TABS) == {
         "09-00 Assignment QA", "Today's Assignments",
         "15-00 EOD Validation", "Late Arrival Reconciliation",
-        "DM Task vs EOD Validation Report"}
+        "DM Task vs EOD Validation Report", "dm_dashboard"}
 
 
 def test_the_append_only_tabs_are_never_cleared():

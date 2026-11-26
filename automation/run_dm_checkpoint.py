@@ -53,6 +53,7 @@ from collector import dm_ledger as dl                   # noqa: E402
 from collector import dm_queue as dq                    # noqa: E402
 from collector import dm_roster                         # noqa: E402
 from collector import dm_sources as ds                  # noqa: E402
+from collector import dm_task_report as dtr             # noqa: E402
 from collector import dm_workbook as dw                 # noqa: E402
 from collector import dm_writer as dwr                  # noqa: E402
 from collector import live_team18 as live              # noqa: E402
@@ -65,7 +66,8 @@ PREVIEW_DIR = ROOT / "03_Data"
 
 #: The run-key labels. Identifiers, not clocks: `ASSIGNMENT_0900` keeps
 #: naming the morning checkpoint whatever its cutoff becomes.
-CHECKPOINT_LABELS = {"0900": "ASSIGNMENT_0900", "1500": "EOD_1500"}
+CHECKPOINT_LABELS = {"0900": "ASSIGNMENT_0900", "1500": "EOD_1500",
+                     "1755": "DASHBOARD_EOD_1755"}
 
 #: How far after a cutoff a reading still counts as that cutoff's snapshot.
 #: The trigger fires at HH:MM:30 and collection takes a minute or two over
@@ -86,6 +88,7 @@ GRACE_MINUTES = 10
 SNAPSHOT_TAB_OWNER = {
     "09-00 Assignment QA": "0900",
     "15-00 EOD Validation": "1500",
+    dw.DASHBOARD_TAB: "1755",
 }
 
 #: Tabs whose figures are PINNED to a checkpoint's cutoff. `--only` may
@@ -438,7 +441,7 @@ def collect(profile: tp.TeamProfile, checkpoint: str, *,
             # The EOD tab needs what the employee was CARRYING on the work
             # date, not what arrived on it. Same connection, one extra
             # query, and only at the checkpoint that judges the day.
-            if checkpoint == "1500":
+            if checkpoint in ("1500", "1755"):
                 in_scope = db.query(
                     live.POSTS_IN_SCOPE_SQL,
                     live.query_params(staff_ids=roster.staff_ids(),
@@ -504,7 +507,7 @@ def collect(profile: tp.TeamProfile, checkpoint: str, *,
     # work assigned days earlier and still open. Read as its own query
     # rather than filtered out of `posts`, because the carried-over rows are
     # not in `posts` at all.
-    if checkpoint == "1500":
+    if checkpoint in ("1500", "1755"):
         if in_scope_state == "OK":
             health_rows.append([
                 work_date, out["snapshot_at"], "staging_ai",
@@ -517,7 +520,7 @@ def collect(profile: tp.TeamProfile, checkpoint: str, *,
 
     eod_claims: dict = {}
     eod_claim_state = "NOT_READ"
-    if checkpoint == "1500":
+    if checkpoint in ("1500", "1755"):
         eod_claims, eod_claim_state, eod_detail = _dm_eod_claims(
             roster, work_date)
         health_rows.append([
@@ -543,6 +546,7 @@ def collect(profile: tp.TeamProfile, checkpoint: str, *,
     # escalations and the EOD row carry the same numbers.
     eod_rows: list = []
     eod_facts: list = []
+    dashboard_days: list = []
     sheets_by_staff = {s.staff_id: s for s in sheets}
     if checkpoint == "1500" and db_ok:
         eod_rows = _eod_rows(work_date, out["cutoff"], out["snapshot_at"],
@@ -551,6 +555,20 @@ def collect(profile: tp.TeamProfile, checkpoint: str, *,
                              claim_state=eod_claim_state,
                              facts_out=eod_facts)
         out["escalation_refusals"] = desc.refusals(eod_facts)
+    if checkpoint == "1755" and db_ok:
+        # Built from what this run already read: the in-scope posts, the
+        # sheets and the DM Dashboard reports. Same builder as the any-date
+        # report, so the daily tab and a later rebuild cannot disagree.
+        dashboard_days = dtr.assemble_days(
+            work_date=work_date, members=roster.members, posts=in_scope,
+            sheets_by_staff=sheets_by_staff, reports_by_staff=eod_claims,
+            reviews_by_item={},
+            split_posts=lambda rows: ds.split_posts(rows, profile=profile),
+            is_held=ds.is_held_or_undelivered, read_ok=mw.READ_OK,
+            eod_state=eod_claim_state, db_state=db_state,
+            validated_at=out["snapshot_at"],
+            format_minutes=dd.format_minutes)
+        out["dashboard_rows"] = len(dashboard_days)
 
     tabs = {}
     for tab in dw.TABS:
@@ -559,6 +577,17 @@ def collect(profile: tp.TeamProfile, checkpoint: str, *,
                 "state": "NOT_WRITTEN_BY_DESIGN", "rows": 0,
                 "why": "an INPUT tab: the lead types here and a "
                        "checkpoint never writes it",
+                "headers": list(tab.headers)}
+            continue
+        # An accumulating tab that NO checkpoint owns is written by its own
+        # runner, not here. Letting a checkpoint write it with zero rows
+        # would merge an empty block for the work date and so REMOVE that
+        # date - the same way the 09:00 run used to wipe the 15:00 tab.
+        if tab.title in dw.HISTORY_TABS and tab.title not in SNAPSHOT_TAB_OWNER:
+            tabs[tab.title] = {
+                "state": "NOT_WRITTEN_BY_DESIGN", "rows": 0,
+                "why": "accumulates by work date and has its own runner; "
+                       "no checkpoint writes it",
                 "headers": list(tab.headers)}
             continue
         owner = SNAPSHOT_TAB_OWNER.get(tab.title)
@@ -588,6 +617,10 @@ def collect(profile: tp.TeamProfile, checkpoint: str, *,
                             classified, sheets_by_staff, schedule, cut_at)
         elif tab.title == "15-00 EOD Validation" and checkpoint == "1500":
             rows = eod_rows
+        elif tab.title == dw.DASHBOARD_TAB and checkpoint == "1755":
+            # The same builder the any-date report uses, so the daily tab
+            # and a later rebuild of the same date cannot disagree.
+            rows = dtr.build(tab.headers, dashboard_days)
         elif tab.title == "Escalation History" and checkpoint == "1500":
             rows = desc.rows(tab.headers, work_date, out["snapshot_at"],
                              eod_facts)

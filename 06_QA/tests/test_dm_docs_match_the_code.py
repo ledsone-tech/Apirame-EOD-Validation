@@ -134,10 +134,10 @@ def test_the_mapping_table_marks_the_input_tabs_as_written_by_nobody():
 # --------------------------------------------------------------------------
 
 @pytest.mark.parametrize("path", [SKILL, CONTRACT])
-def test_the_docs_agree_that_there_are_twelve_tabs(path):
-    assert len(dw.TAB_TITLES) == 12
-    assert "twelve tab" in _text(path), (
-        f"{path.name} states a tab count that is not twelve, or none")
+def test_the_docs_agree_that_there_are_thirteen_tabs(path):
+    assert len(dw.TAB_TITLES) == 13
+    assert "thirteen tab" in _text(path), (
+        f"{path.name} states a tab count that is not thirteen, or none")
 
 
 @pytest.mark.parametrize("path", [SKILL, CONTRACT])
@@ -199,7 +199,7 @@ def test_every_snapshot_tab_accumulates_but_not_every_history_tab_is_pinned():
                                         "15-00 EOD Validation")
     assert tuple(dw.HISTORY_TABS) == ("09-00 Assignment QA",
                                       "15-00 EOD Validation",
-                                      dw.REPORT_TAB)
+                                      dw.REPORT_TAB, dw.DASHBOARD_TAB)
 
 
 def test_a_history_tab_carries_the_work_date_in_column_a():

@@ -229,10 +229,21 @@ REPORT_HEADERS = (
 
 REPORT_TAB = "DM Task vs EOD Validation Report"
 
+#: The 17:55 daily tab. Same 25-column contract and the same builder as
+#: REPORT_TAB, deliberately: one definition of what a task-and-its-EOD row
+#: means, so the daily tab and the any-date rebuild cannot disagree.
+#:
+#: The two differ only in WHEN they are written. `dm_dashboard` is the
+#: daily evening sweep for TODAY, taken at 17:55 once the DM Dashboard
+#: EOD reports are in. `REPORT_TAB` is rebuilt on demand for any past
+#: business date, which is why it has its own runner.
+DASHBOARD_TAB = "dm_dashboard"
+
 #: Accumulating tabs: one block per work date, the older dates kept
 #: underneath. The readable report joins them, so re-running a date
 #: corrects that date and leaves every other one alone.
-HISTORY_TABS = ("09-00 Assignment QA", "15-00 EOD Validation", REPORT_TAB)
+HISTORY_TABS = ("09-00 Assignment QA", "15-00 EOD Validation", REPORT_TAB,
+                DASHBOARD_TAB)
 
 LATE_HEADERS_TEAM18 = (
     "Arrival ID", "Work Date", "Detected At", "Employee", "Staff ID",
@@ -335,6 +346,12 @@ TABS: tuple[TabSpec, ...] = (
             "32-column tab beside it stays the machine-readable audit "
             "record; this one answers 'which task is which' without a "
             "paragraph in a cell.",
+            frozen_columns=4, db_derived=True),
+    TabSpec(DASHBOARD_TAB, REPORT_HEADERS,
+            "The 17:55 daily sweep: today's assigned tasks beside the DM "
+            "Dashboard EOD the employee filed this evening. DM people file "
+            "in the evening - 17:49 and 17:47 SL on measured days - so the "
+            "15:00 checkpoint cannot see it and this tab is where it lands.",
             frozen_columns=4, db_derived=True),
 )
 

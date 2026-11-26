@@ -347,9 +347,9 @@ def test_every_history_tab_has_the_work_date_in_column_a():
         assert dw.spec(title).headers[0] == "Work Date", title
 
 
-def test_the_history_tabs_are_these_three():
-    """Listed so adding a fourth has to be a decision, not a drift."""
-    assert dw.HISTORY_TABS == (QA, EOD, dw.REPORT_TAB)
+def test_the_history_tabs_are_these_four():
+    """Listed so adding a fifth has to be a decision, not a drift."""
+    assert dw.HISTORY_TABS == (QA, EOD, dw.REPORT_TAB, dw.DASHBOARD_TAB)
 
 
 # --------------------------------------------------------------------------
@@ -383,10 +383,15 @@ def test_lateness_and_who_ran_it_are_separate_facts():
     assert "MANUAL RUN, not the scheduled trigger. \" + kind_note" in src
 
 
-def test_the_scheduled_job_publishes_nothing():
-    """The installer registers `--preview`, deliberately. A scheduled job
-    that wrote to a lead's sheet without anyone watching is a different
-    risk from one that renders a local file."""
+def test_the_scheduled_jobs_publish_and_the_flag_only_asks():
+    """Registered LIVE on 2026-11-26: the project owner asked for the tabs
+    to be populated by the schedule.
+
+    `--live` only ASKS. Live writing is permitted by
+    `live_reporting_enabled` in the credential file outside the repository,
+    so a job carrying the flag on a machine where that is false still runs
+    dry. That is the property worth pinning - the flag is not the
+    permission."""
     installer = ROOT / "automation" / "install_dm_checkpoint_tasks.ps1"
     text = installer.read_text(encoding="utf-8", errors="replace")
     # Assert on the ACTION arguments, not on the whole file: the comments
@@ -395,8 +400,13 @@ def test_the_scheduled_job_publishes_nothing():
                if "--checkpoint" in ln and "$Runner" in ln]
     assert actions, "no scheduled action line found in the installer"
     for line in actions:
-        assert "--preview" in line, line
-        assert "--live" not in line, line
+        assert "$mode" in line, line          # mode chosen per job
+    assert "if ($job.Live) { '--live' } else { '--preview' }" in text
+    # and the permission still lives outside the repo, not in the flag
+    writer = (ROOT / "04_Build" / "collector" / "dm_writer.py").read_text(
+        encoding="utf-8")
+    assert "_assert_live_allowed" in writer
+    assert "is_activated" in writer
 
 
 # --------------------------------------------------------------------------
@@ -412,7 +422,10 @@ def test_each_pinned_tab_is_owned_by_exactly_one_checkpoint():
     # is in HISTORY_TABS and deliberately NOT in the owner map.
     assert rc.SNAPSHOT_TAB_OWNER[QA] == "0900"
     assert rc.SNAPSHOT_TAB_OWNER[EOD] == "1500"
-    assert set(rc.SNAPSHOT_TAB_OWNER) == {QA, EOD}
+    assert set(rc.SNAPSHOT_TAB_OWNER) == {QA, EOD, dw.DASHBOARD_TAB}
+    assert rc.SNAPSHOT_TAB_OWNER[dw.DASHBOARD_TAB] == "1755"
+    # The any-date report is the one accumulating tab NO checkpoint owns:
+    # it has its own runner so a PAST business date can be rebuilt.
     assert set(dw.HISTORY_TABS) - set(rc.SNAPSHOT_TAB_OWNER) == {
         dw.REPORT_TAB}
 

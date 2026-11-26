@@ -203,7 +203,8 @@ def test_source_health_is_the_only_tab_team18_does_not_have():
     # while DM's EOD lives in a second system, so DM needs the join spelled
     # out task by task.
     assert set(dw.TAB_TITLES) - set(PARITY) == {
-        "Source Health", "DM Task vs EOD Validation Report"}
+        "Source Health", "DM Task vs EOD Validation Report",
+        "dm_dashboard"}
 
 
 def test_the_tab_order_is_the_team18_order():
@@ -219,7 +220,7 @@ def test_the_tab_order_is_the_team18_order():
         "15-00 EOD Validation", "Daily Archive Index", "Today's Assignments",
         "Employee Task Updates", "DM Sheet Links",
         "Late Arrival Reconciliation", "Publish Requests", "Source Health",
-        "DM Task vs EOD Validation Report")
+        "DM Task vs EOD Validation Report", "dm_dashboard")
 
 
 # ---------------------------------------------------------------------------
