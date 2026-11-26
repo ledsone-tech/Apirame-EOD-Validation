@@ -268,7 +268,12 @@ def test_dm_keeps_its_own_fifteen_and_team18_has_moved_to_seventeen():
     """
     import automation.run_live_checkpoint as rlc  # noqa: F401
 
-    assert len(dw.QA_HEADERS_APPROVED) == 15
+    # 14: Team 18's fifteen minus `Updates Verified by 09:00`,
+    # removed on 2026-11-26 and declared in
+    # QA_REMOVED_FROM_TEAM18 with the measurement behind it.
+    assert len(dw.QA_HEADERS_APPROVED) == 14
+    assert dw.QA_REMOVED_FROM_TEAM18 == (
+        "Updates Verified by 09:00",)
     assert len(rlc.QA_HEADERS) == 17
     assert list(dw.QA_HEADERS_APPROVED) != rlc.QA_HEADERS
 
@@ -278,15 +283,15 @@ def test_dm_keeps_its_own_fifteen_and_team18_has_moved_to_seventeen():
         "Total Tasks in Scope", "New Assignments Today",
         "Open Actionable Tasks", "Overdue Tasks", "Completed Rows",
         "Escalated To Them", "Highest Priority",
-        "Work on First Task ID", "Updates Verified by 09:00",
+        "Work on First Task ID",
         "Feed Health", "Assignment QA Result"]
-    assert list(dw.QA_HEADERS[:15]) == list(dw.QA_HEADERS_APPROVED)
+    assert list(dw.QA_HEADERS[:14]) == list(dw.QA_HEADERS_APPROVED)
     # `Held / Never Delivered` added 2026-11-26, DM-only and deliberately
     # not pushed onto Team 18: changing that team's published tab is not
     # this work's to make. DM needed it because gate-held posts were being
     # counted as assignments and as completions on the DM tab.
-    assert dw.QA_EXTRA_HEADERS == ("Expected By 09:00", "Missing At 09:00",
-                                   "Held / Never Delivered")
+    assert dw.QA_EXTRA_HEADERS == ("Held / Never Delivered", "Due Today",
+                                   "Due Later")
     assert "Held / Never Delivered" not in rlc.QA_HEADERS
 
     # What the two still share: the first eight, which is where a reader

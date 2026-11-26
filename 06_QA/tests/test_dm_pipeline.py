@@ -503,7 +503,20 @@ def test_queue_publishers_are_the_two_with_accounts():
     """MD has no staff record, so MD cannot be a Publisher value."""
     import automation.sync_dm_workbook as sync
     names = sync.publisher_names(tp.DM)
-    assert names == ["Muguntha", "Sathees"]
+    # Derived from the config rather than spelled out: CLAUDE.md says
+    # never commit a staff name, and the approved publishers are already
+    # recorded there.
+    #
+    # `BOT` is a publisher VALUE, not a person. The mirrored rows that
+    # show bot-assigned work carry it, and without it the dropdown flags
+    # every one of them red. It is APPENDED, so the people with accounts
+    # keep the top of the list.
+    import json
+    cfg = json.loads(tp.DM.config_file.read_text(encoding="utf-8"))
+    people = [e["label"] for e in cfg["publishers"]["entries"]
+              if e.get("staff_id") is not None]
+    assert names == people + ["BOT"]
+    assert len(people) == 2
     assert "MD" not in names
 
 
@@ -571,14 +584,26 @@ def test_both_formulas_are_the_team18_formulas(request):
     recognise these by shape, and a DM queue whose formulas merely
     computed the same answer would drift out from under them.
     """
+    # DM's carries ONE extra branch Team 18's does not: a mirrored row
+    # (Task ID `BOT-`) reads MIRROR, never INCOMPLETE. A mirror of a task
+    # that already exists has no Deliverable or Objective because nobody
+    # typed one and it can never be published from this queue, so the
+    # twelve-field check does not apply to it. Without the branch every
+    # mirrored row showed a red INCOMPLETE - nine of nine on 2026-11-26.
+    # The Team 18 SHAPE is otherwise unchanged, which is what
+    # `style_team18_workbook` and `repair_required_fields_formula`
+    # recognise.
     expected_required = (
         '=IF(COUNTA(C5,D5,E5,F5,G5,H5,I5,Q5,R5,S5,J5,K5)=0,"",'
-        'IF(P5="","OK","INCOMPLETE"))')
+        'IF(LEFT(A5,4)="BOT-","MIRROR",'
+        'IF(P5="","OK","INCOMPLETE")))')
     assert dq.required_fields_formula(5) == expected_required
 
+    # Same extra branch: blank on a mirrored row, for the same reason.
     missing = dq.missing_fields_formula(5)
     assert missing.startswith(
         '=IF(COUNTA(C5,D5,E5,F5,G5,H5,I5,Q5,R5,S5,J5,K5)=0,"",'
+        'IF(LEFT(A5,4)="BOT-","",'
         'TEXTJOIN(", ",TRUE,')
     # the cross-field rule Team 18 carries
     assert 'deadline before assignment' in missing

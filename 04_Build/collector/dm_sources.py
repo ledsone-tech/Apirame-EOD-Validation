@@ -143,6 +143,39 @@ def connect(profile: tp.TeamProfile | None = None) -> live.LiveDb:
     return live.LiveDb(read_dsn(profile))
 
 
+#: The employment directory's own name for a staff id.
+DIRECTORY_SQL = """
+SELECT staff_id, name
+  FROM staging_ai.v_staff_directory
+ WHERE staff_id = ANY(%(staff_ids)s)
+"""
+
+
+def display_names(db, staff_ids: list[int]) -> dict:
+    """`{staff_id: name}` read live from the employment directory.
+
+    Why live and not from a file. Names are NOT in the repository -
+    CLAUDE.md forbids committing them - and `config/dm_mywork_sources.json`
+    is git-ignored and currently holds one employee, so a roster label
+    falls back to `staff 358` for everyone else. Reading the directory at
+    run time resolves all sixteen, commits nothing, and writes a name only
+    into the team's own workbook, which is what that workbook is for.
+
+    This is a DISPLAY name and nothing more. It is not a confirmed
+    identity mapping: `mapping_confirmed` is false for every DM member and
+    this function does not change that. Nothing that authorises a write, a
+    notification or a submission may key off it.
+
+    A staff id the directory does not carry is simply absent from the
+    result, so a caller falls back rather than inventing a name.
+    """
+    if not staff_ids:
+        return {}
+    rows = db.query(DIRECTORY_SQL, {"staff_ids": list(staff_ids)})
+    return {r["staff_id"]: str(r["name"]).strip()
+            for r in rows if str(r.get("name") or "").strip()}
+
+
 #: A hold stamped by the task gates. The post is accepted into
 #: `person_board_post` and closed in the same instant, so nothing fails
 #: loudly and the employee never sees it.

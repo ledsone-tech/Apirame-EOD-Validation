@@ -185,6 +185,10 @@ def main(argv=None) -> int:
     ap.add_argument("--date", required=True, help="business date YYYY-MM-DD")
     ap.add_argument("--staff-id", type=int, action="append", default=None,
                     help="limit to these staff ids (repeatable)")
+    ap.add_argument("--tab", default=None,
+                    help="which tab to write: the any-date report by "
+                         "default, or dm_dashboard to back-fill a day the "
+                         "17:55 sweep did not run for")
     ap.add_argument("--live", action="store_true",
                     help="write the tab; without it nothing is sent")
     ap.add_argument("--check-evidence", action="store_true",
@@ -220,9 +224,18 @@ def main(argv=None) -> int:
 
     book = gc.authorize().open_by_key(ds.operational_sheet_id(profile))
     writer = dwr.DmSheetWriter(book=book, profile=profile, dry_run=False)
-    writer.write_block(dw.REPORT_TAB, rows, work_date=result["work_date"])
+    # `--tab` so a date the 17:55 sweep did not run for can be back-filled
+    # into `dm_dashboard`, which is otherwise written only by that sweep
+    # and only for today. Restricted to the two tabs that carry these 25
+    # columns: anything else would write the wrong shape.
+    tab = args.tab or dw.REPORT_TAB
+    if tab not in (dw.REPORT_TAB, dw.DASHBOARD_TAB):
+        print("--tab must be %r or %r, not %r"
+              % (dw.REPORT_TAB, dw.DASHBOARD_TAB, tab), file=sys.stderr)
+        return 2
+    writer.write_block(tab, rows, work_date=result["work_date"])
     print("\nwrote %s and verified it by read-back: %s"
-          % (dw.REPORT_TAB, writer.read_back.get(dw.REPORT_TAB)))
+          % (tab, writer.read_back.get(tab)))
     return 0
 
 

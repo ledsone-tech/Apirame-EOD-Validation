@@ -122,8 +122,36 @@ QA_HEADERS_APPROVED = (
 #: to her sheet, and the honest answer was 0 delivered. Excluding them
 #: without showing them would have been the opposite error - the delivery
 #: failure would have become invisible.
-QA_EXTRA_HEADERS = ("Expected By 09:00", "Missing At 09:00",
-                    "Held / Never Delivered")
+#: `Due Today` and `Due Later` appended 2026-11-26.
+#:
+#: The tab already carried `Overdue Tasks`, so a lead could see a backlog
+#: but not what is landing. These two complete the picture a morning
+#: reading is for: what is late, what is due today, what is coming.
+#: Counted over what the employee is CARRYING, not over what arrived -
+#: see `run_dm_checkpoint._qa_rows`.
+QA_EXTRA_HEADERS = ("Held / Never Delivered", "Due Today", "Due Later")
+
+#: Team 18 columns DM does NOT carry, removed 2026-11-26 on the project
+#: owner's instruction. Declared rather than silently dropped, so the
+#: parity guard still has something to check and the reason survives.
+#:
+#: `Updates Verified by 09:00` could never be anything but NOT_VERIFIABLE
+#: for DM. A My Work sheet's column B is the feed's BUILD stamp, not a
+#: per-task edit time, and `person_board_event` - which does carry a
+#: per-task `at` - has recorded NOTHING for any of the sixteen DM staff
+#: since 2026-11-25 15:50, while other teams were producing events the
+#: same minute this was measured. A column that can only ever say "cannot
+#: be checked" costs a reader attention and tells them nothing.
+#:
+#: `Expected By 09:00` and `Missing At 09:00` were DM-only and equally
+#: empty: `expected_assignment_schedule` has `source: None`, so nothing
+#: anywhere records what a DM employee was due to receive. Supplying that
+#: schedule is what would bring them back, and `collector.dm_expectation`
+#: still exists for when it is.
+QA_REMOVED_FROM_TEAM18 = ("Updates Verified by 09:00",)
+
+QA_HEADERS_APPROVED = tuple(h for h in QA_HEADERS_APPROVED
+                            if h not in QA_REMOVED_FROM_TEAM18)
 QA_HEADERS = QA_HEADERS_APPROVED + QA_EXTRA_HEADERS
 
 TODAY_HEADERS_TEAM18 = (
@@ -307,6 +335,12 @@ TABS: tuple[TabSpec, ...] = (
     TabSpec("15-00 EOD Validation", EOD_HEADERS,
             "The 15:00 outcome per employee over the same task set.",
             frozen_columns=5, db_derived=True),
+    TabSpec(DASHBOARD_TAB, REPORT_HEADERS,
+            "The 17:55 daily sweep: today's assigned tasks beside the DM "
+            "Dashboard EOD the employee filed this evening. DM people file "
+            "in the evening - 17:49 and 17:47 SL on measured days - so the "
+            "15:00 checkpoint cannot see it and this tab is where it lands.",
+            frozen_columns=4, db_derived=True),
     TabSpec("Daily Archive Index", ARCHIVE_HEADERS,
             "One append-only row per run key. The proof that a checkpoint "
             "happened.",
@@ -346,12 +380,6 @@ TABS: tuple[TabSpec, ...] = (
             "32-column tab beside it stays the machine-readable audit "
             "record; this one answers 'which task is which' without a "
             "paragraph in a cell.",
-            frozen_columns=4, db_derived=True),
-    TabSpec(DASHBOARD_TAB, REPORT_HEADERS,
-            "The 17:55 daily sweep: today's assigned tasks beside the DM "
-            "Dashboard EOD the employee filed this evening. DM people file "
-            "in the evening - 17:49 and 17:47 SL on measured days - so the "
-            "15:00 checkpoint cannot see it and this tab is where it lands.",
             frozen_columns=4, db_derived=True),
 )
 

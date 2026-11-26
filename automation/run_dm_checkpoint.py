@@ -435,6 +435,7 @@ def collect(profile: tp.TeamProfile, checkpoint: str, *,
     db_detail = ""
     in_scope: list = []
     in_scope_state = "NOT_READ"
+    display: dict = {}
     try:
         db = ds.connect(profile)
         if db.connect(attempts=2):
@@ -447,7 +448,17 @@ def collect(profile: tp.TeamProfile, checkpoint: str, *,
             # The EOD tab needs what the employee was CARRYING on the work
             # date, not what arrived on it. Same connection, one extra
             # query, and only at the checkpoint that judges the day.
-            if checkpoint in ("1500", "1755"):
+            # Every checkpoint needs it now: the morning tab reports
+            # what each employee is CARRYING, not only what arrived.
+            # Names for the reports. A roster label reads `staff 358`
+            # for anyone absent from the git-ignored sources file; the
+            # employment directory has all sixteen. DISPLAY ONLY - the
+            # label stays the identity key, because the DM Dashboard is
+            # matched on it by exact name and a directory name is not the
+            # same string.
+            display = ds.display_names(
+                db, [m.staff_id for m in roster.members])
+            if True:
                 in_scope = db.query(
                     live.POSTS_IN_SCOPE_SQL,
                     live.query_params(staff_ids=roster.staff_ids(),
@@ -513,7 +524,7 @@ def collect(profile: tp.TeamProfile, checkpoint: str, *,
     # work assigned days earlier and still open. Read as its own query
     # rather than filtered out of `posts`, because the carried-over rows are
     # not in `posts` at all.
-    if checkpoint in ("1500", "1755"):
+    if True:
         if in_scope_state == "OK":
             health_rows.append([
                 work_date, out["snapshot_at"], "staging_ai",
@@ -559,7 +570,7 @@ def collect(profile: tp.TeamProfile, checkpoint: str, *,
                              roster, in_scope, sheets_by_staff,
                              profile=profile, claims=eod_claims,
                              claim_state=eod_claim_state,
-                             facts_out=eod_facts)
+                             facts_out=eod_facts, display=display)
         out["escalation_refusals"] = desc.refusals(eod_facts)
     if checkpoint == "1755" and db_ok:
         # Built from what this run already read: the in-scope posts, the
@@ -620,7 +631,9 @@ def collect(profile: tp.TeamProfile, checkpoint: str, *,
             rows = _update_rows(work_date, out["snapshot_at"], sheets)
         elif tab.title == "09-00 Assignment QA":
             rows = _qa_rows(work_date, out["snapshot_at"], roster,
-                            classified, sheets_by_staff, schedule, cut_at)
+                            classified, sheets_by_staff, schedule, cut_at,
+                            in_scope=in_scope, profile=profile,
+                            display=display)
         elif tab.title == "15-00 EOD Validation" and checkpoint == "1500":
             rows = eod_rows
         elif tab.title == dw.DASHBOARD_TAB and checkpoint == "1755":
@@ -681,17 +694,45 @@ def collect(profile: tp.TeamProfile, checkpoint: str, *,
 
 
 def _qa_rows(work_date, snapshot_at, roster, classified, sheets_by_staff,
-             schedule, cut_at) -> list:
+             schedule, cut_at, in_scope=None, profile=None,
+             display=None) -> list:
     """`09-00 Assignment QA`: Team 18's fifteen columns, then DM's two."""
     by_staff: dict[int, list] = {}
     for post, arrival in classified:
         by_staff.setdefault(post.get("staff_id"), []).append((post, arrival))
+
+    # What each employee is CARRYING on the work date, which is a
+    # different question from what arrived on it.
+    #
+    # This tab used to answer only the second. Every open and overdue
+    # figure was computed over posts created that day, so on 2026-11-26 it
+    # read 0 open and 0 overdue for all sixteen people while they were
+    # actually carrying 49 open tasks, 30 of them overdue. A lead reading
+    # it would have concluded the team had nothing to do.
+    carried: dict[int, list] = {}
+    for post in (in_scope or []):
+        carried.setdefault(post.get("staff_id"), []).append(post)
 
     rows = []
     for member in roster.members:
         mine = by_staff.get(member.staff_id, [])
         work_posts = [(p, a) for p, a in mine
                       if p.get("post_class") == ds.WORK]
+
+        # The carried set, with notices and undelivered work removed by
+        # the same rules the arrival set uses.
+        mine_carried = carried.get(member.staff_id, [])
+        c_work, _c_notices, _c_unknown = ds.split_posts(
+            mine_carried, profile=profile) if mine_carried else ([], [], [])
+        c_open = [p for p in c_work
+                  if not ds.is_held_or_undelivered(p)
+                  and p.get("closed_at") is None]
+        c_overdue = [p for p in c_open
+                     if p.get("due_on") and str(p["due_on"]) < work_date]
+        c_due_today = [p for p in c_open
+                       if p.get("due_on") and str(p["due_on"]) == work_date]
+        c_due_later = [p for p in c_open
+                       if p.get("due_on") and str(p["due_on"]) > work_date]
         # A post the gates held and closed on insert, never rendered to the
         # employee's sheet, was never given to them. Counted apart and
         # excluded from every actionable figure - the same rule `_eod_rows`
@@ -715,9 +756,6 @@ def _qa_rows(work_date, snapshot_at, roster, classified, sheets_by_staff,
                    else ("TASK" if "TASK" in priorities else ""))
         first = f"BP-{before[0][0]['post_id']}" if before else ""
 
-        expected_cell, missing_cell = schedule.for_staff(
-            member.staff_id).as_cells(len(before))
-
         if feed != mw.READ_OK:
             result = f"NOT_VERIFIABLE_{feed}"
         elif not member.is_resolved:
@@ -726,12 +764,23 @@ def _qa_rows(work_date, snapshot_at, roster, classified, sheets_by_staff,
             result = "READ"
 
         rows.append([
-            work_date, snapshot_at, member.label, member.staff_id,
-            len(work_only), len(before), len(open_now), len(overdue),
+            work_date, snapshot_at,
+            (display or {}).get(member.staff_id, member.label),
+            member.staff_id,
+            # In scope = what they are carrying, not what arrived.
+            len(c_open) if in_scope is not None else len(work_only),
+            len(before),                        # new arrivals today
+            len(c_open) if in_scope is not None else len(open_now),
+            len(c_overdue) if in_scope is not None else len(overdue),
             len(closed), 0, highest, first,
-            "NOT_VERIFIABLE",          # the feed carries no update time
-            feed, result,
-            expected_cell, missing_cell, len(held),
+            # `Updates Verified by 09:00`, `Expected By 09:00` and
+            # `Missing At 09:00` were removed on 2026-11-26: each could
+            # only ever read NOT_VERIFIABLE for DM. See
+            # dm_workbook.QA_REMOVED_FROM_TEAM18 for why, and what would
+            # bring the expectation columns back.
+            feed, result, len(held),
+            len(c_due_today) if in_scope is not None else 0,
+            len(c_due_later) if in_scope is not None else 0,
         ])
     return rows
 
@@ -850,7 +899,8 @@ def _eod_claim_cells(staff_id, claims, state, actionable_texts) -> list:
 
 def _eod_rows(work_date, cutoff, collected_at, roster, in_scope,
               sheets_by_staff, profile=None, claims=None,
-              claim_state="SOURCE_UNAVAILABLE", facts_out=None) -> list:
+              claim_state="SOURCE_UNAVAILABLE", facts_out=None,
+              display=None) -> list:
     """`15-00 EOD Validation`: Team 18's 23 columns plus the 9 DM ones.
 
     Proof is reported as PROVIDED or not - never as checked. Nothing
@@ -936,7 +986,9 @@ def _eod_rows(work_date, cutoff, collected_at, roster, in_scope,
             [(p["post_id"], p.get("text") or "") for p in work_only])
 
         rows.append([
-            work_date, cutoff, collected_at, member.label, member.staff_id,
+            work_date, cutoff, collected_at,
+            (display or {}).get(member.staff_id, member.label),
+            member.staff_id,
             len(work_only), len(on_sheet), len(not_on_sheet), len(overdue),
             len(claimed), len(with_proof),
             0,                                  # evidence CHECKED: none

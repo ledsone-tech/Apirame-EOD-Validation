@@ -50,6 +50,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "04_Build"))
 sys.path.insert(0, str(ROOT / "automation"))
 
+from collector import dm_queue as dq               # noqa: E402
 from collector import dm_roster                    # noqa: E402
 from collector import dm_sources as ds             # noqa: E402
 from collector import live_team18 as lt            # noqa: E402
@@ -86,7 +87,9 @@ def task_source(row: dict) -> str:
     return SRC_UNKNOWN
 
 
-def mirror_row(post: dict, header: list[str], name: str) -> list:
+def mirror_row(post: dict, header: list[str], name: str, *,
+               publisher: str | None = None,
+               work_date: str | None = None) -> list:
     """One queue row mirroring one existing post, in header order."""
     bp = lt.bp_ref(post)
     created = lt.iso(post.get("created_at"))
@@ -94,11 +97,14 @@ def mirror_row(post: dict, header: list[str], name: str) -> list:
         "Task ID": f"{ti.IMPORTED_PREFIX}{bp}",
         "BP Ref (Phase 2)": bp,
         "Assigned To": name,
-        "Publisher": str(post.get("created_by") or "")[:200],
+        # A dropdown value, or the bot's name when no override is given
+        # (the Team 18 path, unchanged).
+        "Publisher": publisher or str(post.get("created_by") or "")[:200],
         "Task Title": (str(post.get("text") or "").strip()
                        .splitlines() or [""])[0][:300],
         "Instructions": str(post.get("detail") or post.get("text") or "")[:900],
-        "Priority": str(post.get("priority") or ""),
+        "Priority": (dq.mirror_priority(post.get("due_on"), work_date)
+                     if work_date else str(post.get("priority") or "")),
         "Assignment Date": created[:10],
         "Deadline": str(post.get("due_on") or "")[:10],
         "Current Status": lt.pg_status(post),
@@ -107,6 +113,11 @@ def mirror_row(post: dict, header: list[str], name: str) -> list:
         # the publish gate refuses.
         "Sync Status": ti.SYNCED,
         SOURCE_COL: SRC_BOT,
+        # Where the bot's real name goes once Publisher carries a dropdown
+        # value. `Authority Ref` is how the database already records what
+        # authorised a task (MD-064, MDI-...).
+        "Authority Ref": (str(post.get("created_by") or "")[:200]
+                          if publisher else ""),
     }
     return [cells.get(h, "") for h in header]
 
@@ -132,6 +143,7 @@ def main(argv=None) -> int:
         db = lt.LiveDb()
         opened = db.connect()
         sheet_id = args.sheet_id
+        names_from_directory = False
     else:
         # A second team's roster, database and workbook all come from its
         # own profile. Nothing of Team 18's is read on this path.
@@ -141,29 +153,81 @@ def main(argv=None) -> int:
         db = ds.connect(profile)
         opened = db.connect(attempts=2)
         sheet_id = args.sheet_id or ds.operational_sheet_id(profile)
+        names_from_directory = True
     if not sheet_id:
         print("no workbook: pass --sheet-id or configure one for the team")
         return 2
     if not opened:
         print(f"database unavailable: {db.status} - {db.blocker}")
         return 4
-    posts = db.query(
-        """
-        WITH sp AS (
-          SELECT staff_id, item_id, min(first_shown_at) AS first_shown_at
-            FROM staging_ai.person_sheet_position
-           GROUP BY staff_id, item_id
-        )
-        SELECT p.post_id, p.staff_id, p.priority, p.text, p.detail, p.due_on,
-               p.created_at, p.created_by, p.closed_at, p.close_note,
-               p.source_ref, p.owner_bot, p.author_llm, sp.first_shown_at
-          FROM staging_ai.person_board_post p
-          LEFT JOIN sp ON sp.staff_id = p.staff_id
-                      AND sp.item_id = 'BP-' || p.post_id::text
-         WHERE p.staff_id = ANY(%(staff_ids)s)
-           AND p.created_at::date = %(work_date)s
-         ORDER BY p.staff_id, p.post_id""",
-        {"staff_ids": list(roster), "work_date": args.date})
+
+    if names_from_directory:
+        # A roster label reads `staff 358` for anyone absent from the
+        # git-ignored sources file, which currently holds one employee.
+        # The employment directory has all sixteen names, so the lead
+        # reads people rather than ids. A DISPLAY name only: it confirms
+        # no identity mapping and authorises nothing.
+        found = ds.display_names(db, list(roster))
+        roster = {sid: found.get(sid, label) for sid, label in roster.items()}
+        print(f"names resolved from the directory: {len(found)} "
+              f"of {len(roster)}")
+
+    if team == "team18":
+        # Unchanged: what ARRIVED today.
+        posts = db.query(
+            """
+            SELECT post_id, staff_id, priority, text, detail, due_on,
+                   created_at, created_by, closed_at, close_note,
+                   source_ref, owner_bot, author_llm
+              FROM staging_ai.person_board_post
+             WHERE staff_id = ANY(%(staff_ids)s)
+               AND created_at::date = %(work_date)s
+             ORDER BY staff_id, post_id""",
+            {"staff_ids": list(roster), "work_date": args.date})
+    else:
+        # OPEN work whose deadline is today or still ahead - what the
+        # team has to deliver from here, which is not the same question as
+        # "what arrived today". A task assigned on 22 November and due
+        # today is today's work; a queue of today's arrivals would have
+        # missed it, and on 2026-11-26 would have been empty, because none
+        # of the 78 arrivals survived the gates.
+        #
+        # Overdue work is deliberately EXCLUDED: on 2026-11-26 there were
+        # 30 such tasks, the oldest due 3 November, and they swamped the 9
+        # that were actually current. Overdue counts are reported on
+        # `09-00 Assignment QA` and `15-00 EOD Validation`, which is where
+        # a lead looks for a backlog. A task with NO deadline is also out,
+        # since this rule is about deadlines.
+        #
+        # `sp` collapses person_sheet_position to one row per item first:
+        # it holds a row per RENDER, up to four for one task, and joining
+        # it raw multiplies the post.
+        posts = db.query(
+            """
+            WITH sp AS (
+              SELECT staff_id, item_id, min(first_shown_at) AS first_shown_at
+                FROM staging_ai.person_sheet_position
+               GROUP BY staff_id, item_id
+            )
+            SELECT p.post_id, p.staff_id, p.priority, p.text, p.detail,
+                   p.due_on, p.created_at, p.created_by, p.closed_at,
+                   p.close_note, p.source_ref, p.owner_bot, p.author_llm,
+                   sp.first_shown_at
+              FROM staging_ai.person_board_post p
+              LEFT JOIN sp ON sp.staff_id = p.staff_id
+                          AND sp.item_id = 'BP-' || p.post_id::text
+             WHERE p.staff_id = ANY(%(staff_ids)s)
+               AND p.closed_at IS NULL
+               AND p.due_on IS NOT NULL
+               AND p.due_on >= %(work_date)s::date
+             ORDER BY p.due_on NULLS LAST, p.staff_id, p.post_id""",
+            {"staff_ids": list(roster), "work_date": args.date,
+             "tz": "Asia/Colombo"})
+        # A process notice is not work. Classified by `created_by`, a
+        # source field - never by reading the task's wording.
+        posts, notices, _unknown = ds.split_posts(posts, profile=profile)
+        if notices:
+            print(f"process notices excluded: {len(notices)}")
     db.close()
 
     client = gc.authorize(os.environ.get("EOD_GSHEETS_CRED_FILE"))
@@ -212,7 +276,11 @@ def main(argv=None) -> int:
             skipped.append((bp, f"staff {p['staff_id']} is not a member of "
                                 f"team {team!r} in its configured roster"))
             continue
-        new_rows.append(mirror_row(p, header, name))
+        new_rows.append(mirror_row(
+            p, header, name,
+            publisher=(dq.MIRROR_PUBLISHER if team != 'team18'
+                       else None),
+            work_date=(args.date if team != 'team18' else None)))
         print(f"  + {ti.IMPORTED_PREFIX}{bp}  {name:<10} "
               f"{str(p.get('priority') or ''):<8} "
               f"{(str(p.get('text') or '').splitlines() or [''])[0][:54]}")
