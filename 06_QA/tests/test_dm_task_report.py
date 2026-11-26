@@ -314,8 +314,13 @@ def test_tc14_the_report_is_not_append_only_so_it_is_merged_not_appended():
 # TC15 / TC16 - the audit tab and the other team are untouched
 # --------------------------------------------------------------------------
 
-def test_tc15_the_existing_audit_tab_keeps_its_32_columns():
-    assert len(dw.spec("15-00 EOD Validation").headers) == 32
+def test_tc15_the_audit_tab_is_team18s_23_columns_again():
+    # Was 32: Team 18's 23 plus nine DM Dashboard columns bolted on
+    # the right. The project owner asked on 2026-11-26 for this tab to
+    # match the Team 18 sheet exactly, so the nine moved to the two tabs
+    # that exist for the Dashboard side.
+    assert len(dw.spec("15-00 EOD Validation").headers) == 23
+    assert dw.spec("15-00 EOD Validation").headers == dw.EOD_HEADERS_TEAM18
     assert dw.spec("15-00 EOD Validation").headers[:23] == \
         dw.EOD_HEADERS_TEAM18
 
@@ -423,9 +428,20 @@ def test_team18_is_unaffected_by_the_dm_sweep():
     assert t18.reconciliation_run_at.strftime("%H:%M") == "17:55"
 
 
-def test_the_daily_tab_and_the_report_share_one_contract():
+def test_each_reader_facing_tab_has_its_own_shape():
     """Two tabs, one definition of what a task-and-its-EOD row means."""
-    assert dw.spec(dw.DASHBOARD_TAB).headers == dw.REPORT_HEADERS
+    # They no longer share one contract, deliberately. One 25-column
+    # table carrying summary rows, assigned tasks and reported
+    # activities together is what could not be read. The any-date report
+    # keeps the wide shape for audit; the two reader-facing tabs are
+    # shaped for their own question.
+    assert dw.spec(dw.REPORT_TAB).headers == dw.REPORT_HEADERS
+    assert dw.spec(dw.DASHBOARD_TAB).headers == dw.DASHBOARD_HEADERS
+    # 12 since 2026-11-26: `Evidence URLs` and `Evidence Matches
+    # Task` were added so a lead can see the proof itself and
+    # whether it lines up with a task, not just a count of links.
+    assert len(dw.DASHBOARD_HEADERS) == 12
+    assert dw.spec(dw.EOD_SUMMARY_TAB).headers == dw.EOD_SUMMARY_HEADERS
     assert dw.spec(dw.REPORT_TAB).headers == dw.REPORT_HEADERS
     assert dw.DASHBOARD_TAB in dw.HISTORY_TABS
 

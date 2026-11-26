@@ -134,32 +134,37 @@ def test_the_mapping_table_marks_the_input_tabs_as_written_by_nobody():
 # --------------------------------------------------------------------------
 
 @pytest.mark.parametrize("path", [SKILL, CONTRACT])
-def test_the_docs_agree_that_there_are_thirteen_tabs(path):
-    assert len(dw.TAB_TITLES) == 13
-    assert "thirteen tab" in _text(path), (
-        f"{path.name} states a tab count that is not thirteen, or none")
+def test_the_docs_agree_that_there_are_fourteen_tabs(path):
+    assert len(dw.TAB_TITLES) == 14
+    assert "fourteen tab" in _text(path), (
+        f"{path.name} states a tab count that is not fourteen, or none")
 
 
 @pytest.mark.parametrize("path", [SKILL, CONTRACT])
 def test_the_docs_agree_on_the_eod_schema_width(path):
-    """32 = the 23 approved My Work columns + 9 DM Dashboard ones."""
+    """23 = the approved My Work columns, and nothing else.
+
+    It was 32 until 2026-11-26 - Team 18's 23 plus nine DM Dashboard
+    columns on the right - and the project owner asked for this tab to
+    match the Team 18 sheet exactly. The nine moved to `DM EOD Summary`
+    and `dm_dashboard`, which exist for the Dashboard side.
+    """
     assert len(dw.EOD_HEADERS_TEAM18) == 23
     assert len(dw.EOD_HEADERS_DM_DASHBOARD) == 9
-    assert len(dw.spec("15-00 EOD Validation").headers) == 32
+    assert len(dw.spec("15-00 EOD Validation").headers) == 23
     body = _text(path)
-    assert "32 column" in body, f"{path.name} does not state 32 columns"
+    assert "23 column" in body, f"{path.name} does not state 23 columns"
     assert "23 My Work" in body or "23 approved My Work" in body
 
 
-def test_the_dm_dashboard_columns_are_appended_not_inserted():
-    """The claim both docs make: the 9 DM columns sit at the right-hand end.
-
-    An inserted column moves every heading to its right, and every rule
-    in this project is keyed on header TEXT.
-    """
-    full = dw.spec("15-00 EOD Validation").headers
-    assert full[:23] == tuple(dw.EOD_HEADERS_TEAM18)
-    assert full[23:] == tuple(dw.EOD_HEADERS_DM_DASHBOARD)
+def test_the_dm_dashboard_columns_live_on_their_own_tabs_now():
+    """They were appended to `15-00 EOD Validation`; they are not on
+    it at all now. The constant stays because the two Dashboard tabs
+    still report the same nine facts - what changed is where a reader
+    finds them."""
+    assert dw.EOD_HEADERS == dw.EOD_HEADERS_TEAM18
+    assert len(dw.EOD_HEADERS_DM_DASHBOARD) == 9
+    assert dw.spec(dw.DASHBOARD_TAB).headers == dw.DASHBOARD_HEADERS
 
 
 # --------------------------------------------------------------------------
@@ -205,6 +210,10 @@ def test_every_snapshot_tab_accumulates_but_not_every_history_tab_is_pinned():
     assert set(dw.HISTORY_TABS) == {"09-00 Assignment QA",
                                     "15-00 EOD Validation",
                                     dw.REPORT_TAB, dw.DASHBOARD_TAB}
+    # `DM EOD Summary` is append-only and keyed instead, as Team 18's
+    # own EOD Summary is: appending cannot destroy a pinned reading.
+    assert dw.EOD_SUMMARY_TAB not in dw.HISTORY_TABS
+    assert dw.spec(dw.EOD_SUMMARY_TAB).append_only
 
 
 def test_a_history_tab_carries_the_work_date_in_column_a():

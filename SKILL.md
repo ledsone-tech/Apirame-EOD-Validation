@@ -37,7 +37,7 @@ is now in `CONTRACT.md` §1.5.
 
 **What changed in 1.4.0.** §7b now carries the DM database source mapping (field names
 read from live `information_schema` on 2026-11-26), the end-to-end pipeline with the nine
-rules it is bound by, the Google Sheet output mapping for all thirteen tabs with each one's
+rules it is bound by, the Google Sheet output mapping for all fourteen tabs with each one's
 writer, write mode and dedupe key, and what historical-data protection actually
 implements. It also **corrects three claims this file previously made**:
 
@@ -512,7 +512,7 @@ anyone meant it still runs dry.
 | `Central Task Queue` | **nobody** | An INPUT tab. The lead types here; a checkpoint never writes it. Reporting into it would overwrite a publisher-owned queue. |
 | `Publish Requests` | **nobody** | The same. |
 | `09-00 Assignment QA` | 09:00 only | Pinned to the 09:00 cutoff. `SNAPSHOT_TABS`; `--only` may never rewrite it. |
-| `15-00 EOD Validation` | 15:00 only | Pinned likewise. 32 columns: 23 My Work + 9 DM Dashboard. |
+| `15-00 EOD Validation` | 15:00 only | Pinned likewise. 23 columns: exactly Team 18's. |
 | `Escalation History` | 15:00 only | Append-only. Tier 0, recipient `NOT_APPROVED` — DM has no approved recipient. |
 | `Today's Assignments` | both | Posts **created** on the work date, with the class that decided whether they counted. |
 | `Employee Task Updates` | both | Columns A, J, K from the employees' own sheets. |
@@ -602,7 +602,7 @@ staging_ai.person_board_post            assigned tasks — the ONLY assignment a
   validation classification             VERIFIED_COMPLETED / claimed-unverified / partial /
         |                               blocked / pending / system-held / review-required
         v
-  the EXISTING DM Google workbook       collector.dm_writer → the thirteen tabs below
+  the EXISTING DM Google workbook       collector.dm_writer → the fourteen tabs below
         |
         v
   read-back verification                every written cell is re-read and compared;
@@ -642,7 +642,7 @@ by code and each has a test that fails if it is reversed:
    policy is approved. `Decision` carries `REVIEW` or `NOT VERIFIED` with a
    reason, and `write_dm_eod_row.py` **refuses** a payload containing `PASS`.
 
-### Google Sheet output mapping — the thirteen tabs, and who owns each
+### Google Sheet output mapping — the fourteen tabs, and who owns each
 
 Eleven already existed in the DM workbook and **none of those was created
 for this mapping**. The twelfth, `DM Task vs EOD Validation Report`, was
@@ -664,7 +664,7 @@ programs, not a report a human reads.
 | **[D1]** `09-00 Assignment QA` | 17 | `person_board_post` + `task_gate_log` + `person_sheet_position` + the 16 My Work sheets + the roster | `automation/run_dm_checkpoint.py` | **09:00 only.** `SNAPSHOT_TABS`; `--only` may never rewrite it | **merge by work date** (`history_block.merge`) — today's block on top, every other date underneath, newest first | **every previous business date kept.** The block for a re-run date is replaced, not duplicated | `Work Date` (col A), via the merge |
 | **[D1]** `Today's Assignments` | 21 | `POSTS_CREATED_SQL` — posts **created** on the date, with the class that decided whether they counted | `run_dm_checkpoint.py` | both | **replace** | none by design — the tab's own `Actual Collected At` says it is a picture of now | — |
 | **[D1]** `Employee Task Updates` | 14 | columns A, J, K of the employees' own My Work sheets | `run_dm_checkpoint.py` | both | **replace** | none by design, as above | — |
-| **[D1]** `15-00 EOD Validation` | 32 | `POSTS_IN_SCOPE_SQL` + the My Work sheets + `eod.daily_reports` + `eod.report_versions` + evidence + identity. 23 My Work columns then 9 DM Dashboard ones | **two writers** — `run_dm_checkpoint.py` writes the block; `automation/write_dm_eod_row.py` writes one employee's row | **15:00 only.** `SNAPSHOT_TABS` | checkpoint: **merge by work date**. Single-row writer: **upsert** — finds the existing row by key, else the first free row | **every previous business date kept** by both paths | checkpoint: `Work Date`. Single-row writer: **`(Work Date, Employee)`** — cols A and D |
+| **[D1]** `15-00 EOD Validation` | 23 | `POSTS_IN_SCOPE_SQL` + the My Work sheets + `eod.daily_reports` + `eod.report_versions` + evidence + identity. exactly Team 18's 23 My Work columns; the DM Dashboard side moved to `DM EOD Summary` and `dm_dashboard` | **two writers** — `run_dm_checkpoint.py` writes the block; `automation/write_dm_eod_row.py` writes one employee's row | **15:00 only.** `SNAPSHOT_TABS` | checkpoint: **merge by work date**. Single-row writer: **upsert** — finds the existing row by key, else the first free row | **every previous business date kept** by both paths | checkpoint: `Work Date`. Single-row writer: **`(Work Date, Employee)`** — cols A and D |
 | **[D1]** `Escalation History` | 18 | validated mismatches, gate holds, failed sources, approved deadline breaches (`collector.dm_escalation`) | `run_dm_checkpoint.py` | 15:00 only | **append + dedupe** | append-only; nothing is ever removed | `Escalation ID` (col A) |
 | **[D1]** `Source Health` | 7 | which sheets and which database reads answered, and when each last did | `run_dm_checkpoint.py`; also `write_dm_eod_row.py` | both, per source per scope per run | **append + dedupe** | append-only | **`(Work Date, Checked At, Source, Scope)`** — cols A–D. See below: three narrower keys were each tried and each lost a row |
 | `Late Arrival Reconciliation` | 18 | posts created after the morning cutoff | `run_dm_checkpoint.py` | both | **append + dedupe** | append-only | `Arrival ID` (col A) |
@@ -672,7 +672,8 @@ programs, not a report a human reads.
 | `DM Sheet Links` | 6 | the 16 My Work sheets and whether each could be opened | `run_dm_checkpoint.py` | both | **replace** | reference tab, no checkpoint figure on it | — |
 | `Publish Requests` | 10 | a lead's click in the Apps Script | **nobody in Python writes it as a report** — `INPUT_TABS`. The Apps Script appends; `publish_request_worker.py` drains it | on a click, not a clock point | append by the Apps Script | its own rows | `Request ID` |
 | `DM Task vs EOD Validation Report` | 25 | the READABLE task-wise join: one row per assigned task, one per unmatched EOD activity, one summary per employee-day | `run_dm_task_report.py` (its own runner, so a PAST business date can be rebuilt) | on demand for any work date, not a clock point | **merge by work date** | accumulating (`HISTORY_TABS`) | the whole block for a work date is replaced; `Record Type` separates sections A/B/C |
-| `dm_dashboard` | 25 | the 17:55 DAILY sweep: today's assigned tasks beside the DM Dashboard EOD filed against them this evening | `run_dm_checkpoint.py --checkpoint 1755` | **17:55** | **merge by work date** | accumulating (`HISTORY_TABS`) | the whole block for a work date is replaced; same builder and same 25 columns as the report tab, so the two cannot disagree |
+| `DM EOD Summary` | 27 | **Team 18's own `EOD Summary` columns**, imported from `three_source_report.EOD_SUMMARY_HEADERS` rather than retyped, so the two teams cannot drift. Header on **row 1** with **no banner** and frozen 1r/4c, matching the live Utharsika tab read on 2026-11-26. One row per employee per work date | `run_dm_task_report.py --tab both` | **17:55** | **append, deduped on `Summary Key` = `<work date>:<staff id>`** | append-only | deduped on **`Summary Key`**, so deduped on **`Summary Key`**, so a re-run of a date corrects those rows instead of adding a twin; verified live - a second run of 2026-11-25 reported `0 of 16 rows were new` |
+| `dm_dashboard` | 12 | One row per employee per work date: did they file an EOD, what did they report, and was proof attached. **Evidence Check** says `EVIDENCE_SUBMITTED` (green), `NO_EVIDENCE_SUBMITTED` or `SOURCE_UNAVAILABLE` - the team's own words. The technical Shopify verdict (`REFERENCE_RESOLVED` / `REFERENCE_UNRESOLVED`, ambiguity, bundle) is NOT discarded: it stays on every activity, in `Reason`, and in full on the audit report | `run_dm_task_report.py --tab dm_dashboard` | **17:55** | **merge by work date** | accumulating (`HISTORY_TABS`) | `EVIDENCE_SUBMITTED` means proof was attached. It is never ACTION_VERIFIED, COMPLETION_VERIFIED or a PASS, and a source we could not read reads `SOURCE_UNAVAILABLE`, never `NO_EVIDENCE_SUBMITTED` |
 
 **Source unavailable, on every tab.** A source that did not answer has no
 rows, and **no rows is not zero rows**. `collector.source_gate` holds the
@@ -1137,7 +1138,7 @@ Everything added in **v1.4.0** was checked on **2026-11-26**, read-only:
   `department = 'Digital Marketing'` in `v_staff_directory` (**16**);
 * the grants held by the investigation role itself, which is how it is on record here that
   `mcp_dbhub` is **not** read-only and does not satisfy prerequisite P1;
-* the thirteen tab shapes, write-mode lists and dedupe keys, by importing
+* the fourteen tab shapes, write-mode lists and dedupe keys, by importing
   `collector.dm_workbook` and printing them rather than retyping them;
 * the two DM scheduled tasks, their actions, principals, triggers, last run times and last
   results, by `Get-ScheduledTask` / `Get-ScheduledTaskInfo`;

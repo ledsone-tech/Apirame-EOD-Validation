@@ -97,6 +97,27 @@ def _verified_of(review: dict | None) -> tuple[str, str]:
     return ("YES" if ok else "NO"), f"completion_review={verdict or 'NONE'}"
 
 
+def _named(profile, members):
+    """Replace placeholder labels with the directory's own names."""
+    import dataclasses
+
+    want = [m.staff_id for m in members
+            if str(getattr(m, "label", "")).lower().startswith("staff ")]
+    if not want:
+        return members
+    try:
+        db = ds.connect(profile)
+        if not db.connect(attempts=2):
+            return members
+        found = ds.display_names(db, want)
+        db.close()
+    except Exception:                                   # noqa: BLE001
+        return members
+    # `label` is derived from `employee`, so that is the field to set.
+    return [dataclasses.replace(m, employee=found[m.staff_id])
+            if m.staff_id in found else m for m in members]
+
+
 def collect(profile, work_date: str, staff_ids: list[int] | None,
             check_evidence: bool) -> dict:
     cfg = checkpoints.settings(team=profile.key, reload=True)
@@ -107,6 +128,12 @@ def collect(profile, work_date: str, staff_ids: list[int] | None,
     roster = dm_roster.load(profile)
     members = [m for m in roster.members
                if staff_ids is None or m.staff_id in staff_ids]
+    # A member absent from the git-ignored sources file carries the label
+    # `staff 24`, which is an id wearing a word. The employment directory
+    # is read at RUN time so a real name reaches this team's own workbook
+    # without any name being committed. It is a DISPLAY name: it confirms
+    # no identity mapping and authorises nothing.
+    members = _named(profile, members)
     out["members"] = len(members)
 
     # -- source A: assignments, read-only -------------------------------
@@ -148,20 +175,40 @@ def collect(profile, work_date: str, staff_ids: list[int] | None,
 
     # -- source D: the DM Dashboard EOD ---------------------------------
     eod_state, eod_by_name = "NOT_READ", {}
+    no_account: set = set()
     try:
+        # The CONFIGURED name wins over the roster label, because the two
+        # systems spell several people differently. It is still an EXACT
+        # lookup: the config is where a human writes down what "exact"
+        # means for each person, not a licence to match loosely.
+        configured = ds.dashboard_names(profile)
         with dd.DmDashboardReader() as reader:
             known = {str(m.get("member_name", "")).strip().lower(): m
                      for m in reader.active_members()}
             for m in members:
-                label = str(getattr(m, "label", "") or "").strip().lower()
-                if label and label in known:
-                    name = str(known[label]["member_name"])
+                if m.staff_id in configured and not configured[m.staff_id]:
+                    # Recorded as having no DM Dashboard account at all.
+                    # Say that, rather than reporting our own matching as
+                    # the gap.
+                    no_account.add(m.staff_id)
+                    continue
+                wanted = (configured.get(m.staff_id)
+                          or str(getattr(m, "label", "") or ""))
+                key = wanted.strip().lower()
+                if key and key in known:
+                    name = str(known[key]["member_name"])
                     eod_by_name[m.staff_id] = reader.report(name, work_date)
         eod_state = "OK"
     except Exception as exc:                                # noqa: BLE001
         eod_state = "SOURCE_UNAVAILABLE"
         out["eod_error"] = f"{type(exc).__name__}: {exc}"[:160]
+    # The DM Dashboard EOD has its OWN approved cutoff (17:55), not the
+    # 15:00 My Work deadline: DM people file in the evening, and judging
+    # a 17:49 submission against 15:00 would call ten compliant people
+    # late.
+    out["eod_cutoff_at"] = "%s %s" % (work_date, cfg.dashboard_eod_cutoff)
     out["eod_state"] = eod_state
+    out["no_dashboard_account"] = sorted(no_account)
 
     # -- source E: the ledsone warehouse, for evidence resolution -------
     # OPTIONAL. Without it the evidence is still parsed and associated
@@ -185,6 +232,7 @@ def collect(profile, work_date: str, staff_ids: list[int] | None,
     days = dtr.assemble_days(
         work_date=work_date, members=members, posts=posts,
         sheets_by_staff=sheets_by_staff, reports_by_staff=eod_by_name,
+        no_account=no_account,
         reviews_by_item=reviews,
         split_posts=lambda rows: ds.split_posts(rows, profile=profile),
         is_held=ds.is_held_or_undelivered, read_ok=mw.READ_OK,
@@ -207,8 +255,9 @@ def main(argv=None) -> int:
                     help="limit to these staff ids (repeatable)")
     ap.add_argument("--tab", default=None,
                     help="which tab to write: the any-date report by "
-                         "default, or dm_dashboard to back-fill a day the "
-                         "17:55 sweep did not run for")
+                         "default; dm_dashboard or 'EOD Summary' for one "
+                         "side alone; 'both' to write the assigned tasks "
+                         "and the reported EOD to their own tabs")
     ap.add_argument("--live", action="store_true",
                     help="write the tab; without it nothing is sent")
     ap.add_argument("--check-evidence", action="store_true",
@@ -230,7 +279,9 @@ def main(argv=None) -> int:
     print("staging_ai       %s  (%d posts in scope, %d completion reviews)"
           % (result["db_state"], result["posts_in_scope"],
              result["completion_reviews"]))
-    print("DM Dashboard     %s" % result["eod_state"])
+    print("DM Dashboard     %s  (%d with no account there)"
+          % (result["eod_state"],
+             len(result.get("no_dashboard_account", []))))
     print("ledsone          %s" % result.get("ledsone_state"))
     print("report rows      %d" % len(rows))
     by_type: dict[str, int] = {}
@@ -250,13 +301,45 @@ def main(argv=None) -> int:
     # and only for today. Restricted to the two tabs that carry these 25
     # columns: anything else would write the wrong shape.
     tab = args.tab or dw.REPORT_TAB
-    if tab not in (dw.REPORT_TAB, dw.DASHBOARD_TAB):
-        print("--tab must be %r or %r, not %r"
-              % (dw.REPORT_TAB, dw.DASHBOARD_TAB, tab), file=sys.stderr)
+    allowed = (dw.REPORT_TAB, dw.DASHBOARD_TAB, dw.EOD_SUMMARY_TAB, "both")
+    if tab not in allowed:
+        print("--tab must be one of %s, not %r" % (allowed, tab),
+              file=sys.stderr)
         return 2
-    writer.write_block(tab, rows, work_date=result["work_date"])
-    print("\nwrote %s and verified it by read-back: %s"
-          % (tab, writer.read_back.get(tab)))
+
+    # `both` writes the day to the two tabs it belongs on, split by what
+    # each row IS. One tab carrying assigned tasks, reported activities
+    # and summary lines together is what nobody could read.
+    # Each tab has its OWN shape now, not a filtered view of one wide
+    # table. `DM EOD Summary` carries Team 18's EOD Summary columns and
+    # `dm_dashboard` eleven plain ones, because a lead who knows the
+    # Team 18 workbook should not meet a different sheet here.
+    days = result["days"]
+    cut = result.get("eod_cutoff_at", "")
+    built = {
+        dw.REPORT_TAB: lambda: rows,
+        dw.EOD_SUMMARY_TAB: lambda: dtr.summary_rows(
+            dw.EOD_SUMMARY_HEADERS, days, cutoff_at=cut,
+            basis="run_dm_task_report --date %s" % result["work_date"]),
+        dw.DASHBOARD_TAB: lambda: dtr.dashboard_rows(
+            dw.DASHBOARD_HEADERS, days),
+    }
+    names = ((dw.EOD_SUMMARY_TAB, dw.DASHBOARD_TAB) if tab == "both"
+             else (tab,))
+
+    for name in names:
+        part = built[name]()
+        if dw.spec(name).append_only:
+            # Keyed on `<work date>:<staff id>`, so a re-run of the same
+            # date CORRECTS those rows rather than adding a twin. This
+            # is Team 18's behaviour for the same tab.
+            n = writer.append_rows(name, part)
+            print("appended %-25s %3d of %d rows were new" % (name, n,
+                                                              len(part)))
+        else:
+            writer.write_block(name, part, work_date=result["work_date"])
+            print("wrote %-28s %3d rows, read-back %s"
+                  % (name, len(part), writer.read_back.get(name)))
     return 0
 
 

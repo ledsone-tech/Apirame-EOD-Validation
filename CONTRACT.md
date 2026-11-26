@@ -196,7 +196,7 @@ snapshot on the Team 18 workbook.
 | | |
 |---|---|
 | `DM_Assignment_QA_0900` | 09:00 SL. Unchanged. |
-| `DM_EOD_Validation_1500` | 15:00 SL trigger, 15:00 cutoff. Writes all 32 columns. The nine DM Dashboard ones will usually read `NOT_SUBMITTED`, which is accurate at 15:00. |
+| `DM_EOD_Validation_1500` | 15:00 SL trigger, 15:00 cutoff. Writes all 23 columns. The nine DM Dashboard ones will usually read `NOT_SUBMITTED`, which is accurate at 15:00. |
 | `DM_Dashboard_EOD_Sweep_<time>` | **New, unapproved.** A later trigger that fills **only the nine DM Dashboard columns** of the existing 15:00 row for the same work date. It must never touch the twenty-three My Work columns, so the 15:00 pinning survives intact. |
 
 That narrow exception to the snapshot rule — nine columns, same work date,
@@ -700,7 +700,7 @@ programs. The per-tab sources, writers, write modes and dedupe keys are
 rather than retyping them, because a heading spelled differently is a
 different tab to the writer.
 
-**Validation output schema.** `15-00 EOD Validation` carries **32 columns: the
+**Validation output schema.** `15-00 EOD Validation` carries **23 columns: the
 23 approved My Work columns, then 9 DM Dashboard ones appended at the
 right-hand end.** Appended, never inserted — a column inserted in the middle
 moves every heading to its right and silently re-points every rule keyed on
@@ -830,7 +830,7 @@ classification), the BLOS integration status block in §1.5, and nine DM open
 items in §7. Everything new was read read-only that day: column names, types,
 keys and row counts from `information_schema` and `pg_constraint` against
 `order_management_copy`; the grants held by the investigation role itself; the
-thirteen tab shapes and their write modes by importing
+fourteen tab shapes and their write modes by importing
 `collector.dm_workbook`; the two scheduled tasks by `Get-ScheduledTask` and
 `Get-ScheduledTaskInfo`; and the test counts by running the suite. `dm_dashboard`
 was **not** re-read — no bridge, and its only credential is DM-4.

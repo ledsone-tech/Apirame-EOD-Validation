@@ -94,6 +94,16 @@ SNAPSHOT_TAB_OWNER = {
     "09-00 Assignment QA": "0900",
     "15-00 EOD Validation": "1500",
     dw.DASHBOARD_TAB: "1755",
+    # Owned by the 17:55 sweep as well, and this entry is what stops
+    # every OTHER checkpoint writing it. Without it the 15:00 run wrote
+    # the tab with zero rows on 2026-11-26 and destroyed the 24
+    # November block - "no rows" is not "zero rows", and a tab nobody
+    # at this checkpoint has data for must be left alone, not cleared.
+    #
+    # It is still APPEND-ONLY rather than a work-date snapshot: the
+    # owner map answers "may this checkpoint write it", the append
+    # answers "how".
+    dw.EOD_SUMMARY_TAB: "1755",
 }
 
 #: Tabs whose figures are PINNED to a checkpoint's cutoff. `--only` may
@@ -624,9 +634,42 @@ def collect(profile: tp.TeamProfile, checkpoint: str, *,
         if tab.title == "Source Health":
             rows = health_rows
         elif tab.title == "Today's Assignments":
+            # A task the gate held and never rendered to a sheet was not
+            # ASSIGNED to anybody - the employee has never seen it - so
+            # it does not belong on a tab called Today's Assignments.
+            #
+            # On 2026-11-26 this tab showed 78 rows while 78 of the 84
+            # posts created that day were held with `first_shown_at`
+            # NULL and `QUALITY_HOLD (MD-094): Q19 no objective`. A lead
+            # reading it saw a full day's work that had in fact reached
+            # nobody. The same exclusion the 09:00 QA already applies.
+            #
+            # Nothing is hidden: the count stays on `09-00 Assignment
+            # QA` under `Held / Never Delivered`, with the references.
+            # Two exclusions, and both are about the word ASSIGNMENT.
+            #
+            # A gate-held post was never rendered to a sheet, so nobody
+            # received it. On 2026-11-26 that was 78 of the 84 posts
+            # created, all `QUALITY_HOLD (MD-094): Q19 no objective`
+            # with `first_shown_at` NULL - a lead saw a full day's work
+            # that had reached no one.
+            #
+            # A PROCESS NOTICE is not work either. The six that
+            # survived the first exclusion all read "EOD not delivered
+            # by 15:00 today" from `EOD sheet deadline (MD-064)`: the
+            # system reminding people, not anyone assigning anything.
+            # The 15:00 tab already states the rule - notices are shown
+            # with their class and are not counted as assignments - and
+            # this tab now follows it.
+            #
+            # Nothing is hidden: held counts stay on `09-00 Assignment
+            # QA` under `Held / Never Delivered` with their references,
+            # and the notices stay on `Late Arrival Reconciliation`.
             rows = [_today_row(work_date, out["snapshot_at"], roster, post,
                                arrival)
-                    for post, arrival in classified]
+                    for post, arrival in classified
+                    if not ds.is_held_or_undelivered(post)
+                    and post.get("post_class") == ds.WORK]
         elif tab.title == "Employee Task Updates":
             rows = _update_rows(work_date, out["snapshot_at"], sheets)
         elif tab.title == "09-00 Assignment QA":
@@ -901,17 +944,17 @@ def _eod_rows(work_date, cutoff, collected_at, roster, in_scope,
               sheets_by_staff, profile=None, claims=None,
               claim_state="SOURCE_UNAVAILABLE", facts_out=None,
               display=None) -> list:
-    """`15-00 EOD Validation`: Team 18's 23 columns plus the 9 DM ones.
+    """`15-00 EOD Validation`: EXACTLY Team 18's 23 columns.
 
     Proof is reported as PROVIDED or not - never as checked. Nothing
     here opens a link: inspecting a proof page needs a per-employee
     access key this machine does not hold.
 
-    The first 23 columns describe the My Work side. The last 9 describe the
-    DM Dashboard side, and the two are kept SEPARATE on purpose: an employee
-    who filed an EOD in the Dashboard is not missing one because My Work has
-    no entry, and on 2026-11-24 folding the two together would have reported
-    ten compliant people as delinquent.
+    This tab describes the My Work side only. The DM Dashboard side has
+    its own two tabs, and the separation is the point: an employee who
+    filed an EOD in the Dashboard is not missing one because My Work has
+    no entry, and on 2026-11-24 folding the two together would have
+    reported ten compliant people as delinquent.
     """
     by_staff: dict[int, list] = {}
     for post in in_scope:
@@ -997,7 +1040,13 @@ def _eod_rows(work_date, cutoff, collected_at, roster, in_scope,
             0 if feed == mw.READ_OK else len(work_only),
             len(system_closed),
             "NOT_VERIFIABLE", feed, decision, reason,
-        ] + claim_cells)
+        ])
+        # `claim_cells` is NOT appended any more. The 15:00 tab carries
+        # exactly Team 18's 23 columns on the project owner's
+        # instruction of 2026-11-26; the DM Dashboard side lives on
+        # `DM EOD Summary` and `dm_dashboard`. The cells are still
+        # COMPUTED, because `facts_out` below reports them.
+
 
         if facts_out is not None:
             # The SAME numbers the row above publishes. Handed over rather

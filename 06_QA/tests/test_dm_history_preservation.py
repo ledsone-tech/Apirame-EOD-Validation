@@ -348,8 +348,16 @@ def test_every_history_tab_has_the_work_date_in_column_a():
 
 
 def test_the_history_tabs_are_these_four():
-    """Listed so adding a fifth has to be a decision, not a drift."""
+    """Listed so adding a fifth has to be a decision, not a drift.
+
+    `DM EOD Summary` is NOT one: it is append-only and keyed, as Team
+    18's own EOD Summary is. Its column A is the summary key and this
+    merge groups on column A, so including it would group per
+    employee-date rather than per date.
+    """
     assert dw.HISTORY_TABS == (QA, EOD, dw.REPORT_TAB, dw.DASHBOARD_TAB)
+    assert dw.EOD_SUMMARY_TAB not in dw.HISTORY_TABS
+    assert dw.spec(dw.EOD_SUMMARY_TAB).append_only
 
 
 # --------------------------------------------------------------------------
@@ -422,8 +430,14 @@ def test_each_pinned_tab_is_owned_by_exactly_one_checkpoint():
     # is in HISTORY_TABS and deliberately NOT in the owner map.
     assert rc.SNAPSHOT_TAB_OWNER[QA] == "0900"
     assert rc.SNAPSHOT_TAB_OWNER[EOD] == "1500"
-    assert set(rc.SNAPSHOT_TAB_OWNER) == {QA, EOD, dw.DASHBOARD_TAB}
+    assert set(rc.SNAPSHOT_TAB_OWNER) == {QA, EOD, dw.DASHBOARD_TAB,
+                                          dw.EOD_SUMMARY_TAB}
     assert rc.SNAPSHOT_TAB_OWNER[dw.DASHBOARD_TAB] == "1755"
+    # Both evening tabs are owned by the 17:55 sweep, and the entry is
+    # what stops every OTHER checkpoint writing them. Leaving the
+    # summary tab out let the 15:00 run write it with zero rows on
+    # 2026-11-26 and destroy the 24 November block.
+    assert rc.SNAPSHOT_TAB_OWNER[dw.EOD_SUMMARY_TAB] == "1755"
     # The any-date report is the one accumulating tab NO checkpoint owns:
     # it has its own runner so a PAST business date can be rebuilt.
     assert set(dw.HISTORY_TABS) - set(rc.SNAPSHOT_TAB_OWNER) == {
