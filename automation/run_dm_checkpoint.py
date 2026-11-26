@@ -118,6 +118,102 @@ def _profile() -> tp.TeamProfile:
 # --status
 # ---------------------------------------------------------------------------
 
+#: Roles an unattended job must never hold. Imported from the one list
+#: rather than retyped, so this file cannot hold a second opinion about
+#: it. The DM reader does NOT refuse them - see `_role_report`.
+from collector import ph_reader as _phr                  # noqa: E402
+
+FORBIDDEN_DB_ROLES = _phr.FORBIDDEN_USERS
+
+
+def _role_report(db) -> dict:
+    """Which role the DM task-database session actually holds.
+
+    `--status` used to say `CONNECTED` and stop there, which is the
+    smaller half of the answer. Connecting proves a socket opened and a
+    password was accepted; it says nothing about what that password can
+    do. On 2026-11-26 this session's role was `ops_admin`, holding 5,733
+    INSERT / UPDATE / DELETE / TRUNCATE grants.
+
+    Two things keep that from being a write path, and both are real:
+    `live_team18.LiveDb` opens the session `readonly=True`, and
+    `collector.sources.assert_read_only` refuses any statement that does
+    not begin with a read verb. What is NOT in force is the name
+    refusal: `ph_reader.build_dsn` screens against `FORBIDDEN_USERS` and
+    the DM path does not go through it.
+
+    This function only REPORTS. Turning the refusal on would stop the
+    installed preview jobs reading the database from their next run, and
+    which role they should hold is an owner's decision - `CONTRACT.md`
+    open item DM-1 - not one to take inside a status command.
+    """
+    try:
+        rows = db.query("SELECT current_user AS usr", {})
+        role = str(rows[0]["usr"]) if rows else ""
+    except Exception as exc:                            # noqa: BLE001
+        return {"role": "UNKNOWN",
+                "role_state": "UNKNOWN",
+                "role_detail": f"could not read current_user: "
+                               f"{type(exc).__name__}"}
+    if role in FORBIDDEN_DB_ROLES:
+        return {
+            "role": role,
+            "role_state": "FORBIDDEN_ROLE_IN_USE",
+            "role_detail": (
+                f"{role!r} is in collector.ph_reader.FORBIDDEN_USERS - a "
+                f"role an unattended job must never hold. The DM reader "
+                f"applies no name refusal (that guard is in "
+                f"ph_reader.build_dsn, which the DM path does not use), "
+                f"and config/dm_pilot.json records no privileged-role "
+                f"authorisation. The session is still opened readonly=True "
+                f"and every statement passes sources.assert_read_only, so "
+                f"this is not a write path - but the grants are present "
+                f"and nobody signed for them. CONTRACT.md DM-1."),
+        }
+    return {"role": role, "role_state": "OK",
+            "role_detail": "not a role FORBIDDEN_USERS names"}
+
+
+def _installed_report(*task_names: str) -> dict:
+    """Whether the Windows tasks exist, asked of Windows.
+
+    This was the literal string `"NOT INSTALLED (needs approval)"`, which
+    was false from the moment the two preview jobs were registered and
+    would have stayed false however many were added. The same family of
+    fault as the D7 breach this project already fixed: a hard-coded value
+    standing in for one that has to be derived.
+    """
+    import shutil
+    import subprocess
+
+    exe = shutil.which("schtasks")
+    if not exe:
+        return {"installed": "UNKNOWN (schtasks not available)",
+                "installed_detail": "not a Windows host, or no schtasks"}
+    found, missing = [], []
+    for name in task_names:
+        try:
+            done = subprocess.run([exe, "/query", "/tn", name],
+                                  capture_output=True, text=True,
+                                  timeout=30)
+        except Exception as exc:                        # noqa: BLE001
+            return {"installed": "UNKNOWN (query failed)",
+                    "installed_detail": f"{type(exc).__name__}: {exc}"}
+        (found if done.returncode == 0 else missing).append(name)
+    if not found:
+        return {"installed": "NOT INSTALLED",
+                "installed_detail": "neither task is registered"}
+    state = "INSTALLED" if not missing else "PARTIALLY INSTALLED"
+    return {"installed": state,
+            "installed_detail": (
+                f"registered: {', '.join(found)}"
+                + (f"; absent: {', '.join(missing)}" if missing else "")
+                + ". Registration is NOT approval to publish: the "
+                  "installer registers --preview actions with no --live, "
+                  "and live_reporting_enabled must permit a write as well. "
+                  "Check the task actions, not only that they exist.")}
+
+
 def status(profile: tp.TeamProfile) -> dict:
     """Everything a readiness review asks, from the real files."""
     out: dict = {"team": profile.key, "display_name": profile.display_name,
@@ -179,11 +275,17 @@ def status(profile: tp.TeamProfile) -> dict:
     except wg.CrossTeamWriteError as exc:
         out["cross_team_isolation"] = f"FAILED: {exc}"
 
-    # Task database
+    # Task database. The ROLE is reported, not only whether a socket
+    # opened: on 2026-11-26 this connected as `ops_admin`, which
+    # `collector.ph_reader.FORBIDDEN_USERS` names as a role an unattended
+    # job must never hold - and the DM path applies no name guard, because
+    # that guard lives in `ph_reader.build_dsn` and the DM reader is
+    # `collector.live_team18`. A status that said only "CONNECTED" hid it.
     try:
         db = ds.connect(profile)
         out["database"] = {"reachable": db.connect(attempts=1),
                            "status": db.status, "blocker": db.blocker}
+        out["database"].update(_role_report(db))
         db.close()
     except ds.DmSourceError as exc:
         out["database"] = {"reachable": False, "status": "NOT_CONFIGURED",
@@ -210,8 +312,10 @@ def status(profile: tp.TeamProfile) -> dict:
     out["input_tabs"] = list(dw.INPUT_TABS)
     out["writable_tabs"] = list(dw.WRITABLE_TABS)
     out["scheduled_jobs"] = {"assignment": profile.assignment_task_name,
-                             "eod": profile.eod_task_name,
-                             "installed": "NOT INSTALLED (needs approval)"}
+                             "eod": profile.eod_task_name}
+    out["scheduled_jobs"].update(
+        _installed_report(profile.assignment_task_name,
+                          profile.eod_task_name))
     out["blockers"] = _blockers(out)
     return out
 
@@ -234,6 +338,15 @@ def _blockers(st: dict) -> list[str]:
     if not st.get("database", {}).get("reachable"):
         out.append(f"task database not reachable: "
                    f"{st.get('database', {}).get('blocker')}")
+    elif st.get("database", {}).get("role_state") == "FORBIDDEN_ROLE_IN_USE":
+        # A reachable database is not a cleared blocker. Reporting only
+        # `CONNECTED` here is what let a privileged, unsigned-for role
+        # read production unnoticed.
+        out.append(f"the task database connects as "
+                   f"{st['database'].get('role')!r}, a role "
+                   f"FORBIDDEN_USERS names and nothing in "
+                   f"config/dm_pilot.json authorises: "
+                   f"{st['database'].get('role_detail')}")
     # APPROVED is the project owner's decision; VERIFIED would mean a
     # source establishes it. Either clears the blocker; anything else
     # does not.

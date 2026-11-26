@@ -137,10 +137,124 @@ def test_status_lists_every_tab_and_says_which_it_may_write(dm_profile):
     assert "Central Task Queue" not in st["writable_tabs"]
 
 
-def test_status_says_the_dm_jobs_are_not_installed(dm_profile):
+def test_status_asks_windows_whether_the_dm_jobs_are_installed(dm_profile):
+    """This test used to assert `"NOT INSTALLED" in ...`, and it passed
+    because the value was the hard-coded string
+    `"NOT INSTALLED (needs approval)"`. It went on passing after the two
+    preview jobs were registered, which is the whole problem: it pinned a
+    literal rather than a behaviour. `status` now asks `schtasks`, so the
+    answer depends on the host and the assertion is on the CONTRACT.
+    """
     st = rdm.status(dm_profile)
-    assert st["scheduled_jobs"]["assignment"] == "DM_Assignment_QA_0900"
-    assert "NOT INSTALLED" in st["scheduled_jobs"]["installed"]
+    jobs = st["scheduled_jobs"]
+    assert jobs["assignment"] == "DM_Assignment_QA_0900"
+    assert jobs["eod"] == "DM_EOD_Validation_1500"
+    assert jobs["installed"] in ("INSTALLED", "PARTIALLY INSTALLED",
+                                 "NOT INSTALLED") or \
+        jobs["installed"].startswith("UNKNOWN"), jobs["installed"]
+    assert jobs["installed_detail"]
+
+
+def test_installed_is_never_read_as_approval_to_publish(monkeypatch):
+    """Registered and permitted to write are two different facts, and
+    conflating them is how a `--live` nobody meant gets scheduled."""
+    rep = _installed_with(monkeypatch, {"A": 0, "B": 0})
+    assert rep["installed"] == "INSTALLED"
+    assert "NOT approval" in rep["installed_detail"]
+    assert "--preview" in rep["installed_detail"]
+
+
+def _installed_with(monkeypatch, codes: dict) -> dict:
+    """Run `_installed_report` against a stubbed `schtasks`."""
+    import shutil
+    import subprocess
+
+    monkeypatch.setattr(shutil, "which", lambda name: "schtasks")
+
+    class Done:
+        def __init__(self, rc):
+            self.returncode = rc
+            self.stdout = self.stderr = ""
+
+    def fake_run(cmd, **kw):
+        return Done(codes[cmd[-1]])
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    return rdm._installed_report(*codes)
+
+
+def test_one_task_registered_and_one_absent_is_partial(monkeypatch):
+    rep = _installed_with(monkeypatch, {"A": 0, "B": 1})
+    assert rep["installed"] == "PARTIALLY INSTALLED"
+    assert "registered: A" in rep["installed_detail"]
+    assert "absent: B" in rep["installed_detail"]
+
+
+def test_neither_task_registered_is_not_installed(monkeypatch):
+    rep = _installed_with(monkeypatch, {"A": 1, "B": 1})
+    assert rep["installed"] == "NOT INSTALLED"
+
+
+def test_no_schtasks_is_unknown_and_not_a_claim_either_way(monkeypatch):
+    """A host without `schtasks` has not told us the jobs are absent."""
+    import shutil
+
+    monkeypatch.setattr(shutil, "which", lambda name: None)
+    rep = rdm._installed_report("A", "B")
+    assert rep["installed"].startswith("UNKNOWN")
+
+
+# --------------------------------------------------------------------------
+# the role the task-database session actually holds
+# --------------------------------------------------------------------------
+
+class _Db:
+    def __init__(self, role=None, raises=False):
+        self.role, self.raises = role, raises
+
+    def query(self, sql, params):
+        if self.raises:
+            raise RuntimeError("no session")
+        return [{"usr": self.role}]
+
+
+def test_a_forbidden_role_is_reported_as_one():
+    """`CONNECTED` is the smaller half of the answer. Connecting proves a
+    password was accepted; it says nothing about what it can do."""
+    for role in rdm.FORBIDDEN_DB_ROLES:
+        rep = rdm._role_report(_Db(role))
+        assert rep["role"] == role
+        assert rep["role_state"] == "FORBIDDEN_ROLE_IN_USE"
+        assert "FORBIDDEN_USERS" in rep["role_detail"]
+        assert "DM-1" in rep["role_detail"]
+
+
+def test_the_forbidden_list_is_imported_not_retyped():
+    from collector import ph_reader as pr
+
+    assert rdm.FORBIDDEN_DB_ROLES is pr.FORBIDDEN_USERS
+
+
+def test_an_ordinary_role_is_reported_without_alarm():
+    rep = rdm._role_report(_Db("apirame_ro"))
+    assert rep["role"] == "apirame_ro"
+    assert rep["role_state"] == "OK"
+
+
+def test_a_role_that_cannot_be_read_is_UNKNOWN_not_OK():
+    """Not knowing which role is in use must never read as a clear."""
+    rep = rdm._role_report(_Db(raises=True))
+    assert rep["role_state"] == "UNKNOWN"
+    assert rep["role"] == "UNKNOWN"
+
+
+def test_a_reachable_database_on_a_forbidden_role_is_still_a_blocker():
+    blockers = rdm._blockers({
+        "database": {"reachable": True, "role": "ops_admin",
+                     "role_state": "FORBIDDEN_ROLE_IN_USE",
+                     "role_detail": "because"},
+    })
+    assert any("ops_admin" in b for b in blockers), blockers
 
 
 def test_status_counts_approved_publishers_not_merely_configured(
