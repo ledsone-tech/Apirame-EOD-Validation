@@ -52,7 +52,7 @@ import json
 import os
 import sys
 from urllib.parse import urlsplit
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -126,15 +126,22 @@ def collect(cfg: dict, checkpoint: str, *, work_date: str | None = None,
     now = datetime.now(ccfg.tz)
     work_date = work_date or now.date().isoformat()
     cutoff_time = ccfg.cutoff_for(checkpoint)
-    cutoff_at = ccfg.at(now.date(), cutoff_time)
+    #: The cutoff belongs to the WORK DATE, not to today. Anchoring it to
+    #: `now.date()` meant a `--date 2026-11-25` run on the 26th recorded
+    #: its cutoff as `2026-11-26T17:45` - a time in the future, stamped on
+    #: every row of a report about the day before - and the early-run
+    #: guard below then measured today's clock against today's cutoff, so
+    #: re-running a finished day needed `--force` to get past a deadline
+    #: that had passed fifteen hours earlier.
+    cutoff_at = ccfg.at(date.fromisoformat(work_date), cutoff_time)
 
     if checkpoint in ("1500", "1745") and now < cutoff_at and not force:
         label = "15:00 deadline" if checkpoint == "1500" else (
             f"{cutoff_time:%H:%M} reconciliation time")
         raise SetupError(
-            f"it is {now:%H:%M} and the {label} has not passed. "
-            f"Running the official checkpoint early would judge the "
-            f"day before it ended. Use --force only if you mean to.")
+            f"it is {now:%H:%M} and the {label} for {work_date} has not "
+            f"passed. Running the official checkpoint early would judge "
+            f"the day before it ended. Use --force only if you mean to.")
 
     out: dict = {
         "checkpoint": checkpoint,

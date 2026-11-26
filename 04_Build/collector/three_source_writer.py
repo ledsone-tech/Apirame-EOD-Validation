@@ -341,10 +341,34 @@ def _same(got: list, sent: list) -> bool:
     both sides are normalised the same way. A genuine difference in a
     value still fails.
     """
+    def cell(c):
+        """One cell, in a form both sides can be compared in.
+
+        Google stores numbers as numbers and hands them back as text in
+        its own shortest form, so a `1.0` we sent returns as `'1'`.
+        Comparing the two as strings reported a PARTIAL_WRITE on a tab
+        whose values were in fact exactly right - 7 cells of
+        `Reported Hours` on 2026-11-25 - and a read-back that cries wolf
+        every evening is worse than none, because the real one is then
+        indistinguishable from the noise.
+
+        So a cell that is a number on both sides is compared AS a number.
+        Anything else is compared as trimmed text, and a genuine
+        difference in a value still fails.
+        """
+        s = "" if c is None else str(c).strip()
+        try:
+            f = float(s)
+        except ValueError:
+            return s
+        if f != f or f in (float("inf"), float("-inf")):   # NaN / infinity
+            return s
+        return str(int(f)) if f == int(f) else repr(f)
+
     def norm(block):
         out = []
         for row in block or []:
-            cells = ["" if c is None else str(c).strip() for c in row]
+            cells = [cell(c) for c in row]
             while cells and cells[-1] == "":
                 cells.pop()
             out.append(cells)
