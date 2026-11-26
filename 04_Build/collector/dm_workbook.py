@@ -310,6 +310,36 @@ DB_DERIVED_TABS: tuple[str, ...] = tuple(
 APPEND_ONLY_TABS: tuple[str, ...] = tuple(
     t.title for t in TABS if t.append_only)
 
+#: Which columns identify a row on an append-only tab, 1-based.
+#:
+#: `dm_writer.append_rows` reads these to decide what is already on the tab
+#: and skips a row whose key is there, so a re-run neither duplicates nor
+#: loses a reading. Column A is the right key for three of the four tabs,
+#: because each carries its own id there: `Escalation ID`, `Run Key`,
+#: `Arrival ID`.
+#:
+#: **`Source Health` is the exception, and it was wrong.** Its column A is
+#: the WORK DATE, which every source row of that date shares. On a `(1,)`
+#: key the first run of a date claimed the date and every later run of the
+#: same date appended nothing: the 09:00 run wrote its source states, and
+#: the 15:00 run - whose source states are the evidence for whether the
+#: 15:00 reading can be trusted at all - wrote none, with no error and no
+#: warning. `append_rows` returned 0 and the run carried on reporting OK.
+#: The key is the pair the tab is actually about.
+DEDUPE_KEY_COLUMNS: dict[str, tuple[int, ...]] = {
+    "Source Health": (1, 3),            # Work Date + Source
+}
+
+
+def dedupe_key(title: str) -> tuple[int, ...]:
+    """The 1-based columns that identify a row on an append-only tab.
+
+    Column A unless the tab is named in `DEDUPE_KEY_COLUMNS`, because a
+    tab whose first column is its own id needs nothing else and reading
+    one column costs one request.
+    """
+    return DEDUPE_KEY_COLUMNS.get(title, (1,))
+
 #: The tabs a checkpoint must NEVER write.
 INPUT_TABS: tuple[str, ...] = tuple(t.title for t in TABS if t.is_input)
 
