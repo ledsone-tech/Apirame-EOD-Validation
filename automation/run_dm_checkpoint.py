@@ -720,19 +720,43 @@ def collect(profile: tp.TeamProfile, checkpoint: str, *,
     # unlabelled retrospective run is indistinguishable on the tab from a
     # real one. A reading taken at 09:47 against a 09:00 cutoff is not what
     # the employee's board looked like at 09:00.
+    # A reading taken BEFORE the cutoff is the other half of the same
+    # question, and it was not asked. `late_by <= GRACE_MINUTES` is true
+    # for every negative number, so a run at 17:25 against a 17:45 cutoff
+    # was labelled `AT_CUTOFF` - claiming to be a genuine 17:45 snapshot
+    # taken twenty minutes before that cutoff existed - and
+    # `max(0, late_by)` reported the gap as 0. Anything an employee filed
+    # between the reading and the cutoff is simply absent, and nothing on
+    # the tab said so. Found 2026-11-27 when the Friday trigger moved to
+    # 17:25 so the team could leave at 17:30.
     late_by = int((now - cut_at).total_seconds() // 60)
-    out["snapshot_kind"] = "AT_CUTOFF" if late_by <= GRACE_MINUTES \
-        else "RETROSPECTIVE"
+    if late_by < 0:
+        out["snapshot_kind"] = "PROSPECTIVE"
+    elif late_by <= GRACE_MINUTES:
+        out["snapshot_kind"] = "AT_CUTOFF"
+    else:
+        out["snapshot_kind"] = "RETROSPECTIVE"
     out["minutes_after_cutoff"] = max(0, late_by)
+    out["minutes_before_cutoff"] = max(0, -late_by)
     # Two separate facts, deliberately not merged: HOW LATE the reading is,
     # and WHO took it. A hand-run taken at 09:02 is punctual but is not the
     # scheduled trigger, and a scheduled run that fired at 11:00 after the
     # PC woke up is automated but is not a 09:00 snapshot. A lead reading
     # the archive needs to know which of the two they are looking at.
-    kind_note = "" if out["snapshot_kind"] == "AT_CUTOFF" else (
-        f"RETROSPECTIVE: collected {out['minutes_after_cutoff']} min after "
-        f"the {out['cutoff']} cutoff, so this is NOT a genuine "
-        f"{out['cutoff']} snapshot. ")
+    if out["snapshot_kind"] == "AT_CUTOFF":
+        kind_note = ""
+    elif out["snapshot_kind"] == "PROSPECTIVE":
+        kind_note = (
+            f"PROSPECTIVE: collected {out['minutes_before_cutoff']} min "
+            f"BEFORE the {out['cutoff']} cutoff, so this is NOT a genuine "
+            f"{out['cutoff']} snapshot. Anything filed between this "
+            f"reading and {out['cutoff']} is not counted here and is not "
+            f"late. ")
+    else:
+        kind_note = (
+            f"RETROSPECTIVE: collected {out['minutes_after_cutoff']} min "
+            f"after the {out['cutoff']} cutoff, so this is NOT a genuine "
+            f"{out['cutoff']} snapshot. ")
     if manual:
         kind_note = ("MANUAL RUN, not the scheduled trigger. " + kind_note)
 
