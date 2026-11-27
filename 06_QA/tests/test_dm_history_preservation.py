@@ -97,6 +97,27 @@ class FakeWorksheet:
             out.pop()
         return out
 
+    def col_values(self, n):
+        """One column, top to bottom - the cheap dedupe read."""
+        if self.fail_read:
+            raise RuntimeError("Google said no")
+        self.calls.append(f"col_values {n}")
+        if not self.grid:
+            return []
+        out = []
+        for r in range(1, max(self.grid) + 1):
+            row = self.grid.get(r, [])
+            out.append(str(row[n - 1]) if len(row) >= n else "")
+        return out
+
+    def append_rows(self, rows, value_input_option=None):
+        """Add rows after the last non-empty one, as gspread does."""
+        self.calls.append(f"append_rows {len(rows)}")
+        start = (max(self.grid) + 1) if self.grid else 1
+        for i, r in enumerate(rows):
+            self.grid[start + i] = ["" if c is None else str(c)
+                                    for c in r]
+
     def batch_clear(self, ranges):
         self.calls.append(f"batch_clear {ranges}")
         for rng in ranges:

@@ -533,6 +533,33 @@ DEDUPE_KEY_COLUMNS: dict[str, tuple[int, ...]] = {
 }
 
 
+#: Append-only tabs that must READ newest-work-date-first, and the
+#: 1-based column holding that work date.
+#:
+#: An append-only tab grows downwards, so the oldest day ends up at
+#: the top and the lead opens the tab on the day they care about
+#: least. `dm_dashboard` does not have this problem because it is a
+#: HISTORY tab and `history_block` lays it out by date on every write.
+#: `DM EOD Summary` is append-only - its rows are deduplicated on
+#: `Summary Key`, not replaced in date blocks - so the ordering has to
+#: be done when the rows are written.
+#:
+#: Only the tabs named here pay for it. The others keep the plain
+#: append, which is ONE request; re-ordering costs a full read and a
+#: full rewrite, and `Escalation History` is not worth that.
+NEWEST_FIRST_TABS: dict[str, int] = {
+    # Column B. Column A is `Summary Key`, which happens to start with
+    # the same date, but the date is the thing being ordered and the
+    # code should say so rather than rely on how a key was formatted.
+    "DM EOD Summary": 2,
+}
+
+
+def newest_first_column(title: str) -> int | None:
+    """The 1-based work-date column to order this tab by, or None."""
+    return NEWEST_FIRST_TABS.get(title)
+
+
 def dedupe_key(title: str) -> tuple[int, ...]:
     """The 1-based columns that identify a row on an append-only tab.
 

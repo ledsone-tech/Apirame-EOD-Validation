@@ -277,7 +277,43 @@ class DmSheetWriter:
         fresh = [r for r in rows if _row_key(r, cols) not in existing]
         if not fresh:
             return 0
-        retry(lambda: ws.append_rows(fresh, value_input_option="RAW"))
+        date_col = dw.newest_first_column(title)
+        if date_col is None:
+            retry(lambda: ws.append_rows(fresh, value_input_option="RAW"))
+            self.written.append(title)
+            return len(fresh)
+
+        # This tab is READ newest-day-first, and appending puts the
+        # new day at the bottom. So the data region is re-laid
+        # instead: existing rows plus the fresh ones, ordered by
+        # work date descending.
+        #
+        # Nothing is dropped and nothing is deduplicated here beyond
+        # the key check above - this re-orders the rows that were
+        # already going to be on the tab. A row whose date cell is
+        # blank keeps its place at the BOTTOM rather than being
+        # dropped: it is somebody's data even when we cannot date it.
+        first_data = dw.spec(title).header_row + 1
+        width = len(dw.spec(title).headers)
+        full = retry(lambda: ws.get_values(
+            f"A{first_data}:{_col(width)}"
+            f"{max(ws.row_count or first_data, first_data)}"))
+        kept = [r for r in full if any(str(c).strip() for c in r)]
+        combined = kept + [list(r) for r in fresh]
+        combined = [list(r) + [""] * (width - len(r))
+                    for r in combined]
+        combined.sort(
+            key=lambda r: (str(r[date_col - 1]).strip() != "",
+                           str(r[date_col - 1]).strip()),
+            reverse=True)
+        last = max(ws.row_count, first_data + len(combined))
+        retry(lambda: ws.batch_clear(
+            [f"A{first_data}:{_col(width)}{last}"]))
+        retry(lambda: ws.update(
+            combined,
+            f"A{first_data}:{_col(width)}"
+            f"{first_data + len(combined) - 1}",
+            value_input_option="RAW"))
         self.written.append(title)
         return len(fresh)
 

@@ -756,9 +756,18 @@ def main() -> int:
         # stopped mid-word and the rest of the row was blank space
         # that could have shown it. In a 132-pixel row there is
         # room for three lines of each.
+        # ...but only where the rows are TALL enough to show the
+        # extra lines. `Reason` exists on `DM EOD Summary` and
+        # `Escalation History` too, and those tabs keep 24-pixel
+        # rows: wrapping there would send them down the
+        # auto-resize path and give them the ragged, every-row-a-
+        # different-height look that this whole pass is removing.
+        tall = "All Evidence Submitted" in spec.headers
+        wrapped = ["Reported Work", "All Evidence Submitted"]
+        if tall:
+            wrapped += ["Reason", "Evidence Summary"]
         wrap_cols = [i for i, h in enumerate(spec.headers)
-                     if h in ("Reported Work", "All Evidence Submitted",
-                              "Reason", "Evidence Summary")]
+                     if h in wrapped]
         # ...but `All Evidence Submitted` can hold 398 lines, and
         # letting a row grow to fit that produces one row three
         # screens tall with fifteen 24-pixel rows after it. Nobody
@@ -766,7 +775,6 @@ def main() -> int:
         # rows are a UNIFORM height: every row shows the same first
         # few lines, the tab scrolls evenly, and the full text is
         # still in the cell for anyone who clicks it.
-        tall = "All Evidence Submitted" in spec.headers
         if tall:
             for i in wrap_cols:
                 looks.append({"repeatCell": {
