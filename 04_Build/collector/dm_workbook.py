@@ -285,11 +285,37 @@ DASHBOARD_HEADERS = (
     # The EOD's own numbered task list, in full - a lead asked to see
     # WHAT was done, not a count of it.
     "Reported Work",
-    # The proof the employee attached, as she wrote it, beside the
-    # question that matters: does any of it line up with a task she
-    # listed. Those are two different facts and get two columns.
-    "Evidence URLs", "Evidence Matches Task",
-    "Resolves To", "Evidence Check", "Reason",
+    # ONE evidence column, holding everything the employee submitted
+    # as proof - the links AND the product ids, campaign names and
+    # figures - in the order she wrote them.
+    #
+    # It was briefly two columns, `Evidence URLs` beside `All Evidence
+    # Submitted`, and the lead's objection was immediate and right: a
+    # reader checking one person's proof had to read two cells and
+    # work out which links were repeated in the other. Evidence is one
+    # thing. A link is not a separate KIND of proof, it is one of the
+    # kinds, and the `[LINK]` tag already says so on its own line.
+    "All Evidence Submitted",
+    # `Evidence Matches Task` and `Resolves To` were here and were
+    # taken off on 2026-11-27 at the lead's request. Both answered a
+    # question about OUR link check - did a URL tie to a task, which
+    # Shopify record did it resolve to - sitting beside the column
+    # that shows the employee's own proof. Neither finding is lost:
+    # both are stated in `Reason`, where every other qualification
+    # about the row already lives.
+    "Evidence Check", "Reason",
+    # How much was submitted and of what kind, so a lead can see the
+    # size of a submission without opening a 400-line cell.
+    #
+    # CHANGING THIS TUPLE CHANGES A PUBLISHED SHEET. The DM writer
+    # writes the DATA block and never the header row, so a column
+    # added, removed or moved here does NOT move on the live tab:
+    # the rows change width, the headings do not, and the read-back
+    # still passes because it checks that the cells sent came back,
+    # not that they came back under the right names. Run
+    # `automation/migrate_dm_dashboard_headers.py` against the live
+    # workbook in the same change, and rewrite the data after it.
+    "Evidence Summary",
 )
 
 DASHBOARD_TAB = "dm_dashboard"
