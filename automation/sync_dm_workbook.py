@@ -559,6 +559,14 @@ def main() -> int:
     #: submitted without one 398-line cell owning the whole tab.
     EVIDENCE_ROW_PX = 132
 
+    #: Columns read DOWN rather than across: a date, an id, a count,
+    #: a one-word state. Centred so the eye can run down them.
+    #: Prose is never centred.
+    CENTRED = frozenset({
+        "Work Date", "Staff ID", "EOD Submitted", "Submitted At",
+        "Activities Reported", "Evidence Check",
+    })
+
     def heading_floor(heading: str) -> int:
         """Enough for the heading's longest word to sit on one line.
 
@@ -610,6 +618,10 @@ def main() -> int:
         # neighbour.
         if "evidence check" in h:
             return pick(210)
+        # `2026-11-25T17:59:40+05:30` is 25 characters and was
+        # clipping its offset off at 198.
+        if "submitted at" in h:
+            return pick(215)
         if "reported work" in h:
             return pick(420)
         if any(k in h for k in ("reason", "detail", "description", "note",
@@ -738,8 +750,15 @@ def main() -> int:
         # EOD's numbered task list and `All Evidence Submitted` every
         # piece of proof attached - a clipped 24-pixel row shows line
         # one of nine.
+        # Columns holding a LIST or a SENTENCE. `Reason` and
+        # `Evidence Summary` are sentences and were clipping at
+        # their own width - `21 item(s): 15 IDENTIFIER, 3 NOTE...`
+        # stopped mid-word and the rest of the row was blank space
+        # that could have shown it. In a 132-pixel row there is
+        # room for three lines of each.
         wrap_cols = [i for i, h in enumerate(spec.headers)
-                     if h in ("Reported Work", "All Evidence Submitted")]
+                     if h in ("Reported Work", "All Evidence Submitted",
+                              "Reason", "Evidence Summary")]
         # ...but `All Evidence Submitted` can hold 398 lines, and
         # letting a row grow to fit that produces one row three
         # screens tall with fifteen 24-pixel rows after it. Nobody
@@ -769,6 +788,39 @@ def main() -> int:
                 "cell": {"userEnteredFormat": {
                     "verticalAlignment": "TOP"}},
                 "fields": "userEnteredFormat(verticalAlignment)"}})
+
+            # A date, an id, a count and a one-word state are read
+            # by eye DOWN the column, and ragged left edges of
+            # different-length states make that harder than it
+            # needs to be. Centre them; leave prose alone, because
+            # centred prose is worse than ragged prose.
+            for n, heading in enumerate(spec.headers):
+                if heading not in CENTRED:
+                    continue
+                looks.append({"repeatCell": {
+                    "range": {"sheetId": sid,
+                              "startRowIndex": dw.R_DATA - 1,
+                              "endRowIndex": last,
+                              "startColumnIndex": n,
+                              "endColumnIndex": n + 1},
+                    "cell": {"userEnteredFormat": {
+                        "horizontalAlignment": "CENTER"}},
+                    "fields":
+                        "userEnteredFormat(horizontalAlignment)"}})
+
+            # The person is what a lead looks for first.
+            if "Employee" in spec.headers:
+                n = spec.headers.index("Employee")
+                looks.append({"repeatCell": {
+                    "range": {"sheetId": sid,
+                              "startRowIndex": dw.R_DATA - 1,
+                              "endRowIndex": last,
+                              "startColumnIndex": n,
+                              "endColumnIndex": n + 1},
+                    "cell": {"userEnteredFormat": {
+                        "textFormat": {"bold": True,
+                                       "fontSize": 10}}},
+                    "fields": "userEnteredFormat(textFormat)"}})
             looks.append({"updateDimensionProperties": {
                 "range": {"sheetId": sid, "dimension": "ROWS",
                           "startIndex": spec.header_row,
