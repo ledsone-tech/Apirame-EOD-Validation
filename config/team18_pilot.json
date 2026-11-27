@@ -8,6 +8,15 @@
   "team_id": 18,
   "team_name": "Utharsika Team",
   "timezone": "Asia/Colombo",
+  "task_id_prefix": {
+    "_note": "The Task ID namespace this queue issues, read by collector.task_id_namespace and by nothing else. State INHERITED, not APPROVED: TMP-18- is the value the live pipeline ALREADY uses - TMP-18-0007 became BP-337896 - and so it carries no approval record to quote. Changing it would rename production task ids and orphan every TEAM18-QUEUE-TMP-18-nnnn source_ref in person_board_post, which is why test_publish_profile.py and test_task_id_namespace.py both fail if this value drifts. issuing AUTOMATIC keeps P1: the lead fills in the task and issue_task_ids.py fills in column A.",
+    "value": "TMP-18-",
+    "issuing": "AUTOMATIC",
+    "state": "INHERITED",
+    "approved_by": "",
+    "approved_at": "",
+    "management_signoff": "PENDING"
+  },
   "assignment_checkpoint": "09:00",
   "eod_checkpoint": "15:00",
   "daily_0900_validation": {

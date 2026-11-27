@@ -44,6 +44,7 @@ runner refuses it. The 08:30 pass never writes to the database in any mode;
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 from datetime import datetime, time as dtime
@@ -59,11 +60,13 @@ sys.path.insert(0, str(ROOT / "automation"))
 import delivery_worker as dw                     # noqa: E402
 import issue_task_ids as iti                     # noqa: E402
 import sync_queue_to_board as sync               # noqa: E402
+from collector import publish_profile as pp      # noqa: E402
 from collector import queue_intake as qi         # noqa: E402
 from collector import queue_reconcile as qr      # noqa: E402
 from collector import task_delivery as td        # noqa: E402
 from collector import task_identity as ti        # noqa: E402
 from collector import task_queue as tq           # noqa: E402
+from collector import team_profile as tp         # noqa: E402
 
 PUBLISH = "1745"
 RECONCILE = "0830"
@@ -91,6 +94,102 @@ FAILED = 1
 MISUSE = 2
 BLOCKED = 3
 TOO_EARLY = 4
+
+
+def pilot_for(cfg: dw.WorkerConfig) -> tq.PilotConfig:
+    """This run's roster and publisher approvals, from its OWN team file.
+
+    `tq.load_pilot_config()` with no argument reads `team18_pilot.json`.
+    Called that way on a Digital Marketing run it would check every DM
+    assignee against the Team 18 roster - refusing all sixteen - and read
+    Team 18's publisher approvals. `WorkerConfig` has carried `pilot_path`
+    since the two-team split; this is the call that finally uses it.
+    """
+    return tq.load_pilot_config(
+        Path(cfg.pilot_path) if cfg.pilot_path else None,
+        overlay=Path(cfg.overlay_path) if cfg.overlay_path else None)
+
+
+def team_key_for(cfg: dw.WorkerConfig) -> str:
+    """Which team this config belongs to, for the `source_ref` namespace.
+
+    Matched on the pilot file rather than stored, so it cannot disagree
+    with `pilot_for` above. `team_profile.key_for_config` is the one
+    resolver: `None` is Team 18, because that is the default file, and an
+    unrecognised path RAISES. It used to fall back to the default team,
+    which is the shape of the defect that published a Digital Marketing
+    task under `TEAM18-QUEUE-`.
+    """
+    return tp.key_for_config(cfg.pilot_path)
+
+
+def earliest_for(checkpoint: str, team: str) -> dtime | None:
+    """The earliest time of day this team's pass may publish.
+
+    `EARLIEST[PUBLISH]` is 17:45 and that is **Team 18's** rule, for Team
+    18's stated reason: it hands out tomorrow's work at end of day, so a
+    task sent at 11:00 "would reach the employee hours early". Digital
+    Marketing's approved `assignment_checkpoint` is 06:00 - its tasks are
+    expected in the MORNING - so inheriting 17:45 applies a reason that was
+    never about this team.
+
+    A team may therefore carry its own `publish_earliest` in its pilot
+    config. It is a business-controlled time under D7, so it is gated like
+    every other one in `CONTRACT.md` §1:
+
+    * `state` must be `APPROVED` **and** both `approved_by` and
+      `approved_at` must be non-blank;
+    * anything else - absent, PROPOSED, half-filled, unparseable - falls
+      back to `EARLIEST`, which **refuses to publish early**. The fallback
+      is deliberately the restrictive direction: an unapproved or
+      malformed value must never be the one that opens a gate.
+
+    Clearing either approval field withdraws the change with no code
+    change, and Team 18 never reaches the config read at all, so its 17:45
+    literal is untouched by anything written here.
+    """
+    default = EARLIEST.get(checkpoint)
+    if checkpoint != PUBLISH or team == tp.DEFAULT_TEAM_KEY:
+        return default
+    try:
+        raw = json.loads(
+            tp.get_profile(team).config_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError, tp.TeamProfileError):
+        return default
+    block = raw.get("publish_earliest")
+    if not isinstance(block, dict):
+        return default
+    if str(block.get("state", "")).strip().upper() != "APPROVED":
+        return default
+    if not (str(block.get("approved_by") or "").strip()
+            and str(block.get("approved_at") or "").strip()):
+        return default
+    try:
+        hh, mm = str(block.get("value", "")).strip().split(":")
+        return dtime(int(hh), int(mm))
+    except (TypeError, ValueError):
+        return default
+
+
+def audit_path_for(team: str) -> Path | None:
+    """This team's audit trail. `None` keeps the shipped default.
+
+    The audit log is the EVIDENCE that a task was submitted, to whom and
+    when - `~/.eod_secrets/team18_delivery_audit.jsonl` is what a reviewer
+    reads afterwards. A Digital Marketing run appending to Team 18's file
+    would put two teams' submissions in one trail with nothing in the line
+    to tell them apart, which is the same failure `publish_profile` names
+    for a shared worker log: "a health check reading one file for two
+    workers cannot tell which is down".
+
+    The default team returns `None` rather than a computed path, so the
+    Team 18 call is byte-identical to what it was before this function
+    existed - including honouring the `TEAM18_DELIVERY_AUDIT` override
+    that the test suite sets session-wide.
+    """
+    if team == tp.DEFAULT_TEAM_KEY:
+        return None
+    return dw.audit_path().with_name(f"{team}_delivery_audit.jsonl")
 
 
 def workday(d) -> bool:
@@ -172,7 +271,7 @@ def eligible_rows(rows: list[dict], *, cfg,
 def run_publish(*, cfg: dw.WorkerConfig, queue, board, sheets, live: bool,
                 audit: dw.AuditLog, now: datetime, lock=None):
     """Submit the eligible rows, capture the post id, write the BP Ref back."""
-    pilot = tq.load_pilot_config()
+    pilot = pilot_for(cfg)
     audit.write({"event": "publish_pass_started",
                  "checkpoint": PUBLISH, "at": now.isoformat(timespec="seconds"),
                  "dry_run": not live})
@@ -181,7 +280,8 @@ def run_publish(*, cfg: dw.WorkerConfig, queue, board, sheets, live: bool,
     # also promotes a validated row to PENDING_SYNC, so a task entered
     # this morning can go out this evening instead of waiting a night.
     intake, issued, promoted = run_intake(queue=queue, audit=audit, now=now,
-                                          live=live, pilot=pilot)
+                                          live=live, pilot=pilot,
+                                          team=team_key_for(cfg))
     incomplete = intake.blockers()
     all_rows = queue.rows()
     keep, skip = eligible_rows(all_rows, cfg=pilot, incomplete=incomplete)
@@ -237,7 +337,8 @@ def publisher_check(pilot, queue):
 
 
 def run_intake(*, queue, audit: dw.AuditLog, now: datetime, live: bool,
-               pilot=None) -> tuple[qi.IntakeReport, list[dict], list[dict]]:
+               pilot=None, team: str = tp.DEFAULT_TEAM_KEY
+               ) -> tuple[qi.IntakeReport, list[dict], list[dict]]:
     """Judge every queue row, issue what is owed, report what is not.
 
     Two writes, both to our own bookkeeping columns and neither of them a
@@ -266,7 +367,11 @@ def run_intake(*, queue, audit: dw.AuditLog, now: datetime, live: bool,
 
     issued: list[dict] = []
     if report.needing(qi.ISSUE_TASK_ID):
-        decisions, findings = iti.plan_from_intake(queue.intake_rows())
+        # `team=` also decides whether anything is issued at all: a
+        # MANUAL_ONLY queue (Digital Marketing) returns
+        # ID_MANUAL_REQUIRED and no decision with `writes` set.
+        decisions, findings = iti.plan_from_intake(queue.intake_rows(),
+                                                   team=team)
         for fnd in findings:
             audit.write({"event": "task_id_issue_refused",
                          "code": fnd.code, "detail": fnd.detail[:300]})
@@ -340,7 +445,8 @@ def run_intake(*, queue, audit: dw.AuditLog, now: datetime, live: bool,
 
 def run_reconcile(*, queue, board, sheets, audit: dw.AuditLog,
                   now: datetime, repair: bool = False,
-                  incomplete: dict[str, list[str]] | None = None
+                  incomplete: dict[str, list[str]] | None = None,
+                  team: str = tp.DEFAULT_TEAM_KEY
                   ) -> qr.ReconcileReport:
     """Reconcile last evening, and recover any missing BP Ref write-back.
 
@@ -363,18 +469,34 @@ def run_reconcile(*, queue, board, sheets, audit: dw.AuditLog,
         # 2026-11-25. `qr.reconcile` skips these rows too.
         if ti.is_imported_ref(temp_ref):
             continue
-        key = qr.source_ref_for(temp_ref)
+        key = qr.source_ref_for(temp_ref, team=team)
         if key in posts:
             continue
-        try:
-            posts[key] = board.find_by_source_ref(key)
-        except NotImplementedError:
-            lookup_failed = ("this board reader cannot search by source_ref, "
-                             "so no submission can be confirmed")
+        # Ask under EVERY namespace this task id could be filed under, and
+        # file the answers under this team's own key. `sync_one` does the
+        # same, and the two passes must agree or the morning reports a task
+        # the evening can see.
+        #
+        # Without this, row 14 of the Digital Marketing queue reads
+        # `BP-589157` / `SYNCED` while a lookup on `DM-QUEUE-TMP-DM-0001`
+        # returns nothing - so the reconciliation would report a row whose
+        # BP Ref the database cannot confirm, every morning, for a task
+        # that is in the database under `TEAM18-QUEUE-TMP-DM-0001`.
+        found: list[dict] = []
+        for ref in qr.sibling_source_refs(key):
+            try:
+                found.extend(board.find_by_source_ref(ref))
+            except NotImplementedError:
+                lookup_failed = ("this board reader cannot search by "
+                                 "source_ref, so no submission can be "
+                                 "confirmed")
+                break
+            except Exception as exc:                          # noqa: BLE001
+                lookup_failed = f"{type(exc).__name__}: {exc}"
+                break
+        if lookup_failed:
             break
-        except Exception as exc:                              # noqa: BLE001
-            lookup_failed = f"{type(exc).__name__}: {exc}"
-            break
+        posts[key] = found
 
     seen_sheets: dict = {}
     if sheets is not None:
@@ -389,9 +511,11 @@ def run_reconcile(*, queue, board, sheets, audit: dw.AuditLog,
                 audit.write({"event": "feed_read_failed", "staff_id": sid,
                              "error": f"{type(exc).__name__}: {exc}"})
 
+    # `team=` matters: the keys in `posts` are this team's, and without it
+    # `reconcile` rebuilds them as Team 18's and finds none of them.
     report = qr.reconcile(rows, posts_by_source_ref=posts,
                           sheets=seen_sheets, lookup_failed=lookup_failed,
-                          incomplete=incomplete)
+                          incomplete=incomplete, team=team)
 
     for f in report.rows:
         audit.write({"event": "reconciled", "checkpoint": RECONCILE,
@@ -537,11 +661,43 @@ def print_reconcile(report: qr.ReconcileReport) -> None:
                   f"{str(f['Detail'])[:40]}")
 
 
+def task_names_for(team: str) -> dict[str, str]:
+    """The scheduled-job names for this team's two queue passes.
+
+    `TASK_NAMES` is Team 18's, and a `--team dm --status` run printed those
+    two names verbatim: a DM operator reading it would conclude Digital
+    Marketing has two registered jobs. It has none. The other team's name
+    is substituted out, and a team with no distinct name for a job gets a
+    name built from its own run-key prefix rather than Team 18's.
+    """
+    if team == tp.DEFAULT_TEAM_KEY:
+        return dict(TASK_NAMES)
+    prefix = tp.get_profile(team).run_key_prefix
+    return {cp: name.replace("Team18", prefix, 1)
+            for cp, name in TASK_NAMES.items()}
+
+
 def print_status(cfg: dw.WorkerConfig) -> int:
-    print("TEAM 18 CENTRAL QUEUE PUBLISHER - STATUS\n")
+    # The team this config belongs to, not a literal. The banner read
+    # "TEAM 18 CENTRAL QUEUE PUBLISHER" on a `--team dm` run, which is the
+    # same cross-team leak as the one in the publishing path, in the place
+    # a human goes to check the publishing path.
+    team = team_key_for(cfg)
+    profile = tp.get_profile(team)
+    names = task_names_for(team)
+    # Team 18's banner is reproduced EXACTLY. The brief forbids changing
+    # Team 18 production behaviour, and the operator who reads this line
+    # every morning should not have to notice it has been reworded.
+    print("TEAM 18 CENTRAL QUEUE PUBLISHER - STATUS\n"
+          if team == tp.DEFAULT_TEAM_KEY else
+          f"{profile.display_name.upper()} CENTRAL QUEUE PUBLISHER "
+          f"- STATUS\n")
     for cp in CHECKPOINTS:
-        print(f"  {TASK_NAMES[cp]:<36} {TASK_TIMES[cp].strftime('%H:%M')} "
+        print(f"  {names[cp]:<36} {TASK_TIMES[cp].strftime('%H:%M')} "
               f"Mon-Fri Asia/Colombo")
+    if team != tp.DEFAULT_TEAM_KEY:
+        print(f"  (declared, NOT registered: no {profile.display_name} "
+              f"queue job exists in Windows Task Scheduler)")
     print()
     print(f"  config            {cfg.source}")
     print(f"  enabled           {cfg.enabled}")
@@ -553,7 +709,7 @@ def print_status(cfg: dw.WorkerConfig) -> int:
     print()
     print("  IDEMPOTENCY (shared by both schedules)")
     print(f"    key            source_ref = "
-          f"{qr.source_ref_for('<TMP id>')}")
+          f"{qr.source_ref_for('<TMP id>', team=team_key_for(cfg))}")
     print(f"    checked by     task_delivery.existing_submission, before "
           f"every submission")
     print(f"    unknown answer blocks the submission "
@@ -567,7 +723,7 @@ def print_status(cfg: dw.WorkerConfig) -> int:
     else:
         print("  no blockers: a --live 17:45 pass would write to production")
     print()
-    pubs = tq.authorised_publishers(tq.load_pilot_config())
+    pubs = tq.authorised_publishers(pilot_for(cfg))
     print(f"  approved publishers: {[p.label for p in pubs] or 'none'}")
     return OK if not blockers else BLOCKED
 
@@ -588,12 +744,30 @@ def main(argv=None) -> int:
     ap.add_argument("--fixture", action="store_true",
                     help="run against the in-memory queue and fake gate")
     ap.add_argument("--config", help="override the config path")
+    ap.add_argument("--team", default=tp.DEFAULT_TEAM_KEY,
+                    help="team key: team18 (default), dm. Selects the "
+                         "roster, the publisher approvals, the delivery "
+                         "credential and the source_ref namespace together "
+                         "- they are never mixed")
     ap.add_argument("--force", action="store_true",
                     help="run the 17:45 pass before its cutoff (dry run only)")
     args = ap.parse_args(argv)
 
+    # One lookup decides every team-bound value below. `--config` overrides
+    # only the DELIVERY file (dsn + spreadsheet id); it does NOT carry a
+    # roster, approvals or a namespace, so it is not a way to run another
+    # team and never was.
     try:
-        cfg = dw.load_config(args.config)
+        profile = tp.get_profile(args.team)
+    except tp.TeamProfileError as exc:
+        print(f"blocked: {exc}")
+        return MISUSE
+
+    try:
+        cfg = dw.load_config(args.config or profile.delivery_file,
+                             pilot_path=str(profile.config_file),
+                             overlay_path=str(
+                                 pp.get_profile(args.team).overlay_path))
     except dw.WorkerBlocked as exc:
         print(f"blocked: {exc}")
         return MISUSE
@@ -603,7 +777,7 @@ def main(argv=None) -> int:
 
     cp = args.checkpoint
     now = datetime.now(SL)
-    audit = dw.AuditLog()
+    audit = dw.AuditLog(audit_path_for(team_key_for(cfg)))
 
     if not workday(now.date()):
         print(f"{now:%Y-%m-%d} is not a working day (Mon-Fri). Nothing run.")
@@ -611,7 +785,7 @@ def main(argv=None) -> int:
                      "reason": "not a working day"})
         return OK
 
-    earliest = EARLIEST.get(cp)
+    earliest = earliest_for(cp, team_key_for(cfg))
     if earliest and now.timetz().replace(tzinfo=None) < earliest:
         if args.live:
             print(f"REFUSED: it is {now:%H:%M} and the {cp} pass must not "
@@ -651,7 +825,7 @@ def main(argv=None) -> int:
                              "reason": "no dsn"})
                 return BLOCKED
             board = _ReadOnlyBoard(cfg.dsn)
-            sheets = dw._MyWorkSheets()
+            sheets = dw._MyWorkSheets(cfg.mywork_sources_file())
         print(f"RECONCILE 08:30 at {now:%Y-%m-%d %H:%M %Z}"
               + ("  (fixture)" if args.fixture else "")
               + ("  (repairing write-backs)" if args.live else "  (read-only)"))
@@ -661,13 +835,13 @@ def main(argv=None) -> int:
         # nothing does - which is how an urgent task went a day unnoticed.
         intake, issued, promoted = run_intake(
             queue=queue, audit=audit, now=now, live=bool(args.live),
-            pilot=tq.load_pilot_config())
+            pilot=pilot_for(cfg), team=team_key_for(cfg))
         print_intake(intake, issued, promoted)
 
         report = run_reconcile(
             queue=queue, board=board, sheets=sheets, audit=audit, now=now,
             repair=bool(args.live),
-            incomplete=intake.blockers())
+            incomplete=intake.blockers(), team=team_key_for(cfg))
         print_reconcile(report)
         print(f"\n  audit: {audit.path}")
         if not args.live:

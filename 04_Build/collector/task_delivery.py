@@ -121,9 +121,22 @@ class Submission:
     priority: str = "TASK"
     due_on: str | None = None
     value_gbp_week: float | None = None
-    bot: str = "TEAM18_QUEUE"
+    #: `person_board_post.owner_bot`. NO DEFAULT, and that is the fix.
+    #:
+    #: It defaulted to `"TEAM18_QUEUE"`, so a submission built without one
+    #: was silently recorded as Utharsika's. Declared `None` only because
+    #: a dataclass cannot put a mandatory field after optional ones;
+    #: `__post_init__` makes it mandatory in fact.
+    bot: str | None = None
     author_llm: str = "CLAUDE"
     source_ref: str | None = None
+
+    def __post_init__(self) -> None:
+        if not str(self.bot or "").strip():
+            raise ValueError(
+                "a Submission must name the bot it is sent by "
+                "(person_board_post.owner_bot); there is no default, "
+                "because the only default available is another team's")
 
     def call_sql(self) -> str:
         """The exact statement a submission would run.
@@ -282,6 +295,18 @@ def preflight(draft: dict, *, roster: dict[int, str],
             "Q20 held sender - check task_objective_map for a live hold on "
             "this bot or source_ref")
 
+    # A draft with no bot is a draft nobody can say the origin of. It was
+    # filled in as `TEAM18_QUEUE`, which answered the question with another
+    # team's identity; it is now a blocking finding, so the publisher
+    # refuses the row and names the reason instead of mislabelling the task.
+    bot = str(draft.get("bot") or "").strip()
+    if not bot:
+        findings.append(GateFinding(
+            "OWNER_BOT",
+            "the draft names no bot, so person_board_post.owner_bot cannot "
+            "be set; there is no default because the only default available "
+            "is another team's"))
+
     ok = not any(f.blocking for f in findings)
     sub = None
     if ok and staff_id is not None:
@@ -290,7 +315,7 @@ def preflight(draft: dict, *, roster: dict[int, str],
             objective=objective or "BOTH", objective_how=how,
             priority=priority, due_on=draft.get("due_on"),
             value_gbp_week=value,
-            bot=draft.get("bot") or "TEAM18_QUEUE",
+            bot=bot,
             author_llm=draft.get("author_llm") or "CLAUDE",
             source_ref=draft.get("source_ref"))
     return Preflight(ok=ok, findings=findings, needs_live_check=live,

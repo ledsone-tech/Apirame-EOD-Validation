@@ -72,8 +72,6 @@ class PublishProfile:
     queue_ref_prefix: str
     #: `person_board_post.owner_bot` for tasks this team publishes.
     bot: str
-    #: Task ids this team's queue issues, for the shape check.
-    task_id_prefix: str
     log_name: str
     heartbeat_name: str
     log_env: str
@@ -92,6 +90,21 @@ class PublishProfile:
     @property
     def team(self) -> tp.TeamProfile:
         return tp.get_profile(self.team_key)
+
+    @property
+    def task_id_prefix(self) -> str:
+        """Task ids this team's queue issues, for the shape check.
+
+        Read from the team's approved configuration, not held here. It was
+        held here, as the literal `DM-TSK-`, and `dm_queue.py` and the
+        generated `dm_queue_validation.gs` each held a different opinion
+        about the same value - see `collector.task_id_namespace` and
+        `CONTRACT.md` §1.7. A property that raises on an unapproved
+        namespace is the point: there is no prefix to fall back to, because
+        the one fallback available is Team 18's.
+        """
+        from . import task_id_namespace as tin
+        return tin.namespace(self.team_key).prefix
 
     @property
     def config_file(self) -> Path:
@@ -145,7 +158,6 @@ TEAM18 = PublishProfile(
     team_key="team18",
     queue_ref_prefix="TEAM18-QUEUE-",
     bot="TEAM18_QUEUE",
-    task_id_prefix="TMP-18-",
     log_name="team18_publish_worker.log",
     heartbeat_name="team18_publish_worker_heartbeat.json",
     log_env="EOD_PUBLISH_WORKER_LOG",
@@ -161,7 +173,6 @@ DM = PublishProfile(
     team_key="dm",
     queue_ref_prefix="DM-QUEUE-",
     bot="DM_QUEUE",
-    task_id_prefix="DM-TSK-",
     log_name="dm_publish_worker.log",
     heartbeat_name="dm_publish_worker_heartbeat.json",
     log_env="EOD_DM_PUBLISH_WORKER_LOG",
@@ -183,7 +194,14 @@ def load_profiles() -> dict[str, PublishProfile]:
             raise PublishProfileError(f"duplicate team {p.team_key!r}")
         out[p.team_key] = p
 
-    for field in ("queue_ref_prefix", "bot", "task_id_prefix", "log_name",
+    # `task_id_prefix` is deliberately NOT in this list. It is a property
+    # that reads the team's configuration file, and `load_profiles()` runs
+    # on every `get_profile()` call: making it read two JSON files would
+    # put a file read, and a possible refusal, in front of every caller
+    # that only wants to know a log path. The same isolation check for
+    # namespaces is `task_id_namespace.assert_isolated()`, with its own
+    # test.
+    for field in ("queue_ref_prefix", "bot", "log_name",
                   "heartbeat_name", "log_env", "heartbeat_env",
                   "overlay_name", "overlay_env"):
         seen: dict[object, str] = {}
@@ -216,6 +234,64 @@ def get_profile(key: str | None = None) -> PublishProfile:
         raise PublishProfileError(
             f"unknown team {chosen!r}; configured: {sorted(profiles)}")
     return profiles[chosen]
+
+
+def profile_for_source_ref(source_ref: str | None) -> PublishProfile:
+    """Whose namespace this `source_ref` is in. Raises if nobody's.
+
+    The inverse of `source_ref_for`, and the point of having it is that a
+    submission can be asked to name its own team instead of being trusted
+    about it. `load_profiles` already refuses a registry in which one
+    prefix starts with another, so at most one profile can match.
+
+    An unrecognised prefix raises. It has to: a `source_ref` that belongs
+    to no configured team cannot be checked against any roster, and
+    "cannot be checked" must never read as "checked and fine".
+    """
+    ref = (source_ref or "").strip()
+    if not ref:
+        raise PublishProfileError(
+            "this submission carries no source_ref, so there is no "
+            "idempotency key and no team namespace to verify it against")
+    for key in sorted(load_profiles()):
+        prof = get_profile(key)
+        if ref.startswith(prof.queue_ref_prefix):
+            return prof
+    raise PublishProfileError(
+        f"source_ref {ref!r} is in no configured team's namespace "
+        f"({', '.join(sorted(p.queue_ref_prefix for p in load_profiles().values()))}); "
+        f"refusing to submit a task whose origin cannot be named")
+
+
+def assert_identity(*, source_ref: str | None, bot: str | None,
+                    staff_id: int | None) -> PublishProfile:
+    """The one cross-team gate, run before every submission.
+
+    Three facts decide which team a task was sent by, and before this
+    function they were decided in three places that never compared notes:
+    the `source_ref` prefix (the queue reader), `owner_bot` (the queue
+    reader), and whose roster the assignee is on (the pilot config the
+    runner loaded). BP-589157 is what that costs. Its `source_ref` said
+    Team 18, its `owner_bot` said Team 18, and its assignee was Dilaksi,
+    staff 51 - Digital Marketing. Every individual check passed, because
+    no check ever held two of the three facts at once.
+
+    So: the `source_ref` names the team, `owner_bot` must be that team's
+    bot, and the assignee must be on that team's roster. Any disagreement
+    raises, and `sync_one` turns that into a refusal to submit rather than
+    a traceback. Returns the profile, so the caller can report it.
+    """
+    profile = profile_for_source_ref(source_ref)
+    actual_bot = (bot or "").strip()
+    if actual_bot != profile.bot:
+        raise PublishProfileError(
+            f"this submission's source_ref {source_ref!r} is in "
+            f"{profile.team_key!r}'s namespace but its owner_bot is "
+            f"{actual_bot or '(unset)'!r}, not {profile.bot!r}. A task must "
+            f"not be recorded as coming from one team's queue under "
+            f"another team's reference")
+    assert_on_roster(staff_id, profile)
+    return profile
 
 
 # ---------------------------------------------------------------------------

@@ -64,14 +64,46 @@ from . import queue_validation as qv
 
 TAB_TITLE = "Central Task Queue"
 
+def _dm_ref_prefix() -> str:
+    from . import publish_profile as pp
+    return pp.DM.queue_ref_prefix
+
+
 #: Prefix for the idempotency key, the DM counterpart of
 #: `TEAM18-QUEUE-<Task ID>`. Different prefix, so a DM task and a Team 18
 #: task can never collide in `person_board_post.source_ref`.
-QUEUE_REF_PREFIX = "DM-QUEUE-"
+#:
+#: READ FROM THE PROFILE, not spelled again. As its own literal this was a
+#: second opinion about a value `publish_profile.DM` already holds - the
+#: same shape as the retired `DM-TSK-`, which disagreed with two other
+#: declarations of the task-id prefix and so was never issued by anything.
+#: The generated Apps Script takes its `sourceRefPrefix` from here.
+QUEUE_REF_PREFIX = _dm_ref_prefix()
 
-#: Task ids issued for this tab. `DM-TSK-0001`. Distinct from Team 18's
-#: `TMP-18-nnnn` on sight as well as in code.
-TASK_ID_PREFIX = "DM-TSK-"
+def task_id_prefix() -> str:
+    """Task ids for this tab. `TMP-DM-0001`.
+
+    A FUNCTION, not a constant, and that is the fix rather than the style.
+    As the constant `DM-TSK-` it was one of three disagreeing opinions
+    about the same value: `task_identity`'s pattern matched nothing of that
+    shape, and the generated `dm_queue_validation.gs` carried Team 18's
+    pattern verbatim, so DM's declared prefix was invalid to DM's own
+    validator and no code path ever issued one. The value now lives in
+    `config/dm_pilot.json` with its approval state, read by
+    `collector.task_id_namespace`; `CONTRACT.md` §1.7 is the record.
+
+    Distinct from Team 18's `TMP-18-nnnn` in the team token, which is the
+    one segment that differs, so one pattern covers both and a mismatch is
+    a `FOREIGN_TEAM_REF` finding rather than an unreadable cell.
+    """
+    from . import task_id_namespace as tin
+    return tin.namespace("dm").prefix
+
+
+def task_ids_are_manual() -> bool:
+    """True while a human types every DM Task ID. `CONTRACT.md` §1.7."""
+    from . import task_id_namespace as tin
+    return not tin.namespace("dm").issues_automatically
 
 
 #: The `Publisher` value a MIRRORED row carries.
@@ -204,10 +236,20 @@ _HELP = {
 #: 18 project milestone - a shared styler is worth more than a tidier
 #: caption.
 COLUMNS: tuple[QueueColumn, ...] = (
-    QueueColumn("Task ID", BAND_AUTO,
-                "Generated. Do not type here - a task typed over its own "
-                "id loses the thread that ties this row to the "
-                "employee's board.", 115),
+    # BAND_INPUT, not BAND_AUTO, and the band had to move with the
+    # decision rather than after it. Team 18 generates this column and
+    # the help text said so; Digital Marketing types it by hand
+    # (`CONTRACT.md` 1.7), so a grey AUTOMATIC band telling the lead not
+    # to type in the one cell she must type in would be the sheet lying
+    # about itself.
+    QueueColumn("Task ID", BAND_INPUT,
+                "Type the next unused {prefix}NNNN, for example "
+                "{prefix}0004. Never reuse one and never renumber an "
+                "existing row: this id is the thread tying the row to the "
+                "employee's board, and a published task keeps it for "
+                "good. BOT- rows are mirrors of tasks that already exist "
+                "- leave those alone.",
+                115),
     QueueColumn("BP Ref (Phase 2)", BAND_SYSTEM,
                 "System. The BP-<n> the task became on the employee's "
                 "board. This is the proof it was delivered.", 110),
@@ -281,6 +323,27 @@ def column(heading: str) -> QueueColumn:
     raise KeyError(
         f"{heading!r} is not a Central Task Queue column; "
         f"configured: {', '.join(HEADINGS)}")
+
+
+def help_text_for(heading: str) -> str:
+    """The header note for a column, with the Task ID namespace filled in.
+
+    `{prefix}` is resolved here and not written into `COLUMNS`, for the
+    D7 reason the 2026-11-25 breach taught: `run_dm_eod_validation.py`
+    published the deadline as the literal `15:00 (VERIFIED, MD-064)`, so
+    moving the approved time in `config/dm_pilot.json` would have left the
+    report printing the old one. A worked example of a Task ID in a cell
+    note is the same shape of literal - it is on screen, a lead reads it
+    as instruction, and it must move when the approved namespace moves.
+
+    `COLUMNS` stays import-time data because resolving the prefix reads a
+    file and can refuse; a module that could not be imported while a
+    namespace was unapproved would take the whole DM workbook with it.
+    """
+    text = column(heading).help_text
+    if "{prefix}" not in text:
+        return text
+    return text.replace("{prefix}", task_id_prefix())
 
 
 def index_of(heading: str) -> int:

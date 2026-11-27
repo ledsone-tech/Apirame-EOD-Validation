@@ -1,7 +1,111 @@
 # RESUME: read this first
 
-**Last updated:** 2026-11-20, about 10:00 (Asia/Colombo). Overwrite this file at every checkpoint. A fuller handoff for a new session:
+**Last updated:** 2026-11-27, about 15:20 (Asia/Colombo). Overwrite this file at every checkpoint. A fuller handoff for a new session:
 `memory/handoff-2026-11-11.md` (older but still valid for background).
+
+## Update 2026-11-27 (latest) — A DM TASK WENT OUT AS TEAM 18. FIXED
+
+Branch `feature/team18-three-source-eod`, **committed and pushed**. Suite
+**2610 → 2648 passed**, 5 skipped. `CONTRACT.md` 1.5.0 §1.8. Nothing
+published to Google; **no database row changed** — every DB call read-only.
+
+- **The incident.** `TMP-DM-0001` for Dilaksi (staff 51) was published at
+  13:48:08 SL as **BP-589157** with `source_ref = TEAM18-QUEUE-TMP-DM-0001`,
+  `owner_bot = TEAM18_QUEUE`. The lead rejected it at **14:17:01**
+  (`REJECTED BY LEAD (staff 24): Reason OK`), so it is **closed** and
+  `PERSON_SHEET_FEED` will not render it again — row 14 still reads `SYNCED`.
+- **Root cause: `GoogleQueueReader.rows()`.** It stamped the literal
+  `"TEAM18_QUEUE"` and called `source_ref_for(temp_ref)` with no team,
+  although the reader knows its team from `pilot_path`. All three
+  `sync_one` call sites (17:45 publisher, publish-request worker, publish
+  API) take their row from it, so one fix covered all three.
+- **`publish_profile.DM` already held the right values.** So did
+  `dm_queue.source_ref_for` — which is **referenced only by tests**. The
+  correct DM builders were dead code on the submission path.
+- **Two more leaks found that the brief did not name.**
+  `queue_reconcile.reconcile` rebuilt the key with no team, so every DM row
+  came back `NEEDS_HUMAN` "no post carries this row's source_ref" about a
+  post the caller had already fetched; and
+  `import_assigned_tasks_to_queue.task_source` matched `TEAM18-QUEUE-` only,
+  reporting a human-published DM task to the DM lead as bot-assigned.
+- **New guard: `publish_profile.assert_identity`.** `source_ref` prefix names
+  the team, `owner_bot` must be that team's bot, assignee must be on that
+  team's roster — checked before `board.submit`, in dry run and live alike.
+  This is the check that would have refused BP-589157.
+- **Duplicate protection: `queue_reconcile.sibling_source_refs`.** The
+  lookup now follows the **task id**, so correcting the prefix cannot
+  resubmit what the old prefix already created. Verified live, read-only:
+  `DM-QUEUE-TMP-DM-0001` finds 0 rows, `TEAM18-QUEUE-TMP-DM-0001` finds
+  BP-589157 → recover, submit nothing.
+- **No defaults left.** `Submission.bot` has none; `team_profile.key_for_config`
+  raises on an unknown pilot path; a bot-less draft is a blocking
+  `OWNER_BOT` finding.
+- **Team 18 untouched and asserted** — prefix, bot, job names, `--status`
+  banner, and `source_ref_for` with no team argument all byte-identical.
+
+### Owed on this change
+
+1. **BP-589157 is NOT corrected.** Assessment and risks:
+   `09_Documentation/BP-589157_REMEDIATION.md`, `CONTRACT.md` §7 item 12.
+   Needs authorisation; the system is read-only against every DB by contract.
+2. **D1** (one binary rule, a number and a date, requester's own words) and
+   **D2** (developer's own words, no LLM) — not drafted, deliberately.
+3. **S3 breach, reported not hidden.** The commit carries BOTH this change
+   (~230 non-test code lines) and the previous session's Task ID namespace
+   work (~418), because they share four files and splitting them would
+   create a commit whose suite does not pass.
+
+## Update 2026-11-27 — DM TASK IDs ARE `TMP-DM-NNNN`, TYPED BY HAND
+
+Branch `feature/team18-three-source-eod`. Shipped in the same commit as the
+cross-team identity fix above. Suite **2572 → 2610 passed**, 5 skipped.
+Nothing published to Google; no database touched.
+
+- **`CONTRACT.md` §1.7 (new), contract version 1.4.0.** `dm.task_id_prefix` =
+  `TMP-DM-`, `issuing: MANUAL_ONLY`, **APPROVED by Apirame
+  2026-11-27T11:51:46+05:30**, `management_signoff` PENDING. The contract block
+  was written and approved **before** the code.
+- **`MANUAL_ONLY` means `issue_task_ids.py --team dm` writes no cell.** It
+  reads, validates and reports: `MISSING_BP_REF` (malformed),
+  `DUPLICATE_BP_REF`, `FOREIGN_TEAM_REF` (another team's id, new code),
+  `ID_MANUAL_REQUIRED` (new), exit 3. The chosen option is the **weaker** one -
+  a skipped sequence is a human error it reports, not one it prevents.
+- **The real defect, confirmed:** `TEAM_ID` came from `team18_pilot.json` and
+  `--team-id` was typed `int`, so the DM workbook could only ever have been
+  given `TMP-18-` ids. DM is a DEPARTMENT and has no team number. `--team <key>`
+  now, and **no default prefix exists** - an unapproved namespace raises.
+- **`DM-TSK-` was a dead namespace.** Declared in `dm_queue.py`,
+  `publish_profile.DM` and the generated `.gs`; `task_identity._TMP` matched
+  none of them; the generated DM validator carried **Team 18's** pattern,
+  because the substitution table rewrites `TMP-18-` and the pattern spells
+  `TMP-` without the `18`. Nothing had ever issued one, so nothing to migrate.
+- **Second real bug found and fixed:** `publish_requests._REQ_RE` retyped the id
+  shape as `TMP-\d+-\d+`, so a Request ID built around a DM id would not parse
+  back and the OPEN-state duplicate guard would have guarded nothing. Every
+  pattern now derives from `task_identity._TOKEN_BODY`.
+- **New:** `04_Build/collector/task_id_namespace.py` (the only reader of the
+  configured prefix/mode) and `06_QA/tests/test_task_id_namespace.py` (35 cases).
+- **Team 18 untouched:** `TMP-18-`, `AUTOMATIC`, `TEAM18-QUEUE-`, four jobs, all
+  production ids. Its `task_id_prefix` block is `state: INHERITED` - the value
+  the live pipeline already uses, so it carries no approval record and no date
+  was invented for it.
+- **DM `Task ID` column moved from the `AUTOMATIC` band to `YOU FILL IN`** and
+  its header note now says to type the next unused id, resolved from the
+  namespace rather than written in as a literal (D7).
+
+### Owed on this change, not done
+
+1. **D1** — one binary pass/fail rule with a number and a date, **in the
+   requesting user's own words** on the Developer Dashboard task. Not drafted:
+   a generated one is a false compliance record.
+2. **D2** — the developer's own words, no LLM.
+3. **S3** — ~418 non-test code lines over 19 files, against the 400 guideline.
+   Splits in two if needed: namespace + identity, then issuer + Apps Script.
+4. **Open decision** — whether to widen `QV_WRITABLE_HEADERS` so a malformed
+   manual id is highlighted in the cell it was typed in. Today the Apps Script
+   reports it in the dialog and sidebar only, because `qvAssertWritable_` keeps
+   the validator out of the `Task ID` column on purpose.
+5. Commit and push to `ledsone-tech` (D4) — not done, not asked for.
 
 ## Update 2026-11-23 (latest) — DM WORKBOOK NOW MATCHES THE TEAM 18 WORKBOOK
 

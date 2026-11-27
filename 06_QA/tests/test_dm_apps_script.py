@@ -115,12 +115,33 @@ def test_the_config_declares_no_team_id():
 
 
 def test_the_config_carries_the_dm_namespaces():
+    from collector import task_id_namespace as tin
     text = (DOCS / "dm_checkpoint_config.gs").read_text(encoding="utf-8")
-    assert f'taskIdPrefix: "{dq.TASK_ID_PREFIX}"' in text
+    ns = tin.namespace("dm", reload=True)
+    assert f'taskIdPrefix: "{ns.prefix}"' in text
+    assert f'taskIdIssuing: "{ns.issuing}"' in text
     assert f'sourceRefPrefix: "{dq.QUEUE_REF_PREFIX}"' in text
-    # Distinct from Team 18's, on sight as well as in code.
-    assert dq.TASK_ID_PREFIX != "TMP-18-"
+    # Distinct from Team 18's. The two share the `TMP-` stem on purpose -
+    # one pattern reads both, so a cross-team id is a FOREIGN_TEAM_REF
+    # finding and not an unreadable cell - and differ in the team token,
+    # which is the segment that says which queue an id belongs to.
+    assert ns.prefix == "TMP-DM-"
+    assert ns.prefix != tin.namespace("team18", reload=True).prefix
     assert not dq.QUEUE_REF_PREFIX.startswith("TEAM18")
+
+
+def test_the_dm_config_says_task_ids_are_typed_by_a_human():
+    """The lead-facing config must not promise an id will be issued.
+
+    `CONTRACT.md` 1.7: Digital Marketing is MANUAL_ONLY, so the validator
+    tells her to type the next unused id rather than that a pass will fill
+    it in - which on this queue it never will.
+    """
+    from collector import task_id_namespace as tin
+    assert tin.namespace("dm", reload=True).issuing == tin.MANUAL_ONLY
+    text = (DOCS / "dm_queue_validation.gs").read_text(encoding="utf-8")
+    assert "MANUAL_ONLY" in text
+    assert "no pass will issue one" in text
 
 
 def test_the_config_agrees_with_the_python_configuration():

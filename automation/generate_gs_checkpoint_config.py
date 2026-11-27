@@ -32,6 +32,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "04_Build"))
 
 from collector import checkpoints  # noqa: E402
+from collector import task_id_namespace as tin  # noqa: E402
 from collector import task_queue as tq  # noqa: E402
 
 TARGET = ROOT / "09_Documentation" / "team18_checkpoint_config.gs"
@@ -70,14 +71,24 @@ _FOOTER = """  };
 """
 
 
-def render(cfg: checkpoints.CheckpointConfig, team_id: int) -> str:
+def render(cfg: checkpoints.CheckpointConfig, team_id: int,
+           namespace=None) -> str:
     """The exact text of the generated .gs file."""
     assignment_h, assignment_m = cfg.assignment_cutoff.hour, \
         cfg.assignment_cutoff.minute
     eod_h, eod_m = cfg.eod_deadline.hour, cfg.eod_deadline.minute
+    ns = namespace if namespace is not None else tin.namespace("team18")
     fields = [
         ("teamId", str(team_id),
          "PH team this workbook belongs to"),
+        # The Task ID namespace, from config/team18_pilot.json ->
+        # task_id_prefix. The validator reads it to tell a nearly-right id
+        # and another team's id from a usable one; it has no fallback,
+        # because the only prefix available to guess is another team's.
+        ("taskIdPrefix", json.dumps(ns.prefix),
+         "the Task ID namespace; CONTRACT.md 1.7"),
+        ("taskIdIssuing", json.dumps(ns.issuing),
+         "AUTOMATIC: issue_task_ids.py fills an empty Task ID cell"),
         ("tz", json.dumps(cfg.timezone_name),
          "IANA zone; team18_sheet_setup.gs sets the spreadsheet to it"),
         ("cutoffHour", str(assignment_h),
@@ -102,7 +113,8 @@ def render(cfg: checkpoints.CheckpointConfig, team_id: int) -> str:
 
 def expected() -> str:
     return render(checkpoints.settings(reload=True),
-                  tq.load_pilot_config().team_id)
+                  tq.load_pilot_config().team_id,
+                  tin.namespace("team18", reload=True))
 
 
 def main() -> int:

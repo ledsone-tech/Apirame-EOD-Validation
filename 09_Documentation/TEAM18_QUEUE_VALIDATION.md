@@ -219,7 +219,27 @@ one loaded silently replaces the first. So:
 *(`onEdit` is optional. If it is not wanted, delete the `onEdit` function from
 this second file and keep `onOpen`. Nothing else depends on it.)*
 
-### C. Authorise it once
+### C. Add the publishing client — only if publishing from the sheet is wanted
+
+Validation works without this file. Add it to get the three publishing items in
+the menu.
+
+1. **+** → **Script**, name it `team18_queue_publish`.
+2. Paste the whole of `09_Documentation/team18_queue_publish.gs`.
+3. Save.
+4. **Project Settings → Script Properties** → add both:
+   - `PH_PUBLISH_API_URL` — `https://<host>`, HTTPS only, no trailing slash
+   - `PH_PUBLISH_API_TOKEN` — the bearer token
+
+`qvAddMenu` detects this file and shows `Test API Connection`,
+`Check Selected Task (no publish)` and `Publish Selected Task` only when it is
+present. Without it the menu shows the four validation items and nothing that
+would fail on click.
+
+> **This file makes the project reach the internet.** See the permissions note
+> below: it needs a scope the validator alone does not.
+
+### D. Authorise it once
 
 1. Reload the spreadsheet. A **Task Queue** menu appears next to *Help*.
 2. **Task Queue → Validate Selected Task.**
@@ -233,8 +253,23 @@ and Apps Script derives them automatically:
 | `…/auth/spreadsheets.currentonly` | read this spreadsheet's values and dropdowns, and set cell backgrounds and notes. Only this spreadsheet; the script cannot open another. |
 | `…/auth/script.container.ui` | show the menu, the dialog and the sidebar |
 
-No Drive scope, no Gmail scope, no external request, no `UrlFetchApp`. The
-script reaches nothing outside the spreadsheet it is bound to.
+No Drive scope and no Gmail scope.
+
+**The validator on its own** makes no external request and does not use
+`UrlFetchApp`: it reaches nothing outside the spreadsheet it is bound to.
+
+**With `team18_queue_publish.gs` added (step C), that changes.** That file calls
+`UrlFetchApp`, so Apps Script adds a third scope and the consent screen asks for
+it:
+
+| Scope | Why |
+|---|---|
+| `…/auth/script.external_request` | POST to the publishing API named in `PH_PUBLISH_API_URL` |
+
+It is the publishing client, not the validator, that needs it. If the sheet
+should never reach outside Google, do not add file C — validation is unaffected.
+`pubConfig_` refuses a non-HTTPS URL rather than sending a bearer token in clear
+text, and the token is never written to a cell, logged, or shown in a dialog.
 
 `onOpen` and `onEdit` are *simple* triggers: they run as the editing user with no
 authorisation prompt, which is why `qvOnEdit` shows no dialog — a simple trigger
@@ -242,7 +277,7 @@ is not allowed to, and one that throws would put a red error bar in front of
 somebody who was only typing. `qvOnEdit` swallows its own errors for that reason;
 the menu items report properly.
 
-### D. Check it on the live tab
+### E. Check it on the live tab
 
 Pick a row that is already published — row 5 or row 7 — and run **Validate
 Selected Task**. It should read `ALREADY_PUBLISHED` and name the BP Ref. Row 6
@@ -252,10 +287,17 @@ takes those away.
 
 ### Rolling it back
 
-Delete the two files from the Apps Script editor. Nothing else in the
-spreadsheet depends on them, and no value they wrote has to be undone, because
-there is none — only `Clear Validation Highlights` first, if the marks are still
-on the tab.
+Delete the files you added from the Apps Script editor — two for validation, or
+three if the publishing client was added. Nothing else in the spreadsheet
+depends on them, and no value they wrote has to be undone, because there is
+none — only `Clear Validation Highlights` first, if the marks are still on the
+tab.
+
+To remove **only** publishing and keep validation: delete
+`team18_queue_publish.gs` and reload. The menu drops the three publishing items
+by itself; `qvAddMenu` needs no edit. Clearing the two Script Properties also
+stops publishing, but leaves the items on the menu where they fail with
+"Not configured" instead.
 
 ---
 

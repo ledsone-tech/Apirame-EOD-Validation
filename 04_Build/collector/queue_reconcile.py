@@ -147,6 +147,45 @@ def source_ref_for(temp_ref: str, *, team: str | None = None) -> str:
     return pp.get_profile(team).source_ref_for(temp_ref)
 
 
+def sibling_source_refs(source_ref: str) -> list[str]:
+    """Every key the task behind `source_ref` could already be filed under.
+
+    `source_ref` ITSELF first - the key this submission actually carries,
+    never one rebuilt from the Task ID - then that same trailing id under
+    every other configured namespace. This is not belt-and-braces; it is
+    the only thing standing between a namespace correction and a duplicate
+    task for a real person.
+
+    `TMP-DM-0001` was submitted on 2026-11-27 as
+    `TEAM18-QUEUE-TMP-DM-0001` (BP-589157) because the publisher stamped
+    Team 18's prefix on a Digital Marketing row. Correct the prefix, look
+    up only `DM-QUEUE-TMP-DM-0001`, find nothing, read `NOT_SUBMITTED` -
+    and Dilaksi is handed the same task a second time. The fix causes the
+    harm. So the lookup follows the id behind the prefix.
+
+    A foreign-namespace hit is a REAL prior submission, not a coincidence:
+    the trailing id is already unique across teams (`TMP-DM-` vs
+    `TMP-18-`, `collector.task_id_namespace`), so
+    `TEAM18-QUEUE-TMP-DM-0001` can only have been built from this row.
+
+    Taking the id from the reference rather than from the sheet's Task ID
+    cell matters: the two can differ, and the reference is the one the
+    database was asked about.
+    """
+    from . import publish_profile as pp
+    ref = (source_ref or "").strip()
+    out = [ref] if ref else []
+    own = pp.profile_for_source_ref(ref)
+    task_id = ref[len(own.queue_ref_prefix):]
+    if not task_id:
+        return out
+    for key in sorted(pp.load_profiles()):
+        other = pp.get_profile(key).source_ref_for(task_id)
+        if other not in out:
+            out.append(other)
+    return out
+
+
 def reconcile_row(row: dict, *, posts: list[dict] | None,
                   sheet=None, lookup_failed: str | None = None,
                   missing_fields: list[str] | None = None) -> RowFinding:
@@ -301,11 +340,23 @@ def feed_summary(sheets: dict) -> list[dict]:
 def reconcile(rows: list[dict], *, posts_by_source_ref: dict,
               sheets: dict | None = None,
               lookup_failed: str | None = None,
-              incomplete: dict[str, list[str]] | None = None
+              incomplete: dict[str, list[str]] | None = None,
+              team: str | None = None
               ) -> ReconcileReport:
     """Reconcile every queue row. Order of the rows carries no meaning.
 
     `incomplete` maps a Task ID to the required fields it is missing.
+
+    `team` selects the namespace the keys in `posts_by_source_ref` are in.
+    Omitted, it is Team 18, so every existing call site is unchanged.
+
+    It has to be passed, and that is not symmetry for its own sake: the
+    caller filled that dict with `source_ref_for(temp_ref, team=team)`
+    while this function rebuilt the key with **no** team, i.e. always
+    Team 18's. For Digital Marketing the two never matched, so every DM
+    row came back `NEEDS_HUMAN` - "the queue row claims BP-589157 but no
+    post carries this row's source_ref" - about a task that is in
+    `person_board_post` and that the caller had already fetched.
     """
     sheets = sheets or {}
     incomplete = incomplete or {}
@@ -330,7 +381,7 @@ def reconcile(rows: list[dict], *, posts_by_source_ref: dict,
         if ti.is_imported_ref(temp_ref):
             mirrors.append(temp_ref)
             continue
-        posts = posts_by_source_ref.get(source_ref_for(temp_ref))
+        posts = posts_by_source_ref.get(source_ref_for(temp_ref, team=team))
         staff_id = row.get("staff_id")
         sheet = sheets.get(staff_id) if staff_id is not None else None
         findings.append(reconcile_row(row, posts=posts, sheet=sheet,
