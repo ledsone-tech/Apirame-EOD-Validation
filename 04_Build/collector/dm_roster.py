@@ -67,6 +67,19 @@ class DmMember:
     mapping_basis: str = ""
     mapping_confirmed: bool = False
     is_lead_candidate: bool = False
+    #: What this person is called in the DM Dashboard's `eod.members`,
+    #: when that differs from `employee`. From the same git-ignored
+    #: sources file, and EXPLICIT: a human wrote it down.
+    #:
+    #: `_dm_eod_claims` matches on an exact, case-insensitive name and
+    #: refuses to match fuzzily, because one EOD id already resolves to
+    #: two different people in the older app. That rule is right, but
+    #: nobody had supplied the aliases, so 10 of 15 DM employees were
+    #: `IDENTITY_UNRESOLVED` and their dashboard EOD was never read -
+    #: `Thasitha T` against `Thasitha`, `Thivajini` against `Thivagini`.
+    #: An alias is a confirmed fact, not a near-miss.
+    dashboard_member_name: str = ""
+    dashboard_name_basis: str = ""
 
     @property
     def is_resolved(self) -> bool:
@@ -193,6 +206,10 @@ def load(profile: tp.TeamProfile | None = None) -> RosterReport:
             mapping_basis=str(entry.get("mapping_basis") or ""),
             mapping_confirmed=bool(entry.get("mapping_confirmed")),
             is_lead_candidate=bool(entry.get("is_lead_candidate")),
+            dashboard_member_name=str(
+                (src or {}).get("dashboard_member_name") or ""),
+            dashboard_name_basis=str(
+                (src or {}).get("dashboard_name_basis") or ""),
         ))
 
     if by_id:

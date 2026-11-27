@@ -906,10 +906,19 @@ def _dm_eod_claims(roster, work_date) -> tuple[dict, str, str]:
             known = {str(m.get("member_name", "")).strip().lower(): m
                      for m in reader.active_members()}
             for member in roster.members:
+                # The CONFIRMED alias first, then the roster name. Both are
+                # exact, case-insensitive lookups - the alias widens what
+                # counts as known, it does not relax how a name is matched,
+                # so the no-fuzzy rule above still holds. Without it ten of
+                # fifteen DM employees never resolved and their dashboard
+                # EOD was never read.
+                alias = str(getattr(member, "dashboard_member_name", "")
+                            or "").strip().lower()
                 label = str(getattr(member, "label", "") or "").strip().lower()
-                if not label or label not in known:
+                key = alias if alias in known else label
+                if not key or key not in known:
                     continue
-                name = str(known[label]["member_name"])
+                name = str(known[key]["member_name"])
                 claims[member.staff_id] = reader.report(name, work_date)
         return claims, "OK", "read read-only as the configured reader role"
     except dd.DmDashboardError as exc:
