@@ -680,9 +680,22 @@ def collect(profile: tp.TeamProfile, checkpoint: str, *,
         elif tab.title == "15-00 EOD Validation" and checkpoint == "1500":
             rows = eod_rows
         elif tab.title == dw.DASHBOARD_TAB and checkpoint == "1755":
-            # The same builder the any-date report uses, so the daily tab
-            # and a later rebuild of the same date cannot disagree.
-            rows = dtr.build(tab.headers, dashboard_days)
+            # The same builder the any-date report uses, so the daily
+            # tab and a later rebuild of the same date cannot disagree.
+            #
+            # `dashboard_rows`, not `build`: this tab stopped being the
+            # wide 25-column audit table on 2026-11-26 and became twelve
+            # plain columns, one row per employee. `build` still emits
+            # the audit shape, and on 2026-11-26 the 17:55 run used it
+            # against a 12-column tab - it rewrote the header to 10
+            # columns and laid 90 per-activity rows over 16 employees.
+            # Two writers, one shape contract; this is the second one.
+            rows = dtr.dashboard_rows(tab.headers, dashboard_days)
+        elif tab.title == dw.EOD_SUMMARY_TAB and checkpoint == "1755":
+            rows = dtr.summary_rows(
+                tab.headers, dashboard_days,
+                cutoff_at="%s %s" % (work_date, cfg.dashboard_eod_cutoff),
+                basis="run_dm_checkpoint --checkpoint 1755")
         elif tab.title == "Escalation History" and checkpoint == "1500":
             rows = desc.rows(tab.headers, work_date, out["snapshot_at"],
                              eod_facts)
