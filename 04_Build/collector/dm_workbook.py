@@ -290,6 +290,22 @@ DASHBOARD_HEADERS = (
     # listed. Those are two different facts and get two columns.
     "Evidence URLs", "Evidence Matches Task",
     "Resolves To", "Evidence Check", "Reason",
+    # EVERY evidence line the employee submitted, not only the links.
+    # Measured on the live source: 87% of submitted evidence lines
+    # carry no URL at all, and eight of the sixteen members submit
+    # none - their proof is Shopify product ids, Merchant Center ids,
+    # campaign names and measured figures. Reporting those people as
+    # having attached no evidence described our parser, not them.
+    #
+    # APPENDED, not inserted, and that is deliberate. The DM writer
+    # never writes the header row - headings are laid down once when
+    # a tab is created - so a column inserted in the middle shifts
+    # every data cell after it while the live headings stay put, and
+    # the read-back still passes because it checks that the cells
+    # sent came back, not that they came back under the right names.
+    # Appending keeps every existing column at the letter a reader,
+    # a formula or a filter already knows.
+    "All Evidence Submitted", "Evidence Summary",
 )
 
 DASHBOARD_TAB = "dm_dashboard"

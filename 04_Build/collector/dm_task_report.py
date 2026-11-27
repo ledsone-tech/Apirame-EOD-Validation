@@ -181,6 +181,9 @@ class EmployeeDay:
     eod_submitted: str = NOT_VERIFIED     # YES / NO / NOT YET DUE / ...
     eod_submitted_at: str = ""
     evidence_urls: list[str] = field(default_factory=list)
+    #: EVERY evidence line submitted, not only the links. Carries
+    #: `collector.dm_dashboard_eod.EvidenceItem` objects.
+    evidence_items: list = field(default_factory=list)
     evidence_check: str = NOT_CHECKED
     source_health: str = ""
     identity_state: str = ""
@@ -574,6 +577,7 @@ def assemble_days(*, work_date, members, posts, sheets_by_staff,
         report = reports_by_staff.get(m.staff_id)
         activities: list[ActivityFacts] = []
         evidence: list[str] = []
+        evidence_items: list = []
         day_check = NOT_VERIFIABLE_NO_EVIDENCE
         if eod_state != "OK":
             submitted, at = SOURCE_UNAVAILABLE, ""
@@ -601,6 +605,7 @@ def assemble_days(*, work_date, members, posts, sheets_by_staff,
                                               t.tier_description) if x))
                 for t in report.tasks]
             evidence = [e.url for e in report.evidence]
+            evidence_items = list(report.evidence_items)
             day_check = _attach_evidence(activities, report.evidence,
                                          evidence_query)
 
@@ -608,7 +613,8 @@ def assemble_days(*, work_date, members, posts, sheets_by_staff,
             work_date=work_date, employee=m.label, staff_id=m.staff_id,
             tasks=tasks, activities=activities,
             eod_submitted=submitted, eod_submitted_at=at,
-            evidence_urls=evidence, evidence_check=day_check,
+            evidence_urls=evidence, evidence_items=evidence_items,
+            evidence_check=day_check,
             source_health=(f"staging_ai {db_state}; My Work {feed}; "
                            f"DM Dashboard {eod_state}"),
             identity_state=(IDENTITY_UNRESOLVED
@@ -633,6 +639,54 @@ def _joined(values, limit=3, sep="; "):
     head = sep.join(vals[:limit])
     extra = len(vals) - limit
     return head + (" +%d more" % extra if extra > 0 else "")
+
+
+#: Google Sheets refuses a cell over 50,000 characters. The whole
+#: submission is kept up to this, and what is dropped is NAMED rather
+#: than silently cut - a reader must never mistake a truncated cell
+#: for the whole of what somebody submitted.
+CELL_LIMIT = 45000
+
+
+def _all_evidence_cell(items: list) -> str:
+    """Every evidence line as the employee wrote it, in her order.
+
+    The kind is prefixed as a reading aid for a long cell. It is not a
+    verdict: IDENTIFIER means digits shaped like a store id were found
+    in the line, never that anything was resolved or done.
+    """
+    if not items:
+        return ""
+    lines, used, dropped = [], 0, 0
+    for it in items:
+        row = "[%s] %s" % (it.kind, it.text)
+        if used + len(row) + 1 > CELL_LIMIT:
+            dropped += 1
+            continue
+        lines.append(row)
+        used += len(row) + 1
+    if dropped:
+        lines.append("... %d further evidence line(s) submitted but not "
+                     "shown: this cell is at the %d-character limit. "
+                     "The full submission is in the DM Dashboard "
+                     "report." % (dropped, CELL_LIMIT))
+    return chr(10).join(lines)
+
+
+def _evidence_summary_cell(items: list) -> str:
+    """How much was submitted, and of what kind."""
+    if not items:
+        return ""
+    counts = {}
+    for it in items:
+        counts[it.kind] = counts.get(it.kind, 0) + 1
+    parts = ["%d %s" % (n, k)
+             for k, n in sorted(counts.items(), key=lambda kv: -kv[1])]
+    ids = sum(len(it.identifiers) for it in items)
+    out = "%d item(s): %s" % (len(items), ", ".join(parts))
+    if ids:
+        out += "; %d store identifier(s) found (found, NOT resolved)" % ids
+    return out
 
 
 def dashboard_rows(headers: tuple, days: list) -> list:
@@ -661,7 +715,10 @@ def dashboard_rows(headers: tuple, days: list) -> list:
             SOURCE_UNAVAILABLE, IDENTITY_UNRESOLVED, NO_DASHBOARD_ACCOUNT)
         if unreadable:
             check = SOURCE_UNAVAILABLE_EVIDENCE
-        elif day.evidence_urls:
+        elif day.evidence_urls or day.evidence_items:
+            # A product id, a campaign name or a measured figure is
+            # evidence. Requiring a URL here reported eight of the
+            # sixteen members as having submitted nothing.
             check = EVIDENCE_SUBMITTED
         else:
             check = NO_EVIDENCE_SUBMITTED
@@ -675,9 +732,14 @@ def dashboard_rows(headers: tuple, days: list) -> list:
             reasons.append("%d task(s) held by a gate and never shown to "
                            "them - excluded, not their failure"
                            % day.held_excluded)
-        if acts and not resolved:
+        if acts and not resolved and not day.evidence_items:
             reasons.append("reported work carries no product or collection "
                            "link we could resolve")
+        elif acts and not resolved and day.evidence_items:
+            reasons.append("%d evidence item(s) submitted, none of them a "
+                           "resolvable product or collection link - this "
+                           "is a limit of the link check, not a finding "
+                           "about this employee" % len(day.evidence_items))
         # Never silent about the ceiling: a resolved link proves WHICH
         # page was referenced, never that it was changed or by whom.
         if resolved:
@@ -706,7 +768,14 @@ def dashboard_rows(headers: tuple, days: list) -> list:
         if not acts:
             match = ""
         elif not day.evidence_urls:
-            match = "NO_EVIDENCE"
+            # The association in `dm_evidence` ties a LINK to an
+            # activity. With no link there is nothing to tie, which
+            # is a limit of the comparison and not a finding about
+            # the employee - so it must not read as one.
+            match = ("NOT_COMPARABLE (%d evidence item(s) submitted, "
+                     "none of them a link to match on)"
+                     % len(day.evidence_items)
+                     if day.evidence_items else "NO_EVIDENCE")
         elif not tied:
             match = "NO_TASK_MATCHED (%d link(s) not tied to a task)"                 % len(day.evidence_urls)
         else:
@@ -727,6 +796,10 @@ def dashboard_rows(headers: tuple, days: list) -> list:
             # these into a browser to check the work.
             "Evidence URLs": chr(10).join(day.evidence_urls),
             "Evidence Matches Task": match,
+            "All Evidence Submitted": _all_evidence_cell(
+                day.evidence_items),
+            "Evidence Summary": _evidence_summary_cell(
+                day.evidence_items),
             "Resolves To": _joined(resolved, limit=3),
             "Evidence Check": check,
             "Reason": "; ".join(reasons),
