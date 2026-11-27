@@ -555,6 +555,9 @@ def main() -> int:
     #: padding. Used only as a FLOOR, so a mis-estimate makes a column a
     #: little wide rather than unreadable.
     PX_PER_CHAR, CELL_PADDING = 8, 22
+    #: Eight lines of 10pt text. Enough to see what somebody
+    #: submitted without one 398-line cell owning the whole tab.
+    EVIDENCE_ROW_PX = 132
 
     def heading_floor(heading: str) -> int:
         """Enough for the heading's longest word to sit on one line.
@@ -590,8 +593,23 @@ def main() -> int:
         # activity descriptions joined, `Assigned Tasks` four BP
         # references; both sat at the 96-pixel count-column default and
         # showed about eight characters.
+        # The one evidence column holds the whole submission - up to
+        # 398 lines on a measured day - and is the column a lead
+        # actually reads, so it gets the most room on the tab.
+        if "all evidence submitted" in h:
+            return pick(520)
         if "evidence urls" in h:
             return pick(380)
+        # `24 item(s): 15 IDENTIFIER, 3 NOTE, 2 HEADING, 1 CAMPAIGN;
+        # 15 store identifier(s) found (found, NOT resolved)` wraps
+        # to three lines at this width and is readable at a glance.
+        if "evidence summary" in h:
+            return pick(300)
+        # `NO_EVIDENCE_SUBMITTED` is 21 characters and `SOURCE_
+        # UNAVAILABLE` 19; at the old default both bled over their
+        # neighbour.
+        if "evidence check" in h:
+            return pick(210)
         if "reported work" in h:
             return pick(420)
         if any(k in h for k in ("reason", "detail", "description", "note",
@@ -722,7 +740,42 @@ def main() -> int:
         # one of nine.
         wrap_cols = [i for i, h in enumerate(spec.headers)
                      if h in ("Reported Work", "All Evidence Submitted")]
-        if wrap_cols:
+        # ...but `All Evidence Submitted` can hold 398 lines, and
+        # letting a row grow to fit that produces one row three
+        # screens tall with fifteen 24-pixel rows after it. Nobody
+        # can scan that. So where the evidence column exists the
+        # rows are a UNIFORM height: every row shows the same first
+        # few lines, the tab scrolls evenly, and the full text is
+        # still in the cell for anyone who clicks it.
+        tall = "All Evidence Submitted" in spec.headers
+        if tall:
+            for i in wrap_cols:
+                looks.append({"repeatCell": {
+                    "range": {"sheetId": sid,
+                              "startRowIndex": spec.header_row,
+                              "endRowIndex": last,
+                              "startColumnIndex": i,
+                              "endColumnIndex": i + 1},
+                    "cell": {"userEnteredFormat": {
+                        "wrapStrategy": "WRAP",
+                        "verticalAlignment": "TOP"}},
+                    "fields": "userEnteredFormat(wrapStrategy,"
+                              "verticalAlignment)"}})
+            # Every other cell sits at the TOP too, so a one-word
+            # state does not float in the middle of a tall row,
+            # away from the line it describes.
+            looks.append({"repeatCell": {
+                "range": {**grid, "startRowIndex": dw.R_DATA - 1},
+                "cell": {"userEnteredFormat": {
+                    "verticalAlignment": "TOP"}},
+                "fields": "userEnteredFormat(verticalAlignment)"}})
+            looks.append({"updateDimensionProperties": {
+                "range": {"sheetId": sid, "dimension": "ROWS",
+                          "startIndex": spec.header_row,
+                          "endIndex": last},
+                "properties": {"pixelSize": EVIDENCE_ROW_PX},
+                "fields": "pixelSize"}})
+        elif wrap_cols:
             for i in wrap_cols:
                 looks.append({"repeatCell": {
                     "range": {"sheetId": sid,
