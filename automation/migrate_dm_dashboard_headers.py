@@ -61,7 +61,7 @@ def _col_a1(n: int) -> str:
     return out
 
 
-def check(current: list, want: list) -> tuple[bool, str]:
+def check(current: list, want: list, reshape: bool = False) -> tuple[bool, str]:
     """`(may_write, why)` for the header row we found."""
     cur = [c.strip() for c in current]
     while cur and not cur[-1]:
@@ -71,19 +71,28 @@ def check(current: list, want: list) -> tuple[bool, str]:
     if not cur:
         return False, ("the header row is EMPTY - this tab has not been set "
                        "up, and setting it up is not this script's job")
-    if cur != want[:len(cur)]:
+    if cur != want[:len(cur)] and not reshape:
         first = next((i for i, (a, b) in enumerate(zip(cur, want))
                       if a != b), min(len(cur), len(want)))
         return False, (
             "the live header row is not a prefix of DASHBOARD_HEADERS - "
             "column %d reads %r where the code expects %r. Columns may have "
-            "been renamed or reordered on the sheet; this script will not "
-            "guess which is right." % (
+            "been renamed or reordered on the sheet. Pass --reshape if "
+            "the code's order is the intended new contract; the data "
+            "must be rewritten afterwards." % (
                 first + 1,
                 cur[first] if first < len(cur) else "<missing>",
                 want[first] if first < len(want) else "<missing>"))
-    return True, "appending %d column(s): %s" % (
-        len(want) - len(cur), ", ".join(want[len(cur):]))
+    if cur == want[:len(cur)]:
+        return True, "appending %d column(s): %s" % (
+            len(want) - len(cur), ", ".join(want[len(cur):]))
+    gone = [c for c in cur if c not in want]
+    added = [c for c in want if c not in cur]
+    return True, ("RESHAPE %d -> %d column(s); removed: %s; added: %s. "
+                  "Every data row must be rewritten after this."
+                  % (len(cur), len(want),
+                     ", ".join(gone) or "none",
+                     ", ".join(added) or "none"))
 
 
 def main(argv=None) -> int:
@@ -91,6 +100,12 @@ def main(argv=None) -> int:
     ap.add_argument("--live", action="store_true",
                     help="write the header row; without it nothing is sent")
     ap.add_argument("--tab", default=dw.DASHBOARD_TAB)
+    ap.add_argument("--reshape", action="store_true",
+                    help="allow replacing a header row that is NOT a "
+                         "prefix of the code's headings - a column "
+                         "removed, renamed or moved. Every data row "
+                         "must be rewritten after this, or the cells "
+                         "will sit under the wrong headings.")
     args = ap.parse_args(argv)
 
     want = list(dw.spec(args.tab).headers)
@@ -106,7 +121,7 @@ def main(argv=None) -> int:
     print(f"on the sheet   : {len([c for c in current if c.strip()])} column(s)")
     print(f"in the code    : {len(want)} column(s)")
 
-    may, why = check(current, want)
+    may, why = check(current, want, reshape=args.reshape)
     print(f"verdict        : {why}")
     if not may:
         return 0 if why == "already current" else 2
@@ -121,6 +136,19 @@ def main(argv=None) -> int:
         return 0
 
     ws.update([want], f"A{row}")
+
+    # A shrinking reshape leaves the dropped columns standing with
+    # their old values and no heading above them - which reads as an
+    # unlabelled extra column of stale data, and is how a duplicate
+    # `Evidence Summary` survived one earlier migration. Clear them
+    # across the header row and every data row.
+    if ws.col_count > len(want):
+        first = _col_a1(len(want) + 1)
+        last = _col_a1(ws.col_count)
+        ws.batch_clear([f"{first}{row}:{last}{ws.row_count}"])
+        print(f"cleared columns {first}:{last} "
+              f"(dropped by this reshape)")
+
     back = ws.get_values(f"A{row}:{_col_a1(len(want))}{row}")
     back = [c.strip() for c in (back[0] if back else [])]
     if back != want:

@@ -717,10 +717,11 @@ def main() -> int:
 
         # The LIST columns wrap and their rows grow to fit; every other
         # column clips at a uniform 24 pixels. `Reported Work` holds the
-        # EOD's numbered task list and `Evidence URLs` every link
-        # attached - a clipped 24-pixel row shows line one of nine.
+        # EOD's numbered task list and `All Evidence Submitted` every
+        # piece of proof attached - a clipped 24-pixel row shows line
+        # one of nine.
         wrap_cols = [i for i, h in enumerate(spec.headers)
-                     if h in ("Reported Work", "Evidence URLs")]
+                     if h in ("Reported Work", "All Evidence Submitted")]
         if wrap_cols:
             for i in wrap_cols:
                 looks.append({"repeatCell": {

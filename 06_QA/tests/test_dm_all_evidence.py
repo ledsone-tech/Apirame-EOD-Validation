@@ -192,36 +192,70 @@ def test_the_tab_has_a_column_for_all_evidence():
     assert dw.spec(dw.DASHBOARD_TAB).headers == dw.DASHBOARD_HEADERS
 
 
-#: The twelve headings that were live on the DM workbook before the
-#: evidence columns were added, in their published order.
-LIVE_HEADERS_2026_11_26 = (
+#: The published `dm_dashboard` contract, exactly as it must appear on
+#: the live tab. Eleven columns since 2026-11-27: `Evidence URLs`
+#: folded into `All Evidence Submitted`, and `Evidence Matches Task`
+#: and `Resolves To` taken off at the lead's request - both answered
+#: a question about our own link check and both now say it in
+#: `Reason` instead.
+PUBLISHED_HEADERS = (
     "Work Date", "Employee", "Staff ID", "EOD Submitted",
     "Submitted At", "Activities Reported", "Reported Work",
-    "Evidence URLs", "Evidence Matches Task", "Resolves To",
-    "Evidence Check", "Reason",
+    "All Evidence Submitted", "Evidence Check", "Reason",
+    "Evidence Summary",
 )
 
 
-def test_new_columns_are_appended_and_never_inserted():
-    """The DM writer writes the DATA block and never the header row.
+def test_the_published_header_contract_is_what_the_code_builds():
+    """Changing this tuple changes a sheet a lead reads.
 
-    So a column inserted in the MIDDLE widens every data row while the
-    live headings stay as they were, and every cell after the
-    insertion point lands under the wrong heading. The read-back does
-    not catch it: it checks that the cells sent came back, not that
-    they came back under the right names.
+    The DM writer writes the DATA block and never the header row, so a
+    column added, removed or moved in `DASHBOARD_HEADERS` does NOT
+    move on the live tab. The rows change width, the headings stay as
+    they were, and the read-back still passes - it checks that the
+    cells sent came back, not that they came back under the right
+    names.
 
-    That is not hypothetical. On 2026-11-27 these two columns were
-    inserted before `Resolves To`, 16 rows went onto the live tab 14
-    wide against a 12-wide heading row, the read-back passed, and the
-    sheet showed `Evidence Check` above a cell holding an evidence
-    summary. This test is why that cannot happen silently again.
+    That is not hypothetical. On 2026-11-27 two columns were inserted
+    mid-table, 16 rows went onto the live tab 14 wide against a
+    12-wide heading row, the read-back passed, and the sheet showed
+    `Evidence Check` above a cell holding an evidence summary.
+
+    So: if this test fails, the live header row needs migrating too -
+    `automation/migrate_dm_dashboard_headers.py --reshape --live` -
+    and the data rewriting after it. Update the tuple only together
+    with that.
     """
-    live = list(LIVE_HEADERS_2026_11_26)
-    assert list(dw.DASHBOARD_HEADERS[:len(live)]) == live, (
-        "the published 12 columns must keep their order and position; "
-        "add new columns at the END and migrate the live header row "
-        "with automation/migrate_dm_dashboard_headers.py")
+    assert tuple(dw.DASHBOARD_HEADERS) == PUBLISHED_HEADERS
+
+
+def test_links_and_other_proof_share_ONE_column():
+    """The lead's requirement: evidence is one column, not two.
+
+    A link is not a separate kind of proof needing its own cell - it
+    is one of the kinds, and the `[LINK]` tag says so on its own line.
+    Two columns meant reading one person's proof in two places and
+    working out which links the second cell repeated.
+    """
+    assert "Evidence URLs" not in dw.DASHBOARD_HEADERS
+    evidence_cols = [h for h in dw.DASHBOARD_HEADERS
+                     if "Evidence" in h and h not in (
+                         "Evidence Check", "Evidence Summary")]
+    assert evidence_cols == ["All Evidence Submitted"], evidence_cols
+
+
+def test_the_one_column_carries_the_links_too():
+    """Dropping the URL column must not drop the URLs."""
+    items = dd.parse_all_evidence(LINKS_ONLY)
+    rows = tr.dashboard_rows(dw.DASHBOARD_HEADERS,
+                             [_day(evidence_urls=[e.url for e in
+                                                  dd.parse_evidence(
+                                                      LINKS_ONLY)],
+                                   evidence_items=items)])
+    cell = dict(zip(dw.DASHBOARD_HEADERS, rows[0]))
+    body = cell["All Evidence Submitted"]
+    assert body.count("http") >= 2, body
+    assert "[LINK]" in body
 
 
 def test_an_id_only_submission_is_not_reported_as_no_evidence():
@@ -236,16 +270,24 @@ def test_an_id_only_submission_is_not_reported_as_no_evidence():
     assert cell["Evidence Summary"].startswith("%d item(s)" % len(items))
 
 
-def test_the_match_cell_says_not_comparable_rather_than_no_evidence():
-    """No link to match on is a limit of the comparison, not a finding."""
+def test_no_link_to_match_on_is_stated_as_a_limit_not_a_failure():
+    """The column went; the finding did not.
+
+    `Evidence Matches Task` used to carry NOT_COMPARABLE here. With
+    that column off the tab the same thing must still be said in
+    `Reason`, and it must still read as a limit of OUR link check
+    rather than as a finding about the employee.
+    """
     items = dd.parse_all_evidence(IDS_ONLY)
     acts = [tr.ActivityFacts(index=1, description="Product feed work",
                              duration="3h 00m", tier="C")]
     rows = tr.dashboard_rows(dw.DASHBOARD_HEADERS,
                              [_day(activities=acts, evidence_items=items)])
     cell = dict(zip(dw.DASHBOARD_HEADERS, rows[0]))
-    assert cell["Evidence Matches Task"].startswith("NOT_COMPARABLE")
-    assert "NO_EVIDENCE" != cell["Evidence Matches Task"]
+    reason = cell["Reason"]
+    assert "not a finding about this employee" in reason, reason
+    assert "%d evidence item(s)" % len(items) in reason, reason
+    assert cell["Evidence Check"] != tr.NO_EVIDENCE_SUBMITTED
 
 
 def test_a_genuinely_empty_submission_still_says_no_evidence():
@@ -265,7 +307,7 @@ def test_the_link_path_is_unchanged_for_a_links_only_report():
                              [_day(evidence_urls=urls,
                                    evidence_items=items)])
     cell = dict(zip(dw.DASHBOARD_HEADERS, rows[0]))
-    assert cell["Evidence URLs"].count("http") == 2
+    assert cell["All Evidence Submitted"].count("http") >= 2
     assert cell["Evidence Check"] == tr.EVIDENCE_SUBMITTED
 
 

@@ -440,12 +440,18 @@ def test_each_reader_facing_tab_has_its_own_shape():
     # 12 since 2026-11-26: `Evidence URLs` and `Evidence Matches
     # Task` were added so a lead can see the proof itself and
     # whether it lines up with a task, not just a count of links.
-    # 14 since 2026-11-27: `All Evidence Submitted` and `Evidence
-    # Summary`. The two columns above only ever showed LINKS, and
-    # 87% of submitted evidence lines carry no link - so eight of
-    # the sixteen members read as having submitted no evidence at
-    # all when they had submitted product ids and campaign data.
-    assert len(dw.DASHBOARD_HEADERS) == 14
+    # 13 since 2026-11-27: `Evidence URLs` became `All Evidence
+    # Submitted` and `Evidence Summary` was added. The old column
+    # only ever showed LINKS, and 87% of submitted evidence lines
+    # carry no link - so eight of the sixteen members read as
+    # having submitted no evidence at all when they had submitted
+    # product ids and campaign data. Links and everything else now
+    # share ONE column: a link is not a separate kind of proof,
+    # and two cells meant reading one person's evidence twice.
+    # 11 since 2026-11-27: `Evidence Matches Task` and `Resolves To`
+    # came off at the lead's request - both described our own link
+    # check and both now say it in `Reason` instead.
+    assert len(dw.DASHBOARD_HEADERS) == 11
     assert dw.spec(dw.EOD_SUMMARY_TAB).headers == dw.EOD_SUMMARY_HEADERS
     assert dw.spec(dw.REPORT_TAB).headers == dw.REPORT_HEADERS
     assert dw.DASHBOARD_TAB in dw.HISTORY_TABS

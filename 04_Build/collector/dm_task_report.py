@@ -744,10 +744,11 @@ def dashboard_rows(headers: tuple, days: list) -> list:
         # page was referenced, never that it was changed or by whom.
         if resolved:
             reasons.append("%d of %d link(s) resolve to a real product or "
-                           "collection (%s); this is NOT proof the change "
-                           "was made or who made it"
+                           "collection (%s): %s; this is NOT proof the "
+                           "change was made or who made it"
                            % (len(resolved), len(day.evidence_urls),
-                              ev.REFERENCE_RESOLVED))
+                              ev.REFERENCE_RESOLVED,
+                              _joined(resolved, limit=3)))
         elif day.evidence_urls and not unreadable:
             # The technical state is kept rather than dropped: proof was
             # attached but nothing in it matched a Shopify record.
@@ -763,26 +764,24 @@ def dashboard_rows(headers: tuple, days: list) -> list:
         # employee's own words - the handle's words appearing in her
         # description - or on a host-and-count agreement it marks for
         # REVIEW. Never on position alone.
+        # This had a column of its own, `Evidence Matches Task`, and
+        # the lead asked for it off the tab. The finding is kept, in
+        # `Reason`. The NOT_COMPARABLE case is already stated there
+        # by the branch above: evidence submitted, none of it a link
+        # for the link check to match on.
         tied = [a for a in acts if a.evidence]
         unsure = [a for a in tied if a.evidence_is_uncertain]
-        if not acts:
-            match = ""
-        elif not day.evidence_urls:
-            # The association in `dm_evidence` ties a LINK to an
-            # activity. With no link there is nothing to tie, which
-            # is a limit of the comparison and not a finding about
-            # the employee - so it must not read as one.
-            match = ("NOT_COMPARABLE (%d evidence item(s) submitted, "
-                     "none of them a link to match on)"
-                     % len(day.evidence_items)
-                     if day.evidence_items else "NO_EVIDENCE")
-        elif not tied:
-            match = "NO_TASK_MATCHED (%d link(s) not tied to a task)"                 % len(day.evidence_urls)
-        else:
-            match = "%d of %d tasks have matching evidence" % (len(tied),
-                                                               len(acts))
-            if unsure:
-                match += " - %d by inference, REVIEW" % len(unsure)
+        if acts and day.evidence_urls:
+            if not tied:
+                reasons.append("%d link(s) submitted but none tied to "
+                               "a reported task"
+                               % len(day.evidence_urls))
+            else:
+                note = ("%d of %d reported task(s) have matching "
+                        "evidence" % (len(tied), len(acts)))
+                if unsure:
+                    note += " - %d by inference, REVIEW" % len(unsure)
+                reasons.append(note)
 
         cells = {
             "Work Date": day.work_date,
@@ -792,15 +791,10 @@ def dashboard_rows(headers: tuple, days: list) -> list:
             "Submitted At": day.eod_submitted_at,
             "Activities Reported": len(acts),
             "Reported Work": work,
-            # As she wrote them, tracking query and all: a reader pastes
-            # these into a browser to check the work.
-            "Evidence URLs": chr(10).join(day.evidence_urls),
-            "Evidence Matches Task": match,
             "All Evidence Submitted": _all_evidence_cell(
                 day.evidence_items),
             "Evidence Summary": _evidence_summary_cell(
                 day.evidence_items),
-            "Resolves To": _joined(resolved, limit=3),
             "Evidence Check": check,
             "Reason": "; ".join(reasons),
         }
