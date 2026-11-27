@@ -130,11 +130,19 @@ def validate_headers(live: list, spec: tsr.TabSpec) -> tuple[bool, str]:
 
 
 def merge_rows(existing: list | None, new_rows: list,
-               key_index: int) -> tuple[list, int, int]:
+               key_index: int, *,
+               sort_index: int | None = None) -> tuple[list, int, int]:
     """`(all_rows, appended, updated)` — upsert by the key column.
 
     `existing=None` raises: an upsert that cannot see what is there
     would append every row a second time.
+
+    `sort_index` orders the result by that column, **descending**, so the
+    newest work date is the first row. The sort is STABLE, so rows sharing
+    a date keep the order they were added in - the employee order a reader
+    is used to does not shuffle from one run to the next. A blank or
+    unparseable value sorts LAST rather than first: a row we cannot date
+    must not displace the day the tab is opened for.
     """
     if existing is None:
         raise ThreeSourceWriteError(
@@ -170,7 +178,32 @@ def merge_rows(existing: list | None, new_rows: list,
             order.append(key)
             appended += 1
 
-    return [by_key[k] for k in order], appended, updated
+    merged = [by_key[k] for k in order]
+    if sort_index is not None:
+        def _when(row):
+            value = (str(row[sort_index]).strip()
+                     if sort_index < len(row) else "")
+            # Two keys: blanks last whichever direction we sort, then the
+            # value itself. reverse=True on a stable sort would reverse
+            # ties as well, so the rank is negated instead of reversed.
+            return (0 if value else 1, _descending(value))
+        merged = sorted(merged, key=_when)
+    return merged, appended, updated
+
+
+class _descending:
+    """Sorts strings in reverse, leaving a stable sort stable on ties."""
+
+    __slots__ = ("value",)
+
+    def __init__(self, value: str):
+        self.value = value
+
+    def __lt__(self, other) -> bool:
+        return self.value > other.value
+
+    def __eq__(self, other) -> bool:
+        return self.value == other.value
 
 
 @dataclass
@@ -224,12 +257,28 @@ class ThreeSourceWriter:
 
         try:
             merged, appended, updated = merge_rows(
-                existing, rows, spec.key_index)
+                existing, rows, spec.key_index,
+                sort_index=spec.newest_first_index)
         except ThreeSourceWriteError as exc:
             return TabResult(spec.title, REFUSED_UNREADABLE,
                              detail=str(exc))
 
-        if appended == 0 and updated == 0:
+        # A reorder is a reason to write even when no row changed.
+        # Without this an ordered tab stays in whatever order it already
+        # had until the next day's rows happened to arrive, so the fix
+        # would look applied in the code and not on the tab.
+        #
+        # Compared on the KEY COLUMN, not whole rows: Sheets trims
+        # trailing blanks off what it returns, so comparing full rows
+        # would differ every run and rewrite the tab for nothing.
+        def _keys(block):
+            return [str(r[spec.key_index]).strip() for r in block
+                    if r and spec.key_index < len(r)
+                    and str(r[spec.key_index]).strip()]
+
+        reordered = _keys(existing) != _keys(merged)
+
+        if appended == 0 and updated == 0 and not reordered:
             return TabResult(spec.title, UNCHANGED, 0, 0,
                              "nothing to add or correct")
 

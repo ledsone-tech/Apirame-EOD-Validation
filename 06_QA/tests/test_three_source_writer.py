@@ -380,3 +380,88 @@ def test_an_uncoloured_tab_gets_no_requests():
     w = tsw.ThreeSourceWriter(book=_book(),
                               expected_spreadsheet_id=STAGING)
     assert w.colour_requests(tsr.QA_0900, [[""] * 25], sheet_id=7) == []
+
+
+# ---------------------------------------------------------------------------
+# Newest work date first (EOD Summary)
+# ---------------------------------------------------------------------------
+#
+# The lead opens `EOD Summary` to read YESTERDAY. Appended in arrival order
+# the tab put 2026-11-25 on row 2 and 2026-11-26 below it, so the day it
+# exists to report was the one you had to scroll for. Observed on the live
+# Team 18 workbook on 2026-11-27.
+
+def _eod_row(work_date: str, staff_id: int) -> list:
+    row = [""] * len(tsr.EOD_SUMMARY.headers)
+    row[tsr.EOD_SUMMARY.key_index] = f"{work_date}:{staff_id}"
+    row[tsr.EOD_SUMMARY.headers.index("Work Date")] = work_date
+    row[tsr.EOD_SUMMARY.headers.index("Staff ID")] = str(staff_id)
+    return row
+
+
+def test_the_eod_summary_tab_is_ordered_newest_work_date_first():
+    assert tsr.EOD_SUMMARY.newest_first_column == "Work Date"
+    rows = [_eod_row("2026-11-25", 122), _eod_row("2026-11-25", 85),
+            _eod_row("2026-11-26", 122), _eod_row("2026-11-26", 85)]
+    merged, _, _ = tsw.merge_rows(
+        [], rows, tsr.EOD_SUMMARY.key_index,
+        sort_index=tsr.EOD_SUMMARY.newest_first_index)
+    dates = [r[tsr.EOD_SUMMARY.headers.index("Work Date")] for r in merged]
+    assert dates == ["2026-11-26", "2026-11-26",
+                     "2026-11-25", "2026-11-25"], dates
+
+
+def test_the_order_within_one_work_date_is_not_shuffled():
+    """A stable sort: the employee order a reader is used to holds."""
+    rows = [_eod_row("2026-11-26", 122), _eod_row("2026-11-26", 85),
+            _eod_row("2026-11-26", 325)]
+    merged, _, _ = tsw.merge_rows(
+        [], rows, tsr.EOD_SUMMARY.key_index,
+        sort_index=tsr.EOD_SUMMARY.newest_first_index)
+    ids = [r[tsr.EOD_SUMMARY.headers.index("Staff ID")] for r in merged]
+    assert ids == ["122", "85", "325"], ids
+
+
+def test_a_row_with_no_work_date_sorts_last_not_first():
+    """An undated row must never displace the day the tab is opened for."""
+    rows = [_eod_row("", 9), _eod_row("2026-11-26", 122)]
+    merged, _, _ = tsw.merge_rows(
+        [], rows, tsr.EOD_SUMMARY.key_index,
+        sort_index=tsr.EOD_SUMMARY.newest_first_index)
+    assert merged[0][tsr.EOD_SUMMARY.headers.index("Work Date")] \
+        == "2026-11-26"
+
+
+def test_yesterday_leads_even_when_it_arrives_after_the_older_day():
+    """The real shape: 11-25 written first, 11-26 appended the next day."""
+    day1, _, _ = tsw.merge_rows(
+        [], [_eod_row("2026-11-25", 122)], tsr.EOD_SUMMARY.key_index,
+        sort_index=tsr.EOD_SUMMARY.newest_first_index)
+    both, appended, _ = tsw.merge_rows(
+        day1, [_eod_row("2026-11-26", 122)], tsr.EOD_SUMMARY.key_index,
+        sort_index=tsr.EOD_SUMMARY.newest_first_index)
+    assert appended == 1, "history is never cleared"
+    assert both[0][tsr.EOD_SUMMARY.headers.index("Work Date")] \
+        == "2026-11-26"
+
+
+def test_an_unordered_tab_keeps_arrival_order():
+    """Only tabs that ask for it are reordered. DETAIL must not move."""
+    assert tsr.DETAIL.newest_first_index is None
+    merged, _, _ = tsw.merge_rows(
+        [], [_detail_row("BP-2"), _detail_row("BP-1")], 0)
+    assert [r[0] for r in merged] == ["2026-11-23:BP-2", "2026-11-23:BP-1"]
+
+
+def test_a_reorder_alone_is_written_not_reported_unchanged():
+    """Otherwise the tab stays in the old order until a row changes."""
+    out_of_order = [_eod_row("2026-11-25", 122), _eod_row("2026-11-26", 122)]
+    book = _book(**{tsr.EOD_SUMMARY.title: FakeWs(
+        tsr.EOD_SUMMARY.headers, out_of_order)})
+    w = tsw.ThreeSourceWriter(book=book, expected_spreadsheet_id=STAGING,
+                              dry_run=False)
+    result = w.write_tab(tsr.EOD_SUMMARY, list(out_of_order))
+    assert result.state == tsw.WRITTEN, result.detail
+    assert (result.rows_appended, result.rows_updated) == (0, 0),         "no row changed: the write happened purely to fix the order"
+    written = book.worksheet(tsr.EOD_SUMMARY.title).rows
+    assert written[0][tsr.EOD_SUMMARY.headers.index("Work Date")]         == "2026-11-26"

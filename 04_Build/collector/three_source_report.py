@@ -61,10 +61,25 @@ class TabSpec:
     append_only: bool = False
     #: True when rows carry a source colour.
     source_coloured: bool = False
+    #: Column to order the tab by, NEWEST FIRST. None keeps the order rows
+    #: were added in.
+    #:
+    #: An `append_only` tab grows a row per employee per day, so after a
+    #: fortnight the lead opens it on a date two weeks old and has to
+    #: scroll to find yesterday - the one day the tab exists to report.
+    #: Ordering is a property of the TAB, not of a write, so a rerun that
+    #: adds nothing still leaves the tab in the right order.
+    newest_first_column: str | None = None
 
     @property
     def key_index(self) -> int:
         return self.headers.index(self.key_column)
+
+    @property
+    def newest_first_index(self) -> int | None:
+        if self.newest_first_column is None:
+            return None
+        return self.headers.index(self.newest_first_column)
 
 
 # ---------------------------------------------------------------------------
@@ -234,6 +249,10 @@ EOD_SUMMARY = TabSpec(
              "`Result` is REVIEW or BLOCKED only: no score, no PASS, no "
              "FAIL, because no scoring policy is approved."),
     append_only=True,
+    # Yesterday at the top. This tab reports the PREVIOUS working day, so
+    # the row the lead opens it for is always the newest one; appended in
+    # arrival order it sat below every older day instead.
+    newest_first_column="Work Date",
 )
 
 
