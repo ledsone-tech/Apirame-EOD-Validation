@@ -665,11 +665,38 @@ def collect(profile: tp.TeamProfile, checkpoint: str, *,
             # Nothing is hidden: held counts stay on `09-00 Assignment
             # QA` under `Held / Never Delivered` with their references,
             # and the notices stay on `Late Arrival Reconciliation`.
+            #
+            # A THIRD exclusion, and the one the other two miss.
+            # `is_held_or_undelivered` catches a `QUALITY_HOLD`
+            # note, and a post closed in the same INSTANT it was
+            # created. Neither catches a post that was created,
+            # never rendered to a sheet, and closed a few minutes
+            # later under some other note.
+            #
+            # BP-574353 on 2026-11-27 is that shape: created
+            # 06:42:01, closed 06:47:01 - five minutes, not the
+            # same instant - with `REASSIGNED: you told us on 21
+            # Nov this kind of task is not yours`, and
+            # `first_shown_at` NULL. It reached the tab reading
+            # CLOSED_BEFORE_DELIVERY: a row on a tab called
+            # Today's Assignments, for a task the employee was
+            # never given.
+            #
+            # So the test is now the plain one the tab's name
+            # implies: it was shown to them. `first_shown_at`, not
+            # `sheet_pos` - a task delivered this morning and since
+            # taken off the sheet WAS assigned, and dropping it
+            # would lose real work.
+            #
+            # `is_held_or_undelivered` is deliberately NOT changed:
+            # its other two callers judge an employee's workload,
+            # where a delivered-then-closed task still counts.
             rows = [_today_row(work_date, out["snapshot_at"], roster, post,
                                arrival)
                     for post, arrival in classified
                     if not ds.is_held_or_undelivered(post)
-                    and post.get("post_class") == ds.WORK]
+                    and post.get("post_class") == ds.WORK
+                    and post.get("first_shown_at") is not None]
         elif tab.title == "Employee Task Updates":
             rows = _update_rows(work_date, out["snapshot_at"], sheets)
         elif tab.title == "09-00 Assignment QA":
