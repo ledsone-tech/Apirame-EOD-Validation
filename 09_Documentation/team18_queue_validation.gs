@@ -113,7 +113,7 @@ var QV_RULES = {
   publishedStates: ['SYNCED', 'SUPERSEDED'],
 
   // task_identity._TMP
-  taskIdPattern: '^\\s*TMP-(\\d+)-(\\d{4,})\\s*$'
+  taskIdPattern: '^\\s*TMP-([0-9]+|[A-Za-z][A-Za-z0-9]*)-(\\d{4,})\\s*$'
 };
 
 // ===========================================================================
@@ -164,14 +164,108 @@ var QV_BLANK = 'BLANK';
  */
 function qvAddMenu(ui) {
   var target = ui || SpreadsheetApp.getUi();
-  target.createMenu('Task Queue')
+  var menu = target.createMenu('Task Queue')
     .addItem('Validate Selected Task', 'qvValidateSelected')
-    .addItem('Validate All Pending Tasks', 'qvValidateAllPending')
-    .addSeparator()
+    .addItem('Validate All Pending Tasks', 'qvValidateAllPending');
+
+  // The publishing client is a separate file. Add its three items only when
+  // that file is actually in the project - see qvPublishClientPresent_.
+  if (qvPublishClientPresent_()) {
+    menu.addSeparator()
+      .addItem('Test API Connection', 'prqWorkerCheck')
+      .addItem('Check Selected Task (no publish)', 'prqCheckSelected')
+      .addSeparator()
+      .addItem('Publish Selected Task', 'prqRequestSelected');
+  }
+
+  menu.addSeparator()
     .addItem('Clear Validation Highlights', 'qvClearHighlights')
     .addSeparator()
     .addItem('About this validation', 'qvAbout')
     .addToUi();
+}
+
+/**
+ * Is team18_queue_publish.gs in this script project?
+ *
+ * WHY THIS GUARD EXISTS
+ * An `addItem` target is only a STRING. Apps Script does not resolve it when
+ * the menu is built, so a name that matches nothing looks perfectly healthy
+ * until somebody clicks it and gets "Script function ... could not be found".
+ *
+ * That is not hypothetical: the menu this replaces offered
+ * `Publish Selected Task` wired to `publishSelectedTask`, a function that is
+ * defined in no file of this project. Every click of it failed.
+ *
+ * So the three publishing items are offered only when the functions behind
+ * them exist. With the publish file absent the menu quietly falls back to the
+ * four validation items, which all work, instead of showing three that cannot.
+ *
+ * `typeof` on an undeclared identifier is the one reference that does not
+ * throw in JavaScript, which is what makes the check itself safe. Apps Script
+ * shares one global scope across every file in a project, so a function
+ * declared in team18_queue_publish.gs is visible here.
+ */
+function qvPublishClientPresent_() {
+  return typeof prqWorkerCheck === 'function' &&
+         typeof prqCheckSelected === 'function' &&
+         typeof prqRequestSelected === 'function';
+}
+
+/**
+ * Wiring self-check. Run from the Apps Script editor; publishes NOTHING.
+ *
+ * Confirms that every menu target resolves to a real function, so the
+ * dangling-reference failure above cannot return unnoticed. It calls none of
+ * them - it only asks whether they exist.
+ *
+ * Deliberately NOT a menu item: the queue menu is specified as seven entries
+ * and this is a developer tool, not an operator one.
+ */
+function qvCheckMenuWiring() {
+  // Each target is probed by a DIRECT `typeof`, not by a dynamic lookup such as
+  // this[name] or globalThis[name]. Under the V8 runtime a top-level function
+  // declaration is not necessarily a property of the global object, so a dynamic
+  // lookup can report a perfectly healthy function as missing - a self-check that
+  // lies is worse than none.
+  var expected = [
+    ['Validate Selected Task', 'qvValidateSelected', typeof qvValidateSelected],
+    ['Validate All Pending Tasks', 'qvValidateAllPending', typeof qvValidateAllPending],
+    ['Test API Connection', 'prqWorkerCheck', typeof prqWorkerCheck],
+    ['Check Selected Task (no publish)', 'prqCheckSelected', typeof prqCheckSelected],
+    ['Publish Selected Task', 'prqRequestSelected', typeof prqRequestSelected],
+    ['Clear Validation Highlights', 'qvClearHighlights', typeof qvClearHighlights],
+    ['About this validation', 'qvAbout', typeof qvAbout]
+  ];
+
+  var lines = [];
+  var missing = 0;
+  for (var i = 0; i < expected.length; i++) {
+    var present = (expected[i][2] === 'function');
+    if (!present) { missing++; }
+    lines.push((present ? 'OK      ' : 'MISSING ') +
+               expected[i][0] + '  ->  ' + expected[i][1] + '()');
+  }
+
+  var header = missing === 0
+    ? 'All 7 menu targets resolve.'
+    : missing + ' of 7 menu targets do NOT exist. Those items would fail on click.';
+
+  var detail =
+    header + '\n\n' + lines.join('\n') +
+    '\n\npublishing client present : ' + qvPublishClientPresent_() +
+    '\n\nIf the three prq* entries are MISSING, team18_queue_request.gs has ' +
+    'not been added to this project. The menu hides those items until it is.' +
+    '\n\nThis check published nothing and called no menu action.';
+
+  Logger.log(detail);
+  try {
+    SpreadsheetApp.getUi().alert(detail);
+  } catch (e) {
+    // No UI when run straight from the editor with no sheet bound; the log is
+    // the result in that case.
+  }
+  return detail;
 }
 
 // ===========================================================================
@@ -670,6 +764,79 @@ function qvIso_(d) {
  * the idempotency key `TEAM18-QUEUE-<Task ID>`, which
  * `task_delivery.existing_submission` looks up before every submission.
  */
+/**
+ * This workbook's Task ID namespace, from the generated checkpoint config.
+ *
+ * Read through a function, like prqTz_, because the config file may be
+ * absent in a project this file was installed into on its own. There is
+ * deliberately NO fallback prefix: guessing one would mean guessing
+ * another team, and a Task ID is the thread tying a queue row to an
+ * employee board. An empty answer turns the check below off instead.
+ */
+function qvNamespace_() {
+  if (typeof TEAM18_CHECKPOINT_CONFIG_ === 'function') {
+    var cfg = TEAM18_CHECKPOINT_CONFIG_();
+    return {
+      prefix: cfg.taskIdPrefix || '',
+      issuing: cfg.taskIdIssuing || ''
+    };
+  }
+  return { prefix: '', issuing: '' };
+}
+
+
+/**
+ * What is wrong with the Task ID cell, in one sentence, or ''.
+ *
+ * ADVISORY ONLY, and that is the design rather than a shortcut. Task ID
+ * is not one of QV_WRITABLE_HEADERS, so qvDecorate_ cannot colour it and
+ * qvAssertWritable_ would throw if this returned a problem object. The
+ * guard stays as it is: a validator that may write a background onto the
+ * identity column is one edit away from writing a value there. So the
+ * answer goes in the dialog and the sidebar, where a human reads it.
+ *
+ * Three things are caught, each of which reads as an id to someone
+ * scanning the column while matching nothing in code:
+ *
+ *  - a nearly-right id - TMP-DM-1, or the retired DM-TSK-0001,
+ *  - another team's id, which names a task on another queue,
+ *  - a missing id on a queue whose ids are typed by hand, where nothing
+ *    will come along later and fill it in.
+ *
+ * A BOT- row is left alone. It mirrors a task that already exists, it is
+ * never published from this queue, and it is meant to fail the temporary
+ * id shape.
+ */
+function qvTaskIdNote_(taskId) {
+  var ns = qvNamespace_();
+  if (!ns.prefix) { return ''; }
+  var id = String(taskId || '').trim();
+  var manual = ns.issuing === 'MANUAL_ONLY';
+
+  if (!id) {
+    return manual
+      ? 'No Task ID. On this queue a Task ID is typed by hand, so nothing '
+        + 'will issue one later: type the next unused ' + ns.prefix
+        + 'NNNN before publishing.'
+      : '';
+  }
+  if (id.toUpperCase().indexOf('BOT-') === 0) { return ''; }
+
+  var shape = new RegExp(QV_RULES.taskIdPattern, 'i');
+  if (!shape.test(id)) {
+    return 'Task ID "' + id + '" is not a task reference. The form is '
+      + ns.prefix + 'NNNN, with at least four digits. It is left exactly '
+      + 'as typed - nothing here rewrites it - so correct it by hand.';
+  }
+  if (id.toUpperCase().indexOf(ns.prefix.toUpperCase()) !== 0) {
+    return 'Task ID "' + id + '" belongs to another queue. This workbook '
+      + 'issues ' + ns.prefix + 'NNNN, and the two are separate '
+      + 'sequences, so this one names a task on somebody else board.';
+  }
+  return '';
+}
+
+
 function qvValidateRow_(grid, rowNumber) {
   var cells = qvReadRow_(grid, rowNumber);
 
@@ -689,6 +856,7 @@ function qvValidateRow_(grid, rowNumber) {
     syncStatus: sync,
     verdict: QV_BLANK,
     note: '',
+    taskIdNote: '',
     problems: [],
     warnings: [],
     cells: cells
@@ -706,6 +874,7 @@ function qvValidateRow_(grid, rowNumber) {
   problems = problems.concat(qvValueProblems_(cells, grid.allowed));
   result.problems = problems;
   result.warnings = qvGatePreview_(cells);
+  result.taskIdNote = qvTaskIdNote_(taskId);
 
   if (QV_RULES.closedStatuses.indexOf(status) !== -1) {
     result.verdict = QV_CLOSED;
@@ -762,8 +931,11 @@ function qvValidateRow_(grid, rowNumber) {
       + '. '
       + (taskId
           ? 'This row may be published.'
-          : 'A Task ID will be issued by the queue pass before it is '
-            + 'published.');
+          : (qvNamespace_().issuing === 'MANUAL_ONLY'
+              ? 'A Task ID is still needed, and on this queue it is typed '
+                + 'by hand: no pass will issue one.'
+              : 'A Task ID will be issued by the queue pass before it is '
+                + 'published.'));
   }
   return result;
 }
@@ -908,6 +1080,10 @@ function qvDialogHtml_(result) {
   h.push('<span class="badge ' + qvBadgeClass_(result.verdict) + '">'
     + qvEscape_(result.verdict) + '</span>');
   h.push('<div class="note">' + qvEscape_(result.note) + '</div>');
+
+  if (result.taskIdNote) {
+    h.push('<div class="note">' + qvEscape_(result.taskIdNote) + '</div>');
+  }
 
   if (result.problems.length) {
     h.push('<h3>Must be fixed</h3><table><tr><th>Field</th>'

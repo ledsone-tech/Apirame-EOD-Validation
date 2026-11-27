@@ -82,15 +82,22 @@ class FakeWorksheet:
         return {"replies": [{} for _ in updates]}
 
 
-def reader(ws):
+def reader(ws, team="team18"):
     """A GoogleQueueReader with its construction gate bypassed.
 
     The gate is tested separately in test_sync_queue_to_board.py; here the
     subject is the read and write behaviour.
+
+    `team` has to be stated, not defaulted onto the instance by the class:
+    the rows this reader builds carry that team's `owner_bot` and
+    `source_ref` prefix, and a class-level default is the shape of the
+    defect that published a DM task as `TEAM18-QUEUE-TMP-DM-0001`. This
+    fixture models the Team 18 workbook, so it says `team18` out loud.
     """
     r = object.__new__(sync.GoogleQueueReader)
     r.spreadsheet_id = "SHEET"
     r.cred_file = "cred.json"
+    r.team_key = team
     r._ws = ws
     r._gc_client = None
     r._roster_cache = {85: "Arudchelvi", 122: "Abinayaa", 136: "Utharsika",

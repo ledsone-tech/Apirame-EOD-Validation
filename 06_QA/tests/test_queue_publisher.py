@@ -269,9 +269,13 @@ def test_the_write_back_is_keyed_on_the_task_id_not_the_row_number():
 def test_the_live_reader_and_the_reconciler_agree_on_the_key():
     """One definition of source_ref, or the morning loses the evening."""
     src = Path(sync.__file__).read_text(encoding="utf-8")
-    assert "qr.source_ref_for(temp_ref)" in src, (
+    assert "qr.source_ref_for(temp_ref," in src, (
         "the live queue reader must build source_ref from the shared "
         "helper, not from its own f-string")
+    assert "team=self.team_key" in src, (
+        "and it must pass its OWN team: called without one the helper "
+        "returns TEAM18-QUEUE- for every team, which is how BP-589157 "
+        "got a Digital Marketing task under Team 18's namespace")
     assert qr.source_ref_for("TMP-18-0001") == "TEAM18-QUEUE-TMP-18-0001"
 
 

@@ -119,6 +119,22 @@ def test_the_apps_script_carries_the_configured_team_id():
     assert gs_config_values()["teamId"] == tq.load_pilot_config().team_id
 
 
+def test_the_apps_script_carries_the_configured_task_id_namespace():
+    """The validator reads these to judge a Task ID cell.
+
+    Team 18's values, unchanged: `TMP-18-` is the namespace the live
+    pipeline already uses - `TMP-18-0007` became `BP-337896` - and
+    AUTOMATIC is P1, the lead never typing an id. Both now come from
+    `config/team18_pilot.json` instead of being literals, so this asserts
+    the generated file against that file rather than against a constant.
+    """
+    from collector import task_id_namespace as tin
+    ns = tin.namespace("team18", reload=True)
+    values = gs_config_values()
+    assert values["taskIdPrefix"] == ns.prefix == "TMP-18-"
+    assert values["taskIdIssuing"] == ns.issuing == tin.AUTOMATIC
+
+
 def test_every_generated_key_is_asserted_above():
     """A value added to the generator without a test fails here.
 
@@ -127,8 +143,8 @@ def test_every_generated_key_is_asserted_above():
     exists to catch.
     """
     assert set(gs_config_values()) == {
-        "teamId", "tz", "cutoffHour", "cutoffMin", "eodHour", "eodMin",
-        "taskHistoryLookbackDays"}
+        "teamId", "taskIdPrefix", "taskIdIssuing", "tz", "cutoffHour",
+        "cutoffMin", "eodHour", "eodMin", "taskHistoryLookbackDays"}
 
 
 # ===========================================================================

@@ -126,8 +126,20 @@ def test_a_shared_bot_is_refused(monkeypatch):
 def test_dm_namespaces_are_distinct_on_sight():
     assert pp.DM.queue_ref_prefix == "DM-QUEUE-"
     assert pp.DM.bot == "DM_QUEUE"
-    assert pp.DM.task_id_prefix == "DM-TSK-"
     assert pp.DM.config_file.name == "dm_pilot.json"
+
+
+def test_the_task_id_prefix_comes_from_configuration():
+    """Not a literal on the profile, and that is the whole fix.
+
+    Held here as `DM-TSK-` it was one of three disagreeing opinions about
+    the same value, and no code path ever issued one, so nothing failed.
+    It now reads `config/<team>_pilot.json` through
+    `collector.task_id_namespace`; `CONTRACT.md` 1.7 is the record.
+    """
+    assert pp.TEAM18.task_id_prefix == "TMP-18-"
+    assert pp.DM.task_id_prefix == "TMP-DM-"
+    assert pp.DM.task_id_prefix != pp.TEAM18.task_id_prefix
 
 
 def test_each_team_reads_its_own_publisher_approvals():

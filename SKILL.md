@@ -1,11 +1,11 @@
 ---
 name: yarl-ph-eod-validation
-version: 1.4.0
+version: 1.5.0
 description: Evidence-first development, operation, and QA handover for the Yarl PH EOD Validation System, its Central Task Queue, and the Digital Marketing EOD validation that extends it - starting with Utharsika Team (Team 18).
 owner: Yarl PH EOD Validation project (named code owner still to be confirmed)
 status: project-specific operating skill; claims are tagged VERIFIED or INHERITED, and INHERITED claims must be re-checked before they are relied on
 repository: ledsone-tech/Apirame-EOD-Validation
-updated: 2026-11-26
+updated: 2026-11-27
 ---
 
 # SKILL.md — Yarl PH EOD Validation System
@@ -34,6 +34,15 @@ tool that reads it, and why a DM Dashboard submission and a My Work EOD status a
 different facts that must never be folded into one (§7b). One D7 breach in that tool was
 found and fixed — the EOD deadline was a literal in Python — and the DM `blos_keys` list
 is now in `CONTRACT.md` §1.5.
+
+**What changed in 1.5.0.** Digital Marketing has an approved Task ID namespace,
+`TMP-DM-NNNN`, typed by a human (`CONTRACT.md` §1.7, approved by Apirame 2026-11-27,
+management sign-off PENDING). §9 carries the three lessons from it, and they generalise
+past this one value: a constant that three files disagree about is configuration that was
+never given a home; `x or default()` in a lookup is a fallback nobody asked for, here one
+that would have stamped Team 18 ids on DM rows; and retyping a pattern instead of
+importing it is how two opinions about one shape start. The retired `DM-TSK-` was never
+issued by any code path. Suite: **2,610 passed, 5 skipped**.
 
 **What changed in 1.4.0.** §7b now carries the DM database source mapping (field names
 read from live `information_schema` on 2026-11-26), the end-to-end pipeline with the nine
@@ -929,6 +938,28 @@ Interactive / LeastPrivilege — S4U and Highest are not available.
 - Gate thresholds live in `staging_ai.engine_config`, not in this repository:
   `quality_min_why_chars` (80), `lead_review_mode` (PARALLEL), `lead_review_batch_max` (20),
   `two_objectives_gate` (HOLD). Read them live; do not hard-code them anywhere.
+- **A Task ID namespace is a `blos_keys` entry, and a team key is not a team number.**
+  `dm.task_id_prefix` = `TMP-DM-`, APPROVED by Apirame 2026-11-27, `MANUAL_ONLY`;
+  `CONTRACT.md` §1.7 is the record and `collector.task_id_namespace` is the only reader.
+  Three lessons worth carrying to the next team added:
+  - **A constant three files disagree about is configuration that was never given a
+    home.** `DM-TSK-` was declared in `dm_queue.py`, in `publish_profile.DM` and in the
+    generated `dm_checkpoint_config.gs`; `task_identity._TMP` matched none of them, and
+    the generated DM validator carried **Team 18's** pattern verbatim because the
+    substitution table rewrites `TMP-18-` and the pattern spells `TMP-` without the
+    `18`. Nothing failed, because no code path ever issued a DM id.
+  - **`x or default()` again.** `issue_task_ids.py` read its team from
+    `config/team18_pilot.json` and typed `--team-id` as `int`, so the DM workbook could
+    only have been given `TMP-18-` ids — DM is a DEPARTMENT and has no team number.
+    There is now **no default prefix at all**: an unapproved namespace raises. Same
+    lesson as the 2026-11-25 DSN incident, in a different module.
+  - **Retyping a shape is how two opinions start.** `publish_requests._REQ_RE` spelled
+    the id as `TMP-\d+-\d+`, which has digits where a DM id has letters, so a Request ID
+    it had just written would not parse back and the duplicate guard would have guarded
+    nothing. Every pattern is now built from `task_identity._TOKEN_BODY`.
+  `MANUAL_ONLY` is the weaker of the two options and was chosen deliberately: the issuer
+  writes no DM cell, so a skipped sequence is a human error it **reports** rather than
+  prevents. Its exit 3 is this repository's "a queue row is owed an action".
 - **Digital Marketing has its own `blos_keys` list: `CONTRACT.md` §1.5.** Every DM key
   carries its state, and PROPOSED is not a management rule. One breach was found and fixed
   on 2026-11-25: the DM EOD deadline was published as the literal `15:00 (VERIFIED, MD-064)`

@@ -72,14 +72,22 @@ SRC_UNKNOWN = "UNKNOWN"
 def task_source(row: dict) -> str:
     """Where this task came from, from evidence only.
 
-    `source_ref` is the one unambiguous marker: the Central Task Queue
-    stamps `TEAM18-QUEUE-<Task ID>` on everything it submits, and nothing
-    else writes that prefix. Everything else with a bot author is
+    `source_ref` is the one unambiguous marker: a Central Task Queue
+    stamps `<TEAM>-QUEUE-<Task ID>` on everything it submits, and nothing
+    else writes those prefixes. Everything else with a bot author is
     bot-assigned. Anything we cannot place stays UNKNOWN - the lead is
     better served by an honest blank than by a confident guess.
+
+    EVERY configured team's prefix, not Team 18's alone. This module takes
+    `--team`, and against `TEAM18-QUEUE-` only, a Digital Marketing task
+    that a human published through the DM queue carried `DM-QUEUE-`,
+    matched nothing, and was reported to the DM lead as bot-assigned - the
+    opposite of the truth, on the column that says who asked for the work.
     """
     ref = str(row.get("source_ref") or "")
-    if ref.startswith("TEAM18-QUEUE-"):
+    from collector import publish_profile as pp
+    if any(ref.startswith(p.queue_ref_prefix)
+           for p in pp.load_profiles().values()):
         return SRC_MANUAL
     if (row.get("author_llm") or row.get("owner_bot")
             or str(row.get("created_by") or "").strip()):

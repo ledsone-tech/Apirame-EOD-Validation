@@ -129,7 +129,7 @@ var QV_RULES = {
   publishedStates: ['SYNCED', 'SUPERSEDED'],
 
   // task_identity._TMP
-  taskIdPattern: '^\\s*TMP-(\\d+)-(\\d{4,})\\s*$'
+  taskIdPattern: '^\\s*TMP-([0-9]+|[A-Za-z][A-Za-z0-9]*)-(\\d{4,})\\s*$'
 };
 
 // ===========================================================================
@@ -780,6 +780,79 @@ function qvIso_(d) {
  * the idempotency key `DM-QUEUE-<Task ID>`, which
  * `task_delivery.existing_submission` looks up before every submission.
  */
+/**
+ * This workbook's Task ID namespace, from the generated checkpoint config.
+ *
+ * Read through a function, like prqTz_, because the config file may be
+ * absent in a project this file was installed into on its own. There is
+ * deliberately NO fallback prefix: guessing one would mean guessing
+ * another team, and a Task ID is the thread tying a queue row to an
+ * employee board. An empty answer turns the check below off instead.
+ */
+function qvNamespace_() {
+  if (typeof DM_CHECKPOINT_CONFIG_ === 'function') {
+    var cfg = DM_CHECKPOINT_CONFIG_();
+    return {
+      prefix: cfg.taskIdPrefix || '',
+      issuing: cfg.taskIdIssuing || ''
+    };
+  }
+  return { prefix: '', issuing: '' };
+}
+
+
+/**
+ * What is wrong with the Task ID cell, in one sentence, or ''.
+ *
+ * ADVISORY ONLY, and that is the design rather than a shortcut. Task ID
+ * is not one of QV_WRITABLE_HEADERS, so qvDecorate_ cannot colour it and
+ * qvAssertWritable_ would throw if this returned a problem object. The
+ * guard stays as it is: a validator that may write a background onto the
+ * identity column is one edit away from writing a value there. So the
+ * answer goes in the dialog and the sidebar, where a human reads it.
+ *
+ * Three things are caught, each of which reads as an id to someone
+ * scanning the column while matching nothing in code:
+ *
+ *  - a nearly-right id - TMP-DM-1, or the retired DM-TSK-0001,
+ *  - another team's id, which names a task on another queue,
+ *  - a missing id on a queue whose ids are typed by hand, where nothing
+ *    will come along later and fill it in.
+ *
+ * A BOT- row is left alone. It mirrors a task that already exists, it is
+ * never published from this queue, and it is meant to fail the temporary
+ * id shape.
+ */
+function qvTaskIdNote_(taskId) {
+  var ns = qvNamespace_();
+  if (!ns.prefix) { return ''; }
+  var id = String(taskId || '').trim();
+  var manual = ns.issuing === 'MANUAL_ONLY';
+
+  if (!id) {
+    return manual
+      ? 'No Task ID. On this queue a Task ID is typed by hand, so nothing '
+        + 'will issue one later: type the next unused ' + ns.prefix
+        + 'NNNN before publishing.'
+      : '';
+  }
+  if (id.toUpperCase().indexOf('BOT-') === 0) { return ''; }
+
+  var shape = new RegExp(QV_RULES.taskIdPattern, 'i');
+  if (!shape.test(id)) {
+    return 'Task ID "' + id + '" is not a task reference. The form is '
+      + ns.prefix + 'NNNN, with at least four digits. It is left exactly '
+      + 'as typed - nothing here rewrites it - so correct it by hand.';
+  }
+  if (id.toUpperCase().indexOf(ns.prefix.toUpperCase()) !== 0) {
+    return 'Task ID "' + id + '" belongs to another queue. This workbook '
+      + 'issues ' + ns.prefix + 'NNNN, and the two are separate '
+      + 'sequences, so this one names a task on somebody else board.';
+  }
+  return '';
+}
+
+
 function qvValidateRow_(grid, rowNumber) {
   var cells = qvReadRow_(grid, rowNumber);
 
@@ -799,6 +872,7 @@ function qvValidateRow_(grid, rowNumber) {
     syncStatus: sync,
     verdict: QV_BLANK,
     note: '',
+    taskIdNote: '',
     problems: [],
     warnings: [],
     cells: cells
@@ -816,6 +890,7 @@ function qvValidateRow_(grid, rowNumber) {
   problems = problems.concat(qvValueProblems_(cells, grid.allowed));
   result.problems = problems;
   result.warnings = qvGatePreview_(cells);
+  result.taskIdNote = qvTaskIdNote_(taskId);
 
   if (QV_RULES.closedStatuses.indexOf(status) !== -1) {
     result.verdict = QV_CLOSED;
@@ -872,8 +947,11 @@ function qvValidateRow_(grid, rowNumber) {
       + '. '
       + (taskId
           ? 'This row may be published.'
-          : 'A Task ID will be issued by the queue pass before it is '
-            + 'published.');
+          : (qvNamespace_().issuing === 'MANUAL_ONLY'
+              ? 'A Task ID is still needed, and on this queue it is typed '
+                + 'by hand: no pass will issue one.'
+              : 'A Task ID will be issued by the queue pass before it is '
+                + 'published.'));
   }
   return result;
 }
@@ -1018,6 +1096,10 @@ function qvDialogHtml_(result) {
   h.push('<span class="badge ' + qvBadgeClass_(result.verdict) + '">'
     + qvEscape_(result.verdict) + '</span>');
   h.push('<div class="note">' + qvEscape_(result.note) + '</div>');
+
+  if (result.taskIdNote) {
+    h.push('<div class="note">' + qvEscape_(result.taskIdNote) + '</div>');
+  }
 
   if (result.problems.length) {
     h.push('<h3>Must be fixed</h3><table><tr><th>Field</th>'

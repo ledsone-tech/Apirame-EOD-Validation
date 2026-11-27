@@ -176,7 +176,9 @@ def queue_requests(sheet_id: int) -> list[dict]:
                   "verticalAlignment,textFormat)"}})
 
     for i, col in enumerate(dq.COLUMNS):
-        note = col.help_text
+        # Through the resolver, not `col.help_text`: the Task ID note
+        # carries the approved namespace and must not be a literal.
+        note = dq.help_text_for(col.heading)
         if col.required:
             note = "REQUIRED. " + note
         reqs.append({"updateCells": {

@@ -218,6 +218,38 @@ def get_profile(key: str | None = None) -> TeamProfile:
     return profiles[chosen]
 
 
+def key_for_config(path: str | Path | None) -> str:
+    """Which team a pilot-config path belongs to. ONE resolver, and it raises.
+
+    Three places were each answering this question with their own loop over
+    `load_profiles()` - `run_queue_publisher.team_key_for`,
+    `delivery_worker.WorkerConfig.mywork_sources_file` and
+    `sync_queue_to_board.GoogleQueueReader._roster` - and all three ended
+    the same way: an unrecognised path fell back to the default team, which
+    is Team 18. That is the fallback that published a Digital Marketing
+    task as `TEAM18-QUEUE-TMP-DM-0001` (BP-589157, 2026-11-27).
+
+    `None` IS Team 18, explicitly: `cfg.pilot_path` is None on every Team
+    18 call site because `team18_pilot.json` is the default file, so this
+    keeps those byte-identical. A path that names no configured team is a
+    different thing entirely - nobody can say whose namespace a submission
+    built from it belongs in - so it raises rather than guessing the team
+    whose namespace is already in production.
+    """
+    if path is None:
+        return DEFAULT_TEAM_KEY
+    wanted = Path(path)
+    for prof in load_profiles().values():
+        if prof.config_file == wanted:
+            return prof.key
+    raise TeamProfileError(
+        f"{wanted} is not any configured team's pilot config "
+        f"({', '.join(p.config_file.name for p in load_profiles().values())}); "
+        f"refusing to guess which team a run against it publishes for, "
+        f"because the only guess available is {DEFAULT_TEAM_KEY!r} and its "
+        f"namespace is live")
+
+
 def add_team_argument(parser: argparse.ArgumentParser) -> None:
     """Give a runner the same `--team` flag, spelled the same way."""
     parser.add_argument(
