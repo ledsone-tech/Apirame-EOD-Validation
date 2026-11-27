@@ -201,8 +201,23 @@ class DmSheetWriter:
             # pads every row out to `width`, so a ragged row would fail the
             # read-back against what was sent. Normalised here, where the
             # width is known.
+            # `merge` puts the block it was just handed on TOP, which
+            # is right when today's checkpoint has just read today -
+            # and wrong when dates are written one after another, as
+            # a backfill does. Writing 25 Nov after 26 Nov left 25 Nov
+            # first, so the tab opened on the older day.
+            #
+            # `rebuild` orders the finished pile by date, newest
+            # first. Running it after `merge` makes the result
+            # independent of the order the dates happened to be
+            # written in: the tab a backfill leaves is the same tab a
+            # day-by-day accumulation would have produced. For the
+            # scheduled run - one date, today - it changes nothing,
+            # because today's date already sorts first.
+            merged = hist.rebuild(
+                hist.merge(old, rows, str(work_date).strip()))
             rows = [list(r) + [""] * (width - len(r))
-                    for r in hist.merge(old, rows, str(work_date).strip())]
+                    for r in merged]
 
         # Clear only the data region, sized from the sheet's own
         # dimensions rather than from a full read: the quota counts
