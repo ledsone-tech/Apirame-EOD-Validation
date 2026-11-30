@@ -1062,10 +1062,20 @@ Four facts v1.0.0 got wrong or left stale, all **VERIFIED (2026-11-25)**:
    **superseded**. The live workbook is the v2 id held as `spreadsheet_id` in
    `~/.eod_secrets/team18_delivery.json`, which is what the briefs, the real queue rows and
    every delivered task use.
-4. **Apps Script.** The `09_Documentation/team18_*.gs` path has never been installed and
-   **cannot be inspected from here**: the stored OAuth token carries one scope,
-   `auth/spreadsheets`, so there is no Apps Script or Drive API access. Never report a
-   trigger as installed or absent from API evidence.
+4. **Apps Script.** It **cannot be inspected from here**: the stored OAuth token carries
+   one scope, `auth/spreadsheets`, so there is no Apps Script API access, and there is no
+   `clasp`, no CDP endpoint and no browser automation. Never report a trigger as installed
+   or absent from API evidence.
+   **Corrected 2026-11-30:** earlier wording here and in `QA_AUDIT_2026-11-30_MULTI_TEAM.md`
+   §4 said the `team18_*.gs` path "has never been installed" and that Apps Script was
+   "NOT REQUIRED". That was wrong. A **container-bound** project on the Team 18 workbook
+   was opened by the owner and holds five files, one of them —
+   **`team18_manual_publish.gs`** — with no counterpart in this repository. A bound project
+   never appears in a Drive `mimeType = '...apps.script'` search, and 0 protected ranges
+   proves only that `setupTeam18Sheet` never ran, not that no project exists. The two
+   measurements were right; the conclusion drawn from them was not. See
+   `09_Documentation/APPS_SCRIPT_AUDIT_2026-11-30.md`. **The repository is not the source
+   of truth for the live Team 18 Apps Script project.**
 
 Safe commands from the repository root (check flag support first):
 

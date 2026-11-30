@@ -738,6 +738,50 @@ Every bridge row in this database still has `confirmed_by NULL`, so **no
 mapping here is management-confirmed**; `mapping_confirmed` is `false` on
 every row and a test enforces it.
 
+#### 1.9a Their Apps Script — SOURCE GENERATED, NOTHING DEPLOYED
+
+Added 2026-11-30. `automation/generate_team_apps_script.py` derives four
+`.gs` files per team from the Team 18 source by a declared substitution
+table, the same pattern as `generate_dm_apps_script.py`. Twelve files
+exist in `09_Documentation/`: `team<N>_checkpoint_config.gs`,
+`team<N>_queue_validation.gs`, `team<N>_queue_request.gs`,
+`team<N>_queue_validation_menu.gs`.
+
+**Not deployed. No trigger installed. No OAuth scope authorised.** The
+installation runbook is `09_Documentation/TEAM_APPS_SCRIPT_INSTALL.md`;
+the audit is `09_Documentation/APPS_SCRIPT_AUDIT_2026-11-30.md`.
+
+Four rules this must not break, each held by a test in
+`06_QA/tests/test_team_apps_script.py`:
+
+- **The 09:00 and 15:00 checkpoints are NOT ported.** `team18_0900_checkpoint.gs`
+  and `team18_1500_eod.gs` are the only files carrying
+  `ScriptApp.newTrigger`, and the live checkpoint is the Python engine. An
+  Apps Script copy would be a second scheduled run against the same run
+  key. `team18_queue_publish.gs` and `team18_sheet_setup.gs` are not
+  ported either; the generator prints the reason for each.
+- **No generated file can reach another workbook.** `SpreadsheetApp.getActive()`
+  only; no `openById`, no spreadsheet id, no credential. `openById` appears
+  in exactly one candidate file, and that file is not ported.
+- **The config accessor is team-tokenised** — `TEAM19_CHECKPOINT_CONFIG_`
+  and so on. All three teams' validators declare the same 70 globals,
+  which is correct for separate bound projects and fatal in one; a
+  cross-pasted file leaves its accessor undefined and the Task ID prefix
+  blank rather than resolving another team's settings.
+- **Publishing stays shut, and fails closed.** `collector.publish_profile`
+  holds `team18` and `dm` only and **refuses** an unknown team —
+  `get_profile("team19")` raises `PublishProfileError`, with no Team 18
+  fallback. With `publishers.entries` empty in all three pilot configs, a
+  request row these scripts append cannot become a submission. Registering
+  a profile is a separate, authorised act.
+
+**One staff name is committed and propagates.** `team18_queue_validation.gs`
+names Team 18's lead in its header, against the CLAUDE.md rule; the DM
+generator's substitution table does not reach it, so
+`dm_queue_validation.gs` carries it too. Substituted for a role word for
+teams 19/22/23 and held by a test. **Open for DM** — one line in
+`generate_dm_apps_script.py`.
+
 ---
 
 ### 1.10 BLOS — it exists, and it cannot serve D7
