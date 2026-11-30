@@ -164,13 +164,27 @@ def main(argv=None) -> int:
     ap.add_argument("--date", default=None,
                     help="EOD work date. Default: the previous working day.")
     ap.add_argument("--live", action="store_true")
+    ap.add_argument("--team", default=None,
+                    help="a collector.team_profile key: team18 (default), "
+                         "team19, team22 or team23. Selects the config, "
+                         "roster and destination workbook together.")
     args = ap.parse_args(argv)
 
     import google_credentials as gc
     from datetime import datetime
 
+    # `runner.set_team` binds the three-source side (config, roster,
+    # workbook) that `runner.collect` below reads. It must happen before
+    # load_config(), which reads the team's own credential file.
+    try:
+        team_key = runner.set_team(args.team)
+    except Exception as exc:                            # noqa: BLE001
+        print(f"blocked: {exc}")
+        return 2
+    print(f"team              {team_key}  (team_id {runner.TEAM_ID})")
+
     cfg = runner.load_config()
-    ccfg = runner.checkpoints.settings(team="team18", reload=True)
+    ccfg = runner.checkpoints.settings(team=team_key, reload=True)
     today = datetime.now(ccfg.tz).date().isoformat()
     work_date = args.date or epd.previous_business_date(today)
     print(f"EOD work date     {work_date}  (today {today})")
@@ -193,8 +207,11 @@ def main(argv=None) -> int:
         runner, "_target_workbook") else None
     if not target:
         import json
+        from collector import team_profile as tp
+        # The ACTIVE team's delivery file. Hard-coding team18's here would
+        # write another team's EOD onto the Utharsika tab.
         target = cfg.get("staging_spreadsheet_id") or json.loads(
-            (Path.home() / ".eod_secrets" / "team18_delivery.json")
+            tp.get_profile(team_key).delivery_file
             .read_text(encoding="utf-8"))["spreadsheet_id"]
 
     ws = gc.authorize().open_by_key(target).worksheet(TAB)

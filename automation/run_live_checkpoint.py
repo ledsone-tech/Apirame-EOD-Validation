@@ -162,6 +162,56 @@ LEDGER = DATA / "team18_live_runs.json"
 SOURCES = ROOT / "config" / "team18_mywork_sources.json"
 DELIVERY = Path.home() / ".eod_secrets" / "team18_delivery.json"
 
+#: The team this process is reporting on. Team 18 until `set_team` says
+#: otherwise, so every existing command line, scheduled job and import
+#: keeps meaning exactly what it meant before a second PH team existed.
+TEAM_KEY = "team18"
+TEAM_ID = 18
+
+
+def set_team(key: str | None):
+    """Point this module at one team. Returns the key it settled on.
+
+    Rebinds EVERY module global the run reads, not just the file paths:
+    `CFG`, `SL` and `CHECKPOINTS` are derived from the config AT IMPORT
+    TIME, so rebinding the paths alone would leave a second team running
+    against Team 18's cutoffs - a silent wrong answer rather than a
+    failure, and exactly the class of bug D7 exists to prevent.
+
+    The roster is NOT passed in: it comes from the team's own `SOURCES`
+    registry via `read_sources()`, so there is no default roster and no
+    name fallback anywhere in this path.
+    """
+    global TEAM_KEY, TEAM_ID, CFG, SL, CHECKPOINTS, LEDGER, SOURCES, DELIVERY
+    from collector import team_profile as tp
+
+    profile = tp.get_profile(key)
+    CFG = checkpoints.settings(team=profile.key, reload=True)
+    SL = CFG.tz
+    CHECKPOINTS = {
+        "0900": ("ASSIGNMENT_0900", CFG.assignment_cutoff),
+        "1500": ("EOD_1500", CFG.eod_deadline),
+    }
+    LEDGER = profile.ledger_file
+    SOURCES = profile.sources_file
+    DELIVERY = profile.delivery_file
+    TEAM_KEY = profile.key
+    if not SOURCES.is_file():
+        raise RunError(
+            f"{profile.display_name}: no source registry at {SOURCES}. It "
+            f"carries the staff ids and My Work sheet id for each member; "
+            f"without it this run would have no roster, and guessing one is "
+            f"how a report is attributed to the wrong team.")
+    reg = json.loads(SOURCES.read_text(encoding="utf-8"))
+    tid = reg.get("team_id")
+    if not isinstance(tid, int):
+        raise RunError(
+            f"{SOURCES} must carry an integer `team_id`; got {tid!r}. It "
+            f"goes into the run key, so a wrong one lets two teams share "
+            f"an idempotency key.")
+    TEAM_ID = tid
+    return TEAM_KEY
+
 OK = "OK"
 FAILED = "FAILED"
 SKIPPED_NOT_WORKDAY = "SKIPPED_NOT_WORKDAY"
@@ -244,9 +294,14 @@ def save_ledger(ledger: dict, path: Path = LEDGER) -> None:
                     encoding="utf-8")
 
 
-def run_key(work_date: str, checkpoint: str, team_id: int = 18) -> str:
-    """The idempotency key. Nothing about *this* run may enter it."""
-    return f"{work_date}:{checkpoint}:T{team_id}"
+def run_key(work_date: str, checkpoint: str, team_id: int | None = None) -> str:
+    """The idempotency key. Nothing about *this* run may enter it.
+
+    `team_id` defaults to the ACTIVE team rather than to the literal 18:
+    two teams sharing a key would let one team's finished run make the
+    other's skip. Team 18 is still 18 when no team is selected.
+    """
+    return f"{work_date}:{checkpoint}:T{TEAM_ID if team_id is None else team_id}"
 
 
 #: Where `Generated At` and `Notes` sit in `ARCHIVE_HEADERS`.
@@ -1032,7 +1087,22 @@ def main(argv=None) -> int:
     ap.add_argument("--allow-early", action="store_true",
                     help="write a checkpoint's report before its cutoff. "
                          "The banner still says how early it was read.")
+    ap.add_argument("--team", default=None,
+                    help="a collector.team_profile key: team18 (default), "
+                         "team19, team22 or team23. Selects the config, "
+                         "roster, workbook, ledger and run-key together. "
+                         "Omitted, this is Team 18 exactly as before.")
     args = ap.parse_args(argv)
+
+    # Before the clock is read: `SL` is the TEAM's timezone, and before any
+    # source, roster or workbook id is resolved.
+    if args.team:
+        try:
+            key = set_team(args.team)
+        except Exception as exc:                        # noqa: BLE001
+            print(f"blocked: {exc}")
+            return 2
+        print(f"team              {key}  (team_id {TEAM_ID})")
 
     now = datetime.now(SL)
     work_date = args.date or now.date().isoformat()
