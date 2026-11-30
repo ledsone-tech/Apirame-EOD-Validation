@@ -282,15 +282,38 @@ def show_deployments(session, script_id: str) -> int:
         print("no deployments. Nothing is published as a web app or API "
               "executable, so nothing is reachable over HTTP.")
         return 0
-    print(f"{len(deps)} deployment(s) - each one is an HTTP-reachable "
-          f"entry point, so check every URL:")
+    # A deployment is NOT automatically reachable. Every bound project has
+    # an implicit HEAD deployment with no entry points, and the list
+    # endpoint omits entryPoints - so the count alone says nothing. What
+    # makes a project reachable over HTTP is an entry point, which is why
+    # each deployment is fetched individually here.
+    print(f"{len(deps)} deployment(s). A deployment is only reachable if "
+          f"it has an ENTRY POINT; the count alone means nothing.")
+    reachable = 0
     for d in deps:
         cfg = d.get("deploymentConfig", {})
-        print(f"  {d.get('deploymentId')}  v{cfg.get('versionNumber')}  "
-              f"{cfg.get('description') or ''}")
-        for e in d.get("entryPoints", []) or []:
-            print(f"      {e.get('entryPointType')}  "
-                  f"{json.dumps(e.get('webApp') or e.get('executionApi') or {})}")
+        dep_id = d.get("deploymentId")
+        version = cfg.get("versionNumber")
+        detail = _get(session,
+                      f"{API}/projects/{script_id}/deployments/{dep_id}")
+        entries = detail.get("entryPoints", []) or []
+        label = f"v{version}" if version else "HEAD (no version)"
+        print(f"\n  {dep_id}  {label}  {cfg.get('description') or ''}")
+        if not entries:
+            print("      no entry points - NOT reachable over HTTP. This is "
+                  "the implicit HEAD deployment every project has.")
+            continue
+        for e in entries:
+            reachable += 1
+            kind = e.get("entryPointType")
+            body = e.get("webApp") or e.get("executionApi") or {}
+            print(f"      {kind}  {json.dumps(body)}")
+            if kind == "WEB_APP":
+                access = (body.get("entryPointConfig") or {}).get("access")
+                print(f"      ^ WEB APP, access={access}. If this is "
+                      f"ANYONE or ANYONE_ANONYMOUS it is open to the "
+                      f"internet - check what doGet/doPost do.")
+    print(f"\n{reachable} HTTP-reachable entry point(s) in total.")
     return 0
 
 

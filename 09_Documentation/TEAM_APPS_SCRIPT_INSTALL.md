@@ -8,10 +8,10 @@ The source files are generated and tested:
 
 | Evidence | Command | Result (2026-11-30) |
 |---|---|---|
-| The files match their generator | `python automation/generate_team_apps_script.py` | up to date |
-| The text is right | `python -m pytest 06_QA/tests/test_team_apps_script.py -q` | **96 passed** |
+| The files match their generator | `python automation/generate_team_apps_script.py` | up to date, 15 files |
+| The text is right | `python -m pytest 06_QA/tests/test_team_apps_script.py -q` | **105 passed** |
 | The code RUNS and reports this team's identity | `node 06_QA/tests/gs/test_team_queue_validation_gs.js` | **96 passed** |
-| Nothing else broke | `python -m pytest 06_QA/tests -q` | **2831 passed, 5 skipped** |
+| Nothing else broke | `python -m pytest 06_QA/tests -q` | **2840 passed, 5 skipped** |
 
 Those are sandbox runs against the fake sheet in
 `06_QA/tests/gs/fake_sheet.js`. **No Google spreadsheet was opened and
@@ -19,11 +19,41 @@ nothing was published.** A sandbox pass is not a deployment.
 
 ---
 
-## 0 — Why this is a runbook and not a script
+## 0 — What is now readable, and what still is not
 
-The Apps Script API cannot be used from this PC, so the project contents,
-the installed triggers and the execution history cannot be read or written
-programmatically:
+**Updated 2026-11-30: the read blocker is LIFTED.** The owner turned on
+the Google Apps Script API, and `automation/inspect_apps_script.py` reads
+a project, its files, its deployments and its execution history:
+
+```
+python automation/inspect_apps_script.py --processes            # what has run
+python automation/inspect_apps_script.py --script-id <ID>        # files
+python automation/inspect_apps_script.py --script-id <ID> --deployments
+```
+
+The credential is read-only — three read scopes, no `script.projects`
+write scope — so **it cannot install a file, a trigger or a deployment.**
+Installation below is still a human act, by design and not by accident.
+
+Find a bound project's id from **Extensions → Apps Script**: the editor
+URL contains it. Or run `--processes` with no id, which lists every
+project that has ever run, with its id.
+
+**Two things remain unreadable through any API**, so do not report them
+as verified:
+
+- **Script properties** (`PH_PUBLISH_API_URL`, `PH_PUBLISH_API_TOKEN`).
+  No endpoint exposes them. Look in the editor: Project Settings →
+  Script Properties.
+- **The installed-trigger list.** The API has no triggers endpoint.
+  Existence can only be *inferred* from execution history: a
+  `TRIGGER`/`TIME_DRIVEN` execution proves one exists; none appearing is
+  consistent with none but is not proof.
+
+### Historical — why the first pass could not do this
+
+The Apps Script API could not be used at all, so project contents,
+triggers and execution history were unreadable:
 
 | Checked | Finding |
 |---|---|
@@ -55,18 +85,28 @@ reading the live project stays **NOT VERIFIED**. Do not record it as PASS.
 
 ## 1 — What to install, and what must not be
 
-Four files per team. Create the project **bound to that team's own
+**Five** files per team. Create the project **bound to that team's own
 workbook** — never a standalone project, and never one shared between
 teams.
 
 | Apps Script file | Paste from | Functions |
 |---|---|---|
+| `appsscript.json` (**replace**) | `09_Documentation/<team>_appsscript.json` | — |
 | `CheckpointConfig.gs` | `09_Documentation/<team>_checkpoint_config.gs` | 1 |
 | `QueueValidation.gs` | `09_Documentation/<team>_queue_validation.gs` | 32 |
 | `QueueRequest.gs` | `09_Documentation/<team>_queue_request.gs` | 13 |
 | `Menu.gs` | `09_Documentation/<team>_queue_validation_menu.gs` | 2 |
 
 where `<team>` is `team19`, `team22` or `team23`.
+
+The manifest is **not optional**. A new project takes its `timeZone` from
+the creating user's locale, and the Team 18 workbook was measured at
+`America/Los_Angeles` — so the default is known to be wrong here, and a
+wrong project zone makes `new Date()` read a different day. The live Team
+18 project pins `Asia/Colombo`; these match it.
+
+To see `appsscript.json` at all: **Project Settings** (the gear) → tick
+*"Show appsscript.json manifest file in editor"*.
 
 **Do not install these**, for the reasons the generator prints:
 
@@ -75,7 +115,8 @@ where `<team>` is `team19`, `team22` or `team23`.
 | `team18_queue_publish.gs` | the HTTPS API it calls is not deployed and should not be: the only database credential available is write-capable on the table that stores publisher authorisation itself |
 | `team18_0900_checkpoint.gs` | the live checkpoint is the Python engine; a second scheduled run would double-spend the run key. It is also the only candidate file containing `SpreadsheetApp.openById`, which is how a script reaches **another** workbook |
 | `team18_1500_eod.gs` | same |
-| `team18_sheet_setup.gs` | never run on the live Team 18 workbook (0 named ranges, 0 protected ranges), so there is no validated behaviour to port |
+| `team18_sheet_setup.gs` | **is not in the live project at all** (verified 2026-11-30), so it has never run anywhere and there is no validated behaviour to port |
+| `team18_manual_publish.gs` | exists ONLY in the live Team 18 project — no repo copy, no generator, no test. It writes Task ID, BP Ref and Sync Status (the three columns `qvAssertWritable_` protects), holds a Bearer token in script properties, hard-codes `TMP-18-`, and carries its own objective rule. **0 executions** and unreachable from the menu. See `APPS_SCRIPT_AUDIT_2026-11-30.md` §4 |
 
 ### Three things that would break another team
 
@@ -95,9 +136,24 @@ where `<team>` is `team19`, `team22` or `team23`.
 
 1. Open the team's workbook → **Extensions → Apps Script**. This creates
    the bound project.
-2. Rename the project to `Team 19 Queue` (or 22 / 23).
-3. Add each file with **+ → Script**, paste, and **Ctrl+S** after each.
-4. Reload the spreadsheet. The **Task Queue** menu appears.
+2. Rename the project to `Team 19 Queue` (or 22 / 23). *(The live Team 18
+   project is still called `Untitled project` — don't repeat that.)*
+3. Project Settings → show the manifest, then replace `appsscript.json`
+   with the generated one.
+4. Add each `.gs` with **+ → Script**, paste, and **Ctrl+S** after each.
+   The default `Code.gs` can hold the menu file — that is exactly what
+   the live Team 18 project does.
+5. Reload the spreadsheet. The **Task Queue** menu appears.
+
+Afterwards, confirm it from outside the editor:
+
+```
+python automation/inspect_apps_script.py --script-id <new ID>
+python automation/inspect_apps_script.py --processes --script-id <new ID>
+```
+
+The second is the real check — an `onOpen` execution means the menu
+actually ran, rather than the file merely being present.
 
 Check the install from the menu: **Task Queue → Check menu wiring**. It
 names every target it cannot resolve. Expect it to report the three
@@ -133,6 +189,11 @@ belong to `team18_0900_checkpoint.gs` and `team18_1500_eod.gs`, which are
 not installed here. The 09:00 and 15:00 checkpoints for every team are
 run by the **Python engine on Windows Task Scheduler**, and a second
 scheduled run would spend the same run key twice.
+
+**Verified 2026-11-30:** the live Team 18 project has **no installed
+trigger**. Of its 69 recorded executions, every one was started by a
+simple trigger (`onOpen`/`onEdit`) or a menu click — not one by
+`TRIGGER` or `TIME_DRIVEN`. Match that.
 
 `onOpen` and `onEdit` are *simple* triggers: they work from the source
 alone and need nothing installed.

@@ -1,296 +1,292 @@
 # Apps Script audit — Teams 18, 19, 22, 23
 
 **Date:** 2026-11-30
-**Scope:** the Google Apps Script side of the Team 18 EOD system and its
-replication to PH teams 19, 22 and 23.
-**Supersedes:** §4 of `QA_AUDIT_2026-11-30_MULTI_TEAM.md`, which recorded
-*"Apps Script NOT REQUIRED — the master has none either"*. **That line was
-wrong**, and §1 explains why.
+**Status:** **access blocker LIFTED.** The live Team 18 project has been
+read through the Apps Script API. Everything below marked VERIFIED is
+measured, not inferred.
+**Supersedes:** §4 of `QA_AUDIT_2026-11-30_MULTI_TEAM.md` ("Apps Script
+NOT REQUIRED"), and the first pass of this file, which guessed at
+`Code.gs` and got it wrong (§2).
 
----
-
-## 1 — The correction
-
-The earlier audit concluded no Apps Script existed. It reached that from
-two pieces of evidence, both of which are true and neither of which
-supports the conclusion:
-
-| Evidence used | What it actually proves |
+| Read with | Value |
 |---|---|
-| A Drive search for `mimeType = 'application/vnd.google-apps.script'` returned 5 projects, none named for EOD | Only that no **standalone** project is named for EOD. A **container-bound** project is a child of the spreadsheet and **never appears** in that search. |
-| `verify_sheet_structure.py` found 0 protected ranges and 0 named ranges on all four workbooks | Only that **`setupTeam18Sheet` has never run**. It says nothing about whether a project exists, or whether other functions in it have run. |
+| Tool | `automation/inspect_apps_script.py` (read-only, no write scope) |
+| Script id | **not recorded here** — CLAUDE.md line 24 forbids committing ids. Get it from Extensions → Apps Script, or `--processes` with no id |
+| Scopes | `script.projects.readonly`, `script.processes`, `script.deployments.readonly` |
 
-A bound project whose files have been pasted in but whose setup function
-was never run produces **exactly** this evidence. So the correct reading
-of the same facts is:
+**Nothing was changed.** No file was written to the live project, no
+trigger installed, no deployment created, no publishing enabled. The
+production Sheets token and the Python scheduler are untouched.
 
-> A container-bound Apps Script project on the Team 18 workbook is
-> consistent with every measurement taken. Its existence was reported by
-> the project owner, who opened it. It is **not absent**; it is
-> **unread**.
+---
 
-The re-check (2026-11-30) confirms the Drive side exactly: **5**
-standalone script projects, full enumeration, none for any PH team.
+## 1 — The correction, now settled by measurement
 
-**What was genuinely not available** is the Apps Script API — and that is
-an access blocker, not a finding of absence. It is unchanged:
+The earlier conclusion was that no Apps Script existed. It is **wrong**,
+and the project is **container-bound**:
 
-| Access path | State |
+| Field | Value |
 |---|---|
-| Stored OAuth token scope | `auth/spreadsheets` **only** |
-| `script.projects` / `script.projects.readonly` | not granted |
-| `clasp` | not installed |
-| `gcloud` | not installed |
-| Chrome DevTools endpoint `127.0.0.1:9222` | not listening |
-| Browser automation tooling in this session | none available |
+| `parentId` | **present**, and equal to the operational Team 18 workbook id held in `config/team18_pilot.json` (git-ignored). Not reproduced here |
+| Bound? | **CONTAINER-BOUND** (a `parentId` is what makes it so) |
+| Created | 2026-11-18T06:46:20Z |
+| Last updated | **2026-11-19T08:53:09Z** — untouched for 11 days |
+| Title | `Untitled project` |
 
-Steps to lift it: `TEAM_APPS_SCRIPT_INSTALL.md` §0.
+Why the two earlier measurements could not have shown this, both of which
+were correct in themselves:
 
----
-
-## 2 — The live Team 18 project
-
-Five files were reported visible in the bound project. Cross-referenced
-against this repository:
-
-| File in the live project | In the repo? | Reading |
-|---|---|---|
-| `Code.gs` | **no file of that name** | `TEAM18_APPS_SCRIPT_INSTALL.md` §2 instructs pasting `team18_sheet_setup.gs` into `Code.gs` (replace all). So `Code.gs` is *probably* the setup script — but its 0 protected ranges say it has **never been run**. Contents **NOT VERIFIED**. |
-| `team18_queue_validation.gs` | yes, 48 KB, 32 functions | the validator. Repo copy is policed against `collector.queue_rules`. |
-| `team18_manual_publish.gs` | **NOT IN THE REPOSITORY AT ALL** | **Finding A below.** |
-| `team18_queue_publish.gs` | yes, 11.5 KB, 13 functions | calls an HTTPS API its own header says is **not deployed and should not be**. |
-| `team18_queue_request.gs` | yes, 20.7 KB, 13 functions | the request/worker split that replaced the above. |
-
-Absent from the live project, and worth noting: `team18_0900_checkpoint.gs`,
-`team18_1500_eod.gs` and `team18_queue_validation_menu.gs`. The first two
-are the **only** files containing trigger-installing code
-(`ScriptApp.newTrigger`), which is consistent with no time-driven trigger
-existing — but that is inference, not measurement.
-
-### Finding A — `team18_manual_publish.gs` is unmanaged live code (IMPORTANT)
-
-A file exists in the live, owner-facing project with **no counterpart in
-this repository**, no generator, no test and no documentation. It is not
-mentioned in `TEAM18_APPS_SCRIPT_INSTALL.md`, `TEAM18_QUEUE_VALIDATION.md`
-or `CLAUDE.md`.
-
-Its name says it publishes. Every publishing control in this system is
-built around the rule that *a click is a request, not a publication*, and
-around `publish_profile` + an approved publisher. A hand-written
-"manual publish" file is exactly the shape of a thing that bypasses both.
-
-**The repository is therefore not the source of truth for the live Team 18
-Apps Script project.** Until that file is read, no statement about Team 18's
-publishing controls can be called complete. This is the single highest-value
-thing to retrieve once §0 is unblocked.
-
-### Finding B — a staff name is committed, and it propagates (MODERATE)
-
-`team18_queue_validation.gs` line 7 names Team 18's lead — *"&lt;lead&gt;
-types a task onto the `Central Task Queue` tab"*. CLAUDE.md line 24:
-**never commit staff names**.
-
-`generate_dm_apps_script.py`'s substitution table stops at `Team 18` and
-never reaches it, so `dm_queue_validation.gs` line 23 carries Team 18's
-lead's name into the Digital Marketing file.
-`test_dm_apps_script.py::test_the_ported_body_keeps_no_team18_reference`
-checks for `TEAM18`/`team18`/`Team 18`/`TMP-18` and so passes.
-
-* **Fixed** for teams 19/22/23 — the new generator substitutes it for a
-  role word, and `test_team_apps_script.py::test_no_staff_name_survives_into_a_generated_file`
-  fails if any staff name appears.
-* **Not fixed** for DM. One substitution-table entry in
-  `generate_dm_apps_script.py` mapping that name to a role word, plus a
-  regenerate. Left alone here because the brief said not to overwrite
-  existing scripts — **your call**.
+- A Drive search for `mimeType = 'application/vnd.google-apps.script'`
+  lists only **standalone** projects. A bound project is a child of the
+  spreadsheet and never appears. (Re-confirmed: 5 standalone, none for
+  any PH team.)
+- `0 protected ranges` proves only that **`setupTeam18Sheet` never ran**.
+  Now settled completely: `team18_sheet_setup.gs` **is not in the project
+  at all**, so it could not have run.
 
 ---
 
-## 3 — Function-level audit
+## 2 — What is actually in the live project (VERIFIED)
 
-`A` = source available · `C` = source **created** by this work ·
-`D` = deployed to the live workbook · `T` = trigger installed
+Six files. The repo comparison ignores CRLF, which git introduces on
+checkout:
 
-### Team 18 (the master)
+| Live file | Bytes | Fns | vs repository |
+|---|---|---|---|
+| `Code` | 2386 | 2 | **byte-identical to `team18_queue_validation_menu.gs`** |
+| `appsscript` (JSON) | 120 | — | not in the repo — **gap now closed**, see §5 |
+| `team18_manual_publish.gs` | 6037 | 2 | **NOT IN THE REPOSITORY** — Finding A |
+| `team18_queue_publish` | 11548 | 8 | **byte-identical** |
+| `team18_queue_request` | 17207 | 11 | **older** — repo has 2 more functions |
+| `team18_queue_validation` | 41782 | 30 | **older** — repo has 2 more functions |
 
-| File / function group | A | C | D | T | Test result | Evidence |
-|---|---|---|---|---|---|---|
-| `team18_queue_validation.gs` — 32 fns | ✅ | — | **NOT VERIFIED** | n/a (simple trigger) | **PASS** | `node test_queue_validation_gs.js` → **112 checks, 0 failed** |
-| ├ `qvAddMenu` / custom menu | ✅ | — | NOT VERIFIED | n/a | **PASS** | menu builds, all 7 targets resolve |
-| ├ `qvOnEdit` / edit validation | ✅ | — | NOT VERIFIED | n/a | **PASS** | validates + decorates, writes no cell value |
-| ├ `qvValidateRow_` / status validation | ✅ | — | NOT VERIFIED | n/a | **PASS** | 5 brief cases + rule coverage |
-| ├ `qvDecorate_` / formatting | ✅ | — | NOT VERIFIED | n/a | **PASS** | `qvAssertWritable_` confines it to 12 columns |
-| └ `qvCheckMenuWiring` | ✅ | — | NOT VERIFIED | n/a | **PASS** | reports all 7 present, names what is missing |
-| `team18_queue_request.gs` — publish requests | ✅ | — | NOT VERIFIED | n/a | **PASS** | appends `PUBLISH_REQUESTED`; holds no credential |
-| `team18_queue_publish.gs` — publish API | ✅ | — | NOT VERIFIED | n/a | **NOT VERIFIED** | API not deployed by design; not exercised |
-| `team18_queue_validation_menu.gs` — `onOpen`/`onEdit` | ✅ | — | **NOT VERIFIED** (not in the file list seen) | n/a | **PASS** | 1 `onOpen`, 1 `onEdit` |
-| `team18_checkpoint_config.gs` | ✅ | — | NOT VERIFIED | n/a | **PASS** | `node test_checkpoint_config_gs.js` → **30 checks, 0 failed** |
-| `team18_0900_checkpoint.gs` — incl. `installTrigger_` | ✅ | — | **NOT VERIFIED** | **NOT VERIFIED** | **NOT VERIFIED** | not run; Python owns this checkpoint |
-| `team18_1500_eod.gs` — incl. `installEodTrigger_` | ✅ | — | NOT VERIFIED | **NOT VERIFIED** | **NOT VERIFIED** | as above |
-| `team18_sheet_setup.gs` / `setupTeam18Sheet` | ✅ | — | likely as `Code.gs` | n/a | **FAIL — never ran** | 0 protected ranges, 0 named ranges, measured |
-| **`team18_manual_publish.gs`** | ❌ | — | **YES (live)** | NOT VERIFIED | **NOT VERIFIED** | **Finding A — not in the repo** |
+### Correction to the first pass
 
-### Teams 19, 22, 23 (identical status for each)
+`TEAM18_APPS_SCRIPT_INSTALL.md` §2 says to paste `team18_sheet_setup.gs`
+into `Code.gs`, and the first pass of this audit reasoned from that that
+`Code.gs` was *probably* the setup script. **It is not.** `Code.gs` is
+the menu/trigger file — `onOpen → qvAddMenu`, `onEdit → qvOnEdit` — and
+is byte-identical to the repo's `team18_queue_validation_menu.gs`. The
+runbook's instruction was never followed, which is consistent with the
+setup script being absent and 0 protected ranges.
 
-| File / function group | A | C | D | T | Test result | Evidence |
-|---|---|---|---|---|---|---|
-| `<team>_checkpoint_config.gs` — 1 fn | ✅ | **✅ new** | **NO** | n/a | **PASS** | config accessor resolves; agrees with `<team>_pilot.json` |
-| `<team>_queue_validation.gs` — 32 fns | ✅ | **✅ new** | **NO** | n/a | **PASS** | loads, runs, reports this team's prefix |
-| ├ custom menu | ✅ | ✅ | NO | n/a | **PASS** | menu builds, all 7 targets resolve |
-| ├ edit validation + formatting | ✅ | ✅ | NO | n/a | **PASS** | every cell value unchanged after decorating |
-| ├ task status validation | ✅ | ✅ | NO | n/a | **PASS** | valid row → `READY_TO_PUBLISH` |
-| └ cross-team Task ID guard | ✅ | ✅ | NO | n/a | **PASS** | `TMP-18-` id → *"belongs to another queue"* |
-| `<team>_queue_request.gs` — 13 fns | ✅ | **✅ new** | **NO** | n/a | **PASS (text + load)** / **BLOCKED (end-to-end)** | appends a request; **no publish profile exists**, so nothing can process it |
-| `<team>_queue_validation_menu.gs` — 2 fns | ✅ | **✅ new** | **NO** | n/a | **PASS** | exactly 1 `onOpen`, 1 `onEdit` |
-| Manual publishing | — | **NO** | NO | n/a | **BLOCKED** | nothing to port — see Finding A |
-| Approved publishing controls | — | NO | NO | n/a | **BLOCKED — by design** | `publish_profile` has no entry; `publishers.entries` is `[]` |
-| 09:00 / 15:00 Apps Script checkpoints | ✅ (T18) | **deliberately NOT** | NO | **NO** | n/a | Python owns these; a copy would double-spend the run key |
-| Sheet setup / protections | ✅ (T18) | **deliberately NOT** | NO | n/a | n/a | never validated anywhere; Python does the equivalent |
+### The live project is BEHIND the repository
 
-**No trigger was installed and no OAuth scope was authorised during this
-work.** Nothing was deployed to any workbook.
+Four functions exist in the repo and **not** in the live project:
+
+| Missing from live | What it does |
+|---|---|
+| `qvNamespace_` | reads `taskIdPrefix` / `taskIdIssuing` from the checkpoint config |
+| `qvTaskIdNote_` | the Task ID note — **the cross-team guard** ("belongs to another queue") |
+| `prqSelectedTaskId_` | resolves the selected row's Task ID |
+| `prqTz_` | the configured timezone (live hard-codes `'Asia/Colombo'` inline) |
+
+There is also **no `team18_checkpoint_config.gs`** in the live project.
+
+So the live Team 18 queue **has no Task ID namespace awareness and no
+cross-team Task ID check**. That is the `CONTRACT.md` §1.7 work, which
+postdates the project's last update of 2026-11-19. Consistent, and a real
+Team 18 gap — recorded here, **not fixed**, because changing the live
+project needs approval.
 
 ---
 
-## 4 — What was built
+## 3 — Execution evidence (VERIFIED)
 
-| Artefact | Lines | Purpose |
-|---|---|---|
-| `automation/generate_team_apps_script.py` | 395 | derives each team's files from the Team 18 source by a declared substitution table; `--check` / `--write` |
-| `06_QA/tests/test_team_apps_script.py` | 330 | 96 text/contract tests |
-| `06_QA/tests/gs/test_team_queue_validation_gs.js` | 270 | 96 **execution** checks — loads each team's 3 files into one sandbox and runs them |
-| 12 generated `.gs` files | — | 4 per team × 3 teams, in `09_Documentation/` |
-| `09_Documentation/TEAM_APPS_SCRIPT_INSTALL.md` | — | the install runbook, the access blocker, outstanding authorisations |
+The question the brief insisted on: *do not assume functions work because
+files exist.* **69 executions**, all `COMPLETED`, within Apps Script's
+~30-day retention:
 
-### Why generated and not copied
+| Function | Started by | Runs | Verdict |
+|---|---|---|---|
+| `onEdit` | `SIMPLE_TRIGGER` | **36** | **WORKING IN PRODUCTION** |
+| `onOpen` | `SIMPLE_TRIGGER` | **29** | **WORKING IN PRODUCTION** |
+| `qvValidateSelected` | `MENU` | **2** | **WORKING IN PRODUCTION** |
+| `prqRequestSelected` | `MENU` | **2** | **WORKING IN PRODUCTION** |
+| `publishSelectedTask` | — | **0** | **NEVER RUN** |
+| anything | `TRIGGER` / `TIME_DRIVEN` | **0** | **no installed trigger** |
 
-The validator is 45 KB of rules already policed against
-`collector.queue_rules` by `test_queue_rules_gs_parity.py`. Three
-hand-written copies would be three more places for those rules to live
-and the parity test would police one. `--check` fails if what is on disk
-is not what the generator produces, so a hand-edit breaks the build
-instead of quietly giving one team different rules.
+So the validator, the menu and the request path are **not** untested
+theory — they have been exercised by real users, most recently
+2026-11-24. The earlier "never installed" claim was wrong in the strongest
+possible way: it has been running for weeks.
 
-### Test results
+Two further facts:
+
+- **No installed trigger fired, ever.** Only simple triggers
+  (`onOpen`/`onEdit`, which need nothing installed) and menu clicks. The
+  Apps Script API cannot list triggers, but a time-driven trigger that
+  existed and fired would appear here, and none does. The Python
+  scheduler remains the only scheduled path.
+- **1 deployment, 0 entry points.** The one deployment is the implicit
+  `HEAD` every project has, with no `webApp` and no `executionApi`.
+  **Nothing is reachable over HTTP.**
+
+---
+
+## 4 — Finding A, resolved: `team18_manual_publish.gs`
+
+Read in full. It is a **complete, parallel publishing path** that the
+repository knows nothing about. What it does:
+
+1. Reads `PH_PUBLISH_API_URL` and `PH_PUBLISH_API_TOKEN` from
+   `PropertiesService` script properties.
+2. `UrlFetchApp.fetch(endpoint, ...)` with `Authorization: Bearer <token>`.
+3. On success **writes three cells**: Task ID (col A), BP Ref (col B) and
+   `Sync Status = SYNCED` (col N).
+
+### Why that matters
+
+| Concern | Detail |
+|---|---|
+| **It writes the protected columns** | Task ID, BP Ref and Sync Status are exactly the three `qvAssertWritable_` exists to keep the validator out of. `CLAUDE.md` and `SKILL.md` both state "the Apps Script **writes no cell value**". **That statement is false for the live project.** |
+| **It holds a credential path in a spreadsheet** | A Bearer token in script properties is readable by anyone who can open the editor — i.e. anyone with edit access to the workbook. This is the precise thing `test_the_request_script_holds_no_credential` exists to prevent. |
+| **It is a second place for rules to live** | Its own objective rule allows only `OBJ-1`, `OBJ-2`, `BOTH`, and its mandatory columns are hard-coded indices `[3,4,5,6,7,8,9,10,11,17,18,19]`. Neither comes from `collector.queue_rules`, so `test_queue_rules_gs_parity.py` does not police it. |
+| **It hard-codes Team 18** | `/^TMP-18-\d+$/`. Copied to another team it would reject that team's own ids. |
+| **It bypasses the request/worker split** | The whole point of that split is that a click is a request, not a publication. This publishes synchronously from the sheet. |
+
+### Why it is nevertheless not an active risk today
+
+| Mitigation | Evidence |
+|---|---|
+| **Never executed** | 0 runs in the retention window |
+| **Unreachable from the UI** | the live menu's "Publish Selected Task" targets **`prqRequestSelected`**, not `publishSelectedTask`. No menu item, and `Code.gs`'s `onOpen` only calls `qvAddMenu` |
+| **Inert unless configured** | it throws "Secure publishing API is not configured" unless both script properties are set. **Whether they are set is NOT VERIFIABLE** — the API exposes no way to read script properties |
+| **Nothing to call** | `team18_queue_publish.gs`'s own header says the HTTPS API is not deployed; no entry point exists anywhere |
+
+It is also, in fairness, **carefully written**: `LockService` against
+double-clicks, an optimistic-concurrency check that the row did not change
+during publishing, refusal to overwrite an existing BP Ref, and a
+post-write read-back before reporting success.
+
+### Recommendation
+
+**Delete it, or document and test it. Do not leave it as it is.** It is
+dormant, unreachable and unmanaged — which is the state in which someone
+sets two script properties a year from now and publishes outside every
+gate the rest of the system is built on. **Not ported to any new team**,
+and a test enforces that. Deciding Team 18's copy needs approval and is
+**outstanding**.
+
+---
+
+## 5 — Missing functionality in the generated 19 / 22 / 23 scripts
+
+Measured against what the live project actually contains.
+
+| Live Team 18 has | In the generated team sets? |
+|---|---|
+| menu / `onOpen` / `onEdit` (`Code.gs`) | **yes** — `<team>_queue_validation_menu.gs`, same content |
+| `team18_queue_validation` | **yes, and NEWER** — 32 fns vs the live 30 |
+| `team18_queue_request` | **yes, and NEWER** — 13 fns vs the live 11 |
+| checkpoint config | **yes** — the live project has none at all |
+| `appsscript.json` manifest | **was missing — NOW ADDED** |
+| `team18_queue_publish` | **no, deliberately** — never run, API not deployed |
+| `team18_manual_publish.gs` | **no, deliberately** — §4 |
+
+### The one real gap found, and closed
+
+`appsscript.json`. The live project pins `timeZone: "Asia/Colombo"` and
+`runtimeVersion: "V8"`. A **new** bound project takes its zone from the
+creating user's locale, and the Team 18 workbook itself was measured at
+`America/Los_Angeles` on 2026-11-16 — so the default is *known* to be
+wrong here, and a wrong project zone makes `new Date()` read a different
+day.
+
+`generate_team_apps_script.py` now emits `<team>_appsscript.json` from
+each team's configured zone. `oauthScopes` is deliberately absent,
+matching the live manifest: Apps Script then infers the narrowest set
+from the code present (Spreadsheet, Ui), and since nothing ported calls
+`UrlFetchApp`, no `external_request` scope arises.
+
+The queue files themselves were never at risk — `prqTz_` passes an
+explicit zone to `Utilities.formatDate` — so this closes the gap for
+everything that is not them.
+
+### Net position
+
+The generated sets are a **superset** of the live Team 18 queue
+functionality, minus the two publishing files that are deliberately
+excluded. Teams 19/22/23 would start with the cross-team Task ID guard
+that **Team 18 does not currently have**.
+
+---
+
+## 6 — Test results
 
 | Command | Result |
 |---|---|
-| `python automation/generate_team_apps_script.py` | up to date |
-| `python -m pytest 06_QA/tests/test_team_apps_script.py -q` | **96 passed** |
+| `python -m pytest 06_QA/tests -q` | **2840 passed, 5 skipped** |
+| `python -m pytest 06_QA/tests/test_team_apps_script.py -q` | **105 passed** |
 | `node 06_QA/tests/gs/test_team_queue_validation_gs.js` | **96 passed, 0 failed** |
-| `node 06_QA/tests/gs/test_queue_validation_gs.js` (T18 baseline) | **112 passed, 0 failed** |
-| `node 06_QA/tests/gs/test_checkpoint_config_gs.js` (T18 baseline) | **30 passed, 0 failed** |
-| `python -m pytest 06_QA/tests -q` | **2831 passed, 5 skipped** |
+| `node 06_QA/tests/gs/test_queue_validation_gs.js` | **112 passed, 0 failed** |
+| `node 06_QA/tests/gs/test_checkpoint_config_gs.js` | **30 passed, 0 failed** |
+| `python automation/generate_team_apps_script.py` | up to date, 15 files |
 
-All sandbox runs against `fake_sheet.js`. No Google spreadsheet was
-opened; no production task record or formatting was touched, because
-nothing was written to Google at all.
+Sandbox runs against `fake_sheet.js`. No Google spreadsheet was written.
 
-### Three tests failed first, and the code was right each time
-
-Recorded because a green suite that was green on the first run is worth
-less:
-
-1. Expected a foreign Task ID to be a *blocking problem*. It is reported
-   as the Task ID **note** and the verdict stays `READY_TO_PUBLISH` —
-   the Team 18 design, since blocking is about the twelve mandatory
-   fields and nothing ever rewrites an id.
-2. Expected `qvPublishClientPresent_` to be false. It tests for the three
-   `prq*` **request** functions, not the publish API, so true is correct.
-3. Called `qvDecorate_(grid, row, result)`; its signature is
-   `(grid, result)`.
+One of my own tests failed first and the code was right: it banned the
+string `publishSelectedTask` anywhere in a generated file, but
+`qvPublishClientPresent_`'s comment names it to explain the bug the guard
+exists for. Narrowed to banning a **declaration** or a **menu target**.
 
 ---
 
-## 5 — Cross-team safety
+## 7 — Python scheduler: unchanged and verified
 
-What stops team 19's script touching team 22's data:
-
-| Guard | Evidence |
-|---|---|
-| No spreadsheet id in any generated file | `openById` and `docs.google.com/spreadsheets` absent — asserted by test |
-| Binds to its own workbook only | `SpreadsheetApp.getActive()`, 4 uses per file |
-| `openById` confined to a not-ported file | only `team18_0900_checkpoint.gs` has it |
-| Distinct config accessor per team | `TEAM19_/TEAM22_/TEAM23_CHECKPOINT_CONFIG_`; a cross-pasted file leaves it undefined and the prefix blank, rather than resolving another team's settings |
-| Distinct Task ID namespace | `TMP-19-` / `TMP-22-` / `TMP-23-`, from each team's own pilot config |
-| Foreign id reported | `TMP-18-` on team 19 → *"belongs to another queue"* |
-| Distinct run key | `2026-11-30:ASSIGNMENT_0900:T19` etc. |
-| Publishing fails closed | `get_profile("team19")` → `PublishProfileError: unknown team` — **no Team 18 fallback** |
-| No credential reachable from a sheet | no `UrlFetchApp`, `PropertiesService`, token or DSN — asserted by test |
-
-### The collision that must not happen
-
-All three teams' `queue_validation` declares the **same 70 globals** —
-they are derived from one source. Correct for separate bound projects,
-one per workbook; **fatal** if two are pasted into one project, because
-Apps Script permits a duplicate declaration and silently runs the last.
-The `dm_*` set collides with the `team18_*` set on all 70 symbols for the
-same reason. Stated in the runbook and held by a test.
-
----
-
-## 6 — Python / Apps Script integration
-
-The 09:00 Windows job is **unaffected**: no Python runner was changed.
+No Python runner was modified.
 
 | Task | State | Last run | RC | Next |
 |---|---|---|---|---|
-| `Team18_Daily_0900_Validation` | Ready | 2026-11-30 13:39:09 | **0** | 2026-12-01 09:00 |
-| `Team18_Central_Queue_Publisher_0830` | Ready | 2026-11-30 08:35:05 | 3 | 2026-12-01 08:30 |
+| `Team18_Daily_0900_Validation` | Ready | 2026-11-30 13:39 | **0** | 2026-12-01 09:00 |
+| `Team18_Central_Queue_Publisher_0830` | Ready | 2026-11-30 08:35 | 3 | 2026-12-01 08:30 |
 
-RC=3 is the designed intake exit code for "a row is owed an action", not
-a crash.
+RC=3 is the designed intake code for "a row is owed an action".
 
-**A correction to the earlier audit:** it recorded that
-`run_live_checkpoint.py` "has no `--team`, so a new team cannot create or
-preserve its own archives". It **does** — `automation/run_live_checkpoint.py:1112`
-— and all four teams resolve, with the task database connected:
+The Apps Script scopes were added **additively**: `SCOPES` is still
+`["auth/spreadsheets"]` and the production token file is untouched, with
+the wider set in `AUDIT_SCOPES` and its own token. That is deliberate —
+`_oauth_credentials` refuses to open a browser on an automated run, so a
+token that no longer covered the production scopes would have made the
+09:00 job fail until a human re-consented.
 
-| Team | Sheets configured | Runs recorded | Latest |
-|---|---|---|---|
-| team18 | 5 | 15 | `2026-11-30:ASSIGNMENT_0900:T18` 09:00:08 OK |
-| team19 | 3 | 1 | `2026-11-30:ASSIGNMENT_0900:T19` 12:16:24 OK |
-| team22 | 3 | 1 | `2026-11-30:ASSIGNMENT_0900:T22` 12:12:45 OK |
-| team23 | 5 | 1 | `2026-11-30:ASSIGNMENT_0900:T23` 12:18:49 OK |
-
-Only Team 18 has a registered Windows trigger; 19/22/23 were run
-manually. Ownership of each job, and why no race exists, is in
-`TEAM_APPS_SCRIPT_INSTALL.md` §6. Installing the Apps Script adds **no**
-scheduled work, so it cannot collide with the 09:00 run.
+**No installed Apps Script trigger exists**, so there is no second
+scheduled run of any checkpoint and no race. Installing the generated
+files adds no scheduled work.
 
 ---
 
-## 7 — Outstanding, and what is still not known
+## 8 — Remaining deployment steps
 
-### Access blockers
+| # | Step | Needs | State |
+|---|---|---|---|
+| 1 | Paste 5 files into each team's bound project | project owner's go-ahead | **not done** |
+| 2 | Replace each new project's `appsscript.json` with the generated one | same | **not done** |
+| 3 | Install triggers | — | **none to install**, by design |
+| 4 | Enable publishing for 19/22/23 | a `publish_profile` entry **and** an approved publisher | **blocked, by design** |
+| 5 | Management sign-off on `TMP-19-/22-/23-` | management | **PENDING** |
+| 6 | Measure these teams' own 09:00 cutoff | an arrival-time study | `INHERITED…NOT_INDEPENDENTLY_VERIFIED` |
 
-| # | Blocker | Who clears it |
+Procedure: `TEAM_APPS_SCRIPT_INSTALL.md`.
+
+### Decisions owed on Team 18 (not actioned — approval required)
+
+| # | Decision | Why it matters |
 |---|---|---|
-| 1 | Apps Script API off / `script.projects` scope not granted — **the reason every "live project" row above is NOT VERIFIED** | workbook owner (runbook §0) |
-| 2 | No browser automation and no CDP endpoint in this session, so the Apps Script editor, its trigger list and its **execution history** cannot be opened | — |
+| A | What to do about `team18_manual_publish.gs` | §4. Dormant, unreachable, unmanaged, writes protected columns, holds a token path |
+| B | Whether to bring the live project up to the repo | it lacks the cross-team Task ID guard (`qvTaskIdNote_`, `qvNamespace_`) and has no checkpoint config |
+| C | Correct `CLAUDE.md` / `SKILL.md` | both say the Apps Script "writes no cell value"; `publishSelectedTask` does |
+| D | Are `PH_PUBLISH_API_URL` / `PH_PUBLISH_API_TOKEN` set? | **not verifiable through the API.** Someone must look in the editor under Project Settings → Script Properties |
+| E | Name the project | it is called `Untitled project` |
+| F | The DM staff-name leak | one substitution-table entry in `generate_dm_apps_script.py` |
+| G | **The operational spreadsheet id is committed in 8 `automation/*.py` files** as a `TEAM18_ID` / `SOURCE_ID` literal (`backup_team18_workbook.py`, `migrate_team18_workbook.py`, `run_ph_evidence.py`, and five others). CLAUDE.md line 24 forbids exactly this. Pre-existing, found while checking this audit's own text; not changed here because those are live migration scripts | move them to `config/team18_pilot.json` like everything else |
 
-### Authorisations
+### Still not verified
 
-| # | Needed before | Who |
-|---|---|---|
-| 3 | pasting any file into a live workbook | project owner |
-| 4 | a request row becoming a submission | a `publish_profile` entry **and** an approved publisher |
-| 5 | treating `TMP-19-/22-/23-` as issuable | management sign-off; `PENDING` in all three configs |
-| 6 | treating the 09:00 cutoff as these teams' rule | an arrival-time study; `INHERITED_FROM_TEAM18_NOT_INDEPENDENTLY_VERIFIED` |
-
-### Not verified, and not claimed
-
-* Whether any function in the live Team 18 project has **ever executed** —
-  the Executions page was not reachable. The only execution fact measured
-  is negative: `setupTeam18Sheet` has not run (0 protected ranges).
-* What `Code.gs` and `team18_manual_publish.gs` contain.
-* Whether any trigger is installed on any of the four workbooks.
-* Whether teams 19/22/23 have bound projects at all. No standalone
-  project exists for them; a bound one cannot be seen from here.
-
-### Recommended order once the API is on
-
-1. Read `team18_manual_publish.gs` and `Code.gs` — Finding A.
-2. List the triggers and the execution history on all four workbooks.
-3. Decide Finding B for DM (one line).
-4. Then, and only then, consider installing the generated files.
+* **Script properties** — no API exposes them. Decision D.
+* **Installed triggers** — the API cannot list them. Inferred absent from
+  69 executions containing no trigger-started run; strong, not conclusive.
+* **Whether 19/22/23 have bound projects.** No standalone project exists
+  for them, and a bound one is invisible until someone supplies its id
+  the way the Team 18 id was supplied here.
+* **Executions older than ~30 days** — outside retention.
