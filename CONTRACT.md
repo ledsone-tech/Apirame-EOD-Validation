@@ -1,6 +1,13 @@
 # CONTRACT.md — Yarl PH EOD Validation System
 
-Version 1.6.0 · 2026-11-30 · repository `ledsone-tech/Apirame-EOD-Validation`
+Version 1.7.0 · 2026-11-30 · repository `ledsone-tech/Apirame-EOD-Validation`
+
+> **1.7.0** adds §1.9, PH teams 19, 22 and 23 as **templates with a verified
+> dry run and nothing live**. It approves three Task ID namespaces and the
+> authority to RUN each team's reconciliation; it moves no Team 18 value,
+> registers no scheduled job, and enables no live write. Team 20 is
+> explicitly out of scope. It also records the identity gap that blocks four
+> people, and that `config/teams.json` is stale for these teams.
 
 > **1.6.0** records that `Team18_Daily_0900_Validation` is now **registered
 > and executed** (§5.4), and that `Team18_Assignment_QA_0900` was retired into
@@ -526,6 +533,80 @@ returned before. `06_QA/tests/test_cross_team_publish_identity.py` tests 3,
 | **D2** | the developer's own words, **no LLM**, naming the existing tool extended (`automation/run_queue_publisher.py` + `automation/sync_queue_to_board.py`), the code tool, its `CONTRACT.md` and its `SKILL.md` |
 | `management_signoff` | PENDING |
 | **BP-589157 remediation** | §7 holds it as an open item. **Not authorised, not performed** |
+
+---
+
+### 1.9 PH teams 19, 22 and 23 — TEMPLATES ONLY, dry-run verified
+
+Added 2026-11-30 on Apirame's written instruction. **Team 20 (Renuha) was
+in the original brief and then taken out of scope by the requester the same
+day; it has no profile, no config and no workbook pointer, and
+`test_renuha_team20_is_absent_because_the_requester_excluded_it` fails if one
+is added.** An empty Renuha workbook exists in Drive from the earlier pass
+and is **not** wired to anything.
+
+| | Thuwaraga | Jubista | Jasmini |
+|---|---|---|---|
+| PH team | 19 | 22 | 23 |
+| profile key | `team19` | `team22` | `team23` |
+| run-key prefix | `TEAM19` | `TEAM22` | `TEAM23` |
+| live allocation members | 6 | 3 | 6 |
+| **identities the bridge resolves** | **3 of 6** | **3 of 3** | **5 of 6** |
+| live writes | **false** | **false** | **false** |
+| scheduled job | **none registered** | **none registered** | **none registered** |
+
+**What was delivered is a template plus a green dry run — not an operational
+validation.** Each workbook is a native Drive copy of the Utharsika master
+with all 22 `Archive <tab> <date>` tabs deleted and all 17 data regions
+cleared, audited to zero Team 18 names and zero `BP-` references. A copied
+spreadsheet is not evidence that anything validates.
+
+`three_source_enabled` is **false** in every new team's credential file, so
+every run is a dry run until a human flips it.
+`test_live_writes_are_off_for_every_new_team` fails if one is flipped without
+that record being updated.
+
+#### The `blos_keys` for the new teams
+
+| `blos_keys` | Value | State | Basis |
+|---|---|---|---|
+| `team19/22/23.eod_checkpoint` | `15:00` | **VERIFIED** | **MD-064**, a company rule, not a Team 18 setting — it transfers on its own authority |
+| `team19/22/23.assignment_checkpoint` | `09:00` | **INHERITED_FROM_TEAM18_NOT_INDEPENDENTLY_VERIFIED** | no arrival-time study was done for any of these teams. A starting value, not a measured one |
+| `team19/22/23.reconciliation_checkpoint.time` | `17:45` | APPROVED by Apirame 2026-11-30; **value state INHERITED** | the approval is to RUN; the 17:45 figure itself is Team 18's and is **not** justified by any team-19/22/23 submission-time measurement. Measure it before treating a late filing as a breach |
+| `team19/22/23.reconciliation_checkpoint.run_at` | `17:55` | recorded, **no trigger registered** | declaring a job is not installing one |
+| `team19/22/23.task_id_prefix` | `TMP-19-` / `TMP-22-` / `TMP-23-` | **APPROVED**, `MANUAL_ONLY` | Apirame, 2026-11-30. `MANUAL_ONLY` writes no cell. Exists so no team can be handed Team 18's `TMP-18-` by a default — the BP-589157 failure |
+| `team19/22/23.publishers` | **empty** | **none approved** | no row of these teams' queues can reach the database |
+
+`management_signoff` is **PENDING** on every one of these. The requester's
+instruction authorises the work; it is not a management sign-off where policy
+requires one.
+
+#### The identity gap, which is the real blocker
+
+`collector.identity_bridge` resolves on `ph_staff_user_id` **alone** — no name
+fallback — so a person with no `staging_ai.ph_holder_staff_map` row is reported
+UNRESOLVED and excluded from every report. Five people are in that state:
+
+| Team | Person | `staff_user_id` | Why |
+|---|---|---|---|
+| 19 | **Thuwaraga (the lead)** | 229 | no bridge row |
+| 19 | Paul Roshan | 123 | no bridge row |
+| 19 | Mathumathy | 271 | no bridge row |
+| 23 | Neethira Bens | 273 | no bridge row; not in `config/teams.json` at all |
+
+**`config/teams.json` is stale and must not be used for these teams.**
+Captured 2026-11-09, it records Thuwaraga's `staff_user_id` as 122 when the
+live allocation says 229, and Paul Roshan's as 49 when it says 123 — and 122
+is a Team 18 **staff_id**, so following it crosses teams. The registries were
+rebuilt from `ph_allocation_employee` instead. Each
+`config/team<N>_mywork_sources.json` states its own gap in
+`unresolved_members`, and
+`test_unresolved_members_are_recorded_not_dropped` fails if a team is made to
+look fully covered.
+
+Every bridge row in this database still has `confirmed_by NULL`, so **no
+mapping here is management-confirmed**; `mapping_confirmed` is `false` on
+every row and a test enforces it.
 
 ---
 

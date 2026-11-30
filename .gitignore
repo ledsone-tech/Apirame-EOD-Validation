@@ -27,10 +27,18 @@ config/sheets.json
 06_QA/fixtures/mywork/
 config/team18_mywork_sources.json
 config/dm_mywork_sources.json
+# PH teams 19/22/23, added 2026-11-30. Each holds spreadsheet ids AND
+# staff names, both of which CLAUDE.md forbids committing.
+config/team19_mywork_sources.json
+config/team22_mywork_sources.json
+config/team23_mywork_sources.json
 
 # Google OAuth token, if ever pointed inside the repo by mistake
 gsheets_token.json
 config/team18_delivery.json
 03_Data/team18_live_runs.json
 03_Data/dm_live_runs.json
+03_Data/team19_live_runs.json
+03_Data/team22_live_runs.json
+03_Data/team23_live_runs.json
 config/dm_delivery.json

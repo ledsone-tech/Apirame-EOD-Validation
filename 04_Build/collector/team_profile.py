@@ -169,11 +169,48 @@ DM = TeamProfile(
     eod_task_name="DM_EOD_Validation_1500",
 )
 
+def _ph_team(tid: int, display: str) -> TeamProfile:
+    """A PH allocation team that reuses the Team 18 engine unchanged.
+
+    Added 2026-11-30 for teams 19, 22 and 23. Every path is derived from
+    the team id, so the isolation checks in `load_profiles()` cannot be
+    satisfied by accident: two teams would have to be given the same id to
+    collide, and the registry refuses that.
+
+    The scheduled-job names are DECLARED so an installer and a health
+    check can name them. **Declaring a job is not installing one** - no
+    Windows task exists for any of these teams, and `three_source_enabled`
+    is false in each team's credential file, so every run is a dry run.
+    """
+    return TeamProfile(
+        key="team%d" % tid,
+        display_name="%s (PH team %d)" % (display, tid),
+        source_scope="ph_dashboard.ph_allocation_team id %d" % tid,
+        config_file=CONFIG_DIR / ("team%d_pilot.json" % tid),
+        sources_file=CONFIG_DIR / ("team%d_mywork_sources.json" % tid),
+        ledger_file=DATA_DIR / ("team%d_live_runs.json" % tid),
+        run_key_prefix="TEAM%d" % tid,
+        delivery_file=SECRETS_DIR / ("team%d_delivery.json" % tid),
+        delivery_env="EOD_TEAM%d_DSN_FILE" % tid,
+        log_name="team%d_live_checkpoint.log" % tid,
+        assignment_task_name="Team%d_Assignment_QA_0900" % tid,
+        eod_task_name="Team%d_EOD_Validation_1500" % tid,
+    )
+
+
+#: Thuwaraga, Jubista and Jasmini. Renuha (team 20) is deliberately ABSENT:
+#: the requester narrowed the 2026-11-30 expansion to these three on
+#: 2026-11-30, so team 20 has no profile, no config and no workbook pointer
+#: and the engine cannot be pointed at it by passing `--team team20`.
+TEAM19 = _ph_team(19, "Thuwaraga Team")
+TEAM22 = _ph_team(22, "Jubista Team")
+TEAM23 = _ph_team(23, "Jasmini Team")
+
 #: The team a run uses when `--team` is not given. Team 18, so every
 #: existing command line keeps meaning exactly what it meant before.
 DEFAULT_TEAM_KEY = "team18"
 
-_PROFILES: tuple[TeamProfile, ...] = (TEAM18, DM)
+_PROFILES: tuple[TeamProfile, ...] = (TEAM18, DM, TEAM19, TEAM22, TEAM23)
 
 
 def load_profiles() -> dict[str, TeamProfile]:

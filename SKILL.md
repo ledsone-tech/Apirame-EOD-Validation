@@ -842,6 +842,65 @@ fixed.** `collector.history_block` landed in `69829de` and the annex, dated
    `person_board_post.closed_at` was still NULL. The sheet render and the post row can
    disagree, so neither alone settles completion.
 
+## 7c. Running any team — one engine, five configurations
+
+There is **one** validation engine. A team is a *configuration*, never a copy
+of the code. If you find yourself duplicating a runner for a team, stop: the
+extension point is `collector.team_profile`.
+
+```bash
+# Team 18 (Utharsika) - the default. Every pre-expansion command line
+# keeps working untouched, because --team defaults to team18.
+python automation/run_three_source_checkpoint.py --eod-previous-day --live
+
+# Any other team: --team selects config, roster, workbook, ledger and
+# run-key prefix together. There is no way to mix two teams' state.
+python automation/run_three_source_checkpoint.py --status --team team22
+python automation/run_three_source_checkpoint.py --eod-previous-day --team team23
+python -m collector.team_profile          # every team and its files (run from 04_Build)
+python -m collector.task_id_namespace     # every team's namespace + approval state
+```
+
+Configured teams: `team18` (Utharsika), `dm` (Digital Marketing), `team19`
+(Thuwaraga), `team22` (Jubista), `team23` (Jasmini). **`team20` (Renuha) is
+deliberately absent** — the requester removed it from scope on 2026-11-30.
+
+**What `--team` binds, and why all of it at once.** `set_team()` rebinds
+`TEAM_KEY`, `CONFIG`, `TEAM_ID` and `STAFF_IDS` before any config, roster or
+workbook id is read. Binding them separately is how a run ends up reading one
+team's roster and writing another team's workbook. The roster comes from the
+team's own `config/team<N>_mywork_sources.json`; there is **no default
+roster** and no name fallback.
+
+`EOD_THREE_SOURCE_CONFIG` still overrides Team 18's credential file, and is
+**ignored for every other team** — one environment variable cannot be correct
+for five workbooks.
+
+Four things to know before running a non-Team-18 team:
+
+1. **`three_source_enabled` is `false`** for teams 19/22/23, so every run is a
+   dry run. Flipping it is an operational decision taken outside the
+   repository, and `CONTRACT.md` §1.9 is the record that must be updated with
+   it.
+2. **No scheduled job exists** for these teams. The job names in their
+   profiles are *declared* so an installer can name them; declaring is not
+   installing.
+3. **Four people are UNRESOLVED**, including Thuwaraga, the team-19 lead.
+   `identity_bridge` matches on `ph_staff_user_id` alone, and they have no
+   `ph_holder_staff_map` row. They are excluded from reports and listed in
+   each registry's `unresolved_members`. Do not "fix" this by matching on a
+   name — one EOD has already been attributed to the wrong person that way.
+4. **Do not read `config/teams.json` for these teams.** It was captured
+   2026-11-09 and holds stale `staff_user_id` values (Thuwaraga 122 vs the
+   live 229; Paul Roshan 49 vs 123 — and 122 is a Team 18 *staff_id*). Read
+   `ph_allocation_employee` in `ph_dashboard`, which is what the registries
+   were rebuilt from.
+
+Tests: `06_QA/tests/test_multi_team_expansion.py` (15 tests). They are
+written against the leak, not the feature — distinct workbooks per team,
+distinct run keys, live writes off, unresolved members recorded rather than
+dropped, no team pointing at the Team 18 workbook.
+
 ## 8. Repository navigation — corrected 2026-11-25
 
 | Purpose | Path | Status |
