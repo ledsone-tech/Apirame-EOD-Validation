@@ -1,6 +1,22 @@
 # CONTRACT.md — Yarl PH EOD Validation System
 
-Version 1.7.0 · 2026-11-30 · repository `ledsone-tech/Apirame-EOD-Validation`
+Version 1.9.0 · 2026-11-30 · repository `ledsone-tech/Apirame-EOD-Validation`
+
+> **1.9.0** adds §1.11: `staff_id` is the canonical employee key,
+> **verified against the schema before being relied on**, and now enforced
+> by 19 mutation-verified tests. It approves no new business value and
+> changes no production identity record. It records the eight live cases
+> where a PH id is also a different person's `staff_id`, and the three
+> places still keying on a PH id — two of them reported rather than
+> changed, with the reason.
+
+> **1.8.0** records the **one 09:00 scheduler for four teams** (§1.9,
+> registered AND executed with `LAST TASK RESULT 0`) and the **BLOS
+> finding** (§1.10). It approves the four-team scope and moves **no**
+> approved time: 09:00 is the minute `daily_0900_validation` already
+> carried. It also corrects §1.1 — BLOS *does* exist company-wide, but has
+> no configuration endpoint, so **D7 is recorded as UNMET rather than
+> satisfied from a committed file**.
 
 > **1.7.0** adds §1.9, PH teams 19, 22 and 23 as **templates with a verified
 > dry run and nothing live**. It approves three Task ID namespaces and the
@@ -621,6 +637,80 @@ in any new team's config** — no morning schedule has been approved for
 them. That refusal is the correct state, and it is the single remaining
 step before activation.
 
+#### One 09:00 scheduler for four teams — REGISTERED and EXECUTED
+
+Changed 2026-11-30 (second instruction the same day): the requester asked
+for the **existing** `Team18_Daily_0900_Validation` to process all four
+teams rather than three more jobs being registered. The staggered
+09:05/09:10/09:15 design was prepared earlier that day and **never
+registered**; `install_team_0900_validation_task.ps1` stays in the tree for
+the single-team case and is not used by this run.
+
+| | |
+|---|---|
+| Task | `Team18_Daily_0900_Validation` — **the same task, not a new one** |
+| Trigger | **09:00 Asia/Colombo, Mon–Fri — UNCHANGED** |
+| Action | `automation/run_all_teams_0900.cmd` → `run_all_teams_0900.py --live` |
+| Was | `automation/run_daily_0900_validation.cmd` — **kept unchanged as the rollback target** |
+| Pre-change export | `~/.eod_secrets/Team18_Daily_0900_Validation.backup_2026-11-30_premultiteam.xml`, taken **before** the change |
+| Principal / settings | Interactive / LeastPrivilege, `IgnoreNew`, `StartWhenAvailable`, 2 retries 10 min apart, 1-hour limit — all **carried over verbatim** |
+| Teams | `team18`, `team19`, `team22`, `team23`, in that order, from `config/ph_morning_run.json` |
+| **Registered?** | **Yes — 2026-11-30.** Exactly **one** enabled task triggers at 09:00; the three staggered per-team jobs are confirmed **not registered** |
+| **Executed?** | **Yes — `LAST TASK RESULT 0`**, started through Task Scheduler. All four teams PASS. Log `%LOCALAPPDATA%\ph_all_teams_0900.log`, summary `…_summary.log` |
+
+**Team 18 is unchanged by the switch:** 39 tabs, and all 8 work dates
+(2026-11-17 → 11-27) still on `15-00 EOD Validation`, verified by read-back
+after the scheduled run.
+
+##### Snapshot-first, and the limitation it does not remove
+
+A single 09:00 trigger **cannot** read four teams' sources at 09:00:00.
+Measured 2026-11-30: one team's B→A→A2 is **61–65 s**, of which **B — the
+assignment snapshot — is 33–35 s**. Team-by-team would read the fourth
+team's sources about **4.5 minutes** after the cutoff.
+
+So phase 1 runs **every team's B**, then phase 2 runs every team's A and
+A2. A is a *retrospective* reading of a closed previous working day and
+loses nothing by waiting; B cannot be moved without changing what it
+means. Measured result: **all four snapshots inside 68 seconds**.
+
+**The drift is reduced, not eliminated, and nothing relabels a later read
+as a 09:00 snapshot.** Each team's real read time is taken from its **own
+run ledger**, not from the orchestrator's clock, and a late reading already
+labels itself `LATE VERIFICATION: read N min AFTER the 09:00 cutoff`. Tasks
+created between 09:00 and a later team's read land on `Late Arrival
+Reconciliation`, never folded into the snapshot.
+
+##### Quota pacing, retries and failure isolation
+
+The Sheets quota is counted **per minute per user** (~60 reads) and one B
+makes ~50. Three teams back to back raised `APIError 429`. So phases are
+paced **22 s** apart (`pacing.min_seconds_between_team_phases`), with
+**bounded** exponential backoff — 20 s, 40 s, cap 180 s, 3 attempts — on
+**429 and 5xx only**. A rejected password is never retried.
+
+**One team's failure does not stop the others.** Every phase result is
+captured and the run continues; the process exit code is the **worst**
+outcome seen, so `Last Run Result` is never a false `0` and never the
+reason a later team was skipped. `A2` is skipped when `A` fails, because a
+block built from a failed read would be a confident wrong row.
+
+##### `ph_morning_run.json` is NOT BLOS compliance
+
+| `blos_keys` | Value | State | Basis |
+|---|---|---|---|
+| `ph.morning_run.run_at` | `09:00` | **APPROVED (unchanged)** | the same minute `daily_0900_validation` already carried (Apirame, 2026-11-26). Extending the run's **scope** from one team to four does not move the approved time |
+| `ph.morning_run.teams` | 18, 19, 22, 23 | **APPROVED**, `management_signoff` PENDING | Apirame, written instruction 2026-11-30 |
+| `ph.morning_run.pacing.*` | 22 s / 3 / 20 s / 180 s | **OPERATIONAL**, not a business rule | measured Sheets behaviour, not a management value |
+
+**`_blos_state` is `NOT_BLOS_BACKED`, deliberately.** BLOS was inspected on
+2026-11-30 — see §1.10. It is a real, live service, but its entire API is
+three **listing-price** endpoints with **no configuration or key-value
+endpoint**, so a business value cannot be retrieved from it at all. D7 is
+**UNMET** for this value and is recorded as unmet. `staging_ai.engine_config`
+(652 real company keys) is **not** presented as a substitute: using it would
+need an approved exception that does not exist.
+
 #### The identity gap, which is the real blocker
 
 `collector.identity_bridge` resolves on `ph_staff_user_id` **alone** — no name
@@ -647,6 +737,175 @@ look fully covered.
 Every bridge row in this database still has `confirmed_by NULL`, so **no
 mapping here is management-confirmed**; `mapping_confirmed` is `false` on
 every row and a test enforces it.
+
+#### 1.9a Their Apps Script — SOURCE GENERATED, NOTHING DEPLOYED
+
+Added 2026-11-30. `automation/generate_team_apps_script.py` derives four
+`.gs` files per team from the Team 18 source by a declared substitution
+table, the same pattern as `generate_dm_apps_script.py`. Twelve files
+exist in `09_Documentation/`: `team<N>_checkpoint_config.gs`,
+`team<N>_queue_validation.gs`, `team<N>_queue_request.gs`,
+`team<N>_queue_validation_menu.gs`.
+
+**Not deployed. No trigger installed. No OAuth scope authorised.** The
+installation runbook is `09_Documentation/TEAM_APPS_SCRIPT_INSTALL.md`;
+the audit is `09_Documentation/APPS_SCRIPT_AUDIT_2026-11-30.md`.
+
+Four rules this must not break, each held by a test in
+`06_QA/tests/test_team_apps_script.py`:
+
+- **The 09:00 and 15:00 checkpoints are NOT ported.** `team18_0900_checkpoint.gs`
+  and `team18_1500_eod.gs` are the only files carrying
+  `ScriptApp.newTrigger`, and the live checkpoint is the Python engine. An
+  Apps Script copy would be a second scheduled run against the same run
+  key. `team18_queue_publish.gs` and `team18_sheet_setup.gs` are not
+  ported either; the generator prints the reason for each.
+- **No generated file can reach another workbook.** `SpreadsheetApp.getActive()`
+  only; no `openById`, no spreadsheet id, no credential. `openById` appears
+  in exactly one candidate file, and that file is not ported.
+- **The config accessor is team-tokenised** — `TEAM19_CHECKPOINT_CONFIG_`
+  and so on. All three teams' validators declare the same 70 globals,
+  which is correct for separate bound projects and fatal in one; a
+  cross-pasted file leaves its accessor undefined and the Task ID prefix
+  blank rather than resolving another team's settings.
+- **Publishing stays shut, and fails closed.** `collector.publish_profile`
+  holds `team18` and `dm` only and **refuses** an unknown team —
+  `get_profile("team19")` raises `PublishProfileError`, with no Team 18
+  fallback. With `publishers.entries` empty in all three pilot configs, a
+  request row these scripts append cannot become a submission. Registering
+  a profile is a separate, authorised act.
+
+**One staff name is committed and propagates.** `team18_queue_validation.gs`
+names Team 18's lead in its header, against the CLAUDE.md rule; the DM
+generator's substitution table does not reach it, so
+`dm_queue_validation.gs` carries it too. Substituted for a role word for
+teams 19/22/23 and held by a test. **Open for DM** — one line in
+`generate_dm_apps_script.py`.
+
+---
+
+### 1.10 BLOS — it exists, and it cannot serve D7
+
+Investigated 2026-11-30 on the requester's instruction to inspect the
+company's **actual** BLOS service rather than restate §1.1.
+
+**§1.1's "no BLOS API exists" was wrong about the company and right only
+about this repository.** BLOS is a real, live service at
+`blos.vercel.app`, with a login (`POST /api/auth/login`) and a session
+cookie.
+
+**But it has no configuration store, so no business value can be read from
+it.** Its entire API surface, from a credential-free network capture of
+**111 requests** recorded in
+`Common_Product_Page_Hub/05_Web_App/05_Validation/blos_api_discovery_2026-09-08.md`:
+
+| Endpoint | Returns |
+|---|---|
+| `GET /api/listing-channel-price` | per-SKU price and cost inputs |
+| `GET /api/account-ppc` | per-category PPC percentages |
+| `GET /api/ebay-uk/category-fvf` | one category's final value fee |
+
+No GraphQL, no POST, no websocket, and **no `config`, `settings`, `keys`
+or key-value endpoint of any kind**. BLOS is a *listing-price* system.
+There is no endpoint that could serve `eod_checkpoint = 15:00` or a trigger
+minute.
+
+**Therefore D7's "business values must come from approved BLOS API keys" is
+not implementable — blocked on CAPABILITY, not on access.** Owner: whoever
+owns BLOS would have to add a configuration capability. Until then every
+`blos_keys` entry in this file is a **naming contract only** (§1.5), and no
+file in this repository may be presented as BLOS compliance.
+
+**The nearest real configuration store is `staging_ai.engine_config`** —
+652 company keys, genuinely holding `eod_time_task_cutoff = 15:00`,
+`mywork_eod_collect_cron = 30 9 * * 1-5` and `mywork_eod_cron_timezone =
+UTC`. It holds **no** key for 09:05, 09:10, 09:15 or any per-team morning
+checkpoint. Adopting it as the store instead of BLOS would be a sensible
+proposal and an **approved exception is required**; one does not exist, and
+§1.9 does not claim one.
+
+**Security finding, for the BLOS owner, not a blocker here.** The same
+discovery records that BLOS listing data — product costs, fee structure and
+live selling prices for 2,730 rows — is readable **unauthenticated** by
+anyone who knows the URL. Raised, not acted on.
+
+> Credential hygiene: BLOS was **not** authenticated against during this
+> work. An attempt to read `BLOS_USERNAME` / `BLOS_PASSWORD` from a `.env`
+> and sign in was correctly refused by the environment's own guardrail, and
+> the existing capture was used instead. No BLOS credential was read,
+> printed or stored.
+
+---
+
+### 1.11 `staff_id` is the canonical employee key — VERIFIED, then ENFORCED
+
+Required 2026-11-30: employee attribution, reconciliation, deduplication
+and employee-wise results key on a verified `staff_id`;
+`ph_staff_user_id` is a PH-Dashboard **source reference**, resolved to
+`staff_id` when needed and **never equated with it**.
+
+#### `staff_id` was verified before anything was built on it
+
+The requirement said not to *assume* uniqueness. It holds:
+
+| Check | Result |
+|---|---|
+| Constraint behind `v_staff_directory` | **`PRIMARY KEY (staff_id)` on `staging_ai.staff_directory_cache`** — a view cannot carry one, so the guarantee comes from the table |
+| `staff_id` as PK/unique elsewhere | **30+ `staging_ai` tables** |
+| `v_staff_directory` in practice | 112 rows, **112 distinct** `staff_id`, 0 nulls |
+| `ph_holder_staff_map` | 24 rows, **1:1 — no fan-in, no fan-out** |
+| The 24th row | `staff_id NULL`, `match_basis = NOT_MATCHED` — already the IDENTITY_UNRESOLVED shape |
+
+#### Why the rule is not theoretical: eight live collisions
+
+**Eight PH ids are also a *different real person's* `staff_id`:**
+
+| PH id | is | but that number as a `staff_id` is |
+|---|---|---|
+| 122 | Thuwaraga | **Abinayaa — Team 18** |
+| 163 | Prasath | Tharsika (Jaf) |
+| 79 | Tharsika (Jaf) | Theepana |
+| 88 | Jubista | Rajiv |
+| 90 | Renuha | Sonya |
+| 94 | Abinayaa | Mithusha |
+| 77 | Dilani | Matheesan |
+| 234 | Akanila | Thanusha |
+
+Conflating the two numbers misattributes **eight people today**, one of
+them across into Team 18. This is why `config/teams.json` was dangerous
+and why the registries were rebuilt from `ph_allocation_employee`.
+
+#### The architecture already complied; it is now enforced
+
+`collector.identity_bridge` was reviewed and found correct:
+`Identity.staff_id` is the key and is `None` when unresolved;
+`by_staff_id()` **raises** on a collision rather than letting one
+person's work land under another's row; `unresolved()` never drops
+anyone; `assert_no_naive_join()` exists for exactly this hazard; and
+**`Identity` carries no team field**, so an id cannot imply membership
+(requirement 8). `MAP_SQL` joins on `ph_staff_user_id` **alone**.
+
+`06_QA/tests/test_staff_id_canonical.py` (19 tests) turns each of those
+from true into *enforced*. Mutation-verified: disabling the collision
+guard, and adding a real name fallback to `build()`, each failed the
+matching test; both reverted and the module confirmed byte-identical.
+
+The guarantee stated plainly: **a PH id change cannot change an
+employee's identity.** Thuwaraga's PH id moving 122 → 229 still resolves
+to `staff_id` 135, and does not create a second employee.
+
+#### Still NOT compliant — reported, not quietly changed
+
+| Where | What | Why it was not changed here |
+|---|---|---|
+| `automation/publish_to_sheets.py` | keys the My Work links file by `staff_user_id` | It is the five-team publisher, **not** in the 09:00 path. Re-keying it to `staff_id` means migrating the git-ignored links file too. Changing an untested publisher to satisfy a rule it cannot currently break would risk more than it fixes |
+| `config/teams.json` + `collector.team_config` | store `staff_user_id` as the member identity | Already measured **stale** (§1.9): Thuwaraga recorded as 122, which is Abinayaa's `staff_id`. The EOD path no longer reads it; the registries do. It should be corrected or deprecated for identity, which is its own change |
+| `04_Build/collector/three_source_report.py` | writes `staff_user_id` into a report column | **Compliant.** A PH id as a visible *reference* is what requirement 4 permits; it is not the row key — the row keys are `Staff ID` and `Summary Key = <date>:<staff_id>` |
+
+**No production identity record was modified.** The two bridge
+corrections remain the database owner's to apply (§1.9,
+`IDENTITY_APPROVAL_REQUEST_2026-11-30.md`), and a test fails loudly if a
+mapping appears for Mathumathy or Neethira Bens without that approval.
 
 ---
 

@@ -917,22 +917,122 @@ not just the file paths: those three are derived from the config at *import*
 time, so rebinding paths alone would leave a new team running against Team
 18's cutoffs — a wrong answer rather than a failure.
 
-**Never put two teams in one trigger minute.** The Sheets quota is per
-minute per user (~60 reads) and one checkpoint makes ~50; three teams back
-to back raised `APIError 429` on 2026-11-30. Each team gets its own minute:
+### Employee identity: `staff_id` is the key, a PH id is a reference
 
-```bash
-# one team's B -> A -> A2, same discipline as Team 18's launcher
-automation\run_daily_0900_validation_team.cmd team19
+**Never key an employee on `ph_staff_user_id`, and never compare the two
+numbers.** Verified 2026-11-30: **eight PH ids are also a different real
+person's `staff_id`** — `ph 122` is Thuwaraga but `staff_id 122` is
+**Abinayaa, in Team 18**. Conflating them misattributes eight people now.
 
-# installer: 4 gates, dry run by default. Refuses team18 (own launcher),
-# team20 (out of scope), an unapproved schedule, and a taken minute.
-powershell -File automation\install_team_0900_validation_task.ps1 -Team team19 -At 09:05
+```python
+from collector import identity_bridge as ib
+ids      = ib.build(alloc_rows, map_rows)   # {alloc_employee_id: Identity}
+by_staff = ib.by_staff_id(ids)              # {staff_id: Identity} - RAISES on collision
+missing  = ib.unresolved(ids)               # never silently dropped
+ib.assert_no_naive_join(alloc_ids, staff_ids)   # shouts if someone equates them
 ```
 
-As at 2026-11-30 the installer **refuses all three teams** at the approval
-gate: no `daily_0900_validation` block exists in their configs, so no
-morning schedule is approved. That is the correct state, not a bug.
+Four rules, each with a test behind it:
+
+1. **Resolve, never guess.** `ph_staff_user_id` → `staff_id` through
+   `ph_holder_staff_map` **only**, joined on the PH id alone. No name
+   fallback, no `ILIKE`, no similarity. A near-name match already put one
+   EOD on the wrong person in this project.
+2. **`staff_id` is the row key** — `Staff ID`, and
+   `Summary Key = <date>:<staff_id>`. A PH id may appear as a *visible
+   reference* column; it is never the key.
+3. **Unresolved is a state, not an absence.** `staff_id is None` plus a
+   state like `UNRESOLVED_NO_STAFF_MAP_FOR_STAFF_USER_ID`. It reaches the
+   tab as `alloc <id>` / `NOT VERIFIED`, and each registry lists them in
+   `unresolved_members`. Do not drop them to make a count look complete.
+4. **Identity does not imply a team.** `Identity` carries no team field.
+   Membership comes from the team's own roster and from
+   `ph_allocation_employee`, never from the person's id.
+
+**A PH id can change without the employee changing.** PH moved Thuwaraga
+122 → 229 and Paul Roshan 49 → 123; their `staff_id` stayed 135 and 134.
+When that happens the fix is to **update the existing bridge row's
+`ph_staff_user_id`** — not to insert a new mapping, which would duplicate
+the employee. That update is the database owner's to make.
+
+Do **not** read `config/teams.json` for identity: it stores
+`staff_user_id`, and its values are stale (Thuwaraga recorded as 122).
+
+Tests: `06_QA/tests/test_staff_id_canonical.py` (19), mutation-verified.
+
+### The morning run: ONE scheduler, four teams (since 2026-11-30)
+
+`Team18_Daily_0900_Validation` — the **same** task, 09:00 Mon–Fri —
+now invokes `automation/run_all_teams_0900.cmd`, which processes team18,
+team19, team22 and team23.
+
+```bash
+python automation/run_all_teams_0900.py --status          # what it would do
+python automation/run_all_teams_0900.py                   # full dry run, all teams
+python automation/run_all_teams_0900.py --live            # what the scheduler runs
+python automation/run_all_teams_0900.py --live --only-team team22   # controlled test
+```
+
+Teams, order, pacing and the snapshot-first switch come from
+`config/ph_morning_run.json`. **Nothing about which teams run is written in
+the code** — a team cannot be added by editing a script.
+
+**Snapshot-first.** Phase 1 runs every team's **B**, then phase 2 runs
+every team's **A** and **A2**. B is the 09:00 assignment *snapshot* and is
+time-critical; A is a retrospective reading of a closed day and loses
+nothing by waiting. Measured 2026-11-30: B is 33–35 s, A+A2 ~29 s, so
+team-by-team would read the fourth team ~4.5 min late — snapshot-first gets
+all four inside **68 seconds**.
+
+**The 09:00 cutoff still cannot be met four times over, and the system
+says so.** Each team's read time comes from its **own run ledger**, not the
+orchestrator's clock, and a late reading labels itself `LATE VERIFICATION:
+read N min AFTER the 09:00 cutoff`. Never relabel a later read as 09:00.
+
+**Never put two teams in one minute, and never remove the pacing.** The
+Sheets quota is per minute per user (~60 reads) and one B makes ~50; three
+teams back to back raised `APIError 429`. Phases are paced 22 s apart with
+bounded backoff (20 s, 40 s, cap 180 s) on **429/5xx only** — a rejected
+password is never retried.
+
+**One team's failure does not stop the others.** The exit code is the
+**worst** outcome seen, so `Last Run Result` is never a false 0. `A2` is
+skipped when `A` fails.
+
+#### Restoring this on another machine
+
+Everything needed is in git **except** the credential and registry files,
+which are deliberately outside it. Per team you need:
+
+| Outside the repo | Holds |
+|---|---|
+| `~/.eod_secrets/<team>_delivery.json` | the DSN and that team's workbook id |
+| `~/.eod_secrets/<team>_three_source.json` | the `ph_dashboard` reader and `three_source_enabled` |
+| `~/.eod_secrets/gsheets_token.json` | the Google OAuth token (scope `auth/spreadsheets`) |
+| `config/<team>_mywork_sources.json` | the roster and My Work sheet ids (git-ignored) |
+
+Then register the task:
+
+```powershell
+# the multi-team job (what is installed now)
+#   action: automation\run_all_teams_0900.cmd   trigger: 09:00 Mon-Fri
+#   principal: Interactive / LeastPrivilege     MultipleInstances: IgnoreNew
+
+# ROLLBACK to the single-team job, which is kept unchanged:
+#   action: automation\run_daily_0900_validation.cmd
+# or re-import the pre-change export:
+#   ~/.eod_secrets/Team18_Daily_0900_Validation.backup_2026-11-30_premultiteam.xml
+```
+
+`automation/install_team_0900_validation_task.ps1` and
+`run_daily_0900_validation_team.cmd` remain for the **single-team** case.
+They are not used by the morning run and their approval gate still refuses
+all three new teams, because no `daily_0900_validation` block exists in
+their configs. That refusal is correct, not a bug.
+
+Tests: `06_QA/tests/test_all_teams_0900.py` (31), written against ordering,
+pacing, retry classification, isolation and exit-code honesty — and
+mutation-verified.
 
 ## 8. Repository navigation — corrected 2026-11-25
 
@@ -963,10 +1063,20 @@ Four facts v1.0.0 got wrong or left stale, all **VERIFIED (2026-11-25)**:
    **superseded**. The live workbook is the v2 id held as `spreadsheet_id` in
    `~/.eod_secrets/team18_delivery.json`, which is what the briefs, the real queue rows and
    every delivered task use.
-4. **Apps Script.** The `09_Documentation/team18_*.gs` path has never been installed and
-   **cannot be inspected from here**: the stored OAuth token carries one scope,
-   `auth/spreadsheets`, so there is no Apps Script or Drive API access. Never report a
-   trigger as installed or absent from API evidence.
+4. **Apps Script.** It **cannot be inspected from here**: the stored OAuth token carries
+   one scope, `auth/spreadsheets`, so there is no Apps Script API access, and there is no
+   `clasp`, no CDP endpoint and no browser automation. Never report a trigger as installed
+   or absent from API evidence.
+   **Corrected 2026-11-30:** earlier wording here and in `QA_AUDIT_2026-11-30_MULTI_TEAM.md`
+   §4 said the `team18_*.gs` path "has never been installed" and that Apps Script was
+   "NOT REQUIRED". That was wrong. A **container-bound** project on the Team 18 workbook
+   was opened by the owner and holds five files, one of them —
+   **`team18_manual_publish.gs`** — with no counterpart in this repository. A bound project
+   never appears in a Drive `mimeType = '...apps.script'` search, and 0 protected ranges
+   proves only that `setupTeam18Sheet` never ran, not that no project exists. The two
+   measurements were right; the conclusion drawn from them was not. See
+   `09_Documentation/APPS_SCRIPT_AUDIT_2026-11-30.md`. **The repository is not the source
+   of truth for the live Team 18 Apps Script project.**
 
 Safe commands from the repository root (check flag support first):
 

@@ -181,7 +181,11 @@ def test_set_team_refuses_an_unknown_team():
 
     with pytest.raises(Exception):
         r.set_team("team99")
-    r.set_team("team18")
+    # Restoring the default needs Team 18's git-ignored registry, which a
+    # fresh clone does not have. The refusal above is the assertion; the
+    # restore is only tidiness, so it must not fail the test.
+    if tp.get_profile("team18").sources_file.is_file():
+        r.set_team("team18")
 
 
 def test_each_new_team_has_its_own_task_id_namespace():
@@ -206,9 +210,19 @@ def test_no_new_team_has_an_approved_publisher():
 
 # -- the checkpoint runner, parameterised 2026-11-30 ---------------------
 
-def _skip_unless_registry(key):
-    if not tp.get_profile(key).sources_file.is_file():
-        pytest.skip(f"{key} source registry is not on this machine")
+def _skip_unless_registry(*keys):
+    """Skip unless EVERY named team's source registry is on this machine.
+
+    The registries are git-ignored (they hold spreadsheet ids and staff
+    names), so a fresh clone has none of them - **including Team 18's**.
+    These tests used to guard only the new teams and then call
+    `set_team("team18")` anyway, so six of them ERRORED rather than
+    skipping in a clean checkout. A test that cannot run must skip; one
+    that errors on a fresh machine reads as a broken build.
+    """
+    for key in keys:
+        if not tp.get_profile(key).sources_file.is_file():
+            pytest.skip(f"{key} source registry is not on this machine")
 
 
 def test_live_checkpoint_set_team_rebinds_every_derived_global():
@@ -217,6 +231,7 @@ def test_live_checkpoint_set_team_rebinds_every_derived_global():
     against Team 18's cutoffs - a wrong answer rather than a failure."""
     import run_live_checkpoint as r
 
+    _skip_unless_registry("team18")
     for key in NEW_TEAMS:
         _skip_unless_registry(key)
         assert r.set_team(key) == key
@@ -238,10 +253,9 @@ def test_run_keys_cannot_collide_between_teams_in_the_checkpoint_runner():
     the other's skip for that date."""
     import run_live_checkpoint as r
 
+    _skip_unless_registry("team18", *NEW_TEAMS)
     keys = set()
     for key in ("team18",) + NEW_TEAMS:
-        if key != "team18":
-            _skip_unless_registry(key)
         r.set_team(key)
         keys.add(r.run_key("2026-11-27", "ASSIGNMENT_0900"))
     r.set_team("team18")
@@ -253,6 +267,7 @@ def test_team18_run_key_shape_is_unchanged():
     shape would orphan every one of them."""
     import run_live_checkpoint as r
 
+    _skip_unless_registry("team18")
     r.set_team("team18")
     assert r.run_key("2026-11-27", "ASSIGNMENT_0900") == \
         "2026-11-27:ASSIGNMENT_0900:T18"
@@ -307,6 +322,7 @@ def test_sheet_links_tab_name_is_per_team():
     tab and label their links with Team 18's name."""
     import build_sheet_links_tab as b
 
+    _skip_unless_registry("team18")
     b.set_team("team18")
     assert b.TAB == "Team 18 Sheet Links"
     for key, want in (("team19", "Thuwaraga Team Sheet Links"),
@@ -396,10 +412,9 @@ def test_queue_refresh_resolves_its_workbook_and_roster_per_team():
     import refresh_central_queue as q
 
     assert q.BOOK_ID is None, "BOOK_ID must start unresolved, never a literal"
+    _skip_unless_registry("team18", *NEW_TEAMS)
     ids = {}
     for key in ("team18",) + NEW_TEAMS:
-        if key != "team18":
-            _skip_unless_registry(key)
         q.set_team(key)
         assert q.BOOK_ID, f"{key} resolved no workbook"
         assert q.STAFF_IDS, f"{key} resolved an empty roster"
@@ -412,6 +427,7 @@ def test_queue_refresh_resolves_its_workbook_and_roster_per_team():
 def test_queue_refresh_refuses_an_unknown_team_rather_than_defaulting():
     import refresh_central_queue as q
 
+    _skip_unless_registry("team18")
     with pytest.raises(Exception):
         q.set_team("team20")        # out of scope
     q.set_team("team18")
@@ -431,8 +447,18 @@ def test_unresolved_members_are_recorded_not_dropped():
         assert "unresolved_members" in reg, f"{key} does not state its gap"
         for row in reg["unresolved_members"]:
             assert row.get("staff_id") is None
-            assert row.get("state", "").startswith("REVIEW")
-            assert row.get("reason")
+            # Two prefixes are allowed and they mean different things.
+            # REVIEW_*            : an id probably exists; our mapping is
+            #                       the gap, and it can be closed.
+            # IDENTITY_UNRESOLVED*: requirement 10's own vocabulary, used
+            #                       when no staff_id exists at all (no
+            #                       directory row), so there is nothing to
+            #                       resolve TO.
+            # Either way the person is recorded and never dropped, which is
+            # what this test exists to guarantee.
+            state = row.get("state", "")
+            assert state.startswith(("REVIEW", "IDENTITY_UNRESOLVED")), state
+            assert row.get("reason") or row.get("display_decision")
 
 
 def test_no_registry_claims_a_management_confirmed_mapping():
