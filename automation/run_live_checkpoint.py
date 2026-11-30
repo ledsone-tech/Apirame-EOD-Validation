@@ -162,6 +162,65 @@ LEDGER = DATA / "team18_live_runs.json"
 SOURCES = ROOT / "config" / "team18_mywork_sources.json"
 DELIVERY = Path.home() / ".eod_secrets" / "team18_delivery.json"
 
+#: The team this process is reporting on. Team 18 until `set_team` says
+#: otherwise, so every existing command line, scheduled job and import
+#: keeps meaning exactly what it meant before a second PH team existed.
+TEAM_KEY = "team18"
+TEAM_ID = 18
+
+#: How this team is NAMED on every banner it writes. Hard-coding
+#: "Team 18" put that label on a report inside Jubista's workbook on
+#: 2026-11-30 - not a data leak, but a report that names the wrong team
+#: is still a report a lead cannot trust.
+TEAM_LABEL = "Team 18"
+
+
+def set_team(key: str | None):
+    """Point this module at one team. Returns the key it settled on.
+
+    Rebinds EVERY module global the run reads, not just the file paths:
+    `CFG`, `SL` and `CHECKPOINTS` are derived from the config AT IMPORT
+    TIME, so rebinding the paths alone would leave a second team running
+    against Team 18's cutoffs - a silent wrong answer rather than a
+    failure, and exactly the class of bug D7 exists to prevent.
+
+    The roster is NOT passed in: it comes from the team's own `SOURCES`
+    registry via `read_sources()`, so there is no default roster and no
+    name fallback anywhere in this path.
+    """
+    global TEAM_KEY, TEAM_ID, TEAM_LABEL, CFG, SL, CHECKPOINTS
+    global LEDGER, SOURCES, DELIVERY
+    from collector import team_profile as tp
+
+    profile = tp.get_profile(key)
+    TEAM_LABEL = ("Team 18" if profile.key == tp.DEFAULT_TEAM_KEY
+                  else profile.display_name.split(" (PH team")[0])
+    CFG = checkpoints.settings(team=profile.key, reload=True)
+    SL = CFG.tz
+    CHECKPOINTS = {
+        "0900": ("ASSIGNMENT_0900", CFG.assignment_cutoff),
+        "1500": ("EOD_1500", CFG.eod_deadline),
+    }
+    LEDGER = profile.ledger_file
+    SOURCES = profile.sources_file
+    DELIVERY = profile.delivery_file
+    TEAM_KEY = profile.key
+    if not SOURCES.is_file():
+        raise RunError(
+            f"{profile.display_name}: no source registry at {SOURCES}. It "
+            f"carries the staff ids and My Work sheet id for each member; "
+            f"without it this run would have no roster, and guessing one is "
+            f"how a report is attributed to the wrong team.")
+    reg = json.loads(SOURCES.read_text(encoding="utf-8"))
+    tid = reg.get("team_id")
+    if not isinstance(tid, int):
+        raise RunError(
+            f"{SOURCES} must carry an integer `team_id`; got {tid!r}. It "
+            f"goes into the run key, so a wrong one lets two teams share "
+            f"an idempotency key.")
+    TEAM_ID = tid
+    return TEAM_KEY
+
 OK = "OK"
 FAILED = "FAILED"
 SKIPPED_NOT_WORKDAY = "SKIPPED_NOT_WORKDAY"
@@ -229,7 +288,19 @@ def operational_sheet_id(explicit: str | None = None) -> str:
         f"or pass --sheet-id.")
 
 
-def load_ledger(path: Path = LEDGER) -> dict:
+def load_ledger(path: Path | None = None) -> dict:
+    """The run ledger. `path=None` means the ACTIVE team's.
+
+    This used to default to `path: Path = LEDGER`, and a default argument
+    is bound when the function is DEFINED, not when it is called - so
+    `set_team()` rebound the module's LEDGER and every caller carried on
+    reading Team 18's. On 2026-11-30 that wrote three foreign run keys
+    (`...:T19`, `...:T22`, `...:T23`) into Team 18's production ledger.
+    Nothing was corrupted, because the team id is part of the key and no
+    team could consume another's, but the isolation was real only by
+    luck. Resolve it at CALL time.
+    """
+    path = path or LEDGER
     if not path.exists():
         return {"runs": {}}
     try:
@@ -238,15 +309,21 @@ def load_ledger(path: Path = LEDGER) -> dict:
         return {"runs": {}}
 
 
-def save_ledger(ledger: dict, path: Path = LEDGER) -> None:
+def save_ledger(ledger: dict, path: Path | None = None) -> None:
+    path = path or LEDGER          # call time, never definition time
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(ledger, indent=2, sort_keys=True),
                     encoding="utf-8")
 
 
-def run_key(work_date: str, checkpoint: str, team_id: int = 18) -> str:
-    """The idempotency key. Nothing about *this* run may enter it."""
-    return f"{work_date}:{checkpoint}:T{team_id}"
+def run_key(work_date: str, checkpoint: str, team_id: int | None = None) -> str:
+    """The idempotency key. Nothing about *this* run may enter it.
+
+    `team_id` defaults to the ACTIVE team rather than to the literal 18:
+    two teams sharing a key would let one team's finished run make the
+    other's skip. Team 18 is still 18 when no team is selected.
+    """
+    return f"{work_date}:{checkpoint}:T{TEAM_ID if team_id is None else team_id}"
 
 
 #: Where `Generated At` and `Notes` sit in `ARCHIVE_HEADERS`.
@@ -910,7 +987,7 @@ class SheetWriter:
         fresh = not any((head_row[i] if i < len(head_row) else "")
                         for i in range(len(headers)))
         if fresh:
-            banner = (f"Yarl PH - Team 18 | {TAB_LATE} | append-only. Tasks "
+            banner = (f"Yarl PH - {TEAM_LABEL} | {TAB_LATE} | append-only. Tasks "
                       f"created AFTER a checkpoint's reading. The 09:00 tab "
                       f"is never rewritten from here.")
             retry(lambda: ws.update(
@@ -1032,7 +1109,22 @@ def main(argv=None) -> int:
     ap.add_argument("--allow-early", action="store_true",
                     help="write a checkpoint's report before its cutoff. "
                          "The banner still says how early it was read.")
+    ap.add_argument("--team", default=None,
+                    help="a collector.team_profile key: team18 (default), "
+                         "team19, team22 or team23. Selects the config, "
+                         "roster, workbook, ledger and run-key together. "
+                         "Omitted, this is Team 18 exactly as before.")
     args = ap.parse_args(argv)
+
+    # Before the clock is read: `SL` is the TEAM's timezone, and before any
+    # source, roster or workbook id is resolved.
+    if args.team:
+        try:
+            key = set_team(args.team)
+        except Exception as exc:                        # noqa: BLE001
+            print(f"blocked: {exc}")
+            return 2
+        print(f"team              {key}  (team_id {TEAM_ID})")
 
     now = datetime.now(SL)
     work_date = args.date or now.date().isoformat()
@@ -1099,7 +1191,14 @@ def main(argv=None) -> int:
     db = live.LiveDb()
     db.connect()
 
-    cfg = tq.load_pilot_config()
+    # The ACTIVE team's pilot config. Called with no path this defaults to
+    # config/team18_pilot.json, which on 2026-11-30 put Team 18's
+    # escalation ladder on three other teams' tabs: Jubista's own Tier-1
+    # escalations named Utharsika, the TEAM 18 LEAD, as recipient. It also
+    # made every Employee cell read "staff <id>", because Team 18's roster
+    # has no member 33 to label.
+    from collector import team_profile as _tp
+    cfg = tq.load_pilot_config(_tp.get_profile(TEAM_KEY).config_file)
     book = client.open_by_key(sheet_id)
     publishers = queue_publishers(book)
     collected = collect(work_date=work_date, cutoff=cutoff, read_at=now,
@@ -1151,7 +1250,7 @@ def main(argv=None) -> int:
         results[TAB_QA] = writer.write_block(
             TAB_QA, list(QA_HEADERS), collected["qa_rows"],
             work_date=work_date,
-            banner=f"Yarl PH - Team 18 | {TAB_QA} | work date {work_date} | "
+            banner=f"Yarl PH - {TEAM_LABEL} | {TAB_QA} | work date {work_date} | "
                    f"{banner_tail}")
 
     # Today's Assignments comes from the task database. If the database did
@@ -1163,7 +1262,7 @@ def main(argv=None) -> int:
         writer.archive_if_other_date(TAB_TODAY, work_date)
         results[TAB_TODAY] = writer.write_block(
         TAB_TODAY, live.TODAYS_HEADERS, collected["today_rows"],
-        banner=f"Yarl PH - Team 18 | {TAB_TODAY} | work date {work_date} | "
+        banner=f"Yarl PH - {TEAM_LABEL} | {TAB_TODAY} | work date {work_date} | "
                f"{banner_tail} | both assignment paths, deduplicated on "
                f"post_id")
     elif wanted(TAB_TODAY):
@@ -1173,7 +1272,7 @@ def main(argv=None) -> int:
         writer.archive_if_other_date(TAB_UPDATES, work_date)
         results[TAB_UPDATES] = writer.write_block(
         TAB_UPDATES, live.UPDATES_HEADERS, collected["update_rows"],
-        banner=f"Yarl PH - Team 18 | {TAB_UPDATES} | work date {work_date} | "
+        banner=f"Yarl PH - {TEAM_LABEL} | {TAB_UPDATES} | work date {work_date} | "
                f"{banner_tail} | columns A, J and K as the employee left "
                f"them")
 
@@ -1238,7 +1337,7 @@ def main(argv=None) -> int:
         results[TAB_EOD] = writer.write_block(
             TAB_EOD, EOD_HEADERS, eod_out,
             work_date=work_date,
-            banner=f"Yarl PH - Team 18 | {TAB_EOD} | work date {work_date} | "
+            banner=f"Yarl PH - {TEAM_LABEL} | {TAB_EOD} | work date {work_date} | "
                    f"{banner_tail} | both assignment paths, reconciled on "
                    f"the BP id")
 

@@ -85,6 +85,57 @@ PREVIEW_DIR = ROOT / "03_Data"
 TEAM_ID = 18
 STAFF_IDS = [136, 325, 85, 122, 356]
 
+#: The team this process is reporting on. Team 18 until `set_team` says
+#: otherwise, so every command line and every import written before a
+#: second PH team existed keeps meaning exactly what it meant before.
+TEAM_KEY = "team18"
+
+
+def set_team(key: str | None) -> str:
+    """Point this module at one team, and return the key it settled on.
+
+    Rebinds the four module globals the run reads - `TEAM_KEY`, `CONFIG`,
+    `TEAM_ID` and `STAFF_IDS` - rather than threading a profile through
+    every call site. The roster comes from the team's OWN sources file,
+    which is the file the mappings were verified into; it is never
+    inferred from a name and never falls back to another team's.
+
+    `EOD_THREE_SOURCE_CONFIG` still wins for Team 18 so an existing
+    override keeps working, but it is IGNORED for any other team: one
+    environment variable cannot be right for five workbooks, and silently
+    pointing team 23's run at team 18's credential file is exactly the
+    cross-team leak `team_profile.load_profiles` exists to prevent.
+    """
+    global TEAM_KEY, CONFIG, TEAM_ID, STAFF_IDS
+    from collector import team_profile as tp
+
+    profile = tp.get_profile(key)
+    TEAM_KEY = profile.key
+    if profile.key == tp.DEFAULT_TEAM_KEY:
+        CONFIG = Path(os.environ.get(
+            "EOD_THREE_SOURCE_CONFIG",
+            Path.home() / ".eod_secrets" / "team18_three_source.json"))
+    else:
+        CONFIG = (Path.home() / ".eod_secrets"
+                  / ("%s_three_source.json" % profile.key))
+    if not profile.sources_file.is_file():
+        raise SetupError(
+            f"{profile.display_name}: no source registry at "
+            f"{profile.sources_file}. It carries the staff ids and the My "
+            f"Work sheet id for each member; without it the run would have "
+            f"no roster, and guessing one is how a report gets attributed "
+            f"to the wrong team.")
+    reg = json.loads(profile.sources_file.read_text(encoding="utf-8"))
+    TEAM_ID = reg.get("team_id")
+    STAFF_IDS = [int(s["staff_id"]) for s in (reg.get("sources") or [])
+                 if s.get("staff_id") is not None]
+    if not isinstance(TEAM_ID, int) or not STAFF_IDS:
+        raise SetupError(
+            f"{profile.sources_file} must carry an integer `team_id` and at "
+            f"least one `sources[].staff_id`; got team_id={TEAM_ID!r} and "
+            f"{len(STAFF_IDS)} staff id(s).")
+    return TEAM_KEY
+
 
 class SetupError(RuntimeError):
     """Configuration is missing. The message says exactly what."""
@@ -123,7 +174,7 @@ def collect(cfg: dict, checkpoint: str, *, work_date: str | None = None,
     """Read all three sources. Read-only throughout."""
     import google_credentials as gc
 
-    ccfg = checkpoints.settings(team="team18", reload=True)
+    ccfg = checkpoints.settings(team=TEAM_KEY, reload=True)
     now = datetime.now(ccfg.tz)
     work_date = work_date or now.date().isoformat()
     cutoff_time = ccfg.cutoff_for(checkpoint)
@@ -622,7 +673,22 @@ def main() -> int:
                          "the single 09:00 scheduler uses, and it needs no "
                          "--force because yesterday's cutoff has passed.")
     ap.add_argument("--out", type=Path, default=None)
+    ap.add_argument("--team", default=None,
+                    help="a collector.team_profile key: team18 (default), "
+                         "team19, team22 or team23. Each has its own config, "
+                         "roster, workbook, ledger and run-key prefix, so two "
+                         "teams cannot overwrite each other's rows. Omitted, "
+                         "this is Team 18 exactly as before.")
     args = ap.parse_args()
+
+    # Before anything reads a config, a roster or a workbook id.
+    try:
+        key = set_team(args.team)
+    except Exception as exc:                            # noqa: BLE001
+        print(f"blocked: {exc}")
+        return 2
+    print(f"team              {key}  (team_id {TEAM_ID}, "
+          f"{len(STAFF_IDS)} member(s))")
 
     if args.eod_previous_day:
         if args.date:
@@ -630,7 +696,7 @@ def main() -> int:
                   "cannot be combined with --date. Drop one of them.")
             return 2
         today = datetime.now(checkpoints.settings(
-            team="team18", reload=True).tz).date().isoformat()
+            team=TEAM_KEY, reload=True).tz).date().isoformat()
         args.checkpoint = "1745"
         args.date = epd.previous_business_date(today)
         print(f"eod-previous-day  run date {today} -> EOD work date "
@@ -660,7 +726,7 @@ def main() -> int:
         print(f"tabs              {', '.join(tsr.TAB_TITLES)}")
         print(f"schema version    {tsr.SCHEMA_VERSION}")
         try:
-            _c = checkpoints.settings(team="team18", reload=True)
+            _c = checkpoints.settings(team=TEAM_KEY, reload=True)
             _t = (_c.reconciliation_cutoff.strftime("%H:%M")
                   if _c.reconciliation_cutoff else "NOT CONFIGURED")
             print(f"1745 checkpoint   {_t} "
@@ -738,7 +804,11 @@ def main() -> int:
     # headers do not match `three_source_report.TABS` exactly.
     target = cfg.get("staging_spreadsheet_id")
     if not target:
-        delivery = Path.home() / ".eod_secrets" / "team18_delivery.json"
+        # The ACTIVE team's delivery file, never a hard-coded team18 one:
+        # writing team 23's report into Utharsika's workbook is the exact
+        # cross-team accident this whole expansion has to not make.
+        from collector import team_profile as tp
+        delivery = tp.get_profile(TEAM_KEY).delivery_file
         if delivery.exists():
             target = json.loads(
                 delivery.read_text(encoding="utf-8")).get("spreadsheet_id")

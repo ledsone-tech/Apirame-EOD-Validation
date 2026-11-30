@@ -1,6 +1,21 @@
 # CONTRACT.md — Yarl PH EOD Validation System
 
-Version 1.5.0 · 2026-11-27 · repository `ledsone-tech/Apirame-EOD-Validation`
+Version 1.7.0 · 2026-11-30 · repository `ledsone-tech/Apirame-EOD-Validation`
+
+> **1.7.0** adds §1.9, PH teams 19, 22 and 23 as **templates with a verified
+> dry run and nothing live**. It approves three Task ID namespaces and the
+> authority to RUN each team's reconciliation; it moves no Team 18 value,
+> registers no scheduled job, and enables no live write. Team 20 is
+> explicitly out of scope. It also records the identity gap that blocks four
+> people, and that `config/teams.json` is stale for these teams.
+
+> **1.6.0** records that `Team18_Daily_0900_Validation` is now **registered
+> and executed** (§5.4), and that `Team18_Assignment_QA_0900` was retired into
+> it (§5.3). It approves **no new value** and moves no approved time: the
+> trigger minute is the already-approved `daily_0900_validation.run_at`
+> (09:00, Apirame, 2026-11-26). It is a status correction — the previous text
+> said "Registered? No / Executed? No", which is no longer true of the
+> machine.
 
 > **On the version number.** Two different 1.1.0s were published in parallel:
 > the Team 18 one of 2026-11-25 (the 17:45 cutoff / 17:55 trigger split) and
@@ -521,6 +536,120 @@ returned before. `06_QA/tests/test_cross_team_publish_identity.py` tests 3,
 
 ---
 
+### 1.9 PH teams 19, 22 and 23 — TEMPLATES ONLY, dry-run verified
+
+Added 2026-11-30 on Apirame's written instruction. **Team 20 (Renuha) was
+in the original brief and then taken out of scope by the requester the same
+day; it has no profile, no config and no workbook pointer, and
+`test_renuha_team20_is_absent_because_the_requester_excluded_it` fails if one
+is added.** An empty Renuha workbook exists in Drive from the earlier pass
+and is **not** wired to anything.
+
+| | Thuwaraga | Jubista | Jasmini |
+|---|---|---|---|
+| PH team | 19 | 22 | 23 |
+| profile key | `team19` | `team22` | `team23` |
+| run-key prefix | `TEAM19` | `TEAM22` | `TEAM23` |
+| live allocation members | 6 | 3 | 6 |
+| **identities the bridge resolves** | **3 of 6** | **3 of 3** | **5 of 6** |
+| live writes | **false** | **false** | **false** |
+| scheduled job | **none registered** | **none registered** | **none registered** |
+
+**What was delivered is a template plus a green dry run — not an operational
+validation.** Each workbook is a native Drive copy of the Utharsika master
+with all 22 `Archive <tab> <date>` tabs deleted and all 17 data regions
+cleared, audited to zero Team 18 names and zero `BP-` references. A copied
+spreadsheet is not evidence that anything validates.
+
+`three_source_enabled` is **false** in every new team's credential file, so
+every run is a dry run until a human flips it.
+`test_live_writes_are_off_for_every_new_team` fails if one is flipped without
+that record being updated.
+
+#### The `blos_keys` for the new teams
+
+| `blos_keys` | Value | State | Basis |
+|---|---|---|---|
+| `team19/22/23.eod_checkpoint` | `15:00` | **VERIFIED** | **MD-064**, a company rule, not a Team 18 setting — it transfers on its own authority |
+| `team19/22/23.assignment_checkpoint` | `09:00` | **INHERITED_FROM_TEAM18_NOT_INDEPENDENTLY_VERIFIED** | no arrival-time study was done for any of these teams. A starting value, not a measured one |
+| `team19/22/23.reconciliation_checkpoint.time` | `17:45` | APPROVED by Apirame 2026-11-30; **value state INHERITED** | the approval is to RUN; the 17:45 figure itself is Team 18's and is **not** justified by any team-19/22/23 submission-time measurement. Measure it before treating a late filing as a breach |
+| `team19/22/23.reconciliation_checkpoint.run_at` | `17:55` | recorded, **no trigger registered** | declaring a job is not installing one |
+| `team19/22/23.task_id_prefix` | `TMP-19-` / `TMP-22-` / `TMP-23-` | **APPROVED**, `MANUAL_ONLY` | Apirame, 2026-11-30. `MANUAL_ONLY` writes no cell. Exists so no team can be handed Team 18's `TMP-18-` by a default — the BP-589157 failure |
+| `team19/22/23.publishers` | **empty** | **none approved** | no row of these teams' queues can reach the database |
+
+`management_signoff` is **PENDING** on every one of these. The requester's
+instruction authorises the work; it is not a management sign-off where policy
+requires one.
+
+#### Completed 2026-11-30 (second pass): all 17 tabs, and a scheduler installer
+
+The audit's blocker 1 is **closed in code**. Four runners were hard-bound to
+Team 18 and are now `--team` aware, which takes the new teams from **7 of 17
+operational tabs to 17 of 17**:
+
+| Runner | Unblocks |
+|---|---|
+| `run_live_checkpoint.py` | 09-00 Assignment QA, Today's Assignments, Employee Task Updates, Escalation History, Daily Archive Index, Late Arrival Reconciliation, **archive creation** |
+| `write_eod_to_1500_tab.py` | 15-00 EOD Validation |
+| `build_sheet_links_tab.py` | `<Team>` Sheet Links |
+| `refresh_central_queue.py` | Queue Archive, Central Task Queue refresh |
+
+Team 18 remains the default in every one of them, and its run-key shape
+(`<date>:<checkpoint>:T18`) is unchanged and asserted — 15 `Daily Archive
+Index` rows already carry it.
+
+**Three defects were fixed in `refresh_central_queue.py` alone**, all of
+which would have misrouted a new team: the master workbook id was a
+**literal in committed source** (against `CLAUDE.md`), `staff_names()` read
+the stale `config/teams.json`, and the SQL excluded
+`source_ref NOT ILIKE 'TEAM18-QUEUE-%'` — a filter that **inverted** for
+every team but one, so team 23's refresh would have excluded Team 18's
+publications and re-imported its own.
+
+**An operational constraint was measured, not assumed.** Three teams run
+back to back raised `APIError 429`: the Sheets quota is **per minute per
+user** (~60 reads) and one checkpoint makes ~50. **Teams must not share a
+trigger minute.** `automation/run_daily_0900_validation_team.cmd` runs one
+team's B→A→A2 sequence, and
+`automation/install_team_0900_validation_task.ps1` refuses to register two
+teams in one minute. Free minutes measured on this host: **09:05, 09:10,
+09:15** (09:00 is Team 18's).
+
+**No new scheduled job is registered.** The installer's approval gate
+refuses all three teams, because **no `daily_0900_validation` block exists
+in any new team's config** — no morning schedule has been approved for
+them. That refusal is the correct state, and it is the single remaining
+step before activation.
+
+#### The identity gap, which is the real blocker
+
+`collector.identity_bridge` resolves on `ph_staff_user_id` **alone** — no name
+fallback — so a person with no `staging_ai.ph_holder_staff_map` row is reported
+UNRESOLVED and excluded from every report. Five people are in that state:
+
+| Team | Person | `staff_user_id` | Why |
+|---|---|---|---|
+| 19 | **Thuwaraga (the lead)** | 229 | no bridge row |
+| 19 | Paul Roshan | 123 | no bridge row |
+| 19 | Mathumathy | 271 | no bridge row |
+| 23 | Neethira Bens | 273 | no bridge row; not in `config/teams.json` at all |
+
+**`config/teams.json` is stale and must not be used for these teams.**
+Captured 2026-11-09, it records Thuwaraga's `staff_user_id` as 122 when the
+live allocation says 229, and Paul Roshan's as 49 when it says 123 — and 122
+is a Team 18 **staff_id**, so following it crosses teams. The registries were
+rebuilt from `ph_allocation_employee` instead. Each
+`config/team<N>_mywork_sources.json` states its own gap in
+`unresolved_members`, and
+`test_unresolved_members_are_recorded_not_dropped` fails if a team is made to
+look fully covered.
+
+Every bridge row in this database still has `confirmed_by NULL`, so **no
+mapping here is management-confirmed**; `mapping_confirmed` is `false` on
+every row and a test enforces it.
+
+---
+
 ## 2. Checkpoint names are identifiers, not settings
 
 `0900`, `1500`, `1745` and the run keys `ASSIGNMENT_0900` / `EOD_1500` are
@@ -844,11 +973,23 @@ The installer refuses, and these are not advisory:
 
 ### 5.3 Jobs that must not be disturbed
 
-`Team18_Assignment_QA_0900`, `Team18_Central_Queue_Publisher_1745`,
+`Team18_Central_Queue_Publisher_1745`,
 `Team18_Central_Queue_Publisher_0830`, `Team18_Publish_Request_Worker`.
-Verified unchanged 2026-11-25 after this work.
+Verified unchanged 2026-11-25 after this work, and again 2026-11-30 after the
+09:00 registration.
 `test_the_installer_does_not_touch_the_two_existing_qa_schedules` guards the
 installer against them.
+
+**`Team18_Assignment_QA_0900` has left this list — it was retired on
+2026-11-30**, because it **is** operation B and running it beside
+`Team18_Daily_0900_Validation` would put two writers in the same minute
+(§5.4). Its function is not withdrawn: operation B inside the new task is the
+same `run_live_checkpoint_hidden.vbs 0900` call. Disabled only — not deleted,
+history not cleared — and its definition was exported **before** the change to
+`~/.eod_secrets/Team18_Assignment_QA_0900.disabled_2026-11-30.xml`, so it can
+be restored exactly. The installer does this only when asked with
+`-DisableOldQa0900`, and refuses to register at all while that job is enabled
+and the flag is absent.
 
 **`Team18_EOD_Validation_1500` is the one exception, and it was disabled on
 explicit instruction** on 2026-11-25 — disabled only: not deleted, its history
@@ -875,8 +1016,8 @@ production.
 | A2 | the same EOD -> `15-00 EOD Validation`, **skipped when A fails** |
 | Approved | **Apirame, 2026-11-26** (`daily_0900_validation.approved_by` / `.approved_at`). Scheduling only; it does **not** grant the sign-off still owed in §7 item 2 |
 | Installer | `automation/install_daily_0900_validation_task.ps1` (dry run by default; `-Live` registers) |
-| **Registered?** | **No.** The approval is now recorded, so the gate that blocked it is satisfied; registering it is a separate step the owner runs |
-| **Executed?** | **No.** Nothing may be reported as PASS before a real run, its exit code in `%LOCALAPPDATA%	eam18_daily_0900_validation.log`, and a Google read-back |
+| **Registered?** | **Yes — 2026-11-30**, on Apirame's written instruction to complete the previous-working-day EOD automation. Registered with `-Live -DisableOldQa0900`; all three installer gates passed (approval, `ph_dashboard` credential, no duplicate 09:00 writer). State `Ready`, trigger `2026-11-30T09:00:00+05:30` `DaysOfWeek=62` (Mon–Fri), principal Interactive / LeastPrivilege / `LED 222`, `MultipleInstances IgnoreNew`, `StartWhenAvailable`. Next run **2026-12-01 09:00:30**. Reads `ph_dashboard` as the authorised owner role (§3.2a) |
+| **Executed?** | **Yes — 2026-11-30 10:03:33, `LastTaskResult 0`**, started through Task Scheduler (not by calling the launcher directly), so the registration itself is what ran. Log `%LOCALAPPDATA%\team18_daily_0900_validation.log` records `finished rc=0 (B=0 A=0 A2=0)`. B was a no-op because run key `2026-11-30:ASSIGNMENT_0900:T18` was already spent at 09:00:08, so today's 09:00 snapshot was **not** restamped. A wrote `+0` new rows to all five tabs (`~5`, `~257`, `~10`, `~128`, `~5` rewritten identically) and A2 reported `PRESERVATION OK` / `READ-BACK PASS` across 8 work dates. A before/after read of all seven tabs showed identical row counts and the **only** cell changes were the `Validated At` / `Collected At` run stamps (09:48:03 → 10:03:26) and the banner and Reason strings that embed them — no business value moved. That is the idempotency evidence for §7 |
 
 **The original change request said the 17:55 job must not remain active beside
 this one. The account owner reversed that on 2026-11-26** and asked for both.
