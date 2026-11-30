@@ -7,6 +7,54 @@ Jubista 22, Jasmini 23 · **Renuha 20 excluded** by the requester
 
 ---
 
+> ## ADDENDUM — 2026-11-30, later the same day
+>
+> **The verdict below was superseded by the work it called for.** Both
+> critical findings are closed, and the system is now operational for all
+> four teams under one scheduler. What remains is approvals and identity,
+> not code.
+>
+> | Then (this audit) | Now |
+> |---|---|
+> | 7 of 17 tabs reachable | **17 of 17** — four runners parameterised |
+> | Live publishing BLOCKED | **DONE**, rc=0, read-back verified |
+> | Scheduler NOT ACTIVE | **ONE 09:00 task, four teams, `LAST TASK RESULT 0`** |
+> | Apps Script NOT VERIFIED | **NOT REQUIRED** — the master has none either |
+> | BLOS unknown | **Exists, but has no config endpoint → D7 UNMET** |
+>
+> **Four further defects were found only by running live**, none of which
+> this audit could have caught by inspection:
+>
+> 1. **Cross-team escalation recipients** — `load_pilot_config()` with no
+>    path defaulted to Team 18's config, so **Jubista's Tier-1 escalations
+>    named Utharsika, the Team 18 lead**. Fixed; new teams resolve 0 tiers;
+>    stale rows cleared.
+> 2. **Cross-team ledger leak** — `load_ledger(path=LEDGER)` bound Team
+>    18's path at *definition* time, so three foreign run keys were written
+>    into **Team 18's production ledger**. Fixed at call time; keys moved
+>    to their owners; Team 18 lost none of its 15.
+> 3. **Banner mislabelling** — six banners hard-coded "Yarl PH - Team 18",
+>    so another team's report was headed Team 18. Fixed, rows rewritten.
+> 4. **False `rc=1`** — the orchestrator appended to the same log the
+>    `.cmd` redirects into; Windows denied it and turned a 4/4 PASS into a
+>    scheduler failure. Separate file, and the write can no longer change
+>    the outcome.
+>
+> **Still open, and owned by others:** the two bridge UPDATEs and
+> Mathumathy's department question (Suman); **Neethira Bens, who has no
+> `v_staff_directory` row at all**, which makes 6/6 Jasmini unreachable by
+> any mapping decision (HR); management sign-off (Suman); D1/D2/D3
+> (requester + developer); and BLOS's missing configuration capability
+> (BLOS owner).
+>
+> **Coverage is still partial and is not a full-team PASS:** Thuwaraga
+> reports 3 of 6 people and Jasmini 5 of 6, with the remainder shown as
+> `NOT VERIFIED` / `alloc <id>` rather than dropped.
+>
+> Evidence: `CONTRACT.md` §1.9 and §1.10; tests
+> `06_QA/tests/test_all_teams_0900.py` (31) and
+> `test_multi_team_expansion.py`; suite **2712 passed, 5 skipped**.
+
 ## 1. Executive summary
 
 **Verdict: BLOCKED — NOT OPERATIONALLY VERIFIED.**
