@@ -581,6 +581,46 @@ that record being updated.
 instruction authorises the work; it is not a management sign-off where policy
 requires one.
 
+#### Completed 2026-11-30 (second pass): all 17 tabs, and a scheduler installer
+
+The audit's blocker 1 is **closed in code**. Four runners were hard-bound to
+Team 18 and are now `--team` aware, which takes the new teams from **7 of 17
+operational tabs to 17 of 17**:
+
+| Runner | Unblocks |
+|---|---|
+| `run_live_checkpoint.py` | 09-00 Assignment QA, Today's Assignments, Employee Task Updates, Escalation History, Daily Archive Index, Late Arrival Reconciliation, **archive creation** |
+| `write_eod_to_1500_tab.py` | 15-00 EOD Validation |
+| `build_sheet_links_tab.py` | `<Team>` Sheet Links |
+| `refresh_central_queue.py` | Queue Archive, Central Task Queue refresh |
+
+Team 18 remains the default in every one of them, and its run-key shape
+(`<date>:<checkpoint>:T18`) is unchanged and asserted — 15 `Daily Archive
+Index` rows already carry it.
+
+**Three defects were fixed in `refresh_central_queue.py` alone**, all of
+which would have misrouted a new team: the master workbook id was a
+**literal in committed source** (against `CLAUDE.md`), `staff_names()` read
+the stale `config/teams.json`, and the SQL excluded
+`source_ref NOT ILIKE 'TEAM18-QUEUE-%'` — a filter that **inverted** for
+every team but one, so team 23's refresh would have excluded Team 18's
+publications and re-imported its own.
+
+**An operational constraint was measured, not assumed.** Three teams run
+back to back raised `APIError 429`: the Sheets quota is **per minute per
+user** (~60 reads) and one checkpoint makes ~50. **Teams must not share a
+trigger minute.** `automation/run_daily_0900_validation_team.cmd` runs one
+team's B→A→A2 sequence, and
+`automation/install_team_0900_validation_task.ps1` refuses to register two
+teams in one minute. Free minutes measured on this host: **09:05, 09:10,
+09:15** (09:00 is Team 18's).
+
+**No new scheduled job is registered.** The installer's approval gate
+refuses all three teams, because **no `daily_0900_validation` block exists
+in any new team's config** — no morning schedule has been approved for
+them. That refusal is the correct state, and it is the single remaining
+step before activation.
+
 #### The identity gap, which is the real blocker
 
 `collector.identity_bridge` resolves on `ph_staff_user_id` **alone** — no name

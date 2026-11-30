@@ -896,10 +896,42 @@ Four things to know before running a non-Team-18 team:
    `ph_allocation_employee` in `ph_dashboard`, which is what the registries
    were rebuilt from.
 
-Tests: `06_QA/tests/test_multi_team_expansion.py` (15 tests). They are
-written against the leak, not the feature — distinct workbooks per team,
-distinct run keys, live writes off, unresolved members recorded rather than
-dropped, no team pointing at the Team 18 workbook.
+Tests: `06_QA/tests/test_multi_team_expansion.py`. They are written against
+the leak, not the feature — distinct workbooks per team, distinct run keys,
+live writes off, unresolved members recorded rather than dropped, no team
+pointing at the Team 18 workbook, no operational runner hard-coding a
+workbook id.
+
+### All four tab-writing runners take `--team` (since 2026-11-30)
+
+```bash
+python automation/run_live_checkpoint.py   --checkpoint 0900 --team team19   # 6 tabs + archives
+python automation/write_eod_to_1500_tab.py --team team22                      # 15-00 EOD Validation
+python automation/build_sheet_links_tab.py --team team23 --no-probe           # <Team> Sheet Links
+python automation/refresh_central_queue.py --status --team team22             # Queue Archive
+```
+
+`run_live_checkpoint.set_team()` rebinds `CFG`, `SL` **and** `CHECKPOINTS`,
+not just the file paths: those three are derived from the config at *import*
+time, so rebinding paths alone would leave a new team running against Team
+18's cutoffs — a wrong answer rather than a failure.
+
+**Never put two teams in one trigger minute.** The Sheets quota is per
+minute per user (~60 reads) and one checkpoint makes ~50; three teams back
+to back raised `APIError 429` on 2026-11-30. Each team gets its own minute:
+
+```bash
+# one team's B -> A -> A2, same discipline as Team 18's launcher
+automation\run_daily_0900_validation_team.cmd team19
+
+# installer: 4 gates, dry run by default. Refuses team18 (own launcher),
+# team20 (out of scope), an unapproved schedule, and a taken minute.
+powershell -File automation\install_team_0900_validation_task.ps1 -Team team19 -At 09:05
+```
+
+As at 2026-11-30 the installer **refuses all three teams** at the approval
+gate: no `daily_0900_validation` block exists in their configs, so no
+morning schedule is approved. That is the correct state, not a bug.
 
 ## 8. Repository navigation — corrected 2026-11-25
 
