@@ -56,7 +56,20 @@ AUTOMATIC = "AUTOMATIC"
 #: Every Task ID is typed by a human; the queue pass writes no cell. The
 #: Digital Marketing decision of 2026-11-27, `CONTRACT.md` §1.7.
 MANUAL_ONLY = "MANUAL_ONLY"
-ISSUING_MODES = (AUTOMATIC, MANUAL_ONLY)
+#: BOTH: a typed id is accepted and kept, an empty cell is filled.
+#:
+#: The two are ONE sequence, not two. A typed id raises the high-water
+#: mark in `task_id_sequence` (`observe`), so the next automatic id comes
+#: after it instead of colliding with it when the counter catches up.
+#: That shared mark is the whole difference between this mode and simply
+#: switching a queue to AUTOMATIC.
+#:
+#: Declared here so the mechanism can be built and tested. **No team is
+#: in this mode.** Teams 19/22/23 remain `MANUAL_ONLY` until the
+#: `management_signoff: PENDING` in their pilot configs is resolved;
+#: moving a team here is a policy change, not a code change.
+MANUAL_OR_AUTOMATIC = "MANUAL_OR_AUTOMATIC"
+ISSUING_MODES = (AUTOMATIC, MANUAL_ONLY, MANUAL_OR_AUTOMATIC)
 
 #: In force because it is the value the live pipeline already uses, and
 #: changing it would rename production task ids. Team 18.
@@ -89,7 +102,37 @@ class Namespace:
 
     @property
     def issues_automatically(self) -> bool:
-        return self.issuing == AUTOMATIC
+        """May a pass FILL an empty Task ID cell on this queue?
+
+        True for `AUTOMATIC` and for `MANUAL_OR_AUTOMATIC`. Every existing
+        caller asks this question to decide whether it may write, so
+        adding the dual mode here is what makes it work - and is why no
+        team is put in that mode by this change.
+        """
+        return self.issuing in (AUTOMATIC, MANUAL_OR_AUTOMATIC)
+
+    @property
+    def accepts_manual(self) -> bool:
+        """May a human type an id on this queue and have it kept?
+
+        True for `MANUAL_ONLY` and `MANUAL_OR_AUTOMATIC` - and also for
+        `AUTOMATIC`, which is not a slip: `plan_id_issue` rule 1 keeps an
+        id a human typed exactly as it keeps one it issued, because it
+        has no way to tell them apart and must not acquire one. Team 18
+        has always behaved this way.
+        """
+        return True
+
+    @property
+    def uses_sequence_store(self) -> bool:
+        """Does this team allocate from `task_id_sequence`?
+
+        Only the teams listed in that module's `STORE_TEAMS`. Team 18
+        keeps taking the next id from the highest on the tab, because its
+        behaviour is proven in production and must not change.
+        """
+        from . import task_id_sequence as seq
+        return self.team_key in seq.STORE_TEAMS
 
     def format(self, seq: int) -> str:
         """`TMP-DM-0001`, built by the one id formatter there is."""

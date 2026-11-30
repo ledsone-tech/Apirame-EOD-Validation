@@ -181,9 +181,63 @@ DM = PublishProfile(
     overlay_env="EOD_DM_PUBLISHERS_FILE",
 )
 
+#: PH teams 19, 22 and 23, added 2026-11-30.
+#:
+#: **A PROFILE GRANTS NOTHING.** It says which namespace a team would
+#: publish under; whether anybody may publish is still
+#: `task_queue.resolve_publisher` reading that team's own configuration,
+#: and `publishers.entries` is `[]` in all three pilot configs - so the
+#: answer for these teams is nobody. The isolation checks in
+#: `load_profiles()` are the reason they are declared together: they fail
+#: the import if any two teams would be indistinguishable in
+#: `person_board_post`.
+#:
+#: Why add them before publishing is approved: without a profile
+#: `get_profile("team19")` RAISES `unknown team`, so
+#: `publish_request_worker.py --team team19` died with a traceback
+#: instead of reporting "no approved publisher". Fail-closed either way,
+#: but one of those is a diagnosis and the other is a crash. Registering
+#: the profile moves the refusal to the authorisation gate, where it
+#: belongs and where it is logged.
+TEAM19 = PublishProfile(
+    team_key="team19",
+    queue_ref_prefix="TEAM19-QUEUE-",
+    bot="TEAM19_QUEUE",
+    log_name="team19_publish_worker.log",
+    heartbeat_name="team19_publish_worker_heartbeat.json",
+    log_env="EOD_TEAM19_PUBLISH_WORKER_LOG",
+    heartbeat_env="EOD_TEAM19_PUBLISH_WORKER_HEARTBEAT",
+    overlay_name="team19_publishers.json",
+    overlay_env="EOD_TEAM19_PUBLISHERS_FILE",
+)
+
+TEAM22 = PublishProfile(
+    team_key="team22",
+    queue_ref_prefix="TEAM22-QUEUE-",
+    bot="TEAM22_QUEUE",
+    log_name="team22_publish_worker.log",
+    heartbeat_name="team22_publish_worker_heartbeat.json",
+    log_env="EOD_TEAM22_PUBLISH_WORKER_LOG",
+    heartbeat_env="EOD_TEAM22_PUBLISH_WORKER_HEARTBEAT",
+    overlay_name="team22_publishers.json",
+    overlay_env="EOD_TEAM22_PUBLISHERS_FILE",
+)
+
+TEAM23 = PublishProfile(
+    team_key="team23",
+    queue_ref_prefix="TEAM23-QUEUE-",
+    bot="TEAM23_QUEUE",
+    log_name="team23_publish_worker.log",
+    heartbeat_name="team23_publish_worker_heartbeat.json",
+    log_env="EOD_TEAM23_PUBLISH_WORKER_LOG",
+    heartbeat_env="EOD_TEAM23_PUBLISH_WORKER_HEARTBEAT",
+    overlay_name="team23_publishers.json",
+    overlay_env="EOD_TEAM23_PUBLISHERS_FILE",
+)
+
 DEFAULT_TEAM_KEY = "team18"
 
-_PROFILES: tuple[PublishProfile, ...] = (TEAM18, DM)
+_PROFILES: tuple[PublishProfile, ...] = (TEAM18, DM, TEAM19, TEAM22, TEAM23)
 
 
 def load_profiles() -> dict[str, PublishProfile]:

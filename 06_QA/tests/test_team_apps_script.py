@@ -29,6 +29,7 @@ import pytest
 import automation.generate_team_apps_script as gen
 from collector import checkpoints
 from collector import publish_profile as pp
+from collector import task_queue as tq
 from collector import task_id_namespace as tin
 
 DOCS = Path(gen.DOCS)
@@ -216,6 +217,65 @@ def test_the_ported_files_cannot_reach_another_workbook(key):
 # ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize("key", KEYS)
+def test_the_manifest_pins_the_teams_timezone(key):
+    """A new Apps Script project takes its `timeZone` from the creating
+    user's locale, and the Team 18 WORKBOOK was measured at
+    `America/Los_Angeles` on 2026-11-16 - so the default is known to be
+    wrong here. A wrong project zone makes `new Date()` read a different
+    day."""
+    import json as _json
+    cfg = checkpoints.settings(team=key, reload=True)
+    text = (DOCS / f"{key}_appsscript.json").read_text(encoding="utf-8")
+    manifest = _json.loads(text)
+    assert manifest["timeZone"] == cfg.timezone_name
+    assert manifest["runtimeVersion"] == "V8"
+
+
+@pytest.mark.parametrize("key", KEYS)
+def test_the_manifest_declares_no_oauth_scope(key):
+    """Exactly as the live Team 18 manifest does.
+
+    With no `oauthScopes`, Apps Script infers the narrowest set from the
+    code actually present - Spreadsheet and Ui. A hand-written list could
+    only widen it, and `script.external_request` in particular must never
+    appear: nothing ported here calls `UrlFetchApp`, and the live
+    `team18_manual_publish.gs` that does is deliberately not ported.
+    """
+    import json as _json
+    manifest = _json.loads(
+        (DOCS / f"{key}_appsscript.json").read_text(encoding="utf-8"))
+    assert "oauthScopes" not in manifest
+
+
+@pytest.mark.parametrize("key", KEYS)
+def test_no_manual_publish_script_exists(key):
+    """The live Team 18 project carries `team18_manual_publish.gs`, which
+    is in no repository, has no generator and no test.
+
+    Read on 2026-11-30: it POSTs to an endpoint held in Script Properties
+    with a Bearer token, then WRITES Task ID, BP Ref and Sync Status -
+    the three columns `qvAssertWritable_` exists to keep the validator
+    out of. It also hard-codes `TMP-18-` and carries its own objective
+    rule (OBJ-1/OBJ-2/BOTH), a second place for a rule to live.
+
+    It is deliberately NOT ported. Its execution history over the ~30-day
+    retention window is EMPTY - `publishSelectedTask` has never run -
+    so nothing is lost by leaving it behind.
+    """
+    assert not (DOCS / f"{key}_manual_publish.gs").exists()
+    for stem in gen.PORTED:
+        text = (DOCS / f"{key}_{stem}.gs").read_text(encoding="utf-8")
+        # Not the bare name: `qvPublishClientPresent_`'s comment NAMES
+        # `publishSelectedTask` to explain the bug the guard exists for -
+        # a menu item wired to a function defined in no file, where every
+        # click failed. Banning the word would delete the explanation.
+        # What must not exist is a DECLARATION or a MENU TARGET.
+        assert "function publishSelectedTask" not in text, f"{key}/{stem}"
+        assert "'publishSelectedTask'" not in text, f"{key}/{stem}"
+        assert '"publishSelectedTask"' not in text, f"{key}/{stem}"
+
+
+@pytest.mark.parametrize("key", KEYS)
 def test_the_config_declares_the_real_team_id(key):
     """Unlike Digital Marketing, these ARE PH allocation teams, so the
     config states a number instead of null."""
@@ -294,18 +354,34 @@ def test_the_inherited_cutoff_is_labelled_as_unverified(key):
 # ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize("key", KEYS)
-def test_no_publish_profile_exists_for_these_teams(key):
+def test_a_publish_profile_exists_but_grants_nothing(key):
     """The gate this expansion must not open.
 
-    `publish_profile` holds `team18` and `dm` only, and it REFUSES an
-    unknown team rather than falling back to Team 18 - so a request row
-    these scripts append cannot be turned into a submission. Registering
-    a profile is a separate, authorised act; if this test starts failing
-    because somebody added one, the install documentation needs updating
-    at the same time.
+    Until 2026-11-30 there was no profile and `get_profile` RAISED. One
+    was then registered per team, which changed nothing about who may
+    publish and fixed a worse failure: without a profile
+    `publish_request_worker.py --team team19` died with a traceback
+    instead of reporting "no approved publisher". Fail-closed either way,
+    but one is a diagnosis and the other is a crash.
+
+    What still holds the gate, and what this asserts: the team's own
+    `publishers.entries` is empty, so `resolve_publisher` refuses every
+    identity. A profile says which namespace a team WOULD publish under.
+    It grants nothing.
     """
-    with pytest.raises(pp.PublishProfileError):
-        pp.get_profile(key)
+    profile = pp.get_profile(key)
+    assert profile.team_key == key
+    # Distinct from every other team's, or two teams' submissions would be
+    # indistinguishable in person_board_post. load_profiles() enforces it.
+    assert profile.queue_ref_prefix == f"TEAM{gen.TEAMS[key].token}-QUEUE-"
+    assert not profile.queue_ref_prefix.startswith("TEAM18")
+
+    cfg = tq.load_pilot_config(gen.ROOT / "config" / f"{key}_pilot.json")
+    assert len(cfg.publishers) == 0, (
+        f"{key} has a publisher configured; publishing is no longer "
+        f"fail-closed and the install documentation must say so")
+    for staff_id in (None, 109, 329):
+        assert not tq.resolve_publisher(cfg, staff_id).allowed
 
 
 @pytest.mark.parametrize("key", KEYS)

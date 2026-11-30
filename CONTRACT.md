@@ -782,6 +782,96 @@ generator's substitution table does not reach it, so
 teams 19/22/23 and held by a test. **Open for DM** — one line in
 `generate_dm_apps_script.py`.
 
+#### 1.9b Task ID issuing and publishing readiness — BUILT, NOT ACTIVATED
+
+Added 2026-11-30.
+
+**The defect that prompted it**, measured on the real engine:
+
+```
+existing TMP-19-0001, TMP-19-0002  ->  plan_id_issue gives 0003   correct
+existing TMP-19-0001               ->  plan_id_issue gives 0002   REUSED
+```
+
+`plan_id_issue` took the next id from the highest on the **tab**. A tab is
+a view, and a view that loses a row loses the fact that the number was
+used. `collector.task_id_sequence` is the fact that survives the row: a
+per-team high-water mark that only ever increases.
+
+| Property | How |
+|---|---|
+| never reused | the mark is monotonic; re-seeding is refused |
+| never duplicated under concurrency | allocation under an exclusive lock |
+| manual and automatic are ONE sequence | `observe()` raises the mark to a typed id, so a manual `TMP-19-0010` makes the next automatic id `0011` |
+| seeded from reality | refuses to allocate until seeded from the max in **both** the sheet and `staging_ai.person_board_post` |
+| crash-safe | the id is reserved durably *before* the cell is written; a lost id is a gap, and a gap is the truth |
+
+**Not in PostgreSQL, deliberately.** CLAUDE.md is read-only against every
+database; a sequence table is a write to a source system, needing a
+migration and an approval that do not exist. The store is a local file
+outside the repo (ids are not committable). Seeding *reads* the database.
+
+**Team 18 is not affected and must not be.** It is absent from
+`STORE_TEAMS`, `sequence_allocator` returns `None` for it, and it keeps
+taking the next id from the tab. Two tests assert this.
+
+**Dual mode** `MANUAL_OR_AUTOMATIC` exists in `task_id_namespace`: a typed
+id is kept, an empty cell is filled, both from one mark. **No team is in
+it.** Teams 19/22/23 are `MANUAL_ONLY`, so the planner returns no
+writable decision and the store is never touched.
+
+**Publishing is wired and fail-closed.** `publish_profile` now has
+entries for all three (`TEAM19-QUEUE-` etc., distinct bot, log and
+heartbeat per team). **A profile grants nothing** — `resolve_publisher`
+refuses every identity because `publishers.entries` is `[]`.
+`publish_request_worker.py --team team19 --status` reports the blockers
+instead of the traceback it used to raise.
+
+**Four independent approvals gate real publishing**, and doing three
+changes nothing:
+
+| # | Gate | State |
+|---|---|---|
+| 1 | a confirmed identity for the publisher | **team 19: SETTLED.** The requester confirmed in writing 2026-11-30 that the lead's canonical `staff_id` is **135** (current `ph_staff_user_id` 229, previous 122). Recorded in `IDENTITY_APPROVAL_REQUEST_2026-11-30.md` Case 1. Teams 22/23 remain candidates (110, 139) with `confirmed_by NULL` |
+| 2 | `approved_by` + `approved_at` on a publisher entry | `publishers.entries` is `[]` for all three |
+| 3 | `management_signoff` on the namespace | `PENDING` for all three; Suman has signed none |
+| 4 | `issuing: MANUAL_OR_AUTOMATIC` | all three are `MANUAL_ONLY` |
+
+The exact configuration to paste once 1 and 2 hold is
+`config/team_publishers.PREPARED.example.json`. It authorises nobody:
+every entry has `staff_id: null` and the number in `candidate_staff_id`,
+which `resolve_publisher` reports and refuses — *a name match does not
+authorise publishing* (B-07).
+
+**The publisher policy is LEAD-PUBLISHES-FOR-MEMBERS**, decided by the
+requester 2026-11-30: on teams 19/22/23 the lead publishes tasks for any
+member of their own team, a member does not publish, and cross-team is
+refused. That is the existing approved-publisher model, so
+`resolve_publisher` is unchanged.
+
+**What was added is the gate that model lacked.**
+`run_queue_publisher.publisher_check` authorises the name in the
+`Publisher` **column** — a cell anyone with sheet access can edit, so on
+a team queue it alone would let a member publish as the lead.
+`collector.publisher_identity` answers the other half: *is the person who
+clicked the one that name belongs to*, using the Google session email
+Apps Script writes into `Requested By`. Both must pass. The `Publisher`
+cell is only cross-checked and a disagreement is refused. An empty
+session email is a refusal, never a default. **Team 18 skips this gate**
+and is unchanged.
+
+The email → `staff_id` registry is `collector.publisher_registry`,
+reading `~/.eod_secrets/team_publisher_identities.json` — outside the
+repo, because a work email contains a staff name (CLAUDE.md line 24).
+No database table can supply it: `ph_holder_staff_map` and
+`v_person_links` have no email column, and `website_staff_sheet` has one
+but holds 7 rows and none of these teams' people.
+
+**Team 19's lead now resolves**: her email → `staff_id` 135, confirmed.
+Her publish click is still refused, with
+`NOT_AN_APPROVED_PUBLISHER_FOR_THIS_TEAM`, because
+`publishers.entries` is `[]`. That is the gate working, not a defect.
+
 ---
 
 ### 1.10 BLOS — it exists, and it cannot serve D7

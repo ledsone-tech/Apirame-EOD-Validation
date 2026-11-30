@@ -43,7 +43,31 @@ anything that treats it as a staff id crosses teams.
 
 ---
 
-## Case 1 — Thuwaraga (team 19 LEAD) · PROPOSED, needs confirmation
+## Case 1 — team 19 LEAD · **IDENTITY CONFIRMED 2026-11-30 by the requester**
+
+> **CONFIRMATION RECORDED.** The requester (Apirame) confirmed in
+> writing on 2026-11-30 that this lead's **canonical `staff_id` is
+> 135**, together with current `ph_staff_user_id` **229**, previous
+> **122**, and her Google account. (Paraphrased rather than quoted: the
+> original wording named her, and CLAUDE.md line 24 says not to add
+> staff names. The `staff_id` is the identity; the name adds nothing
+> this document does not already carry.)
+>
+> | What this settles | What it does NOT settle |
+> |---|---|
+> | The canonical identity: **`staff_id` 135** is this lead. The `confidence limitation` below is answered — the reassignment is genuine. | The **production database write** to `staging_ai.ph_holder_staff_map` (122 → 229). The requester stated explicitly that this confirmation "does not by itself override Suman's management-signoff or database-write approval requirements". |
+>
+> So `IDENTITY_MIGRATION_2026-11-30.sql` stays **NOT EXECUTED**. Its
+> statement 1 is now confirmed as *correct*, and still unauthorised to
+> *run*. It changes no `staff_id`; only the PH-side reference moves.
+>
+> **The confirmation is usable without that write.** The bridge row under
+> the superseded `122` already maps to `staff_id` 135, and the publisher
+> check consumes an email → `staff_id` registry, not a
+> `ph_staff_user_id`. So authorisation does not wait on the migration;
+> only PH-side reporting that keys on `229` does.
+
+### Original request, retained as the record
 
 | | |
 |---|---|

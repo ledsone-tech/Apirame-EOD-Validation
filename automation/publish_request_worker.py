@@ -93,6 +93,8 @@ from collector import publish_profile as pp
 from collector import publish_requests as pr      # noqa: E402
 from collector import queue_intake as qi          # noqa: E402
 from collector import task_identity as ti         # noqa: E402
+from collector import publisher_identity as pid   # noqa: E402
+from collector import publisher_registry as preg  # noqa: E402
 from collector import task_queue as tq            # noqa: E402
 
 #: The lowest poll interval permitted. See READ BUDGET above.
@@ -334,9 +336,51 @@ def _promote_if_ready(req, *, intake, queue, live: bool, audit,
     return row_hint if back == ti.PENDING_SYNC else None
 
 
+def session_identity_check(req: pr.Request, *, pilot, team: str):
+    """Was the person who CLICKED an approved publisher? `None` if yes.
+
+    The second half of the authorisation, and the half the `Publisher`
+    cell cannot answer. `rqp.publisher_check` asks whether the NAME in
+    that column is approved; the column is editable by everyone who can
+    edit the sheet, so on a team queue it alone would let any member
+    publish as the lead. This asks whether the person who clicked IS
+    that publisher, using the Google session email Apps Script wrote
+    into `Requested By` at click time.
+
+    Returns a refusal `Outcome`, or `None` to continue. Both checks must
+    pass; neither replaces the other.
+
+    Skipped entirely for Team 18, whose authorisation is unchanged: it
+    has no identity registry, and adding this gate there would refuse
+    every click until one existed.
+    """
+    if team == pp.DEFAULT_TEAM_KEY:
+        return None
+
+    approved = frozenset(
+        p.staff_id for p in tq.authorised_publishers(pilot)
+        if p.staff_id is not None)
+    registry = preg.load(team_key=team)
+    decision = pid.check(team_key=team,
+                         requester_email=req.requested_by,
+                         registry=registry,
+                         approved_staff_ids=approved)
+    if decision.allowed:
+        return None
+    return pr.Outcome(
+        pr.REJECTED,
+        f"not published: {decision.reason} [{decision.code}]")
+
+
 def process_one(req: pr.Request, *, tab, queue, board, sheets, pilot,
-                live: bool, run_id: str, audit, now) -> pr.Outcome:
+                live: bool, run_id: str, audit, now,
+                team: str | None = None) -> pr.Outcome:
     """Take one request as far as it can honestly go."""
+    refused = session_identity_check(req, pilot=pilot,
+                                     team=team or PROFILE.team_key)
+    if refused is not None:
+        return refused
+
     intake = qi.review(queue.intake_rows(),
                        publisher_allowed=rqp.publisher_check(pilot, queue))
 

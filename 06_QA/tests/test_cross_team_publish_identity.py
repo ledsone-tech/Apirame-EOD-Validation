@@ -394,9 +394,38 @@ def test_7_bp_589157_is_recognised_although_its_prefix_is_the_legacy_one(
     assert results[0].bp_ref == f"BP-{BP_589157}"
 
 
-def test_7a_the_lookup_asks_for_both_namespaces():
-    assert qr.sibling_source_refs(CORRECT_REF) == [CORRECT_REF, LEGACY_REF]
-    assert qr.sibling_source_refs(LEGACY_REF) == [LEGACY_REF, CORRECT_REF]
+def test_7a_the_lookup_asks_for_every_configured_namespace():
+    """The two properties that stop BP-589157 happening again.
+
+    Written when there were two namespaces and asserted the exact pair.
+    PH teams 19, 22 and 23 were registered on 2026-11-30, so the list is
+    now five long - which is what `sibling_source_refs` documents ("that
+    same trailing id under every other configured namespace") and what
+    makes a namespace correction safe however many teams exist. Pinning
+    the literal pair would mean this test had to be edited every time a
+    team was added, and would fail for the wrong reason.
+
+    A foreign-namespace hit is not a coincidence: the trailing id is
+    already unique across teams (`TMP-DM-` vs `TMP-19-`), so
+    `TEAM19-QUEUE-TMP-DM-0001` could only have been built from this row.
+    """
+    from collector import publish_profile as pp
+    prefixes = [p.queue_ref_prefix for p in pp.load_profiles().values()]
+
+    for ref in (CORRECT_REF, LEGACY_REF):
+        refs = qr.sibling_source_refs(ref)
+        # 1. The key this submission actually carries is asked FIRST,
+        #    never one rebuilt from the Task ID.
+        assert refs[0] == ref
+        # 2. Every configured namespace is covered exactly once, so a row
+        #    filed under any team's prefix is found.
+        assert len(refs) == len(prefixes) == len(set(refs))
+        assert sorted(refs) == sorted(f"{p}TMP-DM-0001" for p in prefixes)
+
+    # And specifically: each of the pair finds the other. This is the
+    # case that gave Dilaksi BP-589157 under Team 18's prefix.
+    assert LEGACY_REF in qr.sibling_source_refs(CORRECT_REF)
+    assert CORRECT_REF in qr.sibling_source_refs(LEGACY_REF)
 
 
 def test_7b_a_post_under_each_prefix_needs_a_human_not_a_third(dm_pilot):

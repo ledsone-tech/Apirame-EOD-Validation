@@ -307,6 +307,39 @@ function {fn}() {{
 }}
 '''
 
+#: The project manifest, matching the LIVE Team 18 project's own, read
+#: from it on 2026-11-30 (`appsscript.json`, 120 bytes).
+#:
+#: Why it is generated rather than left to Apps Script. A new project gets
+#: its `timeZone` from the creating user's locale, and the Team 18
+#: WORKBOOK was measured at `America/Los_Angeles` on 2026-11-16 - so the
+#: default is known to be wrong here, and a wrong project zone makes a
+#: trigger fire at the wrong hour and `new Date()` read a different day.
+#: The queue files themselves pass an explicit zone to
+#: `Utilities.formatDate` (`prqTz_`), so they are safe either way; this
+#: closes the gap for everything that is not them.
+#:
+#: `oauthScopes` is deliberately ABSENT, exactly as in the live project.
+#: Apps Script then infers the narrowest set from the code actually
+#: present - Spreadsheet and Ui - and declaring a list by hand could only
+#: widen it. Nothing ported here calls `UrlFetchApp`, so no
+#: external_request scope arises; see NOT_PORTED.
+MANIFEST = '''{{
+  "timeZone": "{tz}",
+  "dependencies": {{
+  }},
+  "exceptionLogging": "STACKDRIVER",
+  "runtimeVersion": "V8"
+}}
+'''
+
+
+def render_manifest(spec: TeamSpec) -> str:
+    """The team's `appsscript.json`, with its own configured zone."""
+    cfg = checkpoints.settings(team=spec.key, reload=True)
+    return MANIFEST.format(tz=cfg.timezone_name)
+
+
 #: Why the config spells out `taskIdIssuing`. MANUAL_ONLY must read as a
 #: statement that no pass will ever fill the cell, not as a promise that
 #: one will arrive later.
@@ -363,6 +396,7 @@ def expected(keys: tuple[str, ...] | None = None) -> dict[Path, str]:
     out: dict[Path, str] = {}
     for key in (keys or tuple(TEAMS)):
         spec = TEAMS[key]
+        out[DOCS / f"{key}_appsscript.json"] = render_manifest(spec)
         out[DOCS / f"{key}_checkpoint_config.gs"] = render_config(spec)
         for stem in PORTED:
             out[DOCS / f"{key}_{stem}.gs"] = render_ported(spec, stem)

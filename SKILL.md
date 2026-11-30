@@ -339,6 +339,23 @@ so using it is not a bypass.
    back to the queue row **only after** `fn_task_submit` returns a real `post_id`.
 4. Verify by §6. Do **not** stop at the worker's `SUBMITTED` line.
 
+**Task ID issuing, teams 19/22/23 (added 2026-11-30).** The allocator was
+*the highest id on the tab*, so deleting the highest row reissued its
+number - measured: `TMP-19-0001` alone on the tab issued `TMP-19-0002`
+again. `collector.task_id_sequence` is now the authority for those three:
+a monotonic per-team high-water mark, allocation under an exclusive lock,
+and `observe()` raising the mark to a manually typed id so manual and
+automatic are ONE sequence. It refuses to allocate until seeded from the
+max in **both** the sheet and `staging_ai.person_board_post`. It is a
+local file, not a table: CLAUDE.md is read-only against every database.
+**Team 18 is absent from `STORE_TEAMS` and keeps its tab behaviour.**
+Dual mode `MANUAL_OR_AUTOMATIC` exists and **no team is in it**; all
+three are `MANUAL_ONLY` with `management_signoff: PENDING`, so nothing
+allocates. Publishing is wired and fail-closed - a `publish_profile`
+grants nothing, and `resolve_publisher` refuses every identity because
+`publishers.entries` is `[]`. See `CONTRACT.md` 1.9b and
+`09_Documentation/QA_TASK_ID_AND_PUBLISHING_2026-11-30.md`.
+
 **Two validation layers, and the Apps Script must not drift from them.**
 `collector.queue_validation.REQUIRED` is the single definition of "required field" (12
 fields); the sheet's `Required Fields` / `Missing` formula is *built* from it, and both

@@ -77,6 +77,7 @@ sys.path.insert(0, str(ROOT / "automation"))
 
 import sync_queue_to_board as sync               # noqa: E402
 from collector import task_id_namespace as tin   # noqa: E402
+from collector import task_id_sequence as tseq   # noqa: E402
 from collector import task_identity as ti        # noqa: E402
 from collector import team_profile as tp         # noqa: E402
 
@@ -127,12 +128,49 @@ def namespace(team: str | None = None) -> tin.Namespace:
     return tin.namespace(team or DEFAULT_TEAM)
 
 
+def sequence_allocator(ns: tin.Namespace, rows: list[dict]):
+    """The allocator for a team that has a high-water store, else None.
+
+    Two steps, in this order, and the order is the point:
+
+    1. **Observe** every id already on the tab, which raises the mark past
+       anything a human typed. A lead who types `TMP-19-0010` has used
+       0010, so the next automatic id must be 0011 - not 0002, which
+       would collide the moment the counter caught up. This is what makes
+       manual and automatic ONE sequence rather than two that eventually
+       meet.
+    2. Return a callable that **reserves** the next id, durably, under an
+       exclusive lock, before any cell is written.
+
+    Team 18 gets `None` and keeps taking the next id from the highest on
+    the tab. Its behaviour is proven in production and this must not
+    change it.
+
+    One `reserve(1)` per row rather than one batch: a queue gains a
+    handful of rows at a time, the lock is held for a few milliseconds,
+    and per-row allocation means a failure part-way through leaves the
+    rows before it correctly issued.
+    """
+    if not ns.uses_sequence_store:
+        return None
+    present = [str(r.get("temp_ref") or "").strip() for r in rows]
+    tseq.observe(ns.team_key, present, prefix=ns.prefix)
+
+    def allocate() -> str:
+        return tseq.reserve(ns.team_key, 1, prefix=ns.prefix,
+                            actor="issue_task_ids").refs[0]
+
+    return allocate
+
+
 def plan(headers, data, first_row, *, team: str | None = None):
     rows = rows_from_grid(headers, data, first_row)
     ns = namespace(team)
     decisions, findings = ti.plan_id_issue(
         rows, team=ns.token, content_fields=CONTENT_FIELDS,
-        issue=ns.issues_automatically)
+        issue=ns.issues_automatically,
+        allocator=sequence_allocator(ns, rows)
+        if ns.issues_automatically else None)
     return rows, decisions, findings
 
 
@@ -168,7 +206,9 @@ def plan_from_intake(intake_rows: list[dict], *, team: str | None = None):
     ns = namespace(team)
     return ti.plan_id_issue(rows, team=ns.token,
                             content_fields=CONTENT_FIELDS,
-                            issue=ns.issues_automatically)
+                            issue=ns.issues_automatically,
+                            allocator=sequence_allocator(ns, rows)
+                            if ns.issues_automatically else None)
 
 
 def apply_to_sheet(reader: "sync.GoogleQueueReader", decisions,
