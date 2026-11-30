@@ -1,8 +1,36 @@
 # Teams 19, 22, 23 — Apps Script installation runbook
 
-**Nothing in this file has been run.** Every step needs a signed-in Google
-browser session as the workbook owner. It cannot be automated from this
-machine, and the reason is in §0.
+> ## INSTALLED 2026-11-30
+>
+> All three were installed through the API by
+> `automation/install_team_apps_script.py`, not by hand. The manual
+> procedure in §2 is kept as the fallback and as the record of what was
+> done.
+>
+> | Team | Project | Files | `parentId` | Verify |
+> |---|---|---|---|---|
+> | 19 | `Team 19 Queue` | 5 | its own workbook | **5/5 byte-identical** |
+> | 22 | `Team 22 Queue` | 5 | its own workbook | **5/5 byte-identical** |
+> | 23 | `Team 23 Queue` | 5 | its own workbook | **5/5 byte-identical** |
+>
+> All three `parentId`s are distinct. **0 triggers installed, 0 HTTP
+> entry points** on each. Team 18 was not touched — its `updateTime` is
+> still `2026-11-19T08:53:09.846Z` and it still has 6 files.
+>
+> Queue round-trip tested live on each (`06_QA/verify_team_queue_roundtrip.py
+> --team <t> --live`): a complete row judged `READY_TO_PUBLISH`, a broken
+> one judged `INVALID` on both planted defects, every typed cell read
+> back, test rows deleted, row count back to 0. **PASS on all three.**
+>
+> **One step still needs a human:** an API write does not fire `onEdit`,
+> and nothing can fire `onOpen` or click a menu. Someone must open each
+> workbook once, type in a queue row and click
+> **Task Queue → Validate Selected Task**. Then
+> `inspect_apps_script.py --processes` will show the `onOpen` and
+> `onEdit` executions that prove it live, as it does for Team 18.
+
+Every step below needs a signed-in Google browser session as the workbook
+owner, or the installer and its one consent (§0).
 
 The source files are generated and tested:
 
