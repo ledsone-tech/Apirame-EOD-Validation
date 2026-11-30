@@ -181,7 +181,11 @@ def test_set_team_refuses_an_unknown_team():
 
     with pytest.raises(Exception):
         r.set_team("team99")
-    r.set_team("team18")
+    # Restoring the default needs Team 18's git-ignored registry, which a
+    # fresh clone does not have. The refusal above is the assertion; the
+    # restore is only tidiness, so it must not fail the test.
+    if tp.get_profile("team18").sources_file.is_file():
+        r.set_team("team18")
 
 
 def test_each_new_team_has_its_own_task_id_namespace():
