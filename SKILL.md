@@ -916,22 +916,79 @@ not just the file paths: those three are derived from the config at *import*
 time, so rebinding paths alone would leave a new team running against Team
 18's cutoffs — a wrong answer rather than a failure.
 
-**Never put two teams in one trigger minute.** The Sheets quota is per
-minute per user (~60 reads) and one checkpoint makes ~50; three teams back
-to back raised `APIError 429` on 2026-11-30. Each team gets its own minute:
+### The morning run: ONE scheduler, four teams (since 2026-11-30)
+
+`Team18_Daily_0900_Validation` — the **same** task, 09:00 Mon–Fri —
+now invokes `automation/run_all_teams_0900.cmd`, which processes team18,
+team19, team22 and team23.
 
 ```bash
-# one team's B -> A -> A2, same discipline as Team 18's launcher
-automation\run_daily_0900_validation_team.cmd team19
-
-# installer: 4 gates, dry run by default. Refuses team18 (own launcher),
-# team20 (out of scope), an unapproved schedule, and a taken minute.
-powershell -File automation\install_team_0900_validation_task.ps1 -Team team19 -At 09:05
+python automation/run_all_teams_0900.py --status          # what it would do
+python automation/run_all_teams_0900.py                   # full dry run, all teams
+python automation/run_all_teams_0900.py --live            # what the scheduler runs
+python automation/run_all_teams_0900.py --live --only-team team22   # controlled test
 ```
 
-As at 2026-11-30 the installer **refuses all three teams** at the approval
-gate: no `daily_0900_validation` block exists in their configs, so no
-morning schedule is approved. That is the correct state, not a bug.
+Teams, order, pacing and the snapshot-first switch come from
+`config/ph_morning_run.json`. **Nothing about which teams run is written in
+the code** — a team cannot be added by editing a script.
+
+**Snapshot-first.** Phase 1 runs every team's **B**, then phase 2 runs
+every team's **A** and **A2**. B is the 09:00 assignment *snapshot* and is
+time-critical; A is a retrospective reading of a closed day and loses
+nothing by waiting. Measured 2026-11-30: B is 33–35 s, A+A2 ~29 s, so
+team-by-team would read the fourth team ~4.5 min late — snapshot-first gets
+all four inside **68 seconds**.
+
+**The 09:00 cutoff still cannot be met four times over, and the system
+says so.** Each team's read time comes from its **own run ledger**, not the
+orchestrator's clock, and a late reading labels itself `LATE VERIFICATION:
+read N min AFTER the 09:00 cutoff`. Never relabel a later read as 09:00.
+
+**Never put two teams in one minute, and never remove the pacing.** The
+Sheets quota is per minute per user (~60 reads) and one B makes ~50; three
+teams back to back raised `APIError 429`. Phases are paced 22 s apart with
+bounded backoff (20 s, 40 s, cap 180 s) on **429/5xx only** — a rejected
+password is never retried.
+
+**One team's failure does not stop the others.** The exit code is the
+**worst** outcome seen, so `Last Run Result` is never a false 0. `A2` is
+skipped when `A` fails.
+
+#### Restoring this on another machine
+
+Everything needed is in git **except** the credential and registry files,
+which are deliberately outside it. Per team you need:
+
+| Outside the repo | Holds |
+|---|---|
+| `~/.eod_secrets/<team>_delivery.json` | the DSN and that team's workbook id |
+| `~/.eod_secrets/<team>_three_source.json` | the `ph_dashboard` reader and `three_source_enabled` |
+| `~/.eod_secrets/gsheets_token.json` | the Google OAuth token (scope `auth/spreadsheets`) |
+| `config/<team>_mywork_sources.json` | the roster and My Work sheet ids (git-ignored) |
+
+Then register the task:
+
+```powershell
+# the multi-team job (what is installed now)
+#   action: automation\run_all_teams_0900.cmd   trigger: 09:00 Mon-Fri
+#   principal: Interactive / LeastPrivilege     MultipleInstances: IgnoreNew
+
+# ROLLBACK to the single-team job, which is kept unchanged:
+#   action: automation\run_daily_0900_validation.cmd
+# or re-import the pre-change export:
+#   ~/.eod_secrets/Team18_Daily_0900_Validation.backup_2026-11-30_premultiteam.xml
+```
+
+`automation/install_team_0900_validation_task.ps1` and
+`run_daily_0900_validation_team.cmd` remain for the **single-team** case.
+They are not used by the morning run and their approval gate still refuses
+all three new teams, because no `daily_0900_validation` block exists in
+their configs. That refusal is correct, not a bug.
+
+Tests: `06_QA/tests/test_all_teams_0900.py` (31), written against ordering,
+pacing, retry classification, isolation and exit-code honesty — and
+mutation-verified.
 
 ## 8. Repository navigation — corrected 2026-11-25
 
