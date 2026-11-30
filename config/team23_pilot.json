@@ -101,6 +101,17 @@
     "approved_by": null,
     "approved_at": null
   },
+  "roster": {
+    "_note": "The staff ids collector.task_queue.load_pilot_config needs to label a row and to judge whether publishing is safe. NO `label` keys: CLAUDE.md forbids committing staff names, so the loader falls back to `staff <id>` exactly as it does for Digital Marketing, and the real names live in the git-ignored config/team23_mywork_sources.json. Only the ids the id bridge RESOLVES are listed - 5 of this team's 6 live allocation members. Neethira Bens (ph_staff_user_id 273) is NOT here: there is no v_staff_directory row for that person at all, so no staff_id exists to map to. Recorded in that registry's `unresolved_members` and in 09_Documentation/IDENTITY_APPROVAL_REQUEST_2026-11-30.md, never silently dropped.",
+    "roster_verified_on": "2026-11-30",
+    "members": [
+      {"staff_id": 139, "mapping_basis": "ph_holder_staff_map NAME_EXACT on ph_staff_user_id=84", "mapping_confirmed": false},
+      {"staff_id": 96, "mapping_basis": "ph_holder_staff_map NAME_EXACT on ph_staff_user_id=77", "mapping_confirmed": false},
+      {"staff_id": 216, "mapping_basis": "ph_holder_staff_map NAME_EXACT on ph_staff_user_id=163 (NOTE: 163 as a staff_user_id is NOT staff_id 163)", "mapping_confirmed": false},
+      {"staff_id": 301, "mapping_basis": "ph_holder_staff_map NAME_EXACT on ph_staff_user_id=213", "mapping_confirmed": false},
+      {"staff_id": 79, "mapping_basis": "ph_holder_staff_map NAME_EXACT on ph_staff_user_id=71", "mapping_confirmed": false}
+    ]
+  },
   "publishers": {
     "_note": "No publisher is approved for this team. The Central Task Queue tab accepts typing and validates it; no row of it reaches the database.",
     "entries": []

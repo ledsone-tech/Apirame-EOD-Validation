@@ -168,6 +168,12 @@ DELIVERY = Path.home() / ".eod_secrets" / "team18_delivery.json"
 TEAM_KEY = "team18"
 TEAM_ID = 18
 
+#: How this team is NAMED on every banner it writes. Hard-coding
+#: "Team 18" put that label on a report inside Jubista's workbook on
+#: 2026-11-30 - not a data leak, but a report that names the wrong team
+#: is still a report a lead cannot trust.
+TEAM_LABEL = "Team 18"
+
 
 def set_team(key: str | None):
     """Point this module at one team. Returns the key it settled on.
@@ -182,10 +188,13 @@ def set_team(key: str | None):
     registry via `read_sources()`, so there is no default roster and no
     name fallback anywhere in this path.
     """
-    global TEAM_KEY, TEAM_ID, CFG, SL, CHECKPOINTS, LEDGER, SOURCES, DELIVERY
+    global TEAM_KEY, TEAM_ID, TEAM_LABEL, CFG, SL, CHECKPOINTS
+    global LEDGER, SOURCES, DELIVERY
     from collector import team_profile as tp
 
     profile = tp.get_profile(key)
+    TEAM_LABEL = ("Team 18" if profile.key == tp.DEFAULT_TEAM_KEY
+                  else profile.display_name.split(" (PH team")[0])
     CFG = checkpoints.settings(team=profile.key, reload=True)
     SL = CFG.tz
     CHECKPOINTS = {
@@ -965,7 +974,7 @@ class SheetWriter:
         fresh = not any((head_row[i] if i < len(head_row) else "")
                         for i in range(len(headers)))
         if fresh:
-            banner = (f"Yarl PH - Team 18 | {TAB_LATE} | append-only. Tasks "
+            banner = (f"Yarl PH - {TEAM_LABEL} | {TAB_LATE} | append-only. Tasks "
                       f"created AFTER a checkpoint's reading. The 09:00 tab "
                       f"is never rewritten from here.")
             retry(lambda: ws.update(
@@ -1169,7 +1178,14 @@ def main(argv=None) -> int:
     db = live.LiveDb()
     db.connect()
 
-    cfg = tq.load_pilot_config()
+    # The ACTIVE team's pilot config. Called with no path this defaults to
+    # config/team18_pilot.json, which on 2026-11-30 put Team 18's
+    # escalation ladder on three other teams' tabs: Jubista's own Tier-1
+    # escalations named Utharsika, the TEAM 18 LEAD, as recipient. It also
+    # made every Employee cell read "staff <id>", because Team 18's roster
+    # has no member 33 to label.
+    from collector import team_profile as _tp
+    cfg = tq.load_pilot_config(_tp.get_profile(TEAM_KEY).config_file)
     book = client.open_by_key(sheet_id)
     publishers = queue_publishers(book)
     collected = collect(work_date=work_date, cutoff=cutoff, read_at=now,
@@ -1221,7 +1237,7 @@ def main(argv=None) -> int:
         results[TAB_QA] = writer.write_block(
             TAB_QA, list(QA_HEADERS), collected["qa_rows"],
             work_date=work_date,
-            banner=f"Yarl PH - Team 18 | {TAB_QA} | work date {work_date} | "
+            banner=f"Yarl PH - {TEAM_LABEL} | {TAB_QA} | work date {work_date} | "
                    f"{banner_tail}")
 
     # Today's Assignments comes from the task database. If the database did
@@ -1233,7 +1249,7 @@ def main(argv=None) -> int:
         writer.archive_if_other_date(TAB_TODAY, work_date)
         results[TAB_TODAY] = writer.write_block(
         TAB_TODAY, live.TODAYS_HEADERS, collected["today_rows"],
-        banner=f"Yarl PH - Team 18 | {TAB_TODAY} | work date {work_date} | "
+        banner=f"Yarl PH - {TEAM_LABEL} | {TAB_TODAY} | work date {work_date} | "
                f"{banner_tail} | both assignment paths, deduplicated on "
                f"post_id")
     elif wanted(TAB_TODAY):
@@ -1243,7 +1259,7 @@ def main(argv=None) -> int:
         writer.archive_if_other_date(TAB_UPDATES, work_date)
         results[TAB_UPDATES] = writer.write_block(
         TAB_UPDATES, live.UPDATES_HEADERS, collected["update_rows"],
-        banner=f"Yarl PH - Team 18 | {TAB_UPDATES} | work date {work_date} | "
+        banner=f"Yarl PH - {TEAM_LABEL} | {TAB_UPDATES} | work date {work_date} | "
                f"{banner_tail} | columns A, J and K as the employee left "
                f"them")
 
@@ -1308,7 +1324,7 @@ def main(argv=None) -> int:
         results[TAB_EOD] = writer.write_block(
             TAB_EOD, EOD_HEADERS, eod_out,
             work_date=work_date,
-            banner=f"Yarl PH - Team 18 | {TAB_EOD} | work date {work_date} | "
+            banner=f"Yarl PH - {TEAM_LABEL} | {TAB_EOD} | work date {work_date} | "
                    f"{banner_tail} | both assignment paths, reconciled on "
                    f"the BP id")
 

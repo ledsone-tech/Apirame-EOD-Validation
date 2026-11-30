@@ -263,7 +263,15 @@ def main(argv=None) -> int:
     ok = read == after
     print("READ-BACK " + ("PASS" if ok else f"MISMATCH expected {after}"))
 
-    banner = (f"Yarl PH - Team 18 | {TAB} | EOD work date {work_date} | "
+    # `runner` here is run_three_source_checkpoint, which carries no team
+    # LABEL - only the key. Derive the display name from the profile so a
+    # report inside Jubista's workbook is not headed "Team 18".
+    from collector import team_profile as _tp
+    _p = _tp.get_profile(team_key)
+    team_label = ("Team 18" if _p.key == _tp.DEFAULT_TEAM_KEY
+                  else _p.display_name.split(" (PH team")[0])
+    banner = (f"Yarl PH - {team_label} | {TAB} | "
+              f"EOD work date {work_date} | "
               f"cutoff {collected['cutoff_at']} | validated "
               f"{collected['run_at']} | {collected['snapshot_basis']} | "
               f"the previous working day's EOD, assessed the next working "

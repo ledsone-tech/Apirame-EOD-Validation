@@ -101,6 +101,15 @@
     "approved_by": null,
     "approved_at": null
   },
+  "roster": {
+    "_note": "The staff ids collector.task_queue.load_pilot_config needs to label a row and to judge whether publishing is safe. NO `label` keys: CLAUDE.md forbids committing staff names, so the loader falls back to `staff <id>` exactly as it does for Digital Marketing, and the real names live in the git-ignored config/team22_mywork_sources.json. Only the ids the id bridge RESOLVES are listed; an unresolved member is recorded in that registry's `unresolved_members`, never silently here.",
+    "roster_verified_on": "2026-11-30",
+    "members": [
+      {"staff_id": 110, "mapping_basis": "ph_holder_staff_map NAME_EXACT on ph_staff_user_id=88", "mapping_confirmed": false},
+      {"staff_id": 198, "mapping_basis": "ph_holder_staff_map NAME_NEAR (Illakiya/Ilakkiya) on ph_staff_user_id=171", "mapping_confirmed": false},
+      {"staff_id": 33, "mapping_basis": "ph_holder_staff_map NAME_EXACT on ph_staff_user_id=100", "mapping_confirmed": false}
+    ]
+  },
   "publishers": {
     "_note": "No publisher is approved for this team. The Central Task Queue tab accepts typing and validates it; no row of it reaches the database.",
     "entries": []

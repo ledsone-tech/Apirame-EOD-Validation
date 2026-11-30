@@ -99,17 +99,49 @@ def test_the_new_teams_do_not_point_at_the_team18_workbook():
         assert _delivery(key).get("spreadsheet_id") != t18
 
 
-def test_live_writes_are_off_for_every_new_team():
-    """No team-19/22/23 run may write to Google until a human flips
-    `three_source_enabled`. A green dry run is not an authorisation."""
+def test_live_writes_are_never_enabled_without_a_recorded_authorisation():
+    """`three_source_enabled` is the one switch that permits a write to a
+    team's workbook.
+
+    This used to assert the switch was OFF, which only described the
+    delivery state of 2026-11-30 morning; the requester authorised live
+    publishing that afternoon and the assertion became a statement about
+    history rather than an invariant. The invariant that actually matters
+    is that the switch is never true WITHOUT a recorded authorisation -
+    so a future run cannot quietly turn writing on and leave no trace of
+    who permitted it.
+    """
     for key in NEW_TEAMS:
         p = Path.home() / ".eod_secrets" / f"{key}_three_source.json"
         if not p.is_file():
             pytest.skip(f"{p.name} is not on this machine")
         cfg = json.loads(p.read_text(encoding="utf-8"))
-        assert cfg.get("three_source_enabled") is False, (
-            f"{key} has live writes enabled; the expansion was delivered "
-            f"dry-run only")
+        if cfg.get("three_source_enabled") is True:
+            assert str(cfg.get("_enabled_by") or "").strip(), (
+                f"{key} permits live writes with no `_enabled_by` record. "
+                f"Who authorised it must travel with the setting.")
+            assert str(cfg.get("_enabled_at") or "").strip(), (
+                f"{key} permits live writes with no `_enabled_at` date.")
+        else:
+            assert cfg.get("three_source_enabled") is False, (
+                f"{key}: three_source_enabled must be a bool, got "
+                f"{cfg.get('three_source_enabled')!r}")
+
+
+def test_enabling_writes_is_not_a_schedule_approval():
+    """Two different permissions, and conflating them is how an
+    unapproved schedule gets registered. No new team may carry a
+    `daily_0900_validation` approval it was not given."""
+    for key in NEW_TEAMS:
+        cfg = json.loads(tp.get_profile(key).config_file.read_text("utf-8"))
+        block = cfg.get("daily_0900_validation")
+        if block is None:
+            continue            # the expected state: no schedule approved
+        assert str(block.get("approved_by") or "").strip(), (
+            f"{key} has a daily_0900_validation block with a blank "
+            f"approved_by; the installer gate would read that as approved "
+            f"only if both fields were filled, so a half-filled block is a "
+            f"configuration error, not an approval.")
 
 
 # -- set_team, the function that binds a run to one team ------------------

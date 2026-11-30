@@ -101,6 +101,15 @@
     "approved_by": null,
     "approved_at": null
   },
+  "roster": {
+    "_note": "The staff ids collector.task_queue.load_pilot_config needs to label a row and to judge whether publishing is safe. NO `label` keys: CLAUDE.md forbids committing staff names, so the loader falls back to `staff <id>` exactly as it does for Digital Marketing, and the real names live in the git-ignored config/team19_mywork_sources.json. Only the ids the id bridge RESOLVES are listed - 3 of this team's 6 live allocation members. Thuwaraga (the LEAD, ph_staff_user_id 229), Paul Roshan (123) and Mathumathy (271) are NOT here because the bridge cannot resolve them; they are recorded in that registry's `unresolved_members` and in 09_Documentation/IDENTITY_APPROVAL_REQUEST_2026-11-30.md, never silently dropped.",
+    "roster_verified_on": "2026-11-30",
+    "members": [
+      {"staff_id": 329, "mapping_basis": "ph_holder_staff_map NAME_EXACT_FIRST on ph_staff_user_id=235", "mapping_confirmed": false},
+      {"staff_id": 138, "mapping_basis": "ph_holder_staff_map NAME_EXACT on ph_staff_user_id=121", "mapping_confirmed": false},
+      {"staff_id": 163, "mapping_basis": "ph_holder_staff_map NAME_NEAR (Jaffna/Jaf) on ph_staff_user_id=79", "mapping_confirmed": false}
+    ]
+  },
   "publishers": {
     "_note": "No publisher is approved for this team. The Central Task Queue tab accepts typing and validates it; no row of it reaches the database.",
     "entries": []
