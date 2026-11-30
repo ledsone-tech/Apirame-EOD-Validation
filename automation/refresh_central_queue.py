@@ -47,13 +47,57 @@ sys.path.insert(0, str(ROOT / "automation"))
 from collector import queue_refresh as qr              # noqa: E402
 
 SHEETS = "https://sheets.googleapis.com/v4/spreadsheets"
-TEAM18_ID = "1n8M2v3muDI5tLfKZlad4b5rXFlHupWuJhm1oUsM_jwk"
+#: Resolved at run time from the ACTIVE team's credential file, never a
+#: literal. The master's id used to be written here, which both bound this
+#: tool to Team 18 and committed a spreadsheet id to git against CLAUDE.md
+#: ("Never commit credentials, spreadsheet ids, staff names"). `set_team`
+#: fills it in; nothing reads it before that.
+BOOK_ID = None
 QUEUE = "Central Task Queue"
 ARCHIVE = "Queue Archive"
 HEADER_ROW = 4
 FIRST_DATA_ROW = HEADER_ROW + 1
 SL = ZoneInfo("Asia/Colombo")
-STAFF_IDS = [85, 122, 136, 325, 356]
+
+#: The active team's roster, from its own registry - not a literal list.
+STAFF_IDS: list[int] = []
+TEAM_KEY = "team18"
+
+
+def set_team(key: str | None):
+    """Point this module at one team's workbook and roster.
+
+    Returns the key it settled on. Raises rather than falling back: a
+    queue refresh that cannot resolve its own workbook must not clear
+    and rewrite somebody else's.
+    """
+    global BOOK_ID, STAFF_IDS, TEAM_KEY
+    import json as _json
+    from collector import team_profile as tp
+
+    profile = tp.get_profile(key)
+    TEAM_KEY = profile.key
+    if not profile.delivery_file.is_file():
+        raise RuntimeError(
+            f"{profile.display_name}: no credential file at "
+            f"{profile.delivery_file}, so this team's workbook id is "
+            f"unknown. Refusing rather than guessing.")
+    BOOK_ID = _json.loads(
+        profile.delivery_file.read_text(encoding="utf-8")).get("spreadsheet_id")
+    if not BOOK_ID:
+        raise RuntimeError(
+            f"{profile.delivery_file} carries no 'spreadsheet_id'.")
+    if not profile.sources_file.is_file():
+        raise RuntimeError(
+            f"{profile.display_name}: no source registry at "
+            f"{profile.sources_file}, so the roster is unknown.")
+    reg = _json.loads(profile.sources_file.read_text(encoding="utf-8"))
+    STAFF_IDS = [int(s["staff_id"]) for s in (reg.get("sources") or [])
+                 if s.get("staff_id") is not None]
+    if not STAFF_IDS:
+        raise RuntimeError(
+            f"{profile.sources_file} resolved an empty roster.")
+    return TEAM_KEY
 
 
 def a1(t: str) -> str:
@@ -61,7 +105,7 @@ def a1(t: str) -> str:
 
 
 def read_queue(session):
-    meta = session.get(f"{SHEETS}/{TEAM18_ID}", params={"fields":
+    meta = session.get(f"{SHEETS}/{BOOK_ID}", params={"fields":
         "sheets(properties(sheetId,title,gridProperties(rowCount,"
         "columnCount)))"})
     meta.raise_for_status()
@@ -70,7 +114,7 @@ def read_queue(session):
     if QUEUE not in props:
         raise qr.RefreshError(f"no {QUEUE!r} tab")
 
-    got = session.get(f"{SHEETS}/{TEAM18_ID}/values:batchGet",
+    got = session.get(f"{SHEETS}/{BOOK_ID}/values:batchGet",
                       params=[("ranges", f"{a1(QUEUE)}!A{HEADER_ROW}:AZ1000")])
     got.raise_for_status()
     rows = got.json()["valueRanges"][0].get("values") or []
@@ -109,9 +153,17 @@ def todays_system_tasks(header, work_date):
               AND (p.created_at AT TIME ZONE 'Asia/Colombo')::date
                   = DATE %(d)s
               AND coalesce(p.owner_bot, '') <> ''
-              AND coalesce(p.source_ref, '') NOT ILIKE 'TEAM18-QUEUE-%%'
+              AND coalesce(p.source_ref, '') NOT ILIKE %(own_queue)s
             ORDER BY p.post_id
-            """, {"ids": STAFF_IDS, "d": work_date})
+            """, {"ids": STAFF_IDS, "d": work_date,
+                  # This clause excludes posts THIS team's own queue
+                  # published, so they are not re-imported as new system
+                  # tasks. Hard-coding 'TEAM18-QUEUE-' meant team 23's
+                  # refresh excluded Team 18's publications and
+                  # re-imported its own - the filter inverted for every
+                  # team but one.
+                  "own_queue": "%s-QUEUE-%%" % TEAM_KEY.upper()
+                  if TEAM_KEY != "team18" else "TEAM18-QUEUE-%"})
     except Exception as exc:                            # noqa: BLE001
         db.close()
         return None, f"UNAVAILABLE: {type(exc).__name__}: {exc}"
@@ -156,9 +208,24 @@ def staff_names() -> dict:
     Raises rather than falling back to ids, because a silent fallback
     is exactly how the mismatch would ship.
     """
+    import json as _json
     from collector import team_config as tc
-    team = tc.get_team(18)
-    names = dict(team.expected_staff_ids or {})
+    from collector import team_profile as tp
+
+    if TEAM_KEY == tp.DEFAULT_TEAM_KEY:
+        # Team 18 keeps reading exactly the source it always read.
+        team = tc.get_team(18)
+        names = {int(k): v for k, v in (team.expected_staff_ids or {}).items()}
+    else:
+        # The team's OWN registry, keyed by staff_id. `config/teams.json`
+        # is NOT used: it keys on staff_user_id, holds no staff_id->name
+        # map for these teams, and was measured stale on 2026-11-30
+        # (Thuwaraga recorded as 122, which is a Team 18 staff_id).
+        reg = _json.loads(tp.get_profile(TEAM_KEY).sources_file
+                          .read_text(encoding="utf-8"))
+        names = {int(s["staff_id"]): s.get("employee")
+                 for s in (reg.get("sources") or [])
+                 if s.get("staff_id") is not None and s.get("employee")}
     missing = [s for s in STAFF_IDS if s not in names]
     if missing:
         raise qr.RefreshError(
@@ -178,7 +245,20 @@ def main() -> int:
     ap.add_argument("--live", action="store_true")
     ap.add_argument("--date", default=None)
     ap.add_argument("--quorum", type=int, default=2)
+    ap.add_argument("--team", default=None,
+                    help="a collector.team_profile key: team18 (default), "
+                         "team19, team22 or team23. Selects the workbook "
+                         "and the roster together.")
     args = ap.parse_args()
+
+    # Before the first read: this tool CLEARS and rewrites a queue tab, so
+    # resolving the wrong workbook is the most destructive mistake here.
+    try:
+        key = set_team(args.team)
+    except Exception as exc:                            # noqa: BLE001
+        print(f"blocked: {exc}")
+        return 2
+    print(f"team          {key}  ({len(STAFF_IDS)} member(s))")
 
     import google_credentials as gc
     session = gc.authorize().http_client.session
@@ -269,7 +349,7 @@ def main() -> int:
     # 2. rewrite the queue's value columns
     data_payload = [{"range": f"{a1(QUEUE)}!{rng}", "values": block}
                     for rng, block in writes]
-    r = session.post(f"{SHEETS}/{TEAM18_ID}/values:batchUpdate",
+    r = session.post(f"{SHEETS}/{BOOK_ID}/values:batchUpdate",
                      json={"valueInputOption": "RAW",
                            "data": data_payload})
     if r.status_code != 200:
@@ -279,7 +359,7 @@ def main() -> int:
     print(f"wrote         {r.json().get('totalUpdatedCells')} cells")
 
     if clears:
-        r = session.post(f"{SHEETS}/{TEAM18_ID}/values:batchClear",
+        r = session.post(f"{SHEETS}/{BOOK_ID}/values:batchClear",
                          json={"ranges": [f"{a1(QUEUE)}!{c}"
                                           for c in clears]})
         if r.status_code != 200:
@@ -376,7 +456,7 @@ def ensure_formulas(session, header, plan) -> None:
         clears.append(f"{a1(QUEUE)}!{missing_col}{sheet_row}")
 
     if updates:
-        r = session.post(f"{SHEETS}/{TEAM18_ID}/values:batchUpdate",
+        r = session.post(f"{SHEETS}/{BOOK_ID}/values:batchUpdate",
                          json={"valueInputOption": "USER_ENTERED",
                                "data": updates})
         print(f"formulas      {len(updates) // 2} TYPED row(s) carry the "
@@ -384,7 +464,7 @@ def ensure_formulas(session, header, plan) -> None:
               if r.status_code == 200
               else f"formulas      FAILED [{r.status_code}]")
     if clears:
-        r = session.post(f"{SHEETS}/{TEAM18_ID}/values:batchClear",
+        r = session.post(f"{SHEETS}/{BOOK_ID}/values:batchClear",
                          json={"ranges": clears})
         print(f"              {len(clears) // 2} system row(s) left "
               f"unvalidated on purpose"
@@ -404,7 +484,7 @@ def archive(session, header, retired, props, today) -> bool:
     """Append the retired rows to the archive tab, creating it if new."""
     cols = ["Retired On", "Why"] + list(header)
     if ARCHIVE not in props:
-        r = session.post(f"{SHEETS}/{TEAM18_ID}:batchUpdate",
+        r = session.post(f"{SHEETS}/{BOOK_ID}:batchUpdate",
                          json={"requests": [{"addSheet": {"properties": {
                              "title": ARCHIVE,
                              "gridProperties": {
@@ -416,7 +496,7 @@ def archive(session, header, retired, props, today) -> bool:
                   f"{r.text[:200]}")
             return False
         w = session.post(
-            f"{SHEETS}/{TEAM18_ID}/values:batchUpdate",
+            f"{SHEETS}/{BOOK_ID}/values:batchUpdate",
             json={"valueInputOption": "RAW", "data": [{
                 "range": f"{a1(ARCHIVE)}!A1", "values": [cols]}]})
         if w.status_code != 200:
@@ -430,7 +510,7 @@ def archive(session, header, retired, props, today) -> bool:
     # queue with sixteen rows deleted and nothing kept.
     import urllib.parse
     where = urllib.parse.quote(f"{a1(ARCHIVE)}!A1", safe="")
-    r = session.post(f"{SHEETS}/{TEAM18_ID}/values/{where}:append",
+    r = session.post(f"{SHEETS}/{BOOK_ID}/values/{where}:append",
                      params={"valueInputOption": "RAW",
                              "insertDataOption": "INSERT_ROWS"},
                      json={"values": body})

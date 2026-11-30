@@ -248,12 +248,98 @@ def test_every_runner_that_writes_a_tab_accepts_team():
     """The audit of 2026-11-30 found four runners hard-bound to Team 18,
     which left 10 of 17 tabs unreachable for a new team. This fails if a
     runner loses `--team` again."""
-    import build_sheet_links_tab, run_live_checkpoint, write_eod_to_1500_tab
+    import build_sheet_links_tab, refresh_central_queue
+    import run_live_checkpoint, write_eod_to_1500_tab
 
     for mod in (run_live_checkpoint, write_eod_to_1500_tab,
-                build_sheet_links_tab):
+                build_sheet_links_tab, refresh_central_queue):
         src = Path(mod.__file__).read_text(encoding="utf-8")
         assert '"--team"' in src, f"{Path(mod.__file__).name} lost --team"
+
+
+#: The runners in the DAILY OPERATIONAL path. These are the files a
+#: scheduled job executes, and the ones a hard-coded workbook id would
+#: point at the wrong team every weekday.
+OPERATIONAL_RUNNERS = (
+    "run_live_checkpoint.py", "run_three_source_checkpoint.py",
+    "write_eod_to_1500_tab.py", "build_sheet_links_tab.py",
+    "refresh_central_queue.py", "run_queue_publisher.py",
+    "publish_request_worker.py", "run_dm_checkpoint.py",
+    "run_dm_task_report.py", "run_dm_eod_validation.py",
+)
+
+#: KNOWN PRE-EXISTING VIOLATIONS, recorded rather than hidden. Eight
+#: committed one-off scripts carry the master workbook id as a literal,
+#: against CLAUDE.md ("never commit ... spreadsheet ids"). None is in the
+#: daily path, so none can misroute a scheduled run, and clearing them is
+#: its own change. This list must only ever SHRINK.
+KNOWN_ID_LITERALS = {
+    "backfill_corrected_semantics.py", "backfill_three_source_columns.py",
+    "backup_team18_workbook.py", "correct_register_semantics.py",
+    "migrate_qa_0900_to_17_columns.py", "migrate_team18_workbook.py",
+    "run_ph_evidence.py", "style_three_source_columns.py",
+}
+
+
+def test_no_operational_runner_hard_codes_a_spreadsheet_id():
+    """`refresh_central_queue.py` carried the master's id as a literal,
+    which both bound it to Team 18 and committed a spreadsheet id to git.
+    A Google file id is 40+ chars of [A-Za-z0-9_-]."""
+    import re
+
+    pat = re.compile(r"['\"][A-Za-z0-9_-]{40,}['\"]")
+    auto = Path(__file__).resolve().parents[2] / "automation"
+    offenders = []
+    for name in OPERATIONAL_RUNNERS:
+        py = auto / name
+        if not py.is_file():
+            continue
+        for m in pat.finditer(py.read_text(encoding="utf-8")):
+            offenders.append(f"{name}: {m.group(0)[:14]}...")
+    assert not offenders, (
+        f"an operational runner hard-codes a workbook id: {offenders}")
+
+
+def test_the_known_id_literal_list_only_shrinks():
+    """A guard on the guard: if a NEW file starts carrying a workbook id,
+    this fails even though it is not an operational runner."""
+    import re
+
+    pat = re.compile(r"['\"][A-Za-z0-9_-]{40,}['\"]")
+    auto = Path(__file__).resolve().parents[2] / "automation"
+    found = {py.name for py in auto.glob("*.py")
+             if pat.search(py.read_text(encoding="utf-8"))}
+    new = found - KNOWN_ID_LITERALS
+    assert not new, (
+        f"new committed workbook-id literal(s): {sorted(new)}. Resolve the "
+        f"id at run time from the team's credential file instead.")
+
+
+def test_queue_refresh_resolves_its_workbook_and_roster_per_team():
+    """This tool CLEARS and rewrites a queue tab, so resolving the wrong
+    workbook is the most destructive mistake available in the repo."""
+    import refresh_central_queue as q
+
+    assert q.BOOK_ID is None, "BOOK_ID must start unresolved, never a literal"
+    ids = {}
+    for key in ("team18",) + NEW_TEAMS:
+        if key != "team18":
+            _skip_unless_registry(key)
+        q.set_team(key)
+        assert q.BOOK_ID, f"{key} resolved no workbook"
+        assert q.STAFF_IDS, f"{key} resolved an empty roster"
+        assert q.BOOK_ID not in ids, \
+            f"{key} shares a workbook with {ids[q.BOOK_ID]}"
+        ids[q.BOOK_ID] = key
+    q.set_team("team18")
+
+
+def test_queue_refresh_refuses_an_unknown_team_rather_than_defaulting():
+    import refresh_central_queue as q
+
+    with pytest.raises(Exception):
+        q.set_team("team20")        # out of scope
+    q.set_team("team18")
 
 
 # -- the source registries state their own gaps ---------------------------
