@@ -30,6 +30,7 @@ Nothing here writes to a source system.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 
 #: `person_board_event.item_id` is literally 'BP-' || post_id. Case is
@@ -258,7 +259,8 @@ class IdDecision:
 def plan_id_issue(rows: list[dict], *, team: int | str,
                   content_fields: tuple[str, ...] = (
                       "assignee", "text", "detail", "title"),
-                  issue: bool = True) \
+                  issue: bool = True,
+                  allocator: "Callable[[], str] | None" = None) \
         -> tuple[list[IdDecision], list[IntegrityFinding]]:
     """Decide the Task ID of every queue row, without writing anything.
 
@@ -371,12 +373,31 @@ def plan_id_issue(rows: list[dict], *, team: int | str,
                 hint, None, ID_REFUSED_AMBIGUOUS,
                 "the tab carries a duplicate Task ID; fix that first"))
             continue
-        ref = next_temp_ref(want, issued)
-        issued.add(ref)
-        decisions.append(IdDecision(
-            hint, ref, ID_ISSUED,
-            f"issued {ref}: the next sequence after the highest already on "
-            f"the tab"))
+        if allocator is None:
+            ref = next_temp_ref(want, issued)
+            why = (f"issued {ref}: the next sequence after the highest "
+                   f"already on the tab")
+        else:
+            ref = allocator()
+            if not is_temp_ref(ref) or parse_temp_ref(ref)[0] != want:
+                # An allocator that returned another team's id, or
+                # something that is not an id at all, must not reach a
+                # cell. Raising loses the number, which is correct: a
+                # reserved id that is never written is a gap, and a gap
+                # is safe where a wrong id is not.
+                raise TaskRefError(
+                    f"the allocator returned {ref!r}, which is not a "
+                    f"TMP-{want}-NNNN reference for this team; no cell is "
+                    f"written")
+            if normalise_ref(ref) in issued:
+                raise TaskRefError(
+                    f"the allocator returned {ref!r}, which is already on "
+                    f"this tab. The sequence mark is behind the sheet - "
+                    f"re-seed it before issuing anything")
+            why = (f"issued {ref}: allocated from this team's high-water "
+                   f"sequence store, which no deleted row can lower")
+        issued.add(normalise_ref(ref))
+        decisions.append(IdDecision(hint, ref, ID_ISSUED, why))
     return decisions, findings
 
 

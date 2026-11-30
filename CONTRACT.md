@@ -782,6 +782,73 @@ generator's substitution table does not reach it, so
 teams 19/22/23 and held by a test. **Open for DM** — one line in
 `generate_dm_apps_script.py`.
 
+#### 1.9b Task ID issuing and publishing readiness — BUILT, NOT ACTIVATED
+
+Added 2026-11-30.
+
+**The defect that prompted it**, measured on the real engine:
+
+```
+existing TMP-19-0001, TMP-19-0002  ->  plan_id_issue gives 0003   correct
+existing TMP-19-0001               ->  plan_id_issue gives 0002   REUSED
+```
+
+`plan_id_issue` took the next id from the highest on the **tab**. A tab is
+a view, and a view that loses a row loses the fact that the number was
+used. `collector.task_id_sequence` is the fact that survives the row: a
+per-team high-water mark that only ever increases.
+
+| Property | How |
+|---|---|
+| never reused | the mark is monotonic; re-seeding is refused |
+| never duplicated under concurrency | allocation under an exclusive lock |
+| manual and automatic are ONE sequence | `observe()` raises the mark to a typed id, so a manual `TMP-19-0010` makes the next automatic id `0011` |
+| seeded from reality | refuses to allocate until seeded from the max in **both** the sheet and `staging_ai.person_board_post` |
+| crash-safe | the id is reserved durably *before* the cell is written; a lost id is a gap, and a gap is the truth |
+
+**Not in PostgreSQL, deliberately.** CLAUDE.md is read-only against every
+database; a sequence table is a write to a source system, needing a
+migration and an approval that do not exist. The store is a local file
+outside the repo (ids are not committable). Seeding *reads* the database.
+
+**Team 18 is not affected and must not be.** It is absent from
+`STORE_TEAMS`, `sequence_allocator` returns `None` for it, and it keeps
+taking the next id from the tab. Two tests assert this.
+
+**Dual mode** `MANUAL_OR_AUTOMATIC` exists in `task_id_namespace`: a typed
+id is kept, an empty cell is filled, both from one mark. **No team is in
+it.** Teams 19/22/23 are `MANUAL_ONLY`, so the planner returns no
+writable decision and the store is never touched.
+
+**Publishing is wired and fail-closed.** `publish_profile` now has
+entries for all three (`TEAM19-QUEUE-` etc., distinct bot, log and
+heartbeat per team). **A profile grants nothing** — `resolve_publisher`
+refuses every identity because `publishers.entries` is `[]`.
+`publish_request_worker.py --team team19 --status` reports the blockers
+instead of the traceback it used to raise.
+
+**Four independent approvals gate real publishing**, and doing three
+changes nothing:
+
+| # | Gate | State |
+|---|---|---|
+| 1 | a confirmed `ph_holder_staff_map` row for the publisher | every bridge row has `confirmed_by NULL`; **team 19's lead has no row at all** |
+| 2 | `approved_by` + `approved_at` on a publisher entry | `publishers.entries` is `[]` for all three |
+| 3 | `management_signoff` on the namespace | `PENDING` for all three; Suman has signed none |
+| 4 | `issuing: MANUAL_OR_AUTOMATIC` | all three are `MANUAL_ONLY` |
+
+The exact configuration to paste once 1 and 2 hold is
+`config/team_publishers.PREPARED.example.json`. It authorises nobody:
+every entry has `staff_id: null` and the number in `candidate_staff_id`,
+which `resolve_publisher` reports and refuses — *a name match does not
+authorise publishing* (B-07).
+
+**Team 19 cannot name a publisher at all.** Its lead
+(`ph_staff_user_id` 229) has no `ph_holder_staff_map` row, so there is no
+`staff_id` to record — not an unconfirmed one, none. Inventing a number
+is forbidden. Either create and confirm that row, or appoint a publisher
+from the three members whose ids do resolve (329, 138, 163).
+
 ---
 
 ### 1.10 BLOS — it exists, and it cannot serve D7

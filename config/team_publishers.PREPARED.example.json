@@ -1,0 +1,65 @@
+{
+  "_what": "The EXACT publisher configuration for PH teams 19, 22 and 23, prepared 2026-11-30 and AUTHORISING NOBODY. Paste a team's block into that team's config/team<N>_pilot.json -> publishers.entries only after the approvals listed in _activation. Until then every entry here is a CANDIDATE, and collector.task_queue.resolve_publisher refuses a candidate by design: 'a name match does not authorise publishing' (finding B-07).",
+
+  "_why_candidates_and_not_publishers": "Publisher.authorised requires BOTH a staff_id AND approved_by AND approved_at. Every entry below deliberately has staff_id: null and approved_by: null, so pasting it in grants nothing and cannot grant anything by accident. The identity sits in candidate_staff_id, where resolve_publisher reports it and refuses it. Promoting a candidate is two edits - move the number to staff_id and fill the approval - and both are human acts.",
+
+  "_identity_evidence": {
+    "source": "config/team<N>_pilot.json -> roster, rebuilt 2026-11-30 from ph_allocation_employee and staging_ai.ph_holder_staff_map",
+    "rule": "staff_id is canonical. ph_staff_user_id is a source-specific identifier and the two numeric values are NEVER equated. No employee is identified by a fuzzy name match.",
+    "confirmed_by_state": "EVERY bridge row in this database has confirmed_by NULL, so NO mapping here is management-confirmed and mapping_confirmed is false on every roster row. That is why these are candidates and not identities."
+  },
+
+  "team19": {
+    "_blocker": "NO PUBLISHER CAN BE NAMED FOR TEAM 19. Its lead (ph_staff_user_id 229) has NO row in staging_ai.ph_holder_staff_map, so there is no staff_id to put here - not an unconfirmed one, none at all. CONTRACT.md 1.9 records her, Paul Roshan (123) and Mathumathy (271) as UNRESOLVED. Inventing a number is forbidden (Phase 6.4).",
+    "_two_ways_forward": [
+      "Create the authoritative ph_holder_staff_map row for ph_staff_user_id 229 and confirm it, then fill candidate_staff_id below.",
+      "Appoint a publisher from the three members whose ids DO resolve (329, 138, 163) - still candidates, still needing confirmation and approval."
+    ],
+    "entries": []
+  },
+
+  "team22": {
+    "_note": "The lead resolves to a CANDIDATE staff_id by NAME_EXACT on ph_staff_user_id 88. mapping_confirmed is false.",
+    "entries": [
+      {
+        "label": "Team 22 lead",
+        "staff_id": null,
+        "candidate_staff_id": 110,
+        "resolution": "ph_holder_staff_map NAME_EXACT on ph_staff_user_id=88; mapping_confirmed=false, confirmed_by NULL in the database",
+        "approved_by": null,
+        "approved_at": null,
+        "blocker": "identity not confirmed (NAME_EXACT only) and no management approval recorded"
+      }
+    ]
+  },
+
+  "team23": {
+    "_note": "The lead resolves to a CANDIDATE staff_id by NAME_EXACT on ph_staff_user_id 84. mapping_confirmed is false.",
+    "entries": [
+      {
+        "label": "Team 23 lead",
+        "staff_id": null,
+        "candidate_staff_id": 139,
+        "resolution": "ph_holder_staff_map NAME_EXACT on ph_staff_user_id=84; mapping_confirmed=false, confirmed_by NULL in the database",
+        "approved_by": null,
+        "approved_at": null,
+        "blocker": "identity not confirmed (NAME_EXACT only) and no management approval recorded"
+      }
+    ]
+  },
+
+  "_activation": {
+    "_order": "All four must hold before a single row of these queues can reach fn_task_submit. They are independent: doing three of them changes nothing.",
+    "1_identity": "An authoritative, CONFIRMED ph_holder_staff_map row for the intended publisher, so mapping_confirmed becomes true and the number can move from candidate_staff_id to staff_id. For team 19 this row does not exist at all.",
+    "2_publisher_approval": "A named person records approved_by and approved_at against that entry. Publisher.authorised is false without both.",
+    "3_management_signoff": "task_id_prefix.management_signoff is PENDING in all three pilot configs; Suman has not signed any of them off. This gates the NAMESPACE being issuable.",
+    "4_issuing_mode": "task_id_prefix.issuing is MANUAL_ONLY in all three. Real publishing of an auto-issued id needs MANUAL_OR_AUTOMATIC, which is itself a policy change requiring the same sign-off."
+  },
+
+  "_what_is_already_built_and_tested": {
+    "publish_profile": "Registered for team19/22/23 on 2026-11-30. Grants nothing - it only says which source_ref namespace each team WOULD use (TEAM19-QUEUE- etc), kept distinct so two teams' submissions can never be confused in person_board_post.",
+    "sequence_store": "collector.task_id_sequence, seeded to high_water 0 for all three from evidence (0 ids in the sheet, 0 in staging_ai.person_board_post). First id would be TMP-19-0001 / TMP-22-0001 / TMP-23-0001.",
+    "issuer": "Wired through automation/issue_task_ids.py -> sequence_allocator. Dormant while issuing is MANUAL_ONLY: the planner returns no writable decision and the store is never touched.",
+    "apps_script": "Installed on all three workbooks, 5 files each, verified byte-identical. The menu's 'Publish Selected Task' appends a PUBLISH_REQUESTED row; publish_request_worker.py drains it and will refuse at resolve_publisher until the above holds."
+  }
+}
