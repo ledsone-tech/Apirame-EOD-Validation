@@ -29,6 +29,7 @@ import pytest
 import automation.generate_team_apps_script as gen
 from collector import checkpoints
 from collector import publish_profile as pp
+from collector import task_queue as tq
 from collector import task_id_namespace as tin
 
 DOCS = Path(gen.DOCS)
@@ -353,18 +354,34 @@ def test_the_inherited_cutoff_is_labelled_as_unverified(key):
 # ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize("key", KEYS)
-def test_no_publish_profile_exists_for_these_teams(key):
+def test_a_publish_profile_exists_but_grants_nothing(key):
     """The gate this expansion must not open.
 
-    `publish_profile` holds `team18` and `dm` only, and it REFUSES an
-    unknown team rather than falling back to Team 18 - so a request row
-    these scripts append cannot be turned into a submission. Registering
-    a profile is a separate, authorised act; if this test starts failing
-    because somebody added one, the install documentation needs updating
-    at the same time.
+    Until 2026-11-30 there was no profile and `get_profile` RAISED. One
+    was then registered per team, which changed nothing about who may
+    publish and fixed a worse failure: without a profile
+    `publish_request_worker.py --team team19` died with a traceback
+    instead of reporting "no approved publisher". Fail-closed either way,
+    but one is a diagnosis and the other is a crash.
+
+    What still holds the gate, and what this asserts: the team's own
+    `publishers.entries` is empty, so `resolve_publisher` refuses every
+    identity. A profile says which namespace a team WOULD publish under.
+    It grants nothing.
     """
-    with pytest.raises(pp.PublishProfileError):
-        pp.get_profile(key)
+    profile = pp.get_profile(key)
+    assert profile.team_key == key
+    # Distinct from every other team's, or two teams' submissions would be
+    # indistinguishable in person_board_post. load_profiles() enforces it.
+    assert profile.queue_ref_prefix == f"TEAM{gen.TEAMS[key].token}-QUEUE-"
+    assert not profile.queue_ref_prefix.startswith("TEAM18")
+
+    cfg = tq.load_pilot_config(gen.ROOT / "config" / f"{key}_pilot.json")
+    assert len(cfg.publishers) == 0, (
+        f"{key} has a publisher configured; publishing is no longer "
+        f"fail-closed and the install documentation must say so")
+    for staff_id in (None, 109, 329):
+        assert not tq.resolve_publisher(cfg, staff_id).allowed
 
 
 @pytest.mark.parametrize("key", KEYS)
