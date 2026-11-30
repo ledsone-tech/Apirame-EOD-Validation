@@ -1,6 +1,14 @@
 # CONTRACT.md — Yarl PH EOD Validation System
 
-Version 1.8.0 · 2026-11-30 · repository `ledsone-tech/Apirame-EOD-Validation`
+Version 1.9.0 · 2026-11-30 · repository `ledsone-tech/Apirame-EOD-Validation`
+
+> **1.9.0** adds §1.11: `staff_id` is the canonical employee key,
+> **verified against the schema before being relied on**, and now enforced
+> by 19 mutation-verified tests. It approves no new business value and
+> changes no production identity record. It records the eight live cases
+> where a PH id is also a different person's `staff_id`, and the three
+> places still keying on a PH id — two of them reported rather than
+> changed, with the reason.
 
 > **1.8.0** records the **one 09:00 scheduler for four teams** (§1.9,
 > registered AND executed with `LAST TASK RESULT 0`) and the **BLOS
@@ -782,6 +790,78 @@ anyone who knows the URL. Raised, not acted on.
 > and sign in was correctly refused by the environment's own guardrail, and
 > the existing capture was used instead. No BLOS credential was read,
 > printed or stored.
+
+---
+
+### 1.11 `staff_id` is the canonical employee key — VERIFIED, then ENFORCED
+
+Required 2026-11-30: employee attribution, reconciliation, deduplication
+and employee-wise results key on a verified `staff_id`;
+`ph_staff_user_id` is a PH-Dashboard **source reference**, resolved to
+`staff_id` when needed and **never equated with it**.
+
+#### `staff_id` was verified before anything was built on it
+
+The requirement said not to *assume* uniqueness. It holds:
+
+| Check | Result |
+|---|---|
+| Constraint behind `v_staff_directory` | **`PRIMARY KEY (staff_id)` on `staging_ai.staff_directory_cache`** — a view cannot carry one, so the guarantee comes from the table |
+| `staff_id` as PK/unique elsewhere | **30+ `staging_ai` tables** |
+| `v_staff_directory` in practice | 112 rows, **112 distinct** `staff_id`, 0 nulls |
+| `ph_holder_staff_map` | 24 rows, **1:1 — no fan-in, no fan-out** |
+| The 24th row | `staff_id NULL`, `match_basis = NOT_MATCHED` — already the IDENTITY_UNRESOLVED shape |
+
+#### Why the rule is not theoretical: eight live collisions
+
+**Eight PH ids are also a *different real person's* `staff_id`:**
+
+| PH id | is | but that number as a `staff_id` is |
+|---|---|---|
+| 122 | Thuwaraga | **Abinayaa — Team 18** |
+| 163 | Prasath | Tharsika (Jaf) |
+| 79 | Tharsika (Jaf) | Theepana |
+| 88 | Jubista | Rajiv |
+| 90 | Renuha | Sonya |
+| 94 | Abinayaa | Mithusha |
+| 77 | Dilani | Matheesan |
+| 234 | Akanila | Thanusha |
+
+Conflating the two numbers misattributes **eight people today**, one of
+them across into Team 18. This is why `config/teams.json` was dangerous
+and why the registries were rebuilt from `ph_allocation_employee`.
+
+#### The architecture already complied; it is now enforced
+
+`collector.identity_bridge` was reviewed and found correct:
+`Identity.staff_id` is the key and is `None` when unresolved;
+`by_staff_id()` **raises** on a collision rather than letting one
+person's work land under another's row; `unresolved()` never drops
+anyone; `assert_no_naive_join()` exists for exactly this hazard; and
+**`Identity` carries no team field**, so an id cannot imply membership
+(requirement 8). `MAP_SQL` joins on `ph_staff_user_id` **alone**.
+
+`06_QA/tests/test_staff_id_canonical.py` (19 tests) turns each of those
+from true into *enforced*. Mutation-verified: disabling the collision
+guard, and adding a real name fallback to `build()`, each failed the
+matching test; both reverted and the module confirmed byte-identical.
+
+The guarantee stated plainly: **a PH id change cannot change an
+employee's identity.** Thuwaraga's PH id moving 122 → 229 still resolves
+to `staff_id` 135, and does not create a second employee.
+
+#### Still NOT compliant — reported, not quietly changed
+
+| Where | What | Why it was not changed here |
+|---|---|---|
+| `automation/publish_to_sheets.py` | keys the My Work links file by `staff_user_id` | It is the five-team publisher, **not** in the 09:00 path. Re-keying it to `staff_id` means migrating the git-ignored links file too. Changing an untested publisher to satisfy a rule it cannot currently break would risk more than it fixes |
+| `config/teams.json` + `collector.team_config` | store `staff_user_id` as the member identity | Already measured **stale** (§1.9): Thuwaraga recorded as 122, which is Abinayaa's `staff_id`. The EOD path no longer reads it; the registries do. It should be corrected or deprecated for identity, which is its own change |
+| `04_Build/collector/three_source_report.py` | writes `staff_user_id` into a report column | **Compliant.** A PH id as a visible *reference* is what requirement 4 permits; it is not the row key — the row keys are `Staff ID` and `Summary Key = <date>:<staff_id>` |
+
+**No production identity record was modified.** The two bridge
+corrections remain the database owner's to apply (§1.9,
+`IDENTITY_APPROVAL_REQUEST_2026-11-30.md`), and a test fails loudly if a
+mapping appears for Mathumathy or Neethira Bens without that approval.
 
 ---
 

@@ -916,6 +916,49 @@ not just the file paths: those three are derived from the config at *import*
 time, so rebinding paths alone would leave a new team running against Team
 18's cutoffs — a wrong answer rather than a failure.
 
+### Employee identity: `staff_id` is the key, a PH id is a reference
+
+**Never key an employee on `ph_staff_user_id`, and never compare the two
+numbers.** Verified 2026-11-30: **eight PH ids are also a different real
+person's `staff_id`** — `ph 122` is Thuwaraga but `staff_id 122` is
+**Abinayaa, in Team 18**. Conflating them misattributes eight people now.
+
+```python
+from collector import identity_bridge as ib
+ids      = ib.build(alloc_rows, map_rows)   # {alloc_employee_id: Identity}
+by_staff = ib.by_staff_id(ids)              # {staff_id: Identity} - RAISES on collision
+missing  = ib.unresolved(ids)               # never silently dropped
+ib.assert_no_naive_join(alloc_ids, staff_ids)   # shouts if someone equates them
+```
+
+Four rules, each with a test behind it:
+
+1. **Resolve, never guess.** `ph_staff_user_id` → `staff_id` through
+   `ph_holder_staff_map` **only**, joined on the PH id alone. No name
+   fallback, no `ILIKE`, no similarity. A near-name match already put one
+   EOD on the wrong person in this project.
+2. **`staff_id` is the row key** — `Staff ID`, and
+   `Summary Key = <date>:<staff_id>`. A PH id may appear as a *visible
+   reference* column; it is never the key.
+3. **Unresolved is a state, not an absence.** `staff_id is None` plus a
+   state like `UNRESOLVED_NO_STAFF_MAP_FOR_STAFF_USER_ID`. It reaches the
+   tab as `alloc <id>` / `NOT VERIFIED`, and each registry lists them in
+   `unresolved_members`. Do not drop them to make a count look complete.
+4. **Identity does not imply a team.** `Identity` carries no team field.
+   Membership comes from the team's own roster and from
+   `ph_allocation_employee`, never from the person's id.
+
+**A PH id can change without the employee changing.** PH moved Thuwaraga
+122 → 229 and Paul Roshan 49 → 123; their `staff_id` stayed 135 and 134.
+When that happens the fix is to **update the existing bridge row's
+`ph_staff_user_id`** — not to insert a new mapping, which would duplicate
+the employee. That update is the database owner's to make.
+
+Do **not** read `config/teams.json` for identity: it stores
+`staff_user_id`, and its values are stale (Thuwaraga recorded as 122).
+
+Tests: `06_QA/tests/test_staff_id_canonical.py` (19), mutation-verified.
+
 ### The morning run: ONE scheduler, four teams (since 2026-11-30)
 
 `Team18_Daily_0900_Validation` — the **same** task, 09:00 Mon–Fri —
