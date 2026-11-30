@@ -447,8 +447,18 @@ def test_unresolved_members_are_recorded_not_dropped():
         assert "unresolved_members" in reg, f"{key} does not state its gap"
         for row in reg["unresolved_members"]:
             assert row.get("staff_id") is None
-            assert row.get("state", "").startswith("REVIEW")
-            assert row.get("reason")
+            # Two prefixes are allowed and they mean different things.
+            # REVIEW_*            : an id probably exists; our mapping is
+            #                       the gap, and it can be closed.
+            # IDENTITY_UNRESOLVED*: requirement 10's own vocabulary, used
+            #                       when no staff_id exists at all (no
+            #                       directory row), so there is nothing to
+            #                       resolve TO.
+            # Either way the person is recorded and never dropped, which is
+            # what this test exists to guarantee.
+            state = row.get("state", "")
+            assert state.startswith(("REVIEW", "IDENTITY_UNRESOLVED")), state
+            assert row.get("reason") or row.get("display_decision")
 
 
 def test_no_registry_claims_a_management_confirmed_mapping():

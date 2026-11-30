@@ -241,6 +241,32 @@ def collect(cfg: dict, checkpoint: str, *, work_date: str | None = None,
         return out
 
     identities = ib.build(alloc_rows, map_rows)
+
+    # Which allocation ids render `NO ID` instead of NOT_VERIFIABLE. READ
+    # from the team's own registry, never inferred: deciding that an
+    # absence is permanent is a human judgement about a person, and a
+    # renderer that guessed it would be asserting something no source
+    # says. See collector.three_source_report.NO_ID.
+    try:
+        from collector import team_profile as _tp
+        _reg = json.loads(_tp.get_profile(TEAM_KEY).sources_file
+                          .read_text(encoding="utf-8"))
+        tsr.set_no_id_allocations(
+            u.get("alloc_employee_id")
+            for u in (_reg.get("unresolved_members") or [])
+            if str(u.get("display_staff_id") or "").strip().upper() == "NO ID"
+            and u.get("alloc_employee_id") is not None)
+    except Exception as exc:                            # noqa: BLE001
+        # A registry we cannot read must not silently turn every absence
+        # into NOT_VERIFIABLE without saying so.
+        tsr.set_no_id_allocations(())
+        print("WARNING: could not read `display_staff_id` decisions from the "
+              "team registry (%s: %s); every unresolved person will read "
+              "NOT_VERIFIABLE." % (type(exc).__name__, exc))
+    if tsr.NO_ID_ALLOCS:
+        print("no-id allocations  %s  (Staff ID shows 'NO ID'; identity "
+              "stays unresolved)" % sorted(tsr.NO_ID_ALLOCS))
+
     out["identities"] = {
         a: {"staff_id": i.staff_id, "staff_user_id": i.staff_user_id,
             "state": i.state, "confirmed": i.mapping_confirmed}

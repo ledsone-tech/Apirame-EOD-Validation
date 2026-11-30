@@ -232,6 +232,89 @@ def test_every_team_registry_keys_members_on_staff_id():
 # Requirements 1 and 6/7: the live database, verified not assumed
 # =====================================================================
 
+# =====================================================================
+# `NO ID` is a DISPLAY value, and only where no staff_id exists at all
+# =====================================================================
+
+def test_no_id_is_shown_only_for_a_declared_allocation():
+    """Requester's decision 2026-11-30 for Neethira Bens.
+
+    `NO ID` means "no authoritative staff_id exists anywhere". It must NOT
+    appear for someone whose id exists but is merely unmapped - Thuwaraga,
+    Paul Roshan and Mathumathy all have one (135, 134, 364) and must read
+    NOT_VERIFIABLE, a gap that closes when the bridge is corrected.
+    """
+    from collector import three_source_report as tsr
+
+    ids = ib.build(
+        [_alloc(169, 273, "Neethira Bens"), _alloc(144, 229, "Thuwaraga")],
+        [])                                   # nothing resolves
+    try:
+        tsr.set_no_id_allocations([169])
+        assert tsr.staff_id_cell(ids[169]) == "NO ID"
+        assert tsr.staff_id_cell(ids[144]) == tsr.NV, (
+            "an employee whose staff_id EXISTS but is unmapped was shown "
+            "NO ID, which hides a fixable mapping gap")
+    finally:
+        tsr.set_no_id_allocations(())
+
+
+def test_no_id_never_overrides_a_resolved_staff_id():
+    """Even if an allocation is wrongly declared NO ID, a resolved person
+    must still show their real staff_id."""
+    from collector import three_source_report as tsr
+
+    ids = ib.build([_alloc(144, 229, "Thuwaraga")],
+                   [_map(229, THUWARAGA_STAFF, "Thuwaraga")])
+    try:
+        tsr.set_no_id_allocations([144])
+        assert tsr.staff_id_cell(ids[144]) == THUWARAGA_STAFF
+    finally:
+        tsr.set_no_id_allocations(())
+
+
+def test_no_id_does_not_make_the_identity_resolved():
+    """The display changes; the identity does not. A NO ID person must not
+    be counted as identity-verified."""
+    from collector import three_source_report as tsr
+
+    ids = ib.build([_alloc(169, 273, "Neethira Bens")], [])
+    try:
+        tsr.set_no_id_allocations([169])
+        assert tsr.staff_id_cell(ids[169]) == "NO ID"
+        assert ids[169].staff_id is None
+        assert not ids[169].is_resolved
+        assert ids[169] in ib.unresolved(ids)
+        assert 169 not in ib.by_staff_id(ids)
+    finally:
+        tsr.set_no_id_allocations(())
+
+
+def test_the_no_id_decision_lives_in_the_registry_not_in_code():
+    """It is a human judgement about a person. A renderer that inferred it
+    would be asserting something no source says."""
+    import re
+
+    src = (ROOT / "04_Build" / "collector"
+           / "three_source_report.py").read_text(encoding="utf-8")
+    # the module must not name any allocation id as a literal
+    assert not re.search(r"NO_ID_ALLOCS\s*[:=]\s*\{\s*\d", src), (
+        "an allocation id is hard-coded into the NO ID set")
+    p = tp.get_profile("team23").sources_file
+    if not p.is_file():
+        pytest.skip("team23 registry is not on this machine")
+    reg = json.loads(p.read_text(encoding="utf-8"))
+    declared = [u for u in (reg.get("unresolved_members") or [])
+                if str(u.get("display_staff_id") or "").upper() == "NO ID"]
+    assert declared, "team23 has no NO ID declaration for Neethira Bens"
+    for u in declared:
+        assert u.get("staff_id") is None, (
+            "a NO ID member carries a staff_id, which contradicts the "
+            "whole point of the decision")
+        assert str(u.get("display_decision") or "").strip(), (
+            "a NO ID declaration with no recorded reason")
+
+
 def _db():
     from collector.live_team18 import LiveDb
     db = LiveDb()

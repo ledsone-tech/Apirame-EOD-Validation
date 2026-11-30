@@ -308,6 +308,50 @@ def spec(title: str) -> TabSpec:
 
 NV = "NOT_VERIFIABLE"
 
+#: Shown in the `Staff ID` column when the person has NO authoritative
+#: staff_id anywhere - not merely one the bridge cannot resolve yet.
+#:
+#: The two are different and the distinction is the point. Thuwaraga, Paul
+#: Roshan and Mathumathy all HAVE a staff_id (135, 134, 364); the bridge
+#: just cannot reach it until the approved corrections are applied, so
+#: they read `NOT_VERIFIABLE` - a gap that will close. Neethira Bens has
+#: no `v_staff_directory` row at all, so there is nothing to resolve TO,
+#: and `NO ID` says that rather than implying a pending fix.
+#:
+#: Requester's decision, 2026-11-30: display `NO ID`, keep the internal
+#: identity unresolved, and never invent or borrow an id. So this is a
+#: DISPLAY value only - `identity.staff_id` stays None, the row is still
+#: keyed on the allocation id, and nothing counts the person as
+#: identity-verified.
+NO_ID = "NO ID"
+
+#: Allocation ids the requester has confirmed have no authoritative staff
+#: id. Populated per run from the team's own registry
+#: (`unresolved_members[].display_staff_id == "NO ID"`), never inferred -
+#: a renderer that guessed which absence is permanent would be asserting
+#: something no source says.
+NO_ID_ALLOCS: set[int] = set()
+
+
+def set_no_id_allocations(alloc_ids) -> None:
+    """Declare which allocation ids render `NO ID` instead of NOT_VERIFIABLE."""
+    global NO_ID_ALLOCS
+    NO_ID_ALLOCS = {int(a) for a in (alloc_ids or ())}
+
+
+def staff_id_cell(identity):
+    """What the `Staff ID` column shows for one person.
+
+    Resolved -> the staff_id. Confirmed to have none -> `NO ID`.
+    Anything else -> NOT_VERIFIABLE, because the id exists and the gap is
+    in our mapping, not in the person.
+    """
+    if identity.is_resolved:
+        return identity.staff_id
+    if identity.alloc_employee_id in NO_ID_ALLOCS:
+        return NO_ID
+    return NV
+
 
 def qa_0900_row(*, work_date: str, snapshot_at: str, cutoff_at: str,
                 employee: str, identity, my_work, queue, register,
@@ -337,7 +381,7 @@ def qa_0900_row(*, work_date: str, snapshot_at: str, cutoff_at: str,
         f"{work_date}:{checkpoint}:"
         f"{identity.staff_id or identity.alloc_employee_id}",
         work_date, snapshot_at, cutoff_at, employee,
-        identity.staff_id if identity.is_resolved else NV,
+        staff_id_cell(identity),
         identity.alloc_employee_id if identity.alloc_employee_id is not None
         else NV,
         identity.staff_user_id if identity.staff_user_id is not None else NV,
@@ -427,7 +471,7 @@ def register_row(*, task, work_date: str, employee: str,
     a = task.assessment
     row = [
         f"{work_date}:PHDR-{task.register_row_id}", work_date, employee,
-        identity.staff_id if identity.is_resolved else NV,
+        staff_id_cell(identity),
         task.alloc_employee_id, task.register_row_id, task.task_no,
         task.category, task.account, task.platform, task.seller_account,
         task.marketplace,
