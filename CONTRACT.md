@@ -832,7 +832,7 @@ changes nothing:
 
 | # | Gate | State |
 |---|---|---|
-| 1 | a confirmed `ph_holder_staff_map` row for the publisher | every bridge row has `confirmed_by NULL`; **team 19's lead has no row at all** |
+| 1 | a confirmed identity for the publisher | **team 19: SETTLED.** The requester confirmed in writing 2026-11-30 that the lead's canonical `staff_id` is **135** (current `ph_staff_user_id` 229, previous 122). Recorded in `IDENTITY_APPROVAL_REQUEST_2026-11-30.md` Case 1. Teams 22/23 remain candidates (110, 139) with `confirmed_by NULL` |
 | 2 | `approved_by` + `approved_at` on a publisher entry | `publishers.entries` is `[]` for all three |
 | 3 | `management_signoff` on the namespace | `PENDING` for all three; Suman has signed none |
 | 4 | `issuing: MANUAL_OR_AUTOMATIC` | all three are `MANUAL_ONLY` |
@@ -843,11 +843,34 @@ every entry has `staff_id: null` and the number in `candidate_staff_id`,
 which `resolve_publisher` reports and refuses — *a name match does not
 authorise publishing* (B-07).
 
-**Team 19 cannot name a publisher at all.** Its lead
-(`ph_staff_user_id` 229) has no `ph_holder_staff_map` row, so there is no
-`staff_id` to record — not an unconfirmed one, none. Inventing a number
-is forbidden. Either create and confirm that row, or appoint a publisher
-from the three members whose ids do resolve (329, 138, 163).
+**The publisher policy is LEAD-PUBLISHES-FOR-MEMBERS**, decided by the
+requester 2026-11-30: on teams 19/22/23 the lead publishes tasks for any
+member of their own team, a member does not publish, and cross-team is
+refused. That is the existing approved-publisher model, so
+`resolve_publisher` is unchanged.
+
+**What was added is the gate that model lacked.**
+`run_queue_publisher.publisher_check` authorises the name in the
+`Publisher` **column** — a cell anyone with sheet access can edit, so on
+a team queue it alone would let a member publish as the lead.
+`collector.publisher_identity` answers the other half: *is the person who
+clicked the one that name belongs to*, using the Google session email
+Apps Script writes into `Requested By`. Both must pass. The `Publisher`
+cell is only cross-checked and a disagreement is refused. An empty
+session email is a refusal, never a default. **Team 18 skips this gate**
+and is unchanged.
+
+The email → `staff_id` registry is `collector.publisher_registry`,
+reading `~/.eod_secrets/team_publisher_identities.json` — outside the
+repo, because a work email contains a staff name (CLAUDE.md line 24).
+No database table can supply it: `ph_holder_staff_map` and
+`v_person_links` have no email column, and `website_staff_sheet` has one
+but holds 7 rows and none of these teams' people.
+
+**Team 19's lead now resolves**: her email → `staff_id` 135, confirmed.
+Her publish click is still refused, with
+`NOT_AN_APPROVED_PUBLISHER_FOR_THIS_TEAM`, because
+`publishers.entries` is `[]`. That is the gate working, not a defect.
 
 ---
 
