@@ -288,7 +288,19 @@ def operational_sheet_id(explicit: str | None = None) -> str:
         f"or pass --sheet-id.")
 
 
-def load_ledger(path: Path = LEDGER) -> dict:
+def load_ledger(path: Path | None = None) -> dict:
+    """The run ledger. `path=None` means the ACTIVE team's.
+
+    This used to default to `path: Path = LEDGER`, and a default argument
+    is bound when the function is DEFINED, not when it is called - so
+    `set_team()` rebound the module's LEDGER and every caller carried on
+    reading Team 18's. On 2026-11-30 that wrote three foreign run keys
+    (`...:T19`, `...:T22`, `...:T23`) into Team 18's production ledger.
+    Nothing was corrupted, because the team id is part of the key and no
+    team could consume another's, but the isolation was real only by
+    luck. Resolve it at CALL time.
+    """
+    path = path or LEDGER
     if not path.exists():
         return {"runs": {}}
     try:
@@ -297,7 +309,8 @@ def load_ledger(path: Path = LEDGER) -> dict:
         return {"runs": {}}
 
 
-def save_ledger(ledger: dict, path: Path = LEDGER) -> None:
+def save_ledger(ledger: dict, path: Path | None = None) -> None:
+    path = path or LEDGER          # call time, never definition time
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(ledger, indent=2, sort_keys=True),
                     encoding="utf-8")

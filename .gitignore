@@ -41,4 +41,7 @@ config/team18_delivery.json
 03_Data/team19_live_runs.json
 03_Data/team22_live_runs.json
 03_Data/team23_live_runs.json
+# Run ledgers are local execution state, not source. Their backups are too.
+03_Data/*_live_runs.json
+03_Data/*_live_runs.json.bak_*
 config/dm_delivery.json

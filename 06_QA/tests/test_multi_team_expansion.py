@@ -258,6 +258,49 @@ def test_team18_run_key_shape_is_unchanged():
         "2026-11-27:ASSIGNMENT_0900:T18"
 
 
+def test_no_runner_binds_a_team_path_as_a_default_argument():
+    """The 2026-11-30 ledger leak, as a rule.
+
+    `def load_ledger(path: Path = LEDGER)` binds LEDGER when the function
+    is DEFINED, so `set_team()` rebound the module global and every caller
+    carried on using Team 18's file. That wrote three foreign run keys into
+    Team 18's PRODUCTION ledger. A team-scoped path must be resolved at
+    CALL time, which means the default has to be None.
+    """
+    import re
+
+    auto = Path(__file__).resolve().parents[2] / "automation"
+    bad = []
+    pat = re.compile(r"def \w+\([^)]*?=\s*(LEDGER|SOURCES|DELIVERY|CONFIG|"
+                     r"BOOK_ID|TEAM_ID|STAFF_IDS)\b", re.S)
+    for name in OPERATIONAL_RUNNERS:
+        py = auto / name
+        if not py.is_file():
+            continue
+        for m in pat.finditer(py.read_text(encoding="utf-8")):
+            bad.append("%s: default=%s" % (name, m.group(1)))
+    assert not bad, (
+        "a team-scoped global is bound as a default argument, so set_team() "
+        "cannot reach it: %s" % bad)
+
+
+def test_each_team_ledger_holds_only_its_own_run_keys():
+    """A run key carries its team (`...:T18`). A ledger holding another
+    team's key means two teams shared run state."""
+    data = Path(__file__).resolve().parents[2] / "03_Data"
+    expect = {"team18": ":T18", "team19": ":T19",
+              "team22": ":T22", "team23": ":T23"}
+    for team, suffix in expect.items():
+        p = data / ("%s_live_runs.json" % team)
+        if not p.is_file():
+            continue
+        runs = (json.loads(p.read_text(encoding="utf-8")).get("runs") or {})
+        foreign = [k for k in runs if not k.endswith(suffix)]
+        assert not foreign, (
+            f"{p.name} holds run key(s) belonging to another team: "
+            f"{foreign}")
+
+
 def test_sheet_links_tab_name_is_per_team():
     """The workbook copies were renamed `<Team> Sheet Links`. Writing
     "Team 18 Sheet Links" into another team's book would create a stray
