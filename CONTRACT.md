@@ -1,6 +1,14 @@
 # CONTRACT.md — Yarl PH EOD Validation System
 
-Version 1.5.0 · 2026-11-27 · repository `ledsone-tech/Apirame-EOD-Validation`
+Version 1.6.0 · 2026-11-30 · repository `ledsone-tech/Apirame-EOD-Validation`
+
+> **1.6.0** records that `Team18_Daily_0900_Validation` is now **registered
+> and executed** (§5.4), and that `Team18_Assignment_QA_0900` was retired into
+> it (§5.3). It approves **no new value** and moves no approved time: the
+> trigger minute is the already-approved `daily_0900_validation.run_at`
+> (09:00, Apirame, 2026-11-26). It is a status correction — the previous text
+> said "Registered? No / Executed? No", which is no longer true of the
+> machine.
 
 > **On the version number.** Two different 1.1.0s were published in parallel:
 > the Team 18 one of 2026-11-25 (the 17:45 cutoff / 17:55 trigger split) and
@@ -844,11 +852,23 @@ The installer refuses, and these are not advisory:
 
 ### 5.3 Jobs that must not be disturbed
 
-`Team18_Assignment_QA_0900`, `Team18_Central_Queue_Publisher_1745`,
+`Team18_Central_Queue_Publisher_1745`,
 `Team18_Central_Queue_Publisher_0830`, `Team18_Publish_Request_Worker`.
-Verified unchanged 2026-11-25 after this work.
+Verified unchanged 2026-11-25 after this work, and again 2026-11-30 after the
+09:00 registration.
 `test_the_installer_does_not_touch_the_two_existing_qa_schedules` guards the
 installer against them.
+
+**`Team18_Assignment_QA_0900` has left this list — it was retired on
+2026-11-30**, because it **is** operation B and running it beside
+`Team18_Daily_0900_Validation` would put two writers in the same minute
+(§5.4). Its function is not withdrawn: operation B inside the new task is the
+same `run_live_checkpoint_hidden.vbs 0900` call. Disabled only — not deleted,
+history not cleared — and its definition was exported **before** the change to
+`~/.eod_secrets/Team18_Assignment_QA_0900.disabled_2026-11-30.xml`, so it can
+be restored exactly. The installer does this only when asked with
+`-DisableOldQa0900`, and refuses to register at all while that job is enabled
+and the flag is absent.
 
 **`Team18_EOD_Validation_1500` is the one exception, and it was disabled on
 explicit instruction** on 2026-11-25 — disabled only: not deleted, its history
@@ -875,8 +895,8 @@ production.
 | A2 | the same EOD -> `15-00 EOD Validation`, **skipped when A fails** |
 | Approved | **Apirame, 2026-11-26** (`daily_0900_validation.approved_by` / `.approved_at`). Scheduling only; it does **not** grant the sign-off still owed in §7 item 2 |
 | Installer | `automation/install_daily_0900_validation_task.ps1` (dry run by default; `-Live` registers) |
-| **Registered?** | **No.** The approval is now recorded, so the gate that blocked it is satisfied; registering it is a separate step the owner runs |
-| **Executed?** | **No.** Nothing may be reported as PASS before a real run, its exit code in `%LOCALAPPDATA%	eam18_daily_0900_validation.log`, and a Google read-back |
+| **Registered?** | **Yes — 2026-11-30**, on Apirame's written instruction to complete the previous-working-day EOD automation. Registered with `-Live -DisableOldQa0900`; all three installer gates passed (approval, `ph_dashboard` credential, no duplicate 09:00 writer). State `Ready`, trigger `2026-11-30T09:00:00+05:30` `DaysOfWeek=62` (Mon–Fri), principal Interactive / LeastPrivilege / `LED 222`, `MultipleInstances IgnoreNew`, `StartWhenAvailable`. Next run **2026-12-01 09:00:30**. Reads `ph_dashboard` as the authorised owner role (§3.2a) |
+| **Executed?** | **Yes — 2026-11-30 10:03:33, `LastTaskResult 0`**, started through Task Scheduler (not by calling the launcher directly), so the registration itself is what ran. Log `%LOCALAPPDATA%\team18_daily_0900_validation.log` records `finished rc=0 (B=0 A=0 A2=0)`. B was a no-op because run key `2026-11-30:ASSIGNMENT_0900:T18` was already spent at 09:00:08, so today's 09:00 snapshot was **not** restamped. A wrote `+0` new rows to all five tabs (`~5`, `~257`, `~10`, `~128`, `~5` rewritten identically) and A2 reported `PRESERVATION OK` / `READ-BACK PASS` across 8 work dates. A before/after read of all seven tabs showed identical row counts and the **only** cell changes were the `Validated At` / `Collected At` run stamps (09:48:03 → 10:03:26) and the banner and Reason strings that embed them — no business value moved. That is the idempotency evidence for §7 |
 
 **The original change request said the 17:55 job must not remain active beside
 this one. The account owner reversed that on 2026-11-26** and asked for both.
