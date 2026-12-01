@@ -143,13 +143,29 @@ SELECT m.ph_staff_user_id AS staff_user_id,
 
 
 def build(alloc_rows: list[dict] | None,
-          map_rows: list[dict] | None) -> dict[int, Identity]:
+          map_rows: list[dict] | None,
+          *, superseded_ids: dict | None = None) -> dict[int, Identity]:
     """`{alloc_employee_id: Identity}` from the two readings.
 
     **None means the source did not answer**, and is not the same as an
     empty list. A failed read gives every person `UNRESOLVED` with a
     reason naming the source, so the caller reports NOT_VERIFIABLE
     rather than a roster of people who appear to have no identity.
+
+    `superseded_ids` is `{live staff_user_id: [older ids]}` for people
+    whose PH Dashboard id has been reissued and whose
+    `ph_holder_staff_map` row still carries the old one. It is consulted
+    ONLY when the live id matches nothing, and it supplies no identity of
+    its own: the `staff_id` still comes from the map ROW found under the
+    older id, so configuration can say "these two ids are one person"
+    and can never say who that person is. A map row reached this way is
+    marked in `match_basis`, so nothing downstream can mistake it for a
+    direct hit.
+
+    Thuwaraga is the case this exists for: `ph_allocation_employee` 144
+    carries `staffUserId` 229, her only map row carries the superseded
+    122, and she was therefore dropped from every Team 19 report while
+    filing 294 work cards.
     """
     if alloc_rows is None:
         raise IdentityBridgeError(
@@ -194,6 +210,15 @@ def build(alloc_rows: list[dict] | None,
             continue
 
         matches = by_staff_user.get(suid, [])
+        via = None
+        if not matches:
+            #: Only now, and only for an id the operator has recorded as
+            #: the same person's older one.
+            for older in (superseded_ids or {}).get(suid, ()) or ():
+                found = by_staff_user.get(int(older), [])
+                if found:
+                    matches, via = found, int(older)
+                    break
         if not matches:
             out[alloc_id] = Identity(
                 alloc_employee_id=alloc_id, staff_user_id=suid,
@@ -211,10 +236,20 @@ def build(alloc_rows: list[dict] | None,
             continue
 
         m = matches[0]
+        basis = str(m.get("match_basis") or "")
+        if via is not None:
+            #: Say so, every time it is read. `staff_user_id` stays the
+            #: LIVE id, because that is what the allocation says today.
+            basis = (f"{basis or 'UNSTATED'} via superseded "
+                     f"{BRIDGE_COLUMN} {via}")
         out[alloc_id] = Identity(
             alloc_employee_id=alloc_id, staff_user_id=suid,
             staff_id=int(m["staff_id"]), state=RESOLVED,
-            match_basis=str(m.get("match_basis") or ""),
+            match_basis=basis,
+            detail=("" if via is None else
+                    f"resolved through the recorded superseded "
+                    f"{BRIDGE_COLUMN} {via}; the staff_id came from that "
+                    f"map row, not from configuration"),
             mapping_confirmed=m.get("confirmed_at") is not None)
     return out
 
