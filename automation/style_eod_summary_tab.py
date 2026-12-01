@@ -103,14 +103,19 @@ def rgb(hex_colour: str) -> dict:
             "blue": int(h[4:6], 16) / 255}
 
 
-def _target() -> str:
-    cfg = json.loads((Path.home() / ".eod_secrets" / "team18_three_source.json")
-                     .read_text(encoding="utf-8"))
-    tid = cfg.get("staging_spreadsheet_id")
+def _target(team_key: str = "team18") -> str:
+    """That TEAM's workbook. Defaulting to team18 for every team is how
+    one lead's tab gets styled four times and three are left raw."""
+    from collector import team_profile as tp
+    prof = tp.get_profile(team_key)
+    cfg_file = Path.home() / ".eod_secrets" / f"{prof.key}_three_source.json"
+    tid = None
+    if cfg_file.is_file():
+        tid = json.loads(cfg_file.read_text(encoding="utf-8")
+                         ).get("staging_spreadsheet_id")
     if not tid:
-        tid = json.loads((Path.home() / ".eod_secrets"
-                          / "team18_delivery.json")
-                         .read_text(encoding="utf-8"))["spreadsheet_id"]
+        tid = json.loads(prof.delivery_file.read_text(encoding="utf-8")
+                         )["spreadsheet_id"]
     return tid
 
 
@@ -206,16 +211,11 @@ def build_requests(sheet_id: int, index_now: int, want_index: int,
                       "startIndex": col[name], "endIndex": col[name] + 1},
             "properties": {"pixelSize": px}, "fields": "pixelSize"}})
 
-    # -- banding. Existing bands are deleted by the caller, which is the
-    #    only place that knows their ids.
-    reqs.append({"addBanding": {"bandedRange": {
-        "range": {"sheetId": sheet_id, "startRowIndex": 0,
-                  "endRowIndex": rows, "startColumnIndex": 0,
-                  "endColumnIndex": ncols},
-        "rowProperties": {
-            "headerColor": rgb(HEADER_BG),
-            "firstBandColor": rgb("#FFFFFF"),
-            "secondBandColor": rgb("#F7F9FA")}}}})
+    # -- NO alternating banding. A banded range OVERRIDES the cell
+    #    background, so the approved date banding - one colour per work
+    #    date, the thing a lead navigates this tab by - would simply be
+    #    invisible underneath it. Existing bands are still deleted by the
+    #    caller. One row-colour system, and it is the date one.
 
     # -- the colours that carry meaning
     for value, colour in (("ON_TIME", GREEN), ("LATE", AMBER),
@@ -257,11 +257,12 @@ def build_requests(sheet_id: int, index_now: int, want_index: int,
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--live", action="store_true")
+    ap.add_argument("--team", default="team18")
     args = ap.parse_args(argv)
 
     import google_credentials as gc
 
-    sh = gc.authorize().open_by_key(_target())
+    sh = gc.authorize().open_by_key(_target(args.team))
     meta = sh.fetch_sheet_metadata()
 
     sheets = {s["properties"]["title"]: s for s in meta["sheets"]}
@@ -315,8 +316,8 @@ def main(argv=None) -> int:
     ok = (after["properties"]["index"] == want_index
           and gp.get("frozenRowCount") == 1
           and gp.get("frozenColumnCount") == 4
-          and len(after.get("conditionalFormats", [])) == 11
-          and len(after.get("bandedRanges", [])) == 1
+          and len(after.get("conditionalFormats", [])) == 12
+          and len(after.get("bandedRanges", [])) == 0
           and "basicFilter" in after)
     print("\nSTYLE READ-BACK " + ("PASS" if ok else "MISMATCH"))
     return 0 if ok else 1
