@@ -68,6 +68,7 @@ sys.path.insert(0, str(ROOT / "automation"))
 
 from collector import checkpoints                       # noqa: E402
 from collector import eod_previous_day as epd           # noqa: E402
+from collector import source_gate as sg                 # noqa: E402
 from collector import team_profile as tp                # noqa: E402
 
 CONFIG = ROOT / "config" / "ph_morning_run.json"
@@ -86,6 +87,45 @@ RC_MEANING = {
 #: password is not, and retrying it just burns the window.
 RETRYABLE = re.compile(r"\b429\b|RESOURCE_EXHAUSTED|Quota exceeded|\b50[0234]\b",
                        re.I)
+
+#: The one health line that an rc=4 phase prints for the database whose
+#: absence is fatal. The rc=4 path prints "  <source>  <state>" and the
+#: success path prints "  health <source>  <state>", so the prefix is
+#: optional. Deliberately NOT applied to the whole of stdout: the run's own
+#: ph_pgsql warning banner contains the word "role ", which
+#: `source_gate.is_transient` reads as a permanent failure, so classifying
+#: the full output would call every outage permanent.
+PH_BLOCKER = re.compile(r"ph_dashboard +UNAVAILABLE: *(.+)")
+
+
+def worth_retrying(rc: int, out: str) -> bool:
+    """Is this failure worth another attempt in a few seconds?
+
+    Two failure classes, because they are reported in different words:
+
+    * A Google answer - 429/RESOURCE_EXHAUSTED/5xx - appears only in the
+      text, so `RETRYABLE` matches it there.
+    * **rc=4 means a required source was unavailable**, and for phase A the
+      only source that produces it is `ph_dashboard`
+      (`run_three_source_checkpoint.collect`: no allocation rows, no
+      identity, nothing attributable to a person). That text matches none
+      of the Google patterns, so before this it was never retried: on
+      2026-12-01 the database was unreachable from 09:04 to 09:08 and all
+      four teams silently lost the previous day's EOD for the whole day,
+      with the lead's `EOD Summary` left on the day before's block.
+
+    The classifier for the second class is `source_gate.is_transient` - the
+    SAME one the collector's own connect loop uses, so a rejected password
+    or a missing role is still reported at once rather than retried three
+    times into the cutoff. Only the blocker text is classified, never the
+    whole output.
+    """
+    if RETRYABLE.search(out):
+        return True
+    if rc != 4:
+        return False
+    m = PH_BLOCKER.search(out)
+    return bool(m) and sg.is_transient(m.group(1))
 
 
 class SetupError(RuntimeError):
@@ -153,18 +193,28 @@ def run_phase(phase: str, team: str, *, live: bool, pacing: dict,
         log("    %s/%s attempt %d rc=%s (%.1fs)"
             % (team, phase, attempt, p.returncode,
                (last["ended"] - t0).total_seconds()))
-        if p.returncode == 0 or not RETRYABLE.search(out):
+        if p.returncode == 0 or not worth_retrying(p.returncode, out):
             break
         if attempt >= attempts:
             log("    %s/%s transient error persisted after %d attempts"
                 % (team, phase, attempts))
             break
         wait = min(base * (2 ** (attempt - 1)), cap)
-        log("    %s/%s transient (quota/5xx) - backing off %ds"
+        log("    %s/%s transient (quota/5xx/source outage) - backing off %ds"
             % (team, phase, wait))
         time.sleep(wait)
     last["started"] = started
     return last
+
+
+def _tail(out: str, limit: int = 25) -> list[str]:
+    """The last non-blank lines of a phase's own output, for the log.
+
+    Blank lines are dropped before the limit is applied, so a run that ends
+    on whitespace does not spend its allowance on nothing.
+    """
+    lines = [ln.rstrip() for ln in (out or "").splitlines() if ln.strip()]
+    return lines[-limit:]
 
 
 def _read_time_from(out: str, team: str, work_date: str) -> str | None:
@@ -287,6 +337,15 @@ def main(argv=None) -> int:
         log("  %s %s -> %s (%s)%s"
             % (team, phase, status, why,
                ("  [%s]" % r["late"]) if r["late"] else ""))
+        if status != PASS:
+            # The phase's OWN account of why. It was captured all along and
+            # then dropped, so the 2026-12-01 log said "a required source
+            # was unavailable" four times and never once named the source or
+            # the error - the cause had to be re-derived from the code a day
+            # later. Tail only: the interesting lines of a failure are its
+            # last ones, and a full checkpoint's output would bury them.
+            for line in _tail(r["out"]):
+                log("      | %s" % line)
         return r
 
     first = True
