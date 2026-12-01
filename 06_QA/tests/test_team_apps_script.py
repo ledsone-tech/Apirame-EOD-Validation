@@ -376,10 +376,15 @@ def test_a_publish_profile_exists_but_grants_nothing(key):
     assert profile.queue_ref_prefix == f"TEAM{gen.TEAMS[key].token}-QUEUE-"
     assert not profile.queue_ref_prefix.startswith("TEAM18")
 
-    cfg = tq.load_pilot_config(gen.ROOT / "config" / f"{key}_pilot.json")
-    assert len(cfg.publishers) == 0, (
-        f"{key} has a publisher configured; publishing is no longer "
-        f"fail-closed and the install documentation must say so")
+    #: `use_overlay=False`: what must grant nothing is the file in the
+    #: repository. team22 carries an entry for Jubista since 2026-12-01,
+    #: authorised by the account owner in a git-ignored overlay; the
+    #: committed file still approves nobody, which is the gate.
+    cfg = tq.load_pilot_config(gen.ROOT / "config" / f"{key}_pilot.json",
+                               use_overlay=False)
+    assert not tq.authorised_publishers(cfg), (
+        f"{key}'s committed config authorises a publisher; publishing is "
+        f"no longer fail-closed and the install documentation must say so")
     for staff_id in (None, 109, 329):
         assert not tq.resolve_publisher(cfg, staff_id).allowed
 

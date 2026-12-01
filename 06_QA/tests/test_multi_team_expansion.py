@@ -202,10 +202,28 @@ def test_each_new_team_has_its_own_task_id_namespace():
 
 
 def test_no_new_team_has_an_approved_publisher():
-    """Identity being resolved is not permission to publish."""
+    """Identity being resolved is not permission to publish.
+
+    team22 gained a publisher ENTRY on 2026-12-01 (the account owner
+    authorised Jubista, staff 110). The invariant that matters is
+    unchanged and is what this asserts: the COMMITTED file approves
+    nobody. An entry names a candidate; only `approved_by` plus
+    `approved_at` authorise one, and those live solely in a git-ignored
+    overlay on the PC the approval was given on.
+    """
+    from pathlib import Path
+    from collector import task_queue as tq
     for key in NEW_TEAMS:
-        cfg = json.loads(tp.get_profile(key).config_file.read_text("utf-8"))
-        assert not (cfg.get("publishers") or {}).get("entries")
+        path = Path(tp.get_profile(key).config_file)
+        cfg = tq.load_pilot_config(path=path, use_overlay=False)
+        assert not tq.authorised_publishers(cfg), (
+            f"{key}'s committed pilot config authorises a publisher; "
+            f"publishing is no longer fail-closed in the repository")
+        if key != "team22":
+            raw = json.loads(path.read_text("utf-8"))
+            assert not (raw.get("publishers") or {}).get("entries"), (
+                f"{key} gained a publisher entry without a recorded "
+                f"authorisation")
 
 
 # -- the checkpoint runner, parameterised 2026-11-30 ---------------------
