@@ -306,7 +306,7 @@ class GoogleQueueReader(QueueReader):
         and the morning has to see both.
         """
         headers, data, first_row = self._grid()
-        roster = {name: sid for sid, name in self._roster().items()}
+        roster = self._assignee_index()
         out = []
         for offset, row in enumerate(data):
             temp_ref = self._cell(row, headers, self.COL_TASK_ID)
@@ -475,6 +475,78 @@ class GoogleQueueReader(QueueReader):
                     pass
             self._roster_cache = roster
         return self._roster_cache
+
+    def _assignee_index(self) -> dict[str, int]:
+        """`{the name as the QUEUE spells it: staff_id}`.
+
+        The roster name is canonical and always wins. A team's sheet can
+        legitimately offer a different spelling of the same person: Team
+        22's `Assigned To` dropdown offers `Illakiya`, while the staff
+        directory and the roster both say `Ilakkiya` (staff_id 198).
+        The lead picked a valid dropdown value, the name matched nothing,
+        and TMP-22-0001 was refused with no staff_id to deliver to.
+
+        This does NOT match names by similarity, which is the thing this
+        project must never do - `ph_holder_staff_map` links those two
+        spellings by `NAME_NEAR (Illakiya/Ilakkiya)` with `confirmed_at`
+        NULL, and an unconfirmed near-match is not a basis for a write.
+        An alias is an explicit, human-confirmed statement that one
+        spelling denotes one staff_id, recorded per person in the team's
+        git-ignored sources file (which is also where the real names
+        live, because CLAUDE.md forbids committing them).
+
+        Two things it cannot do, both asserted by the tests:
+
+        * **Invent a person.** An alias whose staff_id is not already on
+          the roster is ignored. Configuration may say how a known
+          person is spelled; it may never add one.
+        * **Shadow a real name.** A canonical roster name is never
+          replaced, so an alias can only ever add a way to find someone,
+          never redirect an existing name to somebody else.
+        """
+        index = {name: sid for sid, name in self._roster().items()}
+        known = set(self._roster())
+        for sid, names in self._queue_name_aliases().items():
+            if sid not in known:
+                continue
+            # `or ()` because the shape is guarded where the file is
+            # read, and this must not depend on that: a primed cache
+            # carrying None used to raise here, turning a bad alias
+            # entry into a traceback that took the whole publish pass
+            # down rather than skipping one name.
+            for name in (names or ()):
+                if str(name or "").strip():
+                    index.setdefault(str(name).strip(), sid)
+        return index
+
+    def _queue_name_aliases(self) -> dict[int, list[str]]:
+        """`{staff_id: [spellings the queue uses]}` from the sources file.
+
+        Unreadable or absent means no aliases, never a guess: the row is
+        then refused for an unresolvable assignee, which is the safe
+        direction and the behaviour before this existed.
+        """
+        if getattr(self, "_alias_cache", None) is None:
+            out: dict[int, list[str]] = {}
+            try:
+                prof = _tp.get_profile(self.team_key)
+                if prof.sources_file.is_file():
+                    raw = json.loads(
+                        prof.sources_file.read_text(encoding="utf-8"))
+                    for entry in raw.get("sources", []):
+                        sid = entry.get("staff_id")
+                        names = entry.get("queue_name_aliases") or []
+                        if sid is None or not isinstance(names, list):
+                            continue
+                        clean = [str(n).strip() for n in names
+                                 if str(n or "").strip()]
+                        if clean:
+                            out[int(sid)] = clean
+            except (OSError, ValueError, KeyError, TypeError,
+                    _tp.TeamProfileError):
+                out = {}
+            self._alias_cache = out
+        return self._alias_cache
 
     def _publisher_id(self, label: str) -> int | None:
         for p in self._pilot().publishers:
