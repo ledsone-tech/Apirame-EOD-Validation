@@ -248,18 +248,25 @@ EOD_SUMMARY_HEADERS = (
 #: Row tints for a `date_banded` tab, one per WORK DATE, cycled in the
 #: order the dates appear (newest first).
 #:
-#: Four pale tints, not two: with two, a lead who scrolls past a block
+#: Four tints, not two: with two, a lead who scrolls past a block
 #: boundary cannot tell whether the colour changed once or three times.
-#: All four are light enough to leave black text readable and to keep the
-#: red/amber cell highlights that `style_three_source_columns` applies
-#: legible on top of them - a saturated band would hide the one thing the
-#: tab is meant to draw the eye to. Adjacent blocks always differ, which
-#: is the property that matters; a fifth date reuses the first tint.
+#: Adjacent blocks always differ, which is the property that matters; a
+#: fifth date reuses the first tint.
+#:
+#: These are Google's "light 2" tones. The first attempt used the "light
+#: 3" tones (#E8F0FE and friends) and the lead's answer was that they were
+#: far too faint to separate a block at a glance - which is the whole
+#: purpose, so faint is the same as not done. They are still mid-light on
+#: purpose: black text has to stay readable, and the red/amber cell
+#: highlights that `style_three_source_columns` applies have to stay
+#: legible ON TOP of the band. A saturated fill would hide the one thing
+#: the tab exists to draw the eye to, so this is the ceiling, not a step
+#: on the way to brighter.
 DATE_BAND_COLOURS = (
-    "#E8F0FE",   # pale blue
-    "#FFF7E0",   # pale amber
-    "#E6F4EA",   # pale green
-    "#F3E8FD",   # pale purple
+    "#C9DAF8",   # blue
+    "#FCE8B2",   # amber
+    "#B7E1CD",   # green
+    "#D9D2E9",   # purple
 )
 
 EOD_SUMMARY = TabSpec(
