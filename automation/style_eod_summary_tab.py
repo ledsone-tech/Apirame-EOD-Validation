@@ -72,20 +72,29 @@ GREY = "#ECEFF1"
 #: Per-column pixel widths. `Reason` carries a sentence and everything
 #: else is a count or a short token, so a uniform width wastes the one
 #: column that needs room.
+#: Widths for the per-work-card layout (approved 2026-12-01). Work Details
+#: gets by far the most room: it is the employee's own answer to "what did
+#: you do?" and the reason the tab exists. The identity columns are narrow
+#: because they are frozen and read at a glance.
 WIDTHS = {
-    "Summary Key": 135, "Work Date": 95, "Employee": 115, "Staff ID": 75,
-    "Assigned Actionable": 95, "Delivered": 85, "EOD Activities": 95,
-    "EOD Submitted": 105, "Submitted At": 165, "EOD Cutoff At": 165,
-    "Timeliness": 130,
-    #: The verdict and the evidence behind it get the room.
-    "Assigned Tasks": 260, "EOD Listings Reported": 230,
-    "Assigned vs Reported": 180,
-    "Match State": 110, "Match Result": 560, "EOD Reported Work": 420,
-    "Claimed Done": 100, "Verified Done": 100, "Pending / Blocked": 110,
-    "Missing Proof": 100, "Excluded Not Employee Fault": 125,
-    "Source Health": 110, "Validated At": 165, "Snapshot Basis": 170,
-    "Result": 90, "Reason": 520,
+    "Card Key": 150, "Work Date": 95, "Employee": 115, "Staff ID": 75,
+    "EOD Submitted": 135, "Submitted At": 165, "Timeliness": 120,
+    "EOD Work Count": 85,
+    "Work Category": 150, "Account": 180,
+    #: The point of the redesign.
+    "Work Details": 520,
+    "IDs Worked On": 230, "Hours": 70,
+    "Work Status": 105, "Priority": 85, "Proof Link": 260,
+    "EOD Status": 95, "Validated At": 165, "Validation Notes": 320,
 }
+
+#: Columns whose text is long enough to need wrapping rather than clipping.
+WRAPPED = ("Work Details", "IDs Worked On", "Proof Link",
+           "Validation Notes", "Account")
+
+#: Short, countable or coded columns, centred so a column of them scans.
+CENTRED = ("Staff ID", "EOD Submitted", "Timeliness", "EOD Work Count",
+           "Hours", "Work Status", "Priority", "EOD Status")
 
 
 def rgb(hex_colour: str) -> dict:
@@ -170,8 +179,7 @@ def build_requests(sheet_id: int, index_now: int, want_index: int,
         "cell": {"userEnteredFormat": {"verticalAlignment": "TOP",
                                        "wrapStrategy": "CLIP"}},
         "fields": "userEnteredFormat(verticalAlignment,wrapStrategy)"}})
-    for name in ("Assigned Tasks", "EOD Listings Reported",
-                 "Match Result", "EOD Reported Work", "Reason"):
+    for name in WRAPPED:
         reqs.append({"repeatCell": {
             "range": {"sheetId": sheet_id, "startRowIndex": 1,
                       "endRowIndex": rows,
@@ -181,11 +189,7 @@ def build_requests(sheet_id: int, index_now: int, want_index: int,
             "fields": "userEnteredFormat.wrapStrategy"}})
 
     # -- centre the counts; a right-ragged column of integers is hard to scan
-    for name in ("Staff ID", "Assigned Actionable", "Delivered",
-                 "EOD Activities", "EOD Submitted", "Timeliness",
-                 "Match State", "Claimed Done",
-                 "Verified Done", "Pending / Blocked", "Missing Proof",
-                 "Excluded Not Employee Fault", "Result"):
+    for name in CENTRED:
         reqs.append({"repeatCell": {
             "range": {"sheetId": sheet_id, "startRowIndex": 1,
                       "endRowIndex": rows, "startColumnIndex": col[name],
@@ -219,14 +223,29 @@ def build_requests(sheet_id: int, index_now: int, want_index: int,
                           ("NOT_VERIFIABLE", GREY)):
         reqs.append(text_rule(sheet_id, col["Timeliness"], value, colour,
                               rows))
-    reqs.append(text_rule(sheet_id, col["EOD Submitted"], "NO", RED, rows))
-    reqs.append(text_rule(sheet_id, col["Result"], "BLOCKED", RED, rows))
-    for value, colour in (("COVERED", GREEN), ("PARTIAL", AMBER),
-                          ("NOT_REPORTED", RED),
-                          ("NO_LISTING_IDS", GREY)):
-        reqs.append(text_rule(sheet_id, col["Match State"], value, colour,
+    #: Phase 4 A: submission. UNKNOWN is GREY, never red - "the register
+    #: did not answer" is not the employee's failing and must not look
+    #: like one.
+    for value, colour in ((tsr.SUBMITTED, GREEN),
+                          (tsr.NOT_SUBMITTED, RED),
+                          (tsr.SUBMISSION_UNKNOWN, GREY)):
+        reqs.append(text_rule(sheet_id, col["EOD Submitted"], value,
+                              colour, rows))
+    #: Phase 4 B: the employee's OWN reported status, in the source's own
+    #: words. Green here means "they said Done", never "verified done" -
+    #: that distinction is the whole of Phase 4, and nothing on this tab
+    #: claims verification.
+    for value, colour in (("Done", GREEN), ("In Progress", AMBER)):
+        reqs.append(text_rule(sheet_id, col["Work Status"], value, colour,
                               rows))
-    reqs.append(text_rule(sheet_id, col["Source Health"], "OK", GREEN, rows))
+    #: Phase 4 C: the QA outcome. REVIEW is grey and BLOCKED red; there is
+    #: no PASS rule, because no scoring policy is approved.
+    reqs.append(text_rule(sheet_id, col["EOD Status"], "BLOCKED", RED, rows))
+    reqs.append(text_rule(sheet_id, col["EOD Status"], "REVIEW", GREY, rows))
+    #: A missing proof is amber, not red: it is a gap to chase, and the
+    #: source has none on 2,032 of 4,839 rows.
+    reqs.append(text_rule(sheet_id, col["Proof Link"], tsr.NO_PROOF,
+                          AMBER, rows))
 
     # -- filter on the header row
     reqs.append({"setBasicFilter": {"filter": {"range": {

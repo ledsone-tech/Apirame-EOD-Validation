@@ -192,7 +192,11 @@ def main(argv=None) -> int:
 
     collected = runner.collect(cfg, "1745", work_date=work_date)
     blocks = runner.build_blocks(collected)
-    summary = blocks.get(tsr.EOD_SUMMARY.title) or []
+    #: The PER-EMPLOYEE rows, not the EOD Summary tab's. Since 2026-12-01
+    #: that tab is one row per work card, which is not this tab's shape -
+    #: zipping card rows against EOD_SUMMARY_HEADERS would put a category
+    #: where a count belongs and read perfectly plausibly.
+    summary = blocks.get(runner.EOD_PER_EMPLOYEE) or []
     if not summary:
         print("the 17:45 collection produced no EOD Summary rows; "
               "nothing to write.")

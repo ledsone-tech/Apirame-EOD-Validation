@@ -474,8 +474,8 @@ def test_a_reorder_alone_is_written_not_reported_unchanged():
 # pure function of the rows, so no sheet is needed to pin its behaviour.
 
 def _summary_rows(*pairs):
-    """Minimal EOD Summary rows: (summary key, work date) per row."""
-    idx_key = tsr.EOD_SUMMARY.headers.index("Summary Key")
+    """Minimal EOD Summary rows: (row key, work date) per row."""
+    idx_key = tsr.EOD_SUMMARY.headers.index("Card Key")
     idx_day = tsr.EOD_SUMMARY.headers.index("Work Date")
     rows = []
     for key, day in pairs:

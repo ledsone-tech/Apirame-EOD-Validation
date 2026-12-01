@@ -269,10 +269,36 @@ DATE_BAND_COLOURS = (
     "#D9D2E9",   # purple
 )
 
+#: Shown in Proof Link when the employee filed no link. Decision 3.
+NO_PROOF = "NO PROOF"
+
+#: Phase 4 submission semantics. Three states, never two: `activities == 0`
+#: alone cannot tell "filed nothing" from "the register did not answer",
+#: and `EodOutcome.submitted` returns "NO" for both.
+SUBMITTED = "SUBMITTED"
+NOT_SUBMITTED = "NOT SUBMITTED"
+SUBMISSION_UNKNOWN = "UNKNOWN - SOURCE UNAVAILABLE"
+
+#: The TAB's layout as of 2026-12-01: one row per PH Dashboard work card.
+#: `EOD_SUMMARY_HEADERS` above is NOT retired - it stays the per-employee
+#: shape that `eod_summary_row` builds and that `write_eod_to_1500_tab`
+#: consumes to fill the 15-00 tab. Two shapes, two consumers, one source.
+EOD_SUMMARY_CARD_HEADERS = (
+    #: Leading key, required by `ThreeSourceWriter` to upsert rather than
+    #: duplicate on a rerun, and it is also the Phase 3 audit link: the
+    #: register's OWN row id, not an id this code invents.
+    "Card Key",
+    "Work Date", "Employee", "Staff ID",
+    "EOD Submitted", "Submitted At", "Timeliness", "EOD Work Count",
+    "Work Category", "Account", "Work Details", "IDs Worked On", "Hours",
+    "Work Status", "Priority", "Proof Link",
+    "EOD Status", "Validated At", "Validation Notes",
+)
+
 EOD_SUMMARY = TabSpec(
     title="EOD Summary",
-    headers=EOD_SUMMARY_HEADERS,
-    key_column="Summary Key",
+    headers=EOD_SUMMARY_CARD_HEADERS,
+    key_column="Card Key",
     purpose=("One row per employee per work date, for the previous "
              "working day's EOD assessed on the next working morning. "
              "`Result` is REVIEW or BLOCKED only: no score, no PASS, no "
@@ -578,29 +604,6 @@ def snapshot_basis(run_at, cutoff_at, *, tolerance_minutes: int = 5) -> str:
 #   3. An empty `proof` reads `NO PROOF`, not blank, so "no link" cannot be
 #      mistaken for "not yet looked at".
 # ---------------------------------------------------------------------------
-
-#: Shown in Proof Link when the employee filed no link. Decision 3.
-NO_PROOF = "NO PROOF"
-
-#: Phase 4 submission semantics. Three states, never two: `activities == 0`
-#: alone cannot tell "filed nothing" from "the register did not answer",
-#: and the old `submitted` property returned "NO" for both.
-SUBMITTED = "SUBMITTED"
-NOT_SUBMITTED = "NOT SUBMITTED"
-SUBMISSION_UNKNOWN = "UNKNOWN - SOURCE UNAVAILABLE"
-
-EOD_SUMMARY_CARD_HEADERS = (
-    #: Leading key, required by `ThreeSourceWriter` to upsert rather than
-    #: duplicate on a rerun, and it is also the Phase 3 audit link: the
-    #: register's OWN row id, not an id this code invents.
-    "Card Key",
-    "Work Date", "Employee", "Staff ID",
-    "EOD Submitted", "Submitted At", "Timeliness", "EOD Work Count",
-    "Work Category", "Account", "Work Details", "IDs Worked On", "Hours",
-    "Work Status", "Priority", "Proof Link",
-    "EOD Status", "Validated At", "Validation Notes",
-)
-
 
 def submission_state(*, activities: int, source_ok: bool) -> str:
     """Phase 4 A: did the employee file, as far as we can actually tell?

@@ -456,6 +456,81 @@ def _safe(exc) -> str:
 # Rendering
 # ---------------------------------------------------------------------------
 
+def _sweep_back(cfg: dict, args, collected: dict, blocks: dict) -> dict:
+    """Re-read older work dates for work cards that arrived late.
+
+    Why this exists: of 4,839 register rows, 44 were filed the day AFTER
+    their work date and **41 of those after 09:00** - so the one morning
+    read misses them, and nothing ever looked at a closed date again.
+    Theepana's four cards for 2026-11-30 were filed at 10:07 on 12-01, 24
+    minutes after the run that judged that date, and would have stayed
+    invisible for good.
+
+    Only the EOD Summary block is taken from the extra passes. The other
+    tabs are a reading of ONE date and an older date's rows have no
+    business in them; `write_tab` leaves a tab alone when its block is
+    absent, so they are untouched.
+
+    Idempotent by `Card Key`, which carries the register's own row id, so
+    a card already on the tab is upserted and never appended twice. The
+    work date and submission timestamp come from the source, so an older
+    row keeps its own date and `classify_timeliness` marks a card filed
+    after that date's cutoff LATE on its own - lateness is derived, not
+    stamped on by this function.
+
+    Depth is configuration, not a constant here: `eod_sweep_back_days` in
+    the team's three-source config. The fallback of 1 is the requester's
+    instruction of 2026-12-01 ("the previous day and the day before
+    yesterday"), printed on every run so it is never silent.
+    """
+    if args.checkpoint != "1745":
+        return blocks
+    configured = cfg.get("eod_sweep_back_days")
+    days = int(configured) if configured is not None else 1
+    if days <= 0:
+        print("sweep-back        disabled (eod_sweep_back_days = 0)")
+        return blocks
+    print(f"sweep-back        {days} older work date(s)"
+          f"{'' if configured is not None else ' (requester default)'}")
+
+    #: EOD Summary only. `EOD_PER_EMPLOYEE` is deliberately NOT extended:
+    #: `write_eod_to_1500_tab` merges one work date's block and checks
+    #: that every other date it already held is unchanged, so handing it a
+    #: second date would change that tab's behaviour - out of scope, and
+    #: the brief says leave it alone unless compatibility demands it.
+    rows = list(blocks.get(tsr.EOD_SUMMARY.title) or [])
+    date_cursor = collected["work_date"]
+    for _ in range(days):
+        date_cursor = epd.previous_business_date(date_cursor)
+        try:
+            older = collect(cfg, args.checkpoint, work_date=date_cursor,
+                            force=True)
+        except Exception as exc:                            # noqa: BLE001
+            print(f"  sweep {date_cursor}  SKIPPED: "
+                  f"{type(exc).__name__}: {str(exc).strip()[:100]}")
+            continue
+        if older.get("fatal"):
+            #: A failed older read must never blank that date's rows. No
+            #: block is contributed, so the tab keeps what it has.
+            print(f"  sweep {date_cursor}  SOURCE UNAVAILABLE, kept as is")
+            continue
+        extra = build_blocks(older)
+        got = list(extra.get(tsr.EOD_SUMMARY.title) or [])
+        rows += got
+        print(f"  sweep {date_cursor}  {len(got)} card row(s)")
+
+    if rows:
+        blocks[tsr.EOD_SUMMARY.title] = rows
+    return blocks
+
+
+#: Key in `build_blocks`' result that is NOT a tab title: the
+#: per-employee EOD rows, kept for `write_eod_to_1500_tab`. Deliberately
+#: prefixed so it can never collide with a tab name, and `write_all`
+#: iterates `tsr.TABS` so it is never written anywhere.
+EOD_PER_EMPLOYEE = "_eod_per_employee"
+
+
 def build_blocks(collected: dict) -> dict:
     """The five tabs' rows, from one collection."""
     from collector import dm_expectation as dex
@@ -545,11 +620,18 @@ def build_blocks(collected: dict) -> dict:
             detected_at=detected, checkpoint=checkpoint)
 
         if checkpoint == "1745":
-            eod_summary.append(_eod_outcome(
-                work_date=work_date, employee=employee, identity=ident,
-                tasks=tasks, register=reg, health=health,
-                cutoff_at=collected["cutoff_at"],
-                queue_rows=mine_queue if q_ok else []))
+            #: The outcome AND the cards it was derived from. The tab is
+            #: one row per card now, but `write_eod_to_1500_tab` still
+            #: consumes the per-employee shape, so both are carried and
+            #: neither is recomputed from the other.
+            eod_summary.append((
+                _eod_outcome(
+                    work_date=work_date, employee=employee, identity=ident,
+                    tasks=tasks, register=reg, health=health,
+                    cutoff_at=collected["cutoff_at"],
+                    queue_rows=mine_queue if q_ok else []),
+                list(reg.tasks) if reg else [],
+                health.get(sr.PH_DAILY_REGISTER) == "OK"))
 
     history.merge(escalations)
 
@@ -559,9 +641,19 @@ def build_blocks(collected: dict) -> dict:
         tsr.DETAIL.title: detail,
         tsr.REGISTER.title: register_rows,
         tsr.ESCALATIONS.title: tsr.escalation_rows(history),
+        #: The TAB: one row per PH Dashboard work card.
         tsr.EOD_SUMMARY.title: (
+            [r for o, cards, ok in eod_summary
+             for r in tsr.eod_card_rows(o, cards,
+                                        validated_at=collected["run_at"],
+                                        source_ok=ok)]
+            if checkpoint == "1745" else None),
+        #: NOT a tab. The per-employee shape, for `write_eod_to_1500_tab`,
+        #: which has its own 23-column layout and is out of scope here.
+        #: `write_all` ignores any key that is not a tab title.
+        EOD_PER_EMPLOYEE: (
             [tsr.eod_summary_row(o, validated_at=collected["run_at"],
-                                 basis=basis) for o in eod_summary]
+                                 basis=basis) for o, _c, _k in eod_summary]
             if checkpoint == "1745" else None),
     }
 
@@ -787,6 +879,7 @@ def main() -> int:
         return 4
 
     blocks = build_blocks(collected)
+    blocks = _sweep_back(cfg, args, collected, blocks)
 
     print(f"checkpoint        {args.checkpoint}")
     print(f"work date         {collected['work_date']}")
