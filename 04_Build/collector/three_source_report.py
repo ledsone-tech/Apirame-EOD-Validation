@@ -61,6 +61,11 @@ class TabSpec:
     append_only: bool = False
     #: True when rows carry a source colour.
     source_coloured: bool = False
+    #: True when whole rows are tinted by WORK DATE, so each date reads as
+    #: one block. For a tab that keeps every work date, the lead's question
+    #: is "where does yesterday end and the day before begin" - and on a
+    #: 27-column tab a date column alone does not answer it.
+    date_banded: bool = False
     #: Column to order the tab by, NEWEST FIRST. None keeps the order rows
     #: were added in.
     #:
@@ -240,6 +245,23 @@ EOD_SUMMARY_HEADERS = (
     "Source Health", "Validated At", "Snapshot Basis", "Result", "Reason",
 )
 
+#: Row tints for a `date_banded` tab, one per WORK DATE, cycled in the
+#: order the dates appear (newest first).
+#:
+#: Four pale tints, not two: with two, a lead who scrolls past a block
+#: boundary cannot tell whether the colour changed once or three times.
+#: All four are light enough to leave black text readable and to keep the
+#: red/amber cell highlights that `style_three_source_columns` applies
+#: legible on top of them - a saturated band would hide the one thing the
+#: tab is meant to draw the eye to. Adjacent blocks always differ, which
+#: is the property that matters; a fifth date reuses the first tint.
+DATE_BAND_COLOURS = (
+    "#E8F0FE",   # pale blue
+    "#FFF7E0",   # pale amber
+    "#E6F4EA",   # pale green
+    "#F3E8FD",   # pale purple
+)
+
 EOD_SUMMARY = TabSpec(
     title="EOD Summary",
     headers=EOD_SUMMARY_HEADERS,
@@ -253,6 +275,7 @@ EOD_SUMMARY = TabSpec(
     # the row the lead opens it for is always the newest one; appended in
     # arrival order it sat below every older day instead.
     newest_first_column="Work Date",
+    date_banded=True,
 )
 
 

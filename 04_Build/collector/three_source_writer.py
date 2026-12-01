@@ -299,8 +299,21 @@ class ThreeSourceWriter:
                 "read-back did not match what was sent; Google accepting "
                 "a request has never meant the values landed",
                 read_back_ok=False)
+        # Colour last, and never at the cost of the write. The values are
+        # already on the tab and read back by this point; a tint is how the
+        # tab reads, not what it says, so a failure here is reported in the
+        # detail and does not turn a good write into a failed one.
+        note = ""
+        reqs = date_band_requests(spec, merged, getattr(ws, "id", None))
+        if reqs:
+            try:
+                retry(lambda: self.book.batch_update({"requests": reqs}))
+                note = f"; {len(reqs)} date band(s)"
+            except Exception as exc:                        # noqa: BLE001
+                note = (f"; DATE BANDING NOT APPLIED: "
+                        f"{type(exc).__name__}: {str(exc).strip()[:120]}")
         return TabResult(spec.title, WRITTEN, appended, updated,
-                         "written and read back", read_back_ok=True)
+                         "written and read back" + note, read_back_ok=True)
 
     # -- all five --------------------------------------------------------
 
@@ -366,6 +379,59 @@ class ThreeSourceWriter:
                     "backgroundColor": _rgb(colour)}},
                 "fields": "userEnteredFormat.backgroundColor"}})
         return out
+
+
+def date_band_requests(spec: tsr.TabSpec, rows: list, sheet_id) -> list:
+    """Full-row background per WORK DATE, so each date reads as one block.
+
+    Built from the rows about to be on the tab, and **re-applied on every
+    write that changes them**, because a new work date is inserted at the
+    TOP: every older row shifts down one, so a colour written once by row
+    index would drift a day further out of place every morning. Colouring
+    by value and rewriting is the only form of this that stays true.
+
+    Contiguous rows of the same date become ONE request, not one per row -
+    the tab is append-only and grows a row per employee per day, so after
+    a few months a per-row payload would be hundreds of requests for a
+    picture that has at most a handful of blocks.
+
+    The colour follows the DATE, not the block's position, so a date that
+    somehow appears in two places keeps one identity. Rows with no date
+    are left alone rather than given a colour that would imply one.
+    """
+    if not spec.date_banded or sheet_id is None:
+        return []
+    try:
+        idx = spec.headers.index("Work Date")
+    except ValueError:
+        return []
+
+    blocks: list[list] = []
+    for i, row in enumerate(rows):
+        day = str(row[idx]).strip() if idx < len(row) else ""
+        if blocks and blocks[-1][2] == day:
+            blocks[-1][1] = i + 1
+        else:
+            blocks.append([i, i + 1, day])
+
+    palette = tsr.DATE_BAND_COLOURS
+    seen: dict = {}
+    out = []
+    for start, end, day in blocks:
+        if not day:
+            continue
+        if day not in seen:
+            seen[day] = palette[len(seen) % len(palette)]
+        out.append({"repeatCell": {
+            "range": {"sheetId": sheet_id,
+                      "startRowIndex": tsr.R_DATA - 1 + start,
+                      "endRowIndex": tsr.R_DATA - 1 + end,
+                      "startColumnIndex": 0,
+                      "endColumnIndex": len(spec.headers)},
+            "cell": {"userEnteredFormat": {
+                "backgroundColor": _rgb(seen[day])}},
+            "fields": "userEnteredFormat.backgroundColor"}})
+    return out
 
 
 def _rgb(hex_colour: str) -> dict:

@@ -465,3 +465,97 @@ def test_a_reorder_alone_is_written_not_reported_unchanged():
     assert (result.rows_appended, result.rows_updated) == (0, 0),         "no row changed: the write happened purely to fix the order"
     written = book.worksheet(tsr.EOD_SUMMARY.title).rows
     assert written[0][tsr.EOD_SUMMARY.headers.index("Work Date")]         == "2026-11-26"
+
+
+# -- date banding on EOD Summary -----------------------------------------
+#
+# The lead's question on a 27-column, append-only tab is "where does
+# yesterday end". These are unit tests on the request builder: it is a
+# pure function of the rows, so no sheet is needed to pin its behaviour.
+
+def _summary_rows(*pairs):
+    """Minimal EOD Summary rows: (summary key, work date) per row."""
+    idx_key = tsr.EOD_SUMMARY.headers.index("Summary Key")
+    idx_day = tsr.EOD_SUMMARY.headers.index("Work Date")
+    rows = []
+    for key, day in pairs:
+        r = [""] * len(tsr.EOD_SUMMARY.headers)
+        r[idx_key], r[idx_day] = key, day
+        rows.append(r)
+    return rows
+
+
+def _ranges(reqs):
+    return [(r["repeatCell"]["range"]["startRowIndex"],
+             r["repeatCell"]["range"]["endRowIndex"]) for r in reqs]
+
+
+def _colours(reqs):
+    return [r["repeatCell"]["cell"]["userEnteredFormat"]["backgroundColor"]
+            for r in reqs]
+
+
+def test_one_band_per_date_not_per_row():
+    """Contiguous rows of a date become ONE request. The tab grows a row
+    per employee per day, so per-row requests would be hundreds of them
+    for a handful of blocks."""
+    rows = _summary_rows(("a", "2026-11-30"), ("b", "2026-11-30"),
+                         ("c", "2026-11-30"), ("d", "2026-11-27"),
+                         ("e", "2026-11-27"))
+    reqs = tsw.date_band_requests(tsr.EOD_SUMMARY, rows, 99)
+    assert len(reqs) == 2, _ranges(reqs)
+    # R_DATA is 1-based and the API is 0-based: the first block starts at
+    # R_DATA - 1 and the header row is never touched.
+    assert _ranges(reqs) == [(tsr.R_DATA - 1, tsr.R_DATA + 2),
+                             (tsr.R_DATA + 2, tsr.R_DATA + 4)]
+    assert all(r["repeatCell"]["range"]["sheetId"] == 99 for r in reqs)
+
+
+def test_adjacent_dates_never_share_a_colour():
+    """The whole point: a boundary a lead can see."""
+    rows = _summary_rows(*[(str(i), "2026-11-%02d" % (30 - i))
+                           for i in range(len(tsr.DATE_BAND_COLOURS))])
+    cols = _colours(tsw.date_band_requests(tsr.EOD_SUMMARY, rows, 1))
+    for a, b in zip(cols, cols[1:]):
+        assert a != b, cols
+
+
+def test_the_whole_row_is_tinted_not_one_cell():
+    rows = _summary_rows(("a", "2026-11-30"))
+    rng = tsw.date_band_requests(tsr.EOD_SUMMARY, rows, 1)[0]["repeatCell"]
+    assert rng["range"]["startColumnIndex"] == 0
+    assert rng["range"]["endColumnIndex"] == len(tsr.EOD_SUMMARY.headers)
+
+
+def test_a_date_keeps_its_colour_wherever_it_appears():
+    """Colour follows the DATE, not the block's position, so a date split
+    across two blocks reads as one date rather than two."""
+    rows = _summary_rows(("a", "2026-11-30"), ("b", "2026-11-27"),
+                         ("c", "2026-11-30"))
+    cols = _colours(tsw.date_band_requests(tsr.EOD_SUMMARY, rows, 1))
+    assert len(cols) == 3
+    assert cols[0] == cols[2] != cols[1]
+
+
+def test_a_row_with_no_date_is_left_alone():
+    """Tinting it would imply it belongs to a date it does not."""
+    rows = _summary_rows(("a", "2026-11-30"), ("b", ""), ("c", "2026-11-27"))
+    reqs = tsw.date_band_requests(tsr.EOD_SUMMARY, rows, 1)
+    assert _ranges(reqs) == [(tsr.R_DATA - 1, tsr.R_DATA),
+                             (tsr.R_DATA + 1, tsr.R_DATA + 2)]
+
+
+def test_only_a_date_banded_tab_is_banded():
+    """Three-Source Task Detail is not keyed by date and must be left to
+    its source colours."""
+    assert tsr.EOD_SUMMARY.date_banded
+    rows = _summary_rows(("a", "2026-11-30"))
+    for spec in tsr.TABS:
+        if not spec.date_banded:
+            assert tsw.date_band_requests(spec, rows, 1) == [], spec.title
+
+
+def test_no_sheet_id_means_no_request():
+    """A worksheet that cannot identify itself is not guessed at."""
+    rows = _summary_rows(("a", "2026-11-30"))
+    assert tsw.date_band_requests(tsr.EOD_SUMMARY, rows, None) == []
