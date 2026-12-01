@@ -15,10 +15,14 @@
  * 09_Documentation/team18_queue_request.gs, then run this generator.
  *
  * NOT DEPLOYED. Pasting this into Team 23's workbook is a human act and
- * installing a trigger is a separate one. The request path in
- * particular is NOT live: collector.publish_profile has no entry for
- * team23, so publish_request_worker.py cannot process a row this
- * appends, and config/team23_pilot.json -> publishers.entries is empty.
+ * installing a trigger is a separate one.
+ *
+ * collector.publish_profile has an entry for team23, and
+ * config/team23_pilot.json carries 1 publisher entry. The committed
+ * file approves NOBODY; a standing approval lives only in
+ * ~/.eod_secrets/team23_publishers.json on the PC it was given on, and
+ * publish_request_worker.py re-checks that same approval before
+ * anything reaches the database.
  */
 
 /**

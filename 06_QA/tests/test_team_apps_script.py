@@ -390,14 +390,30 @@ def test_a_publish_profile_exists_but_grants_nothing(key):
 
 
 @pytest.mark.parametrize("key", KEYS)
-def test_the_generated_header_says_the_request_path_is_not_live(key):
+def test_the_generated_header_never_promises_that_publishing_is_live(key):
     """A lead reading the file must not think clicking the button
-    publishes. It appends a request row; nothing processes it yet."""
+    publishes. It appends a request row; what happens next depends on
+    an approval this repository does not carry.
+
+    This used to assert the literal words "publish_profile has no
+    entry", which pinned a FACT rather than the invariant. The fact
+    expired the day teams 19, 22 and 23 were given profiles and
+    publishers, and because the header was a frozen string the test
+    kept passing while the file told its reader the opposite of the
+    truth. So the header is now derived from the configuration, and
+    what is asserted here is the part that must hold however the
+    configuration changes: it is not deployed, and it never claims
+    anybody is approved.
+    """
     for stem in gen.PORTED:
         text = (DOCS / f"{key}_{stem}.gs").read_text(encoding="utf-8")
         header = text.split("*/", 1)[0]
         assert "NOT DEPLOYED" in header, f"{key}/{stem}"
-        assert "publish_profile has no entry" in header, f"{key}/{stem}"
+        #: Either the path cannot run at all, or it can only run for
+        #: somebody the committed file does not approve.
+        assert ("NOT live" in header or "approves NOBODY" in header), (
+            f"{key}/{stem} header does not say publishing is gated")
+        assert "re-checks" in header or "NOT live" in header, f"{key}/{stem}"
 
 
 def _code_only(text: str) -> str:

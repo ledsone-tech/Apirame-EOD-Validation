@@ -246,9 +246,26 @@ def eligible_rows(rows: list[dict], *, cfg,
         elif temp_ref in incomplete:
             reason = (f"required field(s) missing or invalid: "
                       f"{', '.join(incomplete[temp_ref])}")
-        elif staff_id is None or not cfg.is_member(staff_id):
-            reason = (f"{row.get('assignee_name') or 'the assignee'} is not a "
-                      f"Team 18 member in the pilot config")
+        elif staff_id is None:
+            # NOT the same failure as "on another team", and saying
+            # "Team 18" for every team made it unreadable: running
+            # --team team22, a Team 22 row was refused as "not a Team 18
+            # member", which is true of nobody on that sheet and sent the
+            # reader to the wrong file. The cause here is that the
+            # `Assigned To` cell matched no roster name - a spelling the
+            # roster does not carry, which is exactly what must NOT be
+            # resolved by similarity.
+            reason = (f"the Assigned To cell "
+                      f"{row.get('assignee_name') or '(blank)'!r} does not "
+                      f"match any name on this team's roster, so there is "
+                      f"no staff_id to deliver to. It is never matched by "
+                      f"similarity: see the team's sources file")
+        elif not cfg.is_member(staff_id):
+            team = (f"PH team {cfg.team_id}" if cfg.team_id is not None
+                    else "this team")
+            reason = (f"{row.get('assignee_name') or 'the assignee'} "
+                      f"(staff_id {staff_id}) is not a member of {team} in "
+                      f"the pilot config")
         elif status in qr.CLOSED_STATUSES:
             reason = f"the row reads {status}"
         elif sync_status and sync_status != ti.PENDING_SYNC:

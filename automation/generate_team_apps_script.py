@@ -243,10 +243,9 @@ HEADER = """/**
  * 09_Documentation/{source}, then run this generator.
  *
  * NOT DEPLOYED. Pasting this into {label}'s workbook is a human act and
- * installing a trigger is a separate one. The request path in
- * particular is NOT live: collector.publish_profile has no entry for
- * {key}, so publish_request_worker.py cannot process a row this
- * appends, and config/{key}_pilot.json -> publishers.entries is empty.
+ * installing a trigger is a separate one.
+ *
+ * {request_path}
  */
 
 """
@@ -379,6 +378,61 @@ def render_config(spec: TeamSpec) -> str:
     )
 
 
+def request_path_note(spec: TeamSpec) -> str:
+    """What the request path can really do for this team, computed NOW.
+
+    This paragraph used to be a frozen sentence asserting that
+    `publish_profile` had no entry for the team and that
+    `publishers.entries` was empty. Both stopped being true when teams
+    19, 22 and 23 were given profiles and publishers, and nothing made
+    the claim fail - a generated file went on telling its reader that
+    publishing could not work for a team where it could. The same stale
+    belief reached the live sheet as the Publisher dropdown's help text
+    ("No human publisher is approved for this team"), which is why Team
+    23's queue owner had no name to pick.
+
+    So the sentence is derived from the configuration instead of
+    describing it. It still never claims anybody is APPROVED: the
+    committed file approves nobody, and only the overlay on the
+    operator's own PC can change that.
+    """
+    import textwrap
+    from collector import publish_profile as pp
+
+    try:
+        prof = pp.get_profile(spec.key)
+    except Exception:                                   # unknown team
+        prof = None
+    try:
+        entries = json.loads(
+            (ROOT / "config" / f"{spec.key}_pilot.json")
+            .read_text(encoding="utf-8"))["publishers"]["entries"]
+    except (OSError, ValueError, KeyError):
+        entries = []
+
+    if prof is None:
+        text = (f"The request path is NOT live: collector.publish_profile "
+                f"has no entry for {spec.key}, so publish_request_worker.py "
+                f"cannot process a row this appends.")
+    elif not entries:
+        text = (f"The request path is NOT live: config/{spec.key}_pilot.json "
+                f"-> publishers.entries is empty, so no queue row can reach "
+                f"the database.")
+    else:
+        #: A COUNT, never the labels: they are staff names, and CLAUDE.md
+        #: forbids committing those. test_no_staff_name_survives_into_a_
+        #: generated_file caught exactly that when this said who.
+        n = len(entries)
+        text = (f"collector.publish_profile has an entry for {spec.key}, and "
+                f"config/{spec.key}_pilot.json carries {n} publisher "
+                f"{'entry' if n == 1 else 'entries'}. The committed "
+                f"file approves NOBODY; a standing approval lives only in "
+                f"~/.eod_secrets/{prof.overlay_name} on the PC it was given "
+                f"on, and publish_request_worker.py re-checks that same "
+                f"approval before anything reaches the database.")
+    return "\n * ".join(textwrap.wrap(text, 68))
+
+
 def render_ported(spec: TeamSpec, stem: str) -> str:
     """One Team 18 file with this team's substitutions applied."""
     source = DOCS / f"team18_{stem}.gs"
@@ -388,7 +442,8 @@ def render_ported(spec: TeamSpec, stem: str) -> str:
     for old, new in substitutions(spec):
         body = body.replace(old, new)
     return HEADER.format(source=source.name, key=spec.key,
-                         label=spec.label) + body
+                         label=spec.label,
+                         request_path=request_path_note(spec)) + body
 
 
 def expected(keys: tuple[str, ...] | None = None) -> dict[Path, str]:
@@ -441,9 +496,11 @@ def main() -> int:
         print("")
         print("Generated. NOTHING IS DEPLOYED: pasting these into a "
               "workbook's Apps Script project is a human act, and "
-              "installing a trigger is a separate one. The request path "
-              "is not live for these teams - publish_profile has no "
-              "entry and publishers.entries is empty.")
+              "installing a trigger is a separate one. Each file's own "
+              "header states what the request path can do for that team, "
+              "derived from its profile and pilot JSON rather than "
+              "asserted here, because that assertion went stale once "
+              "these teams were given publishers.")
         return 0
     if stale:
         print("")

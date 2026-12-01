@@ -45,6 +45,12 @@
 #>
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(
+    # Which team's worker. One scheduled task per team, each running the
+    # SAME publish_request_worker.py with its own --team: the profile
+    # supplies that team's spreadsheet, DSN, overlay, log, heartbeat and
+    # source_ref prefix, so the teams cannot read each other's requests.
+    [ValidateSet('team18', 'team19', 'team22', 'team23', 'dm')]
+    [string]$Team = 'team18',
     [switch]$Remove,
     # Pass this ONLY once the standing publisher authorisation is recorded:
     # confirmed_at for staff 136 in ph_holder_staff_map, and approved_by +
@@ -56,7 +62,11 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-$TaskName = 'Team18_Publish_Request_Worker'
+$TeamTitle = switch ($Team) {
+    'dm'    { 'DM' }
+    default { $Team.Substring(0, 1).ToUpper() + $Team.Substring(1) }
+}
+$TaskName = "${TeamTitle}_Publish_Request_Worker"
 $Existing = @(
     'Team18_Assignment_QA_0900',
     'Team18_EOD_Validation_1500',
@@ -90,12 +100,12 @@ if ($Remove) {
     return
 }
 
-$argLine = "`"$runner`" --interval $IntervalSeconds"
+$argLine = "`"$runner`" --team $Team --interval $IntervalSeconds"
 if ($Live) {
     $argLine += ' --live'
     Write-Host 'WARNING: -Live was passed. The worker may submit tasks to'
     Write-Host '         PostgreSQL. It still refuses unless approved_by and'
-    Write-Host '         enabled are set in ~/.eod_secrets/team18_delivery.json,'
+    Write-Host "         enabled are set in ~/.eod_secrets/${Team}_delivery.json,"
     Write-Host '         and it still rejects any request whose publisher is'
     Write-Host '         unapproved (B-07).'
     Write-Host ''
@@ -115,9 +125,9 @@ $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries `
     -RestartInterval (New-TimeSpan -Minutes 5) -RestartCount 3
 
 $desc = if ($Live) {
-    'Yarl PH Team 18 - polls the Publish Requests tab and submits approved tasks. LIVE.'
+    "Yarl PH $TeamTitle - polls the Publish Requests tab and submits approved tasks. LIVE."
 } else {
-    'Yarl PH Team 18 - polls the Publish Requests tab. DRY RUN: submits nothing.'
+    "Yarl PH $TeamTitle - polls the Publish Requests tab. DRY RUN: submits nothing."
 }
 
 if ($PSCmdlet.ShouldProcess($TaskName, 'Register at logon')) {
@@ -146,7 +156,7 @@ if (-not $t) {
 }
 
 Write-Host ''
-Write-Host 'THE FOUR EXISTING JOBS, UNTOUCHED'
+Write-Host 'THE FOUR EXISTING TEAM 18 JOBS, UNTOUCHED'
 foreach ($name in $Existing) {
     $e = Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
     if (-not $e) { Write-Host "  $name : not registered"; continue }
@@ -157,8 +167,8 @@ foreach ($name in $Existing) {
 
 Write-Host ''
 Write-Host 'HEALTH CHECKS'
-Write-Host "  log        $env:LOCALAPPDATA\team18_publish_worker.log"
-Write-Host "  heartbeat  $env:USERPROFILE\.eod_secrets\team18_publish_worker_heartbeat.json"
+Write-Host "  log        $env:LOCALAPPDATA\${Team}_publish_worker.log"
+Write-Host "  heartbeat  $env:USERPROFILE\.eod_secrets\${Team}_publish_worker_heartbeat.json"
 Write-Host "  on the tab cell $(& { 'L1' }) of 'Publish Requests' - what the"
 Write-Host "             sheet's 'Test API Connection' menu item reads"
 Write-Host ''
