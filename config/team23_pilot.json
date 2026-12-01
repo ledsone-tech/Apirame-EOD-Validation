@@ -113,7 +113,17 @@
     ]
   },
   "publishers": {
-    "_note": "No publisher is approved for this team. The Central Task Queue tab accepts typing and validates it; no row of it reaches the database.",
-    "entries": []
+    "_note": "Who may put a task on this team's Central Task Queue tab. An entry is AUTHORISED only when staff_id is set AND approved_by/approved_at are both set - collector.task_queue.Publisher.authorised. This committed file approves NOBODY; a standing approval lives only in the git-ignored overlay ~/.eod_secrets/team23_publishers.json on the one PC it was given on, and deleting that file withdraws it immediately.",
+    "entries": [
+      {
+        "label": "Jasmini",
+        "staff_id": 139,
+        "candidate_staff_id": null,
+        "resolution": "staff_id 139 is what the identity bridge RESOLVES for allocation 161 / ph_staff_user_id 84, mapping_state VERIFIED_3_SOURCES in config/team23_mywork_sources.json, and 139 is a member of this team's roster above. The two numeric values are never equated: 84 identifies her inside the PH Dashboard, 139 is canonical.",
+        "approved_by": null,
+        "approved_at": null,
+        "_management_signoff": "PENDING. Suman has NOT signed this off. The account owner authorised this publisher directly on 2026-12-01, having been told that CLAUDE.md records live task publishing as needing Suman's approval."
+      }
+    ]
   }
 }

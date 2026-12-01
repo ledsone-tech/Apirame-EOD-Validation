@@ -61,6 +61,16 @@ class TabSpec:
     append_only: bool = False
     #: True when rows carry a source colour.
     source_coloured: bool = False
+    #: Key suffix marking a PLACEHOLDER row - one that stands for "this
+    #: person has nothing yet" and must disappear the moment they do. The
+    #: key is `<prefix>:<suffix>`, so any row sharing the prefix with a
+    #: different tail supersedes it. None means the tab has no such row.
+    placeholder_key_suffix: str | None = None
+    #: True when whole rows are tinted by WORK DATE, so each date reads as
+    #: one block. For a tab that keeps every work date, the lead's question
+    #: is "where does yesterday end and the day before begin" - and on a
+    #: 27-column tab a date column alone does not answer it.
+    date_banded: bool = False
     #: Column to order the tab by, NEWEST FIRST. None keeps the order rows
     #: were added in.
     #:
@@ -240,10 +250,60 @@ EOD_SUMMARY_HEADERS = (
     "Source Health", "Validated At", "Snapshot Basis", "Result", "Reason",
 )
 
+#: Row tints for a `date_banded` tab, one per WORK DATE, cycled in the
+#: order the dates appear (newest first).
+#:
+#: Four tints, not two: with two, a lead who scrolls past a block
+#: boundary cannot tell whether the colour changed once or three times.
+#: Adjacent blocks always differ, which is the property that matters; a
+#: fifth date reuses the first tint.
+#:
+#: These are Google's "light 2" tones. The first attempt used the "light
+#: 3" tones (#E8F0FE and friends) and the lead's answer was that they were
+#: far too faint to separate a block at a glance - which is the whole
+#: purpose, so faint is the same as not done. They are still mid-light on
+#: purpose: black text has to stay readable, and the red/amber cell
+#: highlights that `style_three_source_columns` applies have to stay
+#: legible ON TOP of the band. A saturated fill would hide the one thing
+#: the tab exists to draw the eye to, so this is the ceiling, not a step
+#: on the way to brighter.
+DATE_BAND_COLOURS = (
+    "#C9DAF8",   # blue
+    "#FCE8B2",   # amber
+    "#B7E1CD",   # green
+    "#D9D2E9",   # purple
+)
+
+#: Shown in Proof Link when the employee filed no link. Decision 3.
+NO_PROOF = "NO PROOF"
+
+#: Phase 4 submission semantics. Three states, never two: `activities == 0`
+#: alone cannot tell "filed nothing" from "the register did not answer",
+#: and `EodOutcome.submitted` returns "NO" for both.
+SUBMITTED = "SUBMITTED"
+NOT_SUBMITTED = "NOT SUBMITTED"
+SUBMISSION_UNKNOWN = "UNKNOWN - SOURCE UNAVAILABLE"
+
+#: The TAB's layout as of 2026-12-01: one row per PH Dashboard work card.
+#: `EOD_SUMMARY_HEADERS` above is NOT retired - it stays the per-employee
+#: shape that `eod_summary_row` builds and that `write_eod_to_1500_tab`
+#: consumes to fill the 15-00 tab. Two shapes, two consumers, one source.
+EOD_SUMMARY_CARD_HEADERS = (
+    #: Leading key, required by `ThreeSourceWriter` to upsert rather than
+    #: duplicate on a rerun, and it is also the Phase 3 audit link: the
+    #: register's OWN row id, not an id this code invents.
+    "Card Key",
+    "Work Date", "Employee", "Staff ID",
+    "EOD Submitted", "Submitted At", "Timeliness", "EOD Work Count",
+    "Work Category", "Account", "Work Details", "IDs Worked On", "Hours",
+    "Work Status", "Priority", "Proof Link",
+    "EOD Status", "Validated At", "Validation Notes",
+)
+
 EOD_SUMMARY = TabSpec(
     title="EOD Summary",
-    headers=EOD_SUMMARY_HEADERS,
-    key_column="Summary Key",
+    headers=EOD_SUMMARY_CARD_HEADERS,
+    key_column="Card Key",
     purpose=("One row per employee per work date, for the previous "
              "working day's EOD assessed on the next working morning. "
              "`Result` is REVIEW or BLOCKED only: no score, no PASS, no "
@@ -253,7 +313,45 @@ EOD_SUMMARY = TabSpec(
     # the row the lead opens it for is always the newest one; appended in
     # arrival order it sat below every older day instead.
     newest_first_column="Work Date",
+    placeholder_key_suffix="NONE",
+    date_banded=True,
 )
+
+
+def drop_superseded_placeholders(rows: list, spec: TabSpec) -> list:
+    """Remove a `:NONE` row once that person and date have a real card.
+
+    An employee with no work cards gets one placeholder row, because
+    "filed nothing" is a finding. When they then file - and 41 of the 44
+    late filings in the source arrive after the morning read - the cards
+    come in under their own keys, so the upsert cannot match the
+    placeholder and it SURVIVES. The tab then shows the same person on
+    the same date as both NOT SUBMITTED with 0 cards and SUBMITTED with
+    five, which is worse than either answer alone.
+
+    Seen live on 2026-12-01: `2026-11-30:96:NONE` validated 11:35:48 sat
+    above `2026-11-30:96:5144` validated 11:47:28, and the same for staff
+    216 and allocation 169.
+
+    Matched on the key PREFIX, so no date or staff id is parsed out of a
+    row and nothing depends on column order.
+    """
+    suffix = spec.placeholder_key_suffix
+    if not suffix:
+        return rows
+    tail = ":" + suffix
+    idx = spec.key_index
+    real = set()
+    for r in rows:
+        if idx >= len(r):
+            continue
+        key = str(r[idx])
+        if key and not key.endswith(tail):
+            real.add(key.rsplit(":", 1)[0])
+    return [r for r in rows
+            if not (idx < len(r)
+                    and str(r[idx]).endswith(tail)
+                    and str(r[idx])[:-len(tail)] in real)]
 
 
 def eod_summary_key(work_date: str, staff_id) -> str:
@@ -524,3 +622,113 @@ def snapshot_basis(run_at, cutoff_at, *, tolerance_minutes: int = 5) -> str:
         return RETROSPECTIVE
     delta = (run_at - cutoff_at).total_seconds() / 60.0
     return AT_CUTOFF if -1 <= delta <= tolerance_minutes else RETROSPECTIVE
+
+
+# ---------------------------------------------------------------------------
+# 6b. EOD Summary, per-work-card layout (approved 2026-12-01)
+#
+# The 27-column version carried reconciliation counts a supervisor did not
+# ask for and flattened every work card into one "EOD Reported Work" cell,
+# so the thing the tab exists to show - what the employee actually typed
+# into the PH Dashboard - could not be read card by card.
+#
+# This layout is ONE ROW PER WORK CARD, straight off
+# `ph_dashboard.public.daily_task` via `collector.ph_daily_register`.
+#
+# Three decisions from the requester, 2026-12-01:
+#   1. No "Work Result" column. `daily_task.outcome` is not a result - its
+#      top values are "Platform: Amazon" (2623), "Platform: eBay" (977) -
+#      so a Result heading over it would mislead. There is no result field
+#      in the source, so the column is absent rather than empty.
+#   2. `Work Status` carries the source's own word (only "Done" and
+#      "In Progress" exist in 4,839 rows). BLOCKED is NOT synthesised from
+#      a non-empty `blocker`; that text is shown in `Validation Notes`.
+#   3. An empty `proof` reads `NO PROOF`, not blank, so "no link" cannot be
+#      mistaken for "not yet looked at".
+# ---------------------------------------------------------------------------
+
+def submission_state(*, activities: int, source_ok: bool) -> str:
+    """Phase 4 A: did the employee file, as far as we can actually tell?
+
+    `source_ok` first, always. The register not answering is not evidence
+    of non-submission, and reporting one as the other is the single worst
+    thing this tab can do to an employee.
+    """
+    if not source_ok:
+        return SUBMISSION_UNKNOWN
+    return SUBMITTED if activities > 0 else NOT_SUBMITTED
+
+
+def eod_card_key(work_date: str, staff_id, register_row_id=None) -> str:
+    """`<work date>:<staff id>:<register row id>`, or `:NONE` for the
+    single row that stands for an employee who filed nothing.
+
+    Keyed on the register's row id so a reread upserts the same card, and
+    so every displayed row can be traced to its source record. An employee
+    with no cards still gets exactly one stable key, which is what stops a
+    rerun appending a second "nothing filed" row for them.
+    """
+    tail = "NONE" if register_row_id in (None, "") else str(register_row_id)
+    return f"{work_date}:{staff_id}:{tail}"
+
+
+def _ids_cell(card) -> str:
+    ids = list(getattr(card, "product_ids", ()) or ())
+    return ", ".join(str(i) for i in ids)
+
+
+def _notes_cell(card) -> str:
+    """Blocker text and any reviewer comment, labelled. Decision 2: the
+    blocker is shown, never folded into Work Status."""
+    bits = []
+    blocker = str(getattr(card, "blocker", "") or "").strip()
+    if blocker:
+        bits.append(f"BLOCKER: {blocker}")
+    comment = str(getattr(card, "review_comment", "") or "").strip()
+    if comment:
+        bits.append(f"REVIEW COMMENT: {comment}")
+    return " | ".join(bits)
+
+
+def eod_card_rows(outcome, cards, *, validated_at: str,
+                  source_ok: bool = True) -> list:
+    """Every row this employee contributes to the card-level EOD Summary.
+
+    One row per work card, in the register's own `task_no` order so the
+    tab reads in the order the employee entered them. An employee with no
+    cards gets ONE row carrying their submission state and nothing
+    invented in the card columns - they are not dropped, because "this
+    person filed nothing" is the finding a supervisor most needs to see.
+
+    Nothing here judges the work. `EOD Status` is the existing
+    REVIEW/BLOCKED outcome, never PASS: no scoring policy is approved.
+    """
+    cards = sorted(cards or [], key=lambda c: getattr(c, "task_no", 0))
+    state = submission_state(activities=len(cards), source_ok=source_ok)
+    count = len(cards)
+    common_head = [outcome.work_date, outcome.employee, outcome.staff_id,
+                   state, outcome.submitted_at, outcome.timeliness, count]
+    common_tail = [outcome.result, validated_at]
+
+    if not cards:
+        #: Eight blanks: the eight card columns, Work Category..Proof Link.
+        #: Blank rather than NO_PROOF - there is no card, so there is no
+        #: proof to be missing.
+        return [[eod_card_key(outcome.work_date, outcome.staff_id)]
+                + common_head
+                + [""] * 8
+                + common_tail + [outcome.reason]]
+
+    rows = []
+    for c in cards:
+        proof = str(getattr(c, "proof", "") or "").strip()
+        rows.append(
+            [eod_card_key(outcome.work_date, outcome.staff_id,
+                          getattr(c, "register_row_id", None))]
+            + common_head
+            + [getattr(c, "category", ""), getattr(c, "account", ""),
+               getattr(c, "description", ""), _ids_cell(c),
+               getattr(c, "hours", 0), getattr(c, "status", ""),
+               getattr(c, "priority", ""), proof or NO_PROOF]
+            + common_tail + [_notes_cell(c)])
+    return rows

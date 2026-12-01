@@ -263,6 +263,14 @@ class ThreeSourceWriter:
             return TabResult(spec.title, REFUSED_UNREADABLE,
                              detail=str(exc))
 
+        #: A placeholder row that a real card has now superseded is
+        #: REMOVED. Done BEFORE the write decision below, because a run
+        #: that adds and changes nothing can still owe this cleanup - and
+        #: an UNCHANGED return would leave the contradiction on the tab.
+        kept = tsr.drop_superseded_placeholders(merged, spec)
+        removed = len(merged) - len(kept)
+        merged = kept
+
         # A reorder is a reason to write even when no row changed.
         # Without this an ordered tab stays in whatever order it already
         # had until the next day's rows happened to arrive, so the fix
@@ -278,7 +286,7 @@ class ThreeSourceWriter:
 
         reordered = _keys(existing) != _keys(merged)
 
-        if appended == 0 and updated == 0 and not reordered:
+        if appended == 0 and updated == 0 and not reordered and not removed:
             return TabResult(spec.title, UNCHANGED, 0, 0,
                              "nothing to add or correct")
 
@@ -287,6 +295,11 @@ class ThreeSourceWriter:
                              "DRY RUN: nothing sent to Google")
 
         last = tsr.R_DATA + len(merged) - 1
+        if len(merged) < len(existing):
+            stale_from = tsr.R_DATA + len(merged)
+            stale_to = tsr.R_DATA + len(existing) - 1
+            retry(lambda: ws.batch_clear(
+                [f"A{stale_from}:{end}{stale_to}"]))
         retry(lambda: ws.update(merged,
                                 f"A{tsr.R_DATA}:{end}{last}"))
 
@@ -299,8 +312,23 @@ class ThreeSourceWriter:
                 "read-back did not match what was sent; Google accepting "
                 "a request has never meant the values landed",
                 read_back_ok=False)
+        # Colour last, and never at the cost of the write. The values are
+        # already on the tab and read back by this point; a tint is how the
+        # tab reads, not what it says, so a failure here is reported in the
+        # detail and does not turn a good write into a failed one.
+        note = f"; {removed} superseded placeholder(s) removed" if removed else ""
+        reqs = date_band_requests(spec, merged, getattr(ws, "id", None))
+        if reqs:
+            try:
+                retry(lambda: self.book.batch_update({"requests": reqs}))
+                #: APPEND. Assigning here discarded the placeholder note,
+                #: so a removal was done and never reported.
+                note += f"; {len(reqs)} date band(s)"
+            except Exception as exc:                        # noqa: BLE001
+                note += (f"; DATE BANDING NOT APPLIED: "
+                         f"{type(exc).__name__}: {str(exc).strip()[:120]}")
         return TabResult(spec.title, WRITTEN, appended, updated,
-                         "written and read back", read_back_ok=True)
+                         "written and read back" + note, read_back_ok=True)
 
     # -- all five --------------------------------------------------------
 
@@ -366,6 +394,92 @@ class ThreeSourceWriter:
                     "backgroundColor": _rgb(colour)}},
                 "fields": "userEnteredFormat.backgroundColor"}})
         return out
+
+
+def date_band_requests(spec: tsr.TabSpec, rows: list, sheet_id) -> list:
+    """Full-row background per WORK DATE, so each date reads as one block.
+
+    Built from the rows about to be on the tab, and **re-applied on every
+    write that changes them**, because a new work date is inserted at the
+    TOP: every older row shifts down one, so a colour written once by row
+    index would drift a day further out of place every morning. Colouring
+    by value and rewriting is the only form of this that stays true.
+
+    Contiguous rows of the same date become ONE request, not one per row -
+    the tab is append-only and grows a row per employee per day, so after
+    a few months a per-row payload would be hundreds of requests for a
+    picture that has at most a handful of blocks.
+
+    The colour follows the DATE, not the block's position, so a date that
+    somehow appears in two places keeps one identity. Rows with no date
+    are left alone rather than given a colour that would imply one.
+    """
+    if not spec.date_banded or sheet_id is None:
+        return []
+    try:
+        idx = spec.headers.index("Work Date")
+    except ValueError:
+        return []
+    return date_bands(rows, sheet_id=sheet_id, date_index=idx,
+                      width=len(spec.headers), first_row=tsr.R_DATA)
+
+
+def date_bands(rows: list, *, sheet_id, date_index: int, width: int,
+               first_row: int, reset_rows: int = 0) -> list:
+    """The band requests themselves, for any tab keyed by a work date.
+
+    Separate from `date_band_requests` so the `15-00 EOD Validation` tab
+    can share it. That tab is written by `write_eod_to_1500_tab`, which
+    has its own headers, its own column count and its own first data row,
+    and is not one of `tsr.TABS` - but "one colour per work date" is the
+    same idea and must not become a second implementation of it.
+
+    `reset_rows` clears the background of that many rows from `first_row`
+    before the bands are laid on top. The 15-00 writer PADS its range with
+    blank rows to blank a longer previous block; without the reset those
+    now-empty rows would keep the tint of the date that used to be there,
+    which reads as a date block with no rows in it.
+    """
+    if sheet_id is None:
+        return []
+
+    blocks: list[list] = []
+    for i, row in enumerate(rows):
+        day = (str(row[date_index]).strip()
+               if date_index < len(row) else "")
+        if blocks and blocks[-1][2] == day:
+            blocks[-1][1] = i + 1
+        else:
+            blocks.append([i, i + 1, day])
+
+    palette = tsr.DATE_BAND_COLOURS
+    seen: dict = {}
+    out = []
+    if reset_rows > 0:
+        out.append({"repeatCell": {
+            "range": {"sheetId": sheet_id,
+                      "startRowIndex": first_row - 1,
+                      "endRowIndex": first_row - 1 + reset_rows,
+                      "startColumnIndex": 0,
+                      "endColumnIndex": width},
+            "cell": {"userEnteredFormat": {
+                "backgroundColor": _rgb("#FFFFFF")}},
+            "fields": "userEnteredFormat.backgroundColor"}})
+    for start, end, day in blocks:
+        if not day:
+            continue
+        if day not in seen:
+            seen[day] = palette[len(seen) % len(palette)]
+        out.append({"repeatCell": {
+            "range": {"sheetId": sheet_id,
+                      "startRowIndex": first_row - 1 + start,
+                      "endRowIndex": first_row - 1 + end,
+                      "startColumnIndex": 0,
+                      "endColumnIndex": width},
+            "cell": {"userEnteredFormat": {
+                "backgroundColor": _rgb(seen[day])}},
+            "fields": "userEnteredFormat.backgroundColor"}})
+    return out
 
 
 def _rgb(hex_colour: str) -> dict:

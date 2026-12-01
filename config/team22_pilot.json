@@ -111,7 +111,17 @@
     ]
   },
   "publishers": {
-    "_note": "No publisher is approved for this team. The Central Task Queue tab accepts typing and validates it; no row of it reaches the database.",
-    "entries": []
+    "_note": "Who may put a task on this team's Central Task Queue tab. An entry is AUTHORISED only when staff_id is set AND approved_by/approved_at are both set - collector.task_queue.Publisher.authorised, the same rule as Team 18 and Digital Marketing. Nothing here is approved: this committed file approves NOBODY, which is what 06_QA guards assert with use_overlay=False. A standing approval lives only in the git-ignored overlay ~/.eod_secrets/team22_publishers.json on the one PC it was given on, and deleting that file withdraws it immediately and completely.",
+    "entries": [
+      {
+        "label": "Jubista",
+        "staff_id": 110,
+        "candidate_staff_id": null,
+        "resolution": "NAME_EXACT on ph_staff_user_id=88 -> staff_id 110, VERIFIED_3_SOURCES in config/team22_mywork_sources.json; also the team 22 roster member above. Jubista is this team's lead, so the publisher and the team are the same person.",
+        "approved_by": null,
+        "approved_at": null,
+        "_management_signoff": "PENDING. Suman has NOT signed this off. The account owner authorised this publisher directly, in session on 2026-12-01, having been told that CLAUDE.md records live task publishing as needing Suman's approval and having confirmed it anyway. That instruction is recorded in the overlay, not here."
+      }
+    ]
   }
 }

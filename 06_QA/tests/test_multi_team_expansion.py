@@ -202,10 +202,38 @@ def test_each_new_team_has_its_own_task_id_namespace():
 
 
 def test_no_new_team_has_an_approved_publisher():
-    """Identity being resolved is not permission to publish."""
+    """Identity being resolved is not permission to publish.
+
+    All three teams gained a publisher ENTRY on 2026-12-01 - team22
+    Jubista (staff 110), team19 Thuwaraga (135), team23 Jasmini (139) -
+    each authorised by the account owner. The invariant that matters is
+    unchanged and is what this asserts: the COMMITTED file approves
+    nobody. An entry names a candidate; only `approved_by` plus
+    `approved_at` authorise one, and those live solely in a git-ignored
+    overlay on the PC the approval was given on.
+    """
+    from pathlib import Path
+    from collector import task_queue as tq
     for key in NEW_TEAMS:
-        cfg = json.loads(tp.get_profile(key).config_file.read_text("utf-8"))
-        assert not (cfg.get("publishers") or {}).get("entries")
+        path = Path(tp.get_profile(key).config_file)
+        cfg = tq.load_pilot_config(path=path, use_overlay=False)
+        assert not tq.authorised_publishers(cfg), (
+            f"{key}'s committed pilot config authorises a publisher; "
+            f"publishing is no longer fail-closed in the repository")
+    #: All three gained a publisher ENTRY on 2026-12-01 (team22 Jubista
+    #: staff 110, team19 Thuwaraga staff 135, team23 Jasmini staff 139),
+    #: each authorised by the account owner in a git-ignored overlay. The
+    #: assertion above is the one that holds the gate; there is no longer
+    #: a team here with an empty entries list, so asserting one would
+    #: only pin today's roster of approvals.
+    for key in NEW_TEAMS:
+        raw = json.loads(Path(tp.get_profile(key).config_file)
+                         .read_text("utf-8"))
+        for entry in (raw.get("publishers") or {}).get("entries") or []:
+            assert entry.get("approved_by") is None, (
+                f"{key} commits an approval for {entry.get('label')!r}; "
+                f"an approval belongs only in the overlay")
+            assert entry.get("approved_at") is None
 
 
 # -- the checkpoint runner, parameterised 2026-11-30 ---------------------

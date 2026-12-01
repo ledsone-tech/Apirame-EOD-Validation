@@ -343,8 +343,12 @@ def test_tc15_the_summary_key_cannot_overwrite_a_0900_snapshot():
     """Different tabs, different key shapes. The 09:00 QA key carries its
     checkpoint; the EOD summary key carries only date and person."""
     assert tsr.QA_0900.key_column == "Snapshot Key"
-    assert tsr.EOD_SUMMARY.key_column == "Summary Key"
-    assert tsr.eod_summary_key("2026-11-25", 356) != "2026-11-25:0900:356"
+    #: Since 2026-12-01 the EOD tab is one row per work card, so its key
+    #: carries date, person AND the register row id. The point of this
+    #: test is unchanged: the two tabs cannot key onto each other.
+    assert tsr.EOD_SUMMARY.key_column == "Card Key"
+    assert tsr.QA_0900.key_column != tsr.EOD_SUMMARY.key_column
+    assert tsr.eod_card_key("2026-11-25", 356, 5131) != "2026-11-25:0900:356"
 
 
 def test_tc15b_the_eod_summary_is_a_sixth_tab_not_a_replacement():
@@ -626,7 +630,10 @@ def test_a_second_run_leaves_the_same_number_of_rules():
                                rows=500, n_rules=7, n_bands=1)
     adds = lambda rs: sum(1 for r in rs                    # noqa: E731
                           if "addConditionalFormatRule" in r)
-    assert adds(fresh) == adds(again) == 11
+    #: 12 since the 2026-12-01 layout: 4 timeliness + 3 submission
+    #: + 2 work status + 2 EOD status + 1 NO PROOF. Pinned deliberately,
+    #: so adding a rule without meaning to fails here.
+    assert adds(fresh) == adds(again) == 12
 
 
 def test_moving_is_skipped_when_it_is_already_in_place():
@@ -670,8 +677,9 @@ def test_every_width_names_a_real_column():
     assert set(mod.WIDTHS) == set(tsr.EOD_SUMMARY.headers), \
         "every column should get a deliberate width"
     widest = max(mod.WIDTHS, key=lambda k: mod.WIDTHS[k])
-    assert widest == "Match Result", (
-        "the verdict is what a reader reads first, so it gets the room")
+    assert widest == "Work Details", (
+        "the employee's own answer to 'what did you do?' is what the tab "
+        "exists to show, so it gets the most room")
 
 
 # --- matching on listing ids, which is what both systems carry -----------
