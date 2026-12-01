@@ -102,3 +102,59 @@ def test_an_ambiguous_old_id_is_refused_not_chosen():
     out = ib.build(ALLOC, two, superseded_ids=ALIAS)
     assert out[144].staff_id is None
     assert out[144].state == ib.AMBIGUOUS
+
+
+# -- a second person, and the one the mechanism must NOT reach ----------
+#
+# Paul Roshan has the same shape as Thuwaraga: allocation 148 carries
+# staffUserId 123, his only map row carries the retired 49 -> staff_id
+# 134. Mathumathy does not: ph_holder_staff_map has NO row for her under
+# any id, so there is nothing for an alias to find - and the mechanism
+# must leave her unresolved rather than reach for a name.
+
+ALLOC_19 = [
+    {"alloc_employee_id": 144, "staff_user_id": 229, "alloc_name": "T"},
+    {"alloc_employee_id": 148, "staff_user_id": 123, "alloc_name": "P"},
+    {"alloc_employee_id": 168, "staff_user_id": 271, "alloc_name": "M"},
+]
+MAP_19 = MAP_122 + [{"staff_user_id": 49, "staff_id": 134,
+                     "staff_name": "Paul Roshan",
+                     "match_basis": "NAME_EXACT", "confirmed_at": None}]
+ALIAS_19 = {229: [122], 123: [49]}
+
+
+def test_both_recorded_aliases_resolve_and_the_third_person_does_not():
+    out = ib.build(ALLOC_19, MAP_19, superseded_ids=ALIAS_19)
+    assert out[144].staff_id == 135
+    assert out[148].staff_id == 134
+    #: Mathumathy. No map row exists for 271 under any id, so she stays
+    #: unresolved - the whole point of the staff_id coming from the
+    #: database rather than from configuration.
+    assert out[168].staff_id is None
+    assert out[168].state == ib.UNRESOLVED_NO_MAP
+
+
+def test_a_person_with_no_map_row_cannot_be_rescued_by_an_alias():
+    """Even given an alias, with nothing to find there is nothing to
+    resolve. If this ever passes a staff_id, configuration has started
+    asserting identities."""
+    out = ib.build(ALLOC_19, MAP_19,
+                   superseded_ids={**ALIAS_19, 271: [9999]})
+    assert out[168].staff_id is None
+
+
+def test_each_alias_resolves_only_its_own_person():
+    """Requirement 6, with two aliases live at once: neither may leak
+    into the other's identity."""
+    out = ib.build(ALLOC_19, MAP_19, superseded_ids=ALIAS_19)
+    assert out[144].staff_id != out[148].staff_id
+    assert "122" in out[144].match_basis
+    assert "49" in out[148].match_basis
+    assert "122" not in out[148].match_basis
+    assert "49" not in out[144].match_basis
+
+
+def test_dropping_one_alias_leaves_the_other_working():
+    out = ib.build(ALLOC_19, MAP_19, superseded_ids={123: [49]})
+    assert out[148].staff_id == 134
+    assert out[144].staff_id is None
