@@ -1,7 +1,38 @@
 # RESUME: read this first
 
-**Last updated:** 2026-11-27, about 15:20 (Asia/Colombo). Overwrite this file at every checkpoint. A fuller handoff for a new session:
+**Last updated:** 2026-12-01, about 09:55 (Asia/Colombo). Overwrite this file at every checkpoint. A fuller handoff for a new session:
 `memory/handoff-2026-11-11.md` (older but still valid for background).
+
+## Update 2026-12-01 (latest) — THE 09:00 EOD WAS LOST TO A 4-MINUTE DB OUTAGE. RE-RUN, AND RETRY ADDED
+
+Suite **2935 passed**, 5 skipped. Working tree has **uncommitted** changes to
+`automation/run_all_teams_0900.py` and `06_QA/tests/test_all_teams_0900.py`.
+No database row changed; one authorised live re-run.
+
+- **`ph_dashboard` was unreachable ~09:04-09:08.** Phase B passed for all four
+  teams; phase A returned **rc=4** for all four, each after a uniform 45.6s
+  (two connect timeouts). A2 correctly skipped. Four leads' `EOD Summary` and
+  `15-00 EOD Validation` tabs kept the 27 Nov block all morning.
+- **Re-ran the real scheduler action** `run_all_teams_0900.cmd` at 09:37:38 →
+  09:43:45, **rc=0, four teams PASS/PASS/PASS**. 11-30 is on both tabs
+  (`Collected At 2026-12-01T09:39:51+05:30`), 11-27 preserved, and the 09:00
+  snapshot was **not** restamped (B ~0.8s, original read times reported).
+- **Fix 1: a source outage is now retryable.** `worth_retrying(rc, out)`
+  retries rc=4 when `source_gate.is_transient` says the blocker is transient —
+  the collector's own classifier, so a rejected password is still reported at
+  once. Only the `ph_dashboard ... UNAVAILABLE: <detail>` line is classified,
+  never the whole stdout: the run's own banner contains `"role "`, which
+  `is_transient` reads as permanent.
+- **Fix 2: a failed phase now logs its own reason.** The child's stdout was
+  captured all along and dropped; the log said "a required source was
+  unavailable" four times without naming the source or the error. Non-PASS
+  phases now log their last 25 non-blank lines.
+- **Open, for a human:** every 11-30 row reads `EOD Activities 0` /
+  `EOD Submitted NO` and `PH Daily Register Validation` collected 0 rows for
+  that date. A control re-derivation of 11-27 reproduced its EOD column
+  exactly, and all five sources read OK, so this is the sources' true answer,
+  not a collection failure — but whether nobody submitted an EOD on Monday
+  30 Nov is a question for the leads. Details: `memory/sessions/2026-12-01.md`.
 
 ## Update 2026-11-27 (latest) — A DM TASK WENT OUT AS TEAM 18. FIXED
 

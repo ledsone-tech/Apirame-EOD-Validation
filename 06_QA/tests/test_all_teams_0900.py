@@ -24,6 +24,7 @@ sys.path.insert(0, str(ROOT / "automation"))
 sys.path.insert(0, str(ROOT / "04_Build"))
 
 import run_all_teams_0900 as orch                      # noqa: E402
+from collector import source_gate as sg                # noqa: E402
 from collector import team_profile as tp               # noqa: E402
 
 CONFIG = ROOT / "config" / "ph_morning_run.json"
@@ -171,6 +172,84 @@ def test_permanent_errors_are_not_retried(text):
     assert not orch.RETRYABLE.search(text), text
 
 
+# -- a source outage is retryable too (the 2026-12-01 loss) --------------
+#
+# Phase A returns rc=4 when `ph_dashboard` will not answer, and that text
+# matches none of the Google patterns above. On 2026-12-01 the database was
+# unreachable from 09:04 to 09:08; every team's phase A was abandoned after
+# one attempt and four leads' `EOD Summary` tabs kept the previous day's
+# block with nothing saying so.
+
+#: The real shape of a failing phase A, warning banner and all.
+_RC4_OUT = """team              team18  (team_id 18, 5 member(s))
+eod-previous-day  run date 2026-12-01 -> EOD work date 2026-11-30
+WARNING: ph_dashboard is being read as the privileged role 'ph_pgsql' - \
+authorised by Account owner (Yarl PH Team 18 operator), explicitly and \
+repeatedly. The session is still opened read-only, but this role holds \
+write grants.
+source failure: ph_allocation_employee could not be read, so no identity \
+can be resolved and nothing can be attributed to a person
+  ph_dashboard               UNAVAILABLE: OperationalError: %s
+  order_management_copy      OK
+  MY_WORK                    UNAVAILABLE
+  CENTRAL_TASK_QUEUE         UNAVAILABLE
+  PH_DAILY_REGISTER          UNAVAILABLE
+"""
+
+
+@pytest.mark.parametrize("blocker", [
+    'connection to server at "a-test-host.invalid", port 5432 failed: Connection timed out',
+    "connection to server failed: Connection refused",
+    "server closed the connection unexpectedly",
+    "the database system is starting up",
+])
+def test_source_outage_at_rc4_is_retried(blocker):
+    assert orch.worth_retrying(4, _RC4_OUT % blocker), blocker
+
+
+@pytest.mark.parametrize("blocker", [
+    'FATAL: password authentication failed for user "ph_pgsql"',
+    'FATAL: role "ph_pgsql" does not exist',
+    "FATAL: no pg_hba.conf entry for host",
+    "FATAL: too many connections for role",
+])
+def test_permanent_source_failure_at_rc4_is_not_retried(blocker):
+    """Three attempts at a rejected password spend ~2 minutes per team of
+    a run that has a cutoff, and report the cause two minutes later."""
+    assert not orch.worth_retrying(4, _RC4_OUT % blocker), blocker
+
+
+def test_only_the_blocker_is_classified_not_the_whole_output():
+    """The regression guard for the trap this fix walked into first.
+
+    `source_gate.is_transient` reads the bare word "role " as a permanent
+    failure, and the run's OWN warning banner says "the privileged role
+    'ph_pgsql'". Classifying the full output would therefore call a plain
+    socket timeout permanent and retry nothing, which is exactly the bug
+    being fixed.
+    """
+    out = _RC4_OUT % "connection to server failed: Connection timed out"
+    assert "role " in out.lower()
+    assert not sg.is_transient(out), "precondition: the banner trips it"
+    assert orch.worth_retrying(4, out)
+
+
+def test_rc4_without_a_named_blocker_is_not_retried():
+    """An rc=4 whose cause is not in the output is not assumed transient:
+    retrying a failure nothing describes is guessing."""
+    assert not orch.worth_retrying(4, "source failure: something else")
+
+
+def test_a_quota_answer_is_retried_at_any_exit_code():
+    assert orch.worth_retrying(1, "APIError: [429]: Quota exceeded")
+    assert orch.worth_retrying(5, "RESOURCE_EXHAUSTED")
+
+
+def test_a_plain_failure_is_not_retried():
+    assert not orch.worth_retrying(1, "REFUSED_MISSING_TAB")
+    assert not orch.worth_retrying(2, "blocked: unknown team 'team99'")
+
+
 # -- exit-code honesty ----------------------------------------------------
 def test_rc_meaning_covers_every_documented_exit_code():
     for rc in (0, 1, 2, 3, 4, 5):
@@ -184,7 +263,7 @@ def test_rc_meaning_covers_every_documented_exit_code():
 
 # -- the behaviours that need a substituted run_phase --------------------
 
-def _fake_runner(monkeypatch, rc_by):
+def _fake_runner(monkeypatch, rc_by, out_by=None):
     """Substitute run_phase and record the order it was called in."""
     calls: list[tuple[str, str]] = []
     from datetime import datetime
@@ -193,8 +272,8 @@ def _fake_runner(monkeypatch, rc_by):
         calls.append((team, phase))
         rc = rc_by.get((team, phase), 0)
         now = datetime.now()
-        return {"rc": rc, "out": "", "started": now, "ended": now,
-                "attempt": 1}
+        return {"rc": rc, "out": (out_by or {}).get((team, phase), ""),
+                "started": now, "ended": now, "attempt": 1}
 
     monkeypatch.setattr(orch, "run_phase", fake)
     monkeypatch.setattr(orch.time, "sleep", lambda s: None)   # no real pacing
@@ -237,6 +316,32 @@ def test_a2_is_skipped_when_a_fails_but_the_run_continues(monkeypatch):
     assert ("team22", "A2") not in calls, "A2 ran after A failed"
     assert ("team23", "A") in calls, "a later team was skipped"
     assert rc == 4
+
+
+def test_a_failed_phase_puts_its_own_reason_in_the_log(monkeypatch, capsys):
+    """The log must name the source and the error, not just the category.
+
+    On 2026-12-01 the log said "a required source was unavailable" four
+    times and nothing else: the phase's own output was captured and then
+    dropped, so the cause had to be re-derived from the source code the
+    next day. A scheduled job that cannot say why it failed is the whole
+    failure.
+    """
+    blocker = 'connection to server at "a-test-host.invalid", port 5432 failed'
+    out = _RC4_OUT % blocker
+    _fake_runner(monkeypatch, {("team18", "A"): 4}, {("team18", "A"): out})
+    orch.main(["--allow-weekend"])
+    printed = capsys.readouterr().out
+    assert "ph_dashboard" in printed, "the failing source is not named"
+    assert blocker in printed, "the error itself is not in the log"
+
+
+def test_a_passing_phase_does_not_dump_its_output(monkeypatch, capsys):
+    """Only failures are expanded. A full checkpoint's output on every
+    PASS would bury the one block that matters."""
+    _fake_runner(monkeypatch, {}, {("team18", "A"): "health ph_dashboard OK"})
+    orch.main(["--allow-weekend"])
+    assert "      | " not in capsys.readouterr().out
 
 
 def test_the_worst_outcome_wins_the_exit_code(monkeypatch):
