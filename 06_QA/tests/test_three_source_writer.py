@@ -631,3 +631,58 @@ def test_a_colour_failure_does_not_fail_the_write(monkeypatch):
     assert result.read_back_ok
     assert "DATE BANDING NOT APPLIED" in result.detail, result.detail
     assert "RuntimeError" in result.detail, result.detail
+
+
+# -- date_bands: the shared core, used by the 15-00 tab too --------------
+
+def test_date_bands_honours_another_tabs_geometry():
+    """`15-00 EOD Validation` has its own width and its own first data
+    row and is not one of tsr.TABS. It shares the builder rather than
+    growing a second implementation of the same idea."""
+    rows = [["2026-12-01", "x"], ["2026-11-30", "y"]]
+    reqs = tsw.date_bands(rows, sheet_id=7, date_index=0, width=23,
+                          first_row=5)
+    rng = [r["repeatCell"]["range"] for r in reqs]
+    assert [(r["startRowIndex"], r["endRowIndex"]) for r in rng] == [
+        (4, 5), (5, 6)]
+    assert all(r["endColumnIndex"] == 23 for r in rng)
+    assert all(r["sheetId"] == 7 for r in rng)
+
+
+def test_reset_rows_clears_stale_tints_first():
+    """That writer PADS its range with blank rows to blank a longer
+    previous block. Without the reset those rows keep the tint of the
+    date that used to be there and read as an empty date block."""
+    rows = [["2026-12-01"], [""], [""]]
+    reqs = tsw.date_bands(rows, sheet_id=1, date_index=0, width=23,
+                          first_row=5, reset_rows=3)
+    first = reqs[0]["repeatCell"]
+    assert (first["range"]["startRowIndex"],
+            first["range"]["endRowIndex"]) == (4, 7), "reset covers the pad"
+    assert first["cell"]["userEnteredFormat"]["backgroundColor"] == {
+        "red": 1.0, "green": 1.0, "blue": 1.0}
+    # and the real date is tinted on top of the cleared range
+    assert len(reqs) == 2
+    assert (reqs[1]["repeatCell"]["range"]["startRowIndex"],
+            reqs[1]["repeatCell"]["range"]["endRowIndex"]) == (4, 5)
+
+
+def test_no_reset_is_requested_when_none_is_asked_for():
+    """EOD Summary is append-only and never pads, so its behaviour is
+    unchanged: the first request is a real band, not a wipe."""
+    reqs = tsw.date_bands([["2026-12-01"]], sheet_id=1, date_index=0,
+                          width=5, first_row=5)
+    assert len(reqs) == 1
+    assert reqs[0]["repeatCell"]["cell"]["userEnteredFormat"][
+        "backgroundColor"] != {"red": 1.0, "green": 1.0, "blue": 1.0}
+
+
+def test_both_tabs_use_the_same_palette():
+    """A different colour per tab for the same date would be worse than
+    no colour: the lead would read it as a difference in the data."""
+    rows = _summary_rows(("a", "2026-12-01"), ("b", "2026-11-30"))
+    summary = _colours(tsw.date_band_requests(tsr.EOD_SUMMARY, rows, 1))
+    fifteen = _colours(tsw.date_bands(
+        [["2026-12-01"], ["2026-11-30"]], sheet_id=1, date_index=0,
+        width=23, first_row=5))
+    assert summary == fifteen

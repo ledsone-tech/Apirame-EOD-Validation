@@ -405,10 +405,33 @@ def date_band_requests(spec: tsr.TabSpec, rows: list, sheet_id) -> list:
         idx = spec.headers.index("Work Date")
     except ValueError:
         return []
+    return date_bands(rows, sheet_id=sheet_id, date_index=idx,
+                      width=len(spec.headers), first_row=tsr.R_DATA)
+
+
+def date_bands(rows: list, *, sheet_id, date_index: int, width: int,
+               first_row: int, reset_rows: int = 0) -> list:
+    """The band requests themselves, for any tab keyed by a work date.
+
+    Separate from `date_band_requests` so the `15-00 EOD Validation` tab
+    can share it. That tab is written by `write_eod_to_1500_tab`, which
+    has its own headers, its own column count and its own first data row,
+    and is not one of `tsr.TABS` - but "one colour per work date" is the
+    same idea and must not become a second implementation of it.
+
+    `reset_rows` clears the background of that many rows from `first_row`
+    before the bands are laid on top. The 15-00 writer PADS its range with
+    blank rows to blank a longer previous block; without the reset those
+    now-empty rows would keep the tint of the date that used to be there,
+    which reads as a date block with no rows in it.
+    """
+    if sheet_id is None:
+        return []
 
     blocks: list[list] = []
     for i, row in enumerate(rows):
-        day = str(row[idx]).strip() if idx < len(row) else ""
+        day = (str(row[date_index]).strip()
+               if date_index < len(row) else "")
         if blocks and blocks[-1][2] == day:
             blocks[-1][1] = i + 1
         else:
@@ -417,6 +440,16 @@ def date_band_requests(spec: tsr.TabSpec, rows: list, sheet_id) -> list:
     palette = tsr.DATE_BAND_COLOURS
     seen: dict = {}
     out = []
+    if reset_rows > 0:
+        out.append({"repeatCell": {
+            "range": {"sheetId": sheet_id,
+                      "startRowIndex": first_row - 1,
+                      "endRowIndex": first_row - 1 + reset_rows,
+                      "startColumnIndex": 0,
+                      "endColumnIndex": width},
+            "cell": {"userEnteredFormat": {
+                "backgroundColor": _rgb("#FFFFFF")}},
+            "fields": "userEnteredFormat.backgroundColor"}})
     for start, end, day in blocks:
         if not day:
             continue
@@ -424,10 +457,10 @@ def date_band_requests(spec: tsr.TabSpec, rows: list, sheet_id) -> list:
             seen[day] = palette[len(seen) % len(palette)]
         out.append({"repeatCell": {
             "range": {"sheetId": sheet_id,
-                      "startRowIndex": tsr.R_DATA - 1 + start,
-                      "endRowIndex": tsr.R_DATA - 1 + end,
+                      "startRowIndex": first_row - 1 + start,
+                      "endRowIndex": first_row - 1 + end,
                       "startColumnIndex": 0,
-                      "endColumnIndex": len(spec.headers)},
+                      "endColumnIndex": width},
             "cell": {"userEnteredFormat": {
                 "backgroundColor": _rgb(seen[day])}},
             "fields": "userEnteredFormat.backgroundColor"}})
