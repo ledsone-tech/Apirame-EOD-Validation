@@ -111,7 +111,17 @@
     ]
   },
   "publishers": {
-    "_note": "No publisher is approved for this team. The Central Task Queue tab accepts typing and validates it; no row of it reaches the database.",
-    "entries": []
+    "_note": "Who may put a task on this team's Central Task Queue tab. An entry is AUTHORISED only when staff_id is set AND approved_by/approved_at are both set - collector.task_queue.Publisher.authorised. This committed file approves NOBODY; a standing approval lives only in the git-ignored overlay ~/.eod_secrets/team19_publishers.json on the one PC it was given on, and deleting that file withdraws it immediately.",
+    "entries": [
+      {
+        "label": "Thuwaraga",
+        "staff_id": 135,
+        "candidate_staff_id": null,
+        "resolution": "Canonical staff_id confirmed in writing by the requester on 2026-11-30 ('I confirm that Thuwaraga's canonical staff_id is 135'), recorded in ~/.eod_secrets/team_publisher_identities.json against thuvarakadigitweblanka@gmail.com. NOT a name match. She is deliberately ABSENT from this team's roster above, which lists only the ids the identity bridge resolves - publishing is about who creates a task, resolve_publisher never consults the roster, and her EOD reporting stays blocked until ph_holder_staff_map carries her live ph_staff_user_id 229.",
+        "approved_by": null,
+        "approved_at": null,
+        "_management_signoff": "PENDING. Suman has NOT signed this off. The account owner authorised this publisher directly on 2026-12-01, having been told that CLAUDE.md records live task publishing as needing Suman's approval."
+      }
+    ]
   }
 }
