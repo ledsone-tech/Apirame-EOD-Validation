@@ -224,7 +224,14 @@ def collect(cfg: dict, checkpoint: str, *, work_date: str | None = None,
         if alloc_rows is not None:
             suids = [r["staff_user_id"] for r in alloc_rows
                      if r.get("staff_user_id") is not None]
-            map_rows = omc_db.query(ib.MAP_SQL, {"staff_user_ids": suids})
+            #: Also fetch any map row filed under a person's SUPERSEDED
+            #: PH Dashboard id. Without widening the query the alias in
+            #: the registry can never match anything, because MAP_SQL
+            #: only returns rows for the ids asked for.
+            for older in _superseded_ids().values():
+                suids += [int(o) for o in older]
+            map_rows = omc_db.query(ib.MAP_SQL,
+                                    {"staff_user_ids": sorted(set(suids))})
     except Exception as exc:                            # noqa: BLE001
         out["health"]["order_management_copy"] = \
             f"UNAVAILABLE: {_safe(exc)}"
@@ -240,7 +247,8 @@ def collect(cfg: dict, checkpoint: str, *, work_date: str | None = None,
         _close(ph_db, omc_db)
         return out
 
-    identities = ib.build(alloc_rows, map_rows)
+    identities = ib.build(alloc_rows, map_rows,
+                          superseded_ids=_superseded_ids())
 
     # Which allocation ids render `NO ID` instead of NOT_VERIFIABLE. READ
     # from the team's own registry, never inferred: deciding that an
@@ -455,6 +463,33 @@ def _safe(exc) -> str:
 # ---------------------------------------------------------------------------
 # Rendering
 # ---------------------------------------------------------------------------
+
+def _superseded_ids() -> dict:
+    """`{live staff_user_id: [older ids]}` for the ACTIVE team.
+
+    Read from that team's git-ignored source registry, never from a
+    constant here: it is a statement about named people and it belongs
+    with the rest of their identity data. Absent or malformed is an empty
+    map, which is the behaviour every team had before this existed.
+
+    It supplies no staff_id. It only says which two PH Dashboard ids are
+    the same person, and `identity_bridge.build` still takes the staff_id
+    from the `ph_holder_staff_map` row it finds.
+    """
+    try:
+        from collector import team_profile as _tp
+        reg = json.loads(_tp.get_profile(TEAM_KEY).sources_file
+                         .read_text(encoding="utf-8"))
+        raw = reg.get("staff_user_id_aliases") or {}
+        out = {}
+        for live_id, older in raw.items():
+            ids = [int(o) for o in (older or []) if str(o).strip()]
+            if ids:
+                out[int(live_id)] = ids
+        return out
+    except Exception:                                   # noqa: BLE001
+        return {}
+
 
 def _sweep_back(cfg: dict, args, collected: dict, blocks: dict) -> dict:
     """Re-read older work dates for work cards that arrived late.

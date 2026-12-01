@@ -45,3 +45,7 @@ config/team18_delivery.json
 03_Data/*_live_runs.json
 03_Data/*_live_runs.json.bak_*
 config/dm_delivery.json
+
+# Dated backups of the git-ignored per-team sources files. They hold the
+# same staff names and sheet ids, so they must never be committed either.
+config/*.bak_*
