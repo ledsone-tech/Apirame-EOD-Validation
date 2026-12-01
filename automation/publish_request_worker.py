@@ -91,6 +91,7 @@ import run_queue_publisher as rqp                 # noqa: E402
 import sync_queue_to_board as sync                # noqa: E402
 from collector import publish_profile as pp
 from collector import publish_requests as pr      # noqa: E402
+from collector import send_permit as sp           # noqa: E402
 from collector import queue_intake as qi          # noqa: E402
 from collector import task_identity as ti         # noqa: E402
 from collector import task_queue as tq            # noqa: E402
@@ -436,6 +437,24 @@ def process_one(req: pr.Request, *, tab, queue, board, sheets, pilot,
                    f"Central Task Queue (it may already be SYNCED, closed, "
                    f"or carry no Task ID).")
         return pr.Outcome(pr.REJECTED, why)
+
+    # The third gate, read BEFORE spending the id. `preflight` mirrors
+    # MD-094 and MD-067; neither of them is what held TMP-22-0001.
+    # `send_permit` is time-dependent - FailureCatch shuts a scope the
+    # moment one of its self-tests fails - and a task submitted into a
+    # shut scope gets a real post_id, is closed in the same instant, and
+    # spends its source_ref FOREVER. Refusing here costs a retry;
+    # submitting costs the Task ID.
+    may_send, shut = sp.check(board, text=row.get("text") or "",
+                              owner_bot=PROFILE.bot)
+    if not may_send:
+        return pr.Outcome(
+            pr.FAILED,
+            f"NOT submitted, and the Task ID is NOT spent: {shut} A task "
+            f"sent into a shut scope is held on arrival and can never be "
+            f"published again under this reference. Click Publish again "
+            f"once the scope reopens - the self-test reopens it on a full "
+            f"PASS.")
 
     if not live:
         return pr.Outcome(
