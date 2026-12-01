@@ -559,3 +559,75 @@ def test_no_sheet_id_means_no_request():
     """A worksheet that cannot identify itself is not guessed at."""
     rows = _summary_rows(("a", "2026-11-30"))
     assert tsw.date_band_requests(tsr.EOD_SUMMARY, rows, None) == []
+
+
+# -- the SCHEDULED path actually applies the bands -----------------------
+#
+# The builder being correct proves nothing about the 09:00 job: what
+# matters is that write_tab issues the requests when it writes. The shared
+# FakeWs has no `id`, so banding is inert in every other test here - these
+# two give it one on purpose.
+
+class _BandWs(FakeWs):
+    id = 4242
+
+
+class _RecordingBook(FakeBook):
+    def __init__(self, *a, boom=False, **kw):
+        super().__init__(*a, **kw)
+        self.batches = []
+        self.boom = boom
+
+    def batch_update(self, body):
+        self.batches.append(body)
+        if self.boom:
+            raise RuntimeError("APIError: [500]: backend error")
+        return {}
+
+
+def _band_writer(on_tab=(), *, boom=False):
+    ws = _BandWs(tsr.EOD_SUMMARY.headers, on_tab)
+    book = _RecordingBook(STAGING, {tsr.EOD_SUMMARY.title: ws}, boom=boom)
+    return tsw.ThreeSourceWriter(book=book,
+                                 expected_spreadsheet_id=STAGING,
+                                 dry_run=False), book
+
+
+def test_a_live_write_applies_the_date_bands():
+    """What the scheduled 09:00 run does every morning: new rows land and
+    the bands are re-sent in the same write."""
+    w, book = _band_writer()
+    rows = _summary_rows(("2026-12-01:1", "2026-12-01"),
+                         ("2026-12-01:2", "2026-12-01"),
+                         ("2026-11-30:1", "2026-11-30"))
+    result = w.write_tab(tsr.EOD_SUMMARY, rows)
+    assert result.state == tsw.WRITTEN, result.detail
+    assert len(book.batches) == 1, "the bands were never sent"
+    reqs = book.batches[0]["requests"]
+    assert len(reqs) == 2, _ranges(reqs)
+    assert "2 date band(s)" in result.detail, result.detail
+
+
+def test_a_dry_run_sends_no_colour():
+    """A dry run must stay readable as 'nothing reached Google'."""
+    ws = _BandWs(tsr.EOD_SUMMARY.headers, [])
+    book = _RecordingBook(STAGING, {tsr.EOD_SUMMARY.title: ws})
+    w = tsw.ThreeSourceWriter(book=book, expected_spreadsheet_id=STAGING,
+                              dry_run=True)
+    w.write_tab(tsr.EOD_SUMMARY, _summary_rows(("a", "2026-12-01")))
+    assert book.batches == []
+
+
+def test_a_colour_failure_does_not_fail_the_write(monkeypatch):
+    """The values are written and read back before the colouring runs. A
+    tint is how the tab reads, not what it says, so losing it must not
+    turn a good write into a failed one - but it must be SAID."""
+    monkeypatch.setattr(tsw, "retry",
+                        lambda fn, **kw: fn())      # no backoff in a test
+    w, book = _band_writer(boom=True)
+    result = w.write_tab(tsr.EOD_SUMMARY,
+                         _summary_rows(("2026-12-01:1", "2026-12-01")))
+    assert result.state == tsw.WRITTEN, result.detail
+    assert result.read_back_ok
+    assert "DATE BANDING NOT APPLIED" in result.detail, result.detail
+    assert "RuntimeError" in result.detail, result.detail
