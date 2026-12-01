@@ -59,6 +59,7 @@ sys.path.insert(0, str(ROOT / "04_Build"))
 # This file is also loaded by path in the tests, so make its own directory
 # importable for `google_credentials`.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from collector import send_permit as sp          # noqa: E402
 from collector import task_delivery as td        # noqa: E402
 from collector import task_identity as ti        # noqa: E402
 from collector import queue_reconcile as qr      # noqa: E402
@@ -714,6 +715,32 @@ class PostgresBoardWriter(BoardWriter):
             rows = cur.fetchall()
             cols = [d[0] for d in cur.description]
         return [dict(zip(cols, r)) for r in rows]
+
+    def _read(self, sql: str, params: dict) -> list[dict]:
+        from collector import sources
+        sources.assert_read_only(sql)
+        conn = self.connection()
+        with conn.cursor() as cur:
+            cur.execute(sql, params)
+            rows = cur.fetchall()
+            cols = [d[0] for d in cur.description]
+        return [dict(zip(cols, r)) for r in rows]
+
+    def task_kinds_for(self, text: str) -> list[str]:
+        """Which `task_kind_rule` kinds this title falls in.
+
+        Matched in Postgres on purpose: the rules are POSIX regexes using
+        `\\m`/`\\M` word boundaries, which Python's `re` cannot compile,
+        and the opinion that counts is the database's anyway.
+        """
+        rows = self._read(sp.KIND_SQL, {"text": str(text or "")})
+        return [str(r["kind"]) for r in rows if r.get("kind")]
+
+    def send_permits(self, scopes: list[str]) -> list[dict]:
+        """The permit rows for those scopes, read-only."""
+        if not scopes:
+            return []
+        return self._read(sp.PERMIT_SQL, {"scopes": list(scopes)})
 
 
 # ---------------------------------------------------------------------------
