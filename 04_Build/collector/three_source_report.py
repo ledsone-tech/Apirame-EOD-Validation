@@ -61,6 +61,11 @@ class TabSpec:
     append_only: bool = False
     #: True when rows carry a source colour.
     source_coloured: bool = False
+    #: Key suffix marking a PLACEHOLDER row - one that stands for "this
+    #: person has nothing yet" and must disappear the moment they do. The
+    #: key is `<prefix>:<suffix>`, so any row sharing the prefix with a
+    #: different tail supersedes it. None means the tab has no such row.
+    placeholder_key_suffix: str | None = None
     #: True when whole rows are tinted by WORK DATE, so each date reads as
     #: one block. For a tab that keeps every work date, the lead's question
     #: is "where does yesterday end and the day before begin" - and on a
@@ -308,8 +313,45 @@ EOD_SUMMARY = TabSpec(
     # the row the lead opens it for is always the newest one; appended in
     # arrival order it sat below every older day instead.
     newest_first_column="Work Date",
+    placeholder_key_suffix="NONE",
     date_banded=True,
 )
+
+
+def drop_superseded_placeholders(rows: list, spec: TabSpec) -> list:
+    """Remove a `:NONE` row once that person and date have a real card.
+
+    An employee with no work cards gets one placeholder row, because
+    "filed nothing" is a finding. When they then file - and 41 of the 44
+    late filings in the source arrive after the morning read - the cards
+    come in under their own keys, so the upsert cannot match the
+    placeholder and it SURVIVES. The tab then shows the same person on
+    the same date as both NOT SUBMITTED with 0 cards and SUBMITTED with
+    five, which is worse than either answer alone.
+
+    Seen live on 2026-12-01: `2026-11-30:96:NONE` validated 11:35:48 sat
+    above `2026-11-30:96:5144` validated 11:47:28, and the same for staff
+    216 and allocation 169.
+
+    Matched on the key PREFIX, so no date or staff id is parsed out of a
+    row and nothing depends on column order.
+    """
+    suffix = spec.placeholder_key_suffix
+    if not suffix:
+        return rows
+    tail = ":" + suffix
+    idx = spec.key_index
+    real = set()
+    for r in rows:
+        if idx >= len(r):
+            continue
+        key = str(r[idx])
+        if key and not key.endswith(tail):
+            real.add(key.rsplit(":", 1)[0])
+    return [r for r in rows
+            if not (idx < len(r)
+                    and str(r[idx]).endswith(tail)
+                    and str(r[idx])[:-len(tail)] in real)]
 
 
 def eod_summary_key(work_date: str, staff_id) -> str:

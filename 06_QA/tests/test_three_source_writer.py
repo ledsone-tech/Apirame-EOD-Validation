@@ -686,3 +686,53 @@ def test_both_tabs_use_the_same_palette():
         [["2026-12-01"], ["2026-11-30"]], sheet_id=1, date_index=0,
         width=23, first_row=5))
     assert summary == fifteen
+
+
+# -- the write path removes a superseded placeholder --------------------
+
+def _card_rows(*keys):
+    rows = []
+    for k in keys:
+        r = [""] * len(tsr.EOD_SUMMARY.headers)
+        r[0] = k
+        r[tsr.EOD_SUMMARY.headers.index("Work Date")] = k.split(":")[0]
+        rows.append(r)
+    return rows
+
+
+def test_a_write_removes_a_placeholder_a_card_has_superseded():
+    on_tab = _card_rows("2026-11-30:96:NONE")
+    w, book = _band_writer(on_tab)
+    result = w.write_tab(tsr.EOD_SUMMARY,
+                         _card_rows("2026-11-30:96:5144"))
+    assert result.state == tsw.WRITTEN, result.detail
+    keys = [r[0] for r in book.tabs[tsr.EOD_SUMMARY.title].rows]
+    assert keys == ["2026-11-30:96:5144"], keys
+    assert "1 superseded placeholder(s) removed" in result.detail
+
+
+def test_the_stranded_tail_is_cleared_when_the_block_shrinks():
+    """`ws.update` writes only the range it is given. Without clearing the
+    tail the removed row would still be sitting below the new block and
+    read as a duplicate - the exact contradiction being fixed."""
+    #: The tab already holds the contradiction - placeholder AND card -
+    #: so dropping the placeholder leaves fewer rows than were there.
+    on_tab = _card_rows("2026-11-30:96:NONE", "2026-11-30:96:5144",
+                        "2026-11-30:79:5135")
+    ws = _BandWs(tsr.EOD_SUMMARY.headers, on_tab)
+    book = _RecordingBook(STAGING, {tsr.EOD_SUMMARY.title: ws})
+    w = tsw.ThreeSourceWriter(book=book, expected_spreadsheet_id=STAGING,
+                              dry_run=False)
+    w.write_tab(tsr.EOD_SUMMARY, _card_rows("2026-11-30:96:5144"))
+    assert ws.cleared, "a shrinking block cleared nothing"
+    assert len(ws.rows) == 2, [r[0] for r in ws.rows]
+
+
+def test_a_run_that_adds_nothing_still_does_the_cleanup():
+    """The cleanup is owed even when no row was added or changed. An
+    UNCHANGED return would leave both answers on the tab."""
+    on_tab = _card_rows("2026-11-30:96:NONE", "2026-11-30:96:5144")
+    w, book = _band_writer(on_tab)
+    result = w.write_tab(tsr.EOD_SUMMARY, _card_rows("2026-11-30:96:5144"))
+    assert result.state == tsw.WRITTEN, result.detail
+    assert "superseded placeholder" in result.detail

@@ -217,3 +217,67 @@ def test_the_identity_on_every_row_is_the_resolved_staff_id():
         assert _cell(r, "Employee") == "Thuwaraga"
         assert _cell(r, "Staff ID") == 229
         assert _cell(r, "Card Key").startswith("2026-11-30:229:")
+
+
+# -- a placeholder must not outlive the thing it stood for ---------------
+#
+# Seen live on 2026-12-01: 2026-11-30:96:NONE (NOT SUBMITTED, 0 cards,
+# validated 11:35:48) sat on the tab above 2026-11-30:96:5144 (SUBMITTED,
+# 5 cards, validated 11:47:28), and the same for staff 216 and allocation
+# 169. The cards arrived at 11:45, after the morning read; they come in
+# under their own keys, so the upsert could not match the placeholder and
+# it survived. One person, one date, two contradictory answers.
+
+def _keyed(*keys):
+    rows = []
+    for k in keys:
+        r = [""] * len(tsr.EOD_SUMMARY_CARD_HEADERS)
+        r[0] = k
+        rows.append(r)
+    return rows
+
+
+def _drop(rows):
+    return [r[0] for r in
+            tsr.drop_superseded_placeholders(rows, tsr.EOD_SUMMARY)]
+
+
+def test_a_placeholder_is_dropped_once_a_real_card_exists():
+    out = _drop(_keyed("2026-11-30:96:NONE", "2026-11-30:96:5144",
+                       "2026-11-30:96:5145"))
+    assert out == ["2026-11-30:96:5144", "2026-11-30:96:5145"]
+
+
+def test_a_placeholder_survives_while_nothing_was_filed():
+    """It is the finding. Dropping it would hide the employee entirely."""
+    keys = ("2026-11-30:139:NONE", "2026-11-30:96:5144")
+    assert "2026-11-30:139:NONE" in _drop(_keyed(*keys))
+
+
+def test_only_the_same_person_and_date_supersedes():
+    """A card for another date, or another person, proves nothing about
+    this one."""
+    out = _drop(_keyed("2026-11-30:96:NONE", "2026-11-27:96:5078",
+                       "2026-11-30:79:5135"))
+    assert "2026-11-30:96:NONE" in out
+
+
+def test_an_unverified_identity_is_handled_like_any_other():
+    """Allocation 169 has no staff id, so its key carries NOT VERIFIED -
+    which contains no colon problem only because the prefix is matched as
+    a whole."""
+    out = _drop(_keyed("2026-11-30:NOT VERIFIED:NONE",
+                       "2026-11-30:NOT VERIFIED:5141"))
+    assert out == ["2026-11-30:NOT VERIFIED:5141"]
+
+
+def test_a_tab_with_no_placeholder_suffix_is_untouched():
+    spec = tsr.QA_0900
+    assert spec.placeholder_key_suffix is None
+    rows = _keyed("a:NONE", "a:1")
+    assert tsr.drop_superseded_placeholders(rows, spec) == rows
+
+
+def test_nothing_is_dropped_when_there_is_nothing_to_supersede():
+    rows = _keyed("2026-11-30:96:NONE", "2026-11-30:139:NONE")
+    assert len(_drop(rows)) == 2

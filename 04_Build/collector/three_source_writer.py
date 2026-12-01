@@ -263,6 +263,14 @@ class ThreeSourceWriter:
             return TabResult(spec.title, REFUSED_UNREADABLE,
                              detail=str(exc))
 
+        #: A placeholder row that a real card has now superseded is
+        #: REMOVED. Done BEFORE the write decision below, because a run
+        #: that adds and changes nothing can still owe this cleanup - and
+        #: an UNCHANGED return would leave the contradiction on the tab.
+        kept = tsr.drop_superseded_placeholders(merged, spec)
+        removed = len(merged) - len(kept)
+        merged = kept
+
         # A reorder is a reason to write even when no row changed.
         # Without this an ordered tab stays in whatever order it already
         # had until the next day's rows happened to arrive, so the fix
@@ -278,7 +286,7 @@ class ThreeSourceWriter:
 
         reordered = _keys(existing) != _keys(merged)
 
-        if appended == 0 and updated == 0 and not reordered:
+        if appended == 0 and updated == 0 and not reordered and not removed:
             return TabResult(spec.title, UNCHANGED, 0, 0,
                              "nothing to add or correct")
 
@@ -287,6 +295,11 @@ class ThreeSourceWriter:
                              "DRY RUN: nothing sent to Google")
 
         last = tsr.R_DATA + len(merged) - 1
+        if len(merged) < len(existing):
+            stale_from = tsr.R_DATA + len(merged)
+            stale_to = tsr.R_DATA + len(existing) - 1
+            retry(lambda: ws.batch_clear(
+                [f"A{stale_from}:{end}{stale_to}"]))
         retry(lambda: ws.update(merged,
                                 f"A{tsr.R_DATA}:{end}{last}"))
 
@@ -303,15 +316,17 @@ class ThreeSourceWriter:
         # already on the tab and read back by this point; a tint is how the
         # tab reads, not what it says, so a failure here is reported in the
         # detail and does not turn a good write into a failed one.
-        note = ""
+        note = f"; {removed} superseded placeholder(s) removed" if removed else ""
         reqs = date_band_requests(spec, merged, getattr(ws, "id", None))
         if reqs:
             try:
                 retry(lambda: self.book.batch_update({"requests": reqs}))
-                note = f"; {len(reqs)} date band(s)"
+                #: APPEND. Assigning here discarded the placeholder note,
+                #: so a removal was done and never reported.
+                note += f"; {len(reqs)} date band(s)"
             except Exception as exc:                        # noqa: BLE001
-                note = (f"; DATE BANDING NOT APPLIED: "
-                        f"{type(exc).__name__}: {str(exc).strip()[:120]}")
+                note += (f"; DATE BANDING NOT APPLIED: "
+                         f"{type(exc).__name__}: {str(exc).strip()[:120]}")
         return TabResult(spec.title, WRITTEN, appended, updated,
                          "written and read back" + note, read_back_ok=True)
 
