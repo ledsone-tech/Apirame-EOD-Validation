@@ -21,7 +21,11 @@ from collector import team_profile as tp
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "automation"))
 
-NEW_TEAMS = ("team19", "team22", "team23")
+#: team20 (Renuha) joined on 2026-12-02. It is in NEW_TEAMS so that every
+#: cross-team leak test below covers it too - the isolation checks are the
+#: whole reason this file exists, and a team added without them would be
+#: the one team able to leak.
+NEW_TEAMS = ("team19", "team20", "team22", "team23")
 ALL_TEAMS = ("team18", "dm") + NEW_TEAMS
 
 
@@ -33,16 +37,69 @@ def test_the_three_new_teams_are_registered():
         assert key in profiles, f"{key} is not a profile"
 
 
-def test_renuha_team20_is_absent_because_the_requester_excluded_it():
-    """Team 20 was in the original brief and then taken out of scope.
+def test_an_unconfigured_team_key_is_still_refused():
+    """The engine must never run for a team nobody configured.
 
-    A profile for it would let `--team team20` point the engine at a team
-    nobody configured, which is how a run reports on people it was never
-    authorised to read.
+    This test used to assert that `team20` specifically was absent, because
+    the requester took Renuha out of scope on 2026-11-30. On 2026-12-02
+    they asked for the full Renuha integration, so team20 is now a
+    configured team and that assertion would only have recorded a decision
+    that had been reversed.
+
+    What it was really protecting is the rule, not the team: `--team
+    <key>` must refuse a key that has no profile, because otherwise a run
+    reports on people it was never authorised to read. That rule is what
+    is asserted here, with a key that cannot ever be configured.
     """
-    assert "team20" not in tp.load_profiles()
+    assert "team21" not in tp.load_profiles()
     with pytest.raises(tp.TeamProfileError):
-        tp.get_profile("team20")
+        tp.get_profile("team21")
+    with pytest.raises(tp.TeamProfileError):
+        tp.get_profile("not-a-team")
+
+
+def test_renuha_team20_is_configured_and_is_ph_team_20():
+    """Renuha is a real PH allocation team, and the id is not a label.
+
+    `ph_allocation_team` row 20 is 'Renuha Team', read 2026-12-02, and the
+    four members the roster claims are that table's own four rows. A wrong
+    `team_id` here would read another team's allocation and attribute its
+    work to these people.
+    """
+    p = tp.get_profile("team20")
+    assert p.key == "team20"
+    assert "Renuha" in p.display_name
+    #: Every path and key the engine derives from the team NUMBER. A
+    #: profile built with the wrong number would read team 2's or team
+    #: 200's allocation while still calling itself Renuha.
+    assert p.run_key_prefix == "TEAM20"
+    assert p.config_file.name == "team20_pilot.json"
+    assert p.sources_file.name == "team20_mywork_sources.json"
+    assert p.delivery_file.name == "team20_delivery.json"
+    assert p.log_name == "team20_live_checkpoint.log"
+
+    #: And the number the SQL actually filters on, from the committed
+    #: config rather than from a path.
+    cfg = json.loads(p.config_file.read_text(encoding="utf-8"))
+    assert cfg["team_id"] == 20
+    assert cfg["team_name"] == "Renuha Team"
+
+
+def test_renuha_has_no_authorised_publisher():
+    """Reporting was integrated; task publishing was NOT.
+
+    `publishers.entries` is empty, so no row of this team's Central Task
+    Queue can reach `fn_task_submit`, whatever else is configured. Being
+    the team lead is not an authorisation to publish. This test is the
+    thing that fails if somebody adds an entry without a dated approval.
+    """
+    cfg = json.loads(tp.get_profile("team20").config_file
+                     .read_text(encoding="utf-8"))
+    entries = cfg["publishers"]["entries"]
+    assert entries == [], (
+        f"team20 has gained {len(entries)} publisher entr(ies). Live task "
+        f"publishing for Renuha Team was never approved; an entry needs "
+        f"staff_id AND approved_by AND approved_at, and a human decision.")
 
 
 def test_default_team_is_still_team18():
@@ -282,12 +339,17 @@ def test_run_keys_cannot_collide_between_teams_in_the_checkpoint_runner():
     import run_live_checkpoint as r
 
     _skip_unless_registry("team18", *NEW_TEAMS)
+    teams = ("team18",) + NEW_TEAMS
     keys = set()
-    for key in ("team18",) + NEW_TEAMS:
+    for key in teams:
         r.set_team(key)
         keys.add(r.run_key("2026-11-27", "ASSIGNMENT_0900"))
     r.set_team("team18")
-    assert len(keys) == 4, f"run keys collided: {sorted(keys)}"
+    #: One key per team, counted FROM the team list rather than against a
+    #: literal. The literal was 4, and adding team20 made a passing
+    #: isolation test fail while nothing had collided - the opposite of
+    #: what this test is for.
+    assert len(keys) == len(teams), f"run keys collided: {sorted(keys)}"
 
 
 def test_team18_run_key_shape_is_unchanged():
@@ -456,8 +518,11 @@ def test_queue_refresh_refuses_an_unknown_team_rather_than_defaulting():
     import refresh_central_queue as q
 
     _skip_unless_registry("team18")
+    #: `team20` used to be the unknown key here. It is a configured team
+    #: since 2026-12-02, so using it would have tested nothing - the call
+    #: now succeeds. `team21` is the key that has no profile.
     with pytest.raises(Exception):
-        q.set_team("team20")        # out of scope
+        q.set_team("team21")
     q.set_team("team18")
 
 

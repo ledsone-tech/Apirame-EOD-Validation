@@ -26,11 +26,17 @@
     },
     { "key": "team19", "order": 2 },
     { "key": "team22", "order": 3 },
-    { "key": "team23", "order": 4 }
+    { "key": "team23", "order": 4 },
+    {
+      "key": "team20",
+      "order": 5,
+      "_order_note": "LAST, added 2026-12-02 on the requester's instruction to integrate Renuha Team. Last because the four teams ahead of it already have leads reading their 09:00 report, and the snapshot drift this ordering costs falls on the newest team rather than on an established one. It is the SAME 09:00 run - no second scheduler was created and the existing trigger was not modified."
+    }
   ],
   "_excluded": {
-    "team20": "Renuha. OUT OF SCOPE by the requester's instruction of 2026-11-30. It has no profile, config or workbook pointer, and collector.team_profile refuses the key."
+    "_note": "Nothing is excluded. team20 (Renuha) was excluded from 2026-11-30 until 2026-12-02, when the requester asked for the full integration; it now has a profile, a configuration, a roster and a workbook pointer, so the exclusion that collector.team_profile used to enforce is gone."
   },
+  "_fifth_team_cost": "Team 20 makes this a FIVE-team run on one trigger, and that is a measured cost, not a free addition. One team's B phase is about 50 Sheets reads against a ~60-per-minute-per-user ceiling, so five teams cannot be read in one minute by arithmetic; the pacing below is what keeps them under it, and the price is that team 20's snapshot is read furthest after 09:00. That drift is stamped on its own banner and in its Snapshot At / Snapshot Basis columns, and a reading taken after the cutoff labels itself 'LATE VERIFICATION'. If the run starts exceeding its window, the answer is a second TRIGGER TIME for the later teams - an approval decision - not a quieter report.",
 
   "snapshot_first": true,
   "_snapshot_first_note": "MEASURED, not assumed. On 2026-11-30 one team's full B->A->A2 took 61-65s, of which B (the 09:00 assignment snapshot) was 33-35s and A/A2 were ~29s. Running each team end to end would read the fourth team's sources ~4.5 minutes after 09:00. Snapshot-first runs every team's B FIRST, then every team's A and A2, because B is the only time-critical phase - A is a RETROSPECTIVE reading of a closed previous working day and loses nothing by waiting. That halves the worst-case snapshot drift to about 2.5 minutes. The drift is NOT eliminated and is recorded per team; see _cutoff_limitation.",

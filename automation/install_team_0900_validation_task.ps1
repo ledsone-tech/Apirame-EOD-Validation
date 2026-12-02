@@ -25,8 +25,20 @@
          back raised APIError 429 on 2026-11-30. Team 18 already owns
          09:00, so a new team needs its own minute - 09:05, 09:10, 09:15.
 
-      4. TEAM SCOPE. team18 is refused (it has its own registered
-         launcher) and team20 is refused (out of scope since 2026-11-30).
+      4. TEAM SCOPE. team18 is refused: it has its own registered
+         launcher. Every other configured team is accepted, team20
+         (Renuha) included since 2026-12-02 - a team is "configured"
+         when config\<team>_pilot.json exists, which is the check
+         below, so this script needs no team list of its own.
+
+         NOTE: the four PH teams are already driven by the ONE
+         registered 09:00 job (Team18_Daily_0900_Validation ->
+         run_all_teams_0900.cmd), and team20 was added to that run's
+         approved team list in config\ph_morning_run.json. So Renuha
+         needs NO separate trigger, and registering one here would be
+         the duplicate EOD scheduler the 2026-12-02 instruction
+         forbids. Use this installer only for a team that is NOT in
+         that list.
 
     Team 18's own job is never read for modification and never touched.
 
@@ -58,11 +70,6 @@ if ($Team -ieq 'team18') {
     "  REFUSED: Team 18 has its own registered launcher"
     "  (Team18_Daily_0900_Validation). This installer is for the"
     "  additional teams only."
-    exit 2
-}
-if ($Team -ieq 'team20') {
-    "  REFUSED: team20 (Renuha) is OUT OF SCOPE by the requester's"
-    "  instruction of 2026-11-30. It has no profile or configuration."
     exit 2
 }
 $cfgPath = Join-Path $repo "config\$($Team)_pilot.json"

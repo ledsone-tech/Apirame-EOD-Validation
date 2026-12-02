@@ -198,11 +198,19 @@ def _ph_team(tid: int, display: str) -> TeamProfile:
     )
 
 
-#: Thuwaraga, Jubista and Jasmini. Renuha (team 20) is deliberately ABSENT:
-#: the requester narrowed the 2026-11-30 expansion to these three on
-#: 2026-11-30, so team 20 has no profile, no config and no workbook pointer
-#: and the engine cannot be pointed at it by passing `--team team20`.
+#: Thuwaraga, Jubista and Jasmini, added 2026-11-30; Renuha added
+#: 2026-12-02 when the requester asked for the full integration, reversing
+#: the 2026-11-30 narrowing that had left team 20 out on purpose.
+#:
+#: `_ph_team` is the whole of what a PH team is here: give it the number
+#: and the name the SOURCE system uses and every path, run-key prefix and
+#: task name follows from it, already checked for collision by
+#: `load_profiles`. Nothing about team 20 needed inventing.
+#:
+#: Its name is `ph_allocation_team.name` for id 20, read 2026-12-02, not a
+#: label chosen here.
 TEAM19 = _ph_team(19, "Thuwaraga Team")
+TEAM20 = _ph_team(20, "Renuha Team")
 TEAM22 = _ph_team(22, "Jubista Team")
 TEAM23 = _ph_team(23, "Jasmini Team")
 
@@ -210,7 +218,8 @@ TEAM23 = _ph_team(23, "Jasmini Team")
 #: existing command line keeps meaning exactly what it meant before.
 DEFAULT_TEAM_KEY = "team18"
 
-_PROFILES: tuple[TeamProfile, ...] = (TEAM18, DM, TEAM19, TEAM22, TEAM23)
+_PROFILES: tuple[TeamProfile, ...] = (TEAM18, DM, TEAM19, TEAM20, TEAM22,
+                                      TEAM23)
 
 
 def load_profiles() -> dict[str, TeamProfile]:

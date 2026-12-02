@@ -1,6 +1,18 @@
 # CONTRACT.md — Yarl PH EOD Validation System
 
-Version 1.10.0 · 2026-12-02 · repository `ledsone-tech/Apirame-EOD-Validation`
+Version 1.11.0 · 2026-12-02 · repository `ledsone-tech/Apirame-EOD-Validation`
+
+> **1.11.0** adds §1.13: **Renuha Team is PH team 20**, reporting
+> integrated into the existing pipeline — one registry line, a
+> configuration and a verification, no second engine. All 4 members
+> resolve on `staffUserId` alone and the team has no unresolved member.
+> It records the finding that **3 of its 4 members use the v3 one-screen
+> My Work layout, whose sheets hold no formula at all**, so immediate
+> Google Sheet delivery reaches one member of four and the blocker is
+> reported rather than claimed (item 16). Team 20 joined the **one**
+> approved 09:00 run — no scheduler was created or modified — and
+> publishing stays off with an empty `publishers.entries` and no publish
+> worker. Five teams on one trigger is recorded as a measured quota cost.
 
 > **1.10.0** adds §1.12: `EOD Summary` is **employee-wise** — exactly one
 > row per verified team member per work date, for all four PH teams. It
@@ -1130,6 +1142,146 @@ TC01-TC12 against Jasmini Team's real 2026-12-01 data. Suite 3102 passed.
 
 ---
 
+### 1.13 Renuha Team is PH team 20 — reporting integrated, publishing not
+
+Requested 2026-12-02: integrate Renuha Team fully, reusing the existing
+pipeline rather than building a second one. This reverses the 2026-11-30
+narrowing that had deliberately left team 20 out.
+
+#### Identity: 4 of 4, and nothing invented
+
+`ph_allocation_team` row 20 is **"Renuha Team"**, with four
+`ph_allocation_employee` rows. All four resolve through
+`staging_ai.ph_holder_staff_map` on **`ph_staff_user_id` alone** — no name
+was matched on:
+
+| Allocation | staffUserId | Canonical staff id | My Work layout |
+|---|---|---|---|
+| 154 (lead) | 90 | **114** | v2, refreshable |
+| 155 | 65 | **36** | v3, NOT refreshable |
+| 156 | 170 | **144** | v3, NOT refreshable |
+| 157 | 240 | **324** | v3, NOT refreshable |
+
+`staging_ai.sub_team_lead` independently names staff **114** as this
+team's lead, which agrees with allocation 154's bridge result: two
+sources, one answer. All four My Work sheets were opened read-only and
+each names its own owner in row 1, so every sheet id is confirmed by the
+sheet itself.
+
+**Team 20 has no unresolved member** — unlike team 23, where Neethira
+Bens has no bridge row at all. `ph_holder_staff_map.confirmed_at` is NULL
+on all four, as it is on all 24 rows of that table (item 7): the mapping
+is one of three agreeing sources, not a permission.
+
+Two number spaces collide on this team and are never equated: **staff_id
+144 is Tharshana, while allocation id 144 is team 19's lead.**
+
+#### What "reuse the pipeline" actually cost: one line
+
+`collector.team_profile._ph_team(20, "Renuha Team")` generates every
+path, run-key prefix and task name, and `load_profiles` already refuses a
+registry in which two teams could share any of them. The engine needed no
+new branch. What took the work was configuration and verification:
+`config/team20_pilot.json`, the git-ignored
+`config/team20_mywork_sources.json`, and three credential files created by
+`automation/install_team20_secrets.py` — which copies the shared PH
+credentials **file to file without reading or printing a value**, and
+rewrites the attribution rather than letting the donor team's
+`_enabled_by` ride along against a decision that person was never asked
+about.
+
+#### The real finding: 3 of 4 members cannot be delivered to
+
+Phase 5 of the brief warned "do not assume all Renuha Team employees are
+on v2". That warning was right, and this team is the **most v3-heavy of
+the five**.
+
+`engine_config.mywork_v3_staff_ids` held `30,33,36,37,144,164,176,198,324,149`
+on 2026-12-02, so 36, 144 and 324 get the v3 feed build as well as v2.
+But that key says which feed **builds** run, not which **layout** a sheet
+uses, so each sheet was read:
+
+* **Renuha (114)** — v2. `B3` holds the `ph-sheet-feed` URL, `B4` holds
+  `=IMPORTDATA(B3&"&r=3062")`. `sheet_refresh.plan_refresh` answers
+  **READY**. Immediate delivery and BP-Ref read-back work.
+* **Shanthini (36), Tharshana (144), Vaishnavi (324)** — v3 one-screen
+  layout. Row 4 is the v3 header (`Ref | Colour | What to do | Why | Due |
+  From | Details | Reply to you`), the employee types in A, J and K, and
+  **`A1:K60` contains not one cell beginning with `=`**. There is no
+  IMPORTDATA to rewrite, and **no v3 sheet writer exists in this
+  repository** — the only v3 thing here is the call to
+  `fn_job_person_sheet_feed_v3`, which rebuilds the Supabase feed; the
+  agent that writes those sheets is outside this codebase.
+
+So, honestly stated: **PostgreSQL submission and the immediate Supabase
+feed rebuild would work for all four. The Google Sheet hard refresh and
+the BP-Ref read-back work for one.** The brief's own rule applies —
+report the blocker rather than claim delivery (item 16).
+
+`06_QA/tests/test_renuha_integration.py` pins the refusal in **both**
+directions: a v3 sheet must keep being REFUSED (a "fix" that wrote there
+would overwrite a live column heading with a formula and deliver nothing),
+and the v2 sheet must stay READY.
+
+#### No second scheduler, and the fifth team is not free
+
+Team 20 joined the **one** approved 09:00 run by being added to
+`config/ph_morning_run.json`. No trigger was created and
+`Team18_Daily_0900_Validation` was not modified. The `-Team team20`
+refusal in `install_team_0900_validation_task.ps1` was removed, and that
+script now says in its own help that Renuha needs no trigger of its own.
+
+A fifth team on one trigger is a **measured cost**: one team's B phase is
+about 50 Sheets reads against a ~60-per-minute-per-user ceiling, so five
+teams cannot be read inside one minute by arithmetic. The pacing keeps
+them under it and the price is that team 20's snapshot is read furthest
+after 09:00 — stamped on its own banner and labelled `LATE VERIFICATION`.
+If the window is ever exceeded the answer is a second **trigger time**, an
+approval decision, not a quieter report.
+
+**Publishing is NOT enabled.** `publishers.entries` is empty, so no row of
+this team's queue can reach `fn_task_submit`. Being the team lead is not
+an authorisation to publish. There is deliberately **no
+`Team20_Publish_Request_Worker`**: it would run doing nothing until a
+publisher is approved, and installing it is one command on the day that
+approval exists.
+
+#### Accepted, read back from Google 2026-12-02
+
+The employee-wise layout (§1.12) needed no change for this team.
+`automation/setup_eod_tabs_for_team.py` set the three EOD tabs on the
+copied workbook: its `EOD Summary` carried a **third** legacy layout of 27
+columns with **zero data rows**, so there was nothing to migrate and the
+script refuses outright if it finds even one data row, naming it.
+
+> That script's first version read the old header only as wide as the new
+> one, reported "24 columns" for a 27-column header and would have left
+> `Y1:AA1` holding three orphaned headers beside the new layout — a tab
+> that looks migrated and is not. It now reads and clears the tab's full
+> width.
+
+| | |
+|---|---|
+| Rows per work date | **4** — Renuha, Shanthini, Tharshana, Vaishnavi, once each |
+| 2026-12-01 | cards 11, done 11, proof 2, missing 9, hours 23.85 |
+| 2026-11-30 | cards 9, done 8, proof 0, missing 9, hours 18.45 |
+| Verdicts | `REVIEW` only |
+| Card detail | 22 per-card rows |
+
+Every figure was checked against independent SQL over `daily_task`,
+including the ones that are easy to get wrong: Shanthini's **8 of 9** done
+on 11-30 (one card not Done), Tharshana's 17:41:33 filing on 12-01 — 3½
+minutes inside the 17:45 cutoff, so **ON TIME** — and Vaishnavi's 11-30
+card submitted on **12-02**, so **LATE**. `daily_task.employeeId` is the
+**allocation** id (154-157), not the staffUserId; querying it by
+staffUserId returns nothing.
+
+All five teams read back PASS together, with rows per date matching each
+live allocation: team18 5, team19 6, **team20 4**, team22 3, team23 6.
+Suite 3123 passed.
+
+---
+
 ## 2. Checkpoint names are identifiers, not settings
 
 `0900`, `1500`, `1745` and the run keys `ASSIGNMENT_0900` / `EOD_1500` are
@@ -1730,6 +1882,10 @@ and so an approval. Carried in §7 below.
 
 | 14 | **`config/team19_mywork_sources.json` is behind the live allocation by two members** (§1.12). The registry lists 4 of team 19's 6 `ph_allocation_employee` members; Thuwaraga (alloc 144, staff 135) and Paul Roshan (alloc 148, staff 134) are missing. Their rows are correct on the tab and now carry their names from `ph_allocation_employee.name`, but the registry is also where each member's **My Work sheet id** lives, so until it is updated those two sheets are not read for the My Work indicator. Adding an entry needs the sheet opened and its title confirmed — the same verification every other entry carries — so it is **not** written from a name match. | account owner | the My Work source for two team-19 members; nothing on `EOD Summary` |
 | 15 | **`Assigned Task Count` is not evenly derived across employees** (§1.12 column 7). It is `EodOutcome.assigned_actionable`, unchanged by this redesign, and on 2026-12-01 it read 25 for Jasmini, 11 for Theepana, 3 for Dilani and 1 for Prasath against 3-4 work cards each. Whether a lead's count should include tasks she raised for others is a business question about the existing count, not about the aggregation. Reported, not changed. | requester | nothing; the column may mislead a reader comparing it to the card count |
+
+| 16 | **Immediate My Work delivery reaches 1 of Renuha Team's 4 members** (§1.13). Shanthini (36), Tharshana (144) and Vaishnavi (324) use the v3 one-screen layout and their sheets contain **no formula at all** (`A1:K60` has not one cell starting with `=`), so `collector.sheet_refresh` has nothing to rewrite and no BP-Ref read-back is possible from here. **The v3 sheet writer is not in this repository.** The PostgreSQL submit and the immediate Supabase v2+v3 feed rebuild are unaffected and would work for all four. Two ways forward, both decisions rather than code: have the v3 writer expose a per-employee push this worker may call, or accept that v3 members see a task at the v3 writer's own cadence and stop promising immediate delivery for them. Until one is chosen, nothing here may report DELIVERED for those three. | DM/v3 owner + requester | immediate delivery for 3 of 4 Renuha members; nothing on the EOD reporting |
+| 17 | **Renuha Team has no authorised publisher and no publish worker** (§1.13). `publishers.entries` is empty in `config/team20_pilot.json` and `~/.eod_secrets/team20_publishers.json`, so no queue row can reach `fn_task_submit`; `Team20_Publish_Request_Worker` was deliberately **not** installed, because it would run doing nothing. Authorising a publisher is a dated human act (staff 114 is the lead, which is not itself an authorisation), and CLAUDE.md records live task publishing as needing Suman's approval. Once that exists: add the entry, then `install_publish_request_worker.ps1 -Team team20 -Live`. | account owner + Suman | all task publishing for team 20; nothing on its EOD reporting |
+| 18 | **A worker that starts at logon does not run while the PC is logged off or powered off.** Stated here because the brief asked for it explicitly: the keep-alive trigger restarts a crashed worker, it does **not** make one execute on a machine nobody is logged into. The four running publish workers (`Team18/19/22/23_Publish_Request_Worker`) share this limitation, and it is a hosting decision — moving them to a service or a server — not something this repository can fix. | account owner | unattended processing outside logged-on hours, for every team |
 
 **Digital Marketing**, added 2026-11-26. P1–P5 are the prerequisite numbers
 the D1 v3 requirement §7 uses; they are repeated here under their own ids so
