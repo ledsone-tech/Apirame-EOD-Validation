@@ -7,18 +7,39 @@
 --
 -- Run as the function's owner (`mcp_dbhub`) or a superuser.
 --
+-- *** RUN on 2026-12-02. The database is in its post-rollback state. ***
+--
+-- Option A was applied, failed a live rebuild with `user mapping not
+-- found for user "mcp_dbhub", server "supabase_discord"`, and was rolled
+-- back with this file about fourteen minutes later. Verified afterwards:
+-- prosecdef = false, proowner = mcp_dbhub, proacl and proconfig all
+-- unchanged, and the three v3 feeds/sheets still reading 3/3, 8/8 and
+-- 8/8 with unchanged fingerprints.
+--
+-- SO ROLLING BACK IS NOT A LOSS HERE - IT IS THE WORKING STATE. Option A
+-- alone made the live push fail for every caller while the five-minute
+-- job still reported OK, because the wrapper swallows the error. Do not
+-- "restore" Option A without Option C (the missing dblink user mapping);
+-- see the migration file.
+--
 -- ROLLING BACK IS SAFE AND LOSES NOTHING. It returns the v3 feed rebuild
 -- to V3_FEED_NOT_BUILT for the publishing role, which is the state the
 -- system ran in before the migration and which is NOT an outage:
 --
 --   * PostgreSQL submission through `fn_task_submit` is unaffected.
 --   * The v2 feed and the v2 sheet refresh are unaffected.
---   * The external v3 writer keeps the three v3 sheets in step with their
---     feeds on its own ~30-minute cadence, as it did before.
+--   * `PERSON_SHEET_FEED` keeps rebuilding BOTH feeds every 5 minutes as
+--     it always has - and, unlike under Option A, its v3 push actually
+--     reaches Supabase, because it is not forced to run as `mcp_dbhub`.
 --
--- What is lost is only the IMMEDIATE v3 rebuild, so those three members
--- go back to the writer's cadence. The worker reports that honestly as
+-- What is lost is only the IMMEDIATE v3 rebuild on demand, so those three
+-- members stay on the 5-minute job. The worker reports that honestly as
 -- FEED_PUBLISHED / SHEET_PENDING rather than DELIVERED.
+--
+-- The earlier version of this note said the external writer ran on a
+-- "~30-minute cadence". That was wrong: 30 minutes belongs to a
+-- different Apps Script that only repairs an A4 formula. The feed
+-- builder is the 5-minute `PERSON_SHEET_FEED`.
 --
 -- No data is written, deleted or migrated by either direction of this
 -- change. It alters one flag, and optionally one EXECUTE grant.

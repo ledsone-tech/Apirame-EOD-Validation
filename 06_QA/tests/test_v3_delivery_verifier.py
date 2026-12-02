@@ -130,29 +130,101 @@ def test_the_migration_and_its_rollback_are_both_committed():
     assert ROLLBACK.is_file(), ROLLBACK
 
 
-def test_the_migration_says_it_is_not_applied_and_needs_the_owner():
+def test_the_migration_records_that_it_was_applied_and_rolled_back():
+    """Applied 2026-12-02 on the recorded approval, then found non-viable
+    and rolled back. The file must say all three, and must not claim a
+    named approver that was never supplied."""
     text = MIGRATION.read_text(encoding="utf-8")
-    assert "NOT APPLIED" in text
-    assert "approval" in text.lower()
-    #: it must name the privilege it does NOT want
-    assert "least-privilege" in text.lower() or "least privilege" in text.lower()
+    assert "APPLIED 2026-12-02" in text
+    assert "ROLLED BACK" in text
+    assert "NO NAMED DATABASE OWNER" in text
 
 
-def test_the_recommended_option_grants_ops_admin_no_table_privilege():
-    """Option A must be the SECURITY DEFINER one, and the GRANT option must
-    be present only as a rejected alternative - a future reader who
-    uncomments it would hand the publishing role standing read access to
-    employees' own answers."""
+def test_no_statement_in_the_migration_is_live_any_more():
+    """Everything is commented out now, including Option A. A future run
+    of this file must be a no-op rather than silently re-breaking the
+    live push."""
+    text = MIGRATION.read_text(encoding="utf-8")
+    live = [ln for ln in text.splitlines()
+            if ln.strip() and not ln.strip().startswith("--")]
+    assert live == [], live
+
+
+def test_the_migration_names_the_exact_reason_option_a_failed():
+    """The whole point of the file now. A dry run passed and every static
+    check passed; only the live push failed, on a dblink user mapping."""
+    text = MIGRATION.read_text(encoding="utf-8")
+    assert "user mapping not found" in text
+    assert "supabase_discord" in text
+    assert "dblink" in text
+    #: and the trap that made it look like a success
+    assert "p_dry" in text
+    assert "DRY run" in text or "DRY run passes" in text
+
+
+def test_the_migration_warns_that_a_green_job_row_is_not_evidence():
+    """`PERSON_SHEET_FEED` reported OK while the inner push was failing,
+    because the wrapper has an EXCEPTION handler. Anyone re-attempting
+    this must not read that OK as success."""
+    text = MIGRATION.read_text(encoding="utf-8")
+    assert "EXCEPTION handler" in text
+    assert "PERSON_SHEET_FEED" in text
+    assert "swallow" in text.lower()
+
+
+def test_the_migration_offers_a_corrected_fix_without_a_credential():
+    """Option C is the missing half, and it must be written with the
+    secret redacted rather than committed."""
+    text = MIGRATION.read_text(encoding="utf-8")
+    assert "OPTION C" in text
+    assert "CREATE USER MAPPING FOR mcp_dbhub" in text
+    assert "<<REDACTED>>" in text
+    #: and the superuser shortcut must be recorded as rejected
+    assert "OPTION D" in text
+    assert "REJECTED" in text
+
+
+def test_the_rejected_table_grant_is_recorded_as_also_insufficient():
+    """Option B was rejected on privilege grounds before the live test;
+    afterwards it is known it would not even have worked."""
+    text = MIGRATION.read_text(encoding="utf-8")
+    assert "WOULD NOT HAVE WORKED EITHER" in text
+
+
+def test_the_rollback_file_records_that_it_was_run():
+    text = ROLLBACK.read_text(encoding="utf-8")
+    assert "RUN on 2026-12-02" in text
+    assert "post-rollback state" in text
+    #: and corrects the cadence it used to state wrongly
+    assert "5-minute" in text or "5 minutes" in text
+
+
+def test_the_indirect_read_path_through_the_return_value_is_recorded():
+    """Option A grants no table privilege - but the function RETURNS feed
+    content drawn from the two answer tables. A file that claimed only the
+    first half would be telling half the truth, so the second half is
+    pinned here."""
+    text = MIGRATION.read_text(encoding="utf-8")
+    assert "mywork_note_answer" in text and "mywork_llm_answer" in text
+    assert "DERIVED" in text
+    #: and the gate that currently narrows it, named so a future reader
+    #: knows opening it widens this
+    assert "mywork_llm_gate_open" in text
+    assert "A2" in text
+
+
+def test_every_option_is_still_written_down_even_though_none_is_live():
+    """The file's value now is the record, not the statement. Option A
+    must still be readable (it is half the fix), and the table-GRANT
+    option must survive only as a rejected alternative - a reader who
+    uncommented it would hand the publishing role standing read access to
+    employees' own answers, and still not get a working push."""
     text = MIGRATION.read_text(encoding="utf-8")
     assert "ALTER FUNCTION" in text
     assert "SECURITY DEFINER" in text
-    live = [ln for ln in text.splitlines()
-            if ln.strip() and not ln.strip().startswith("--")]
-    body = "\n".join(live)
-    #: the only uncommented statement is the ALTER
-    assert "GRANT" not in body.upper(), body
-    assert "REVOKE" not in body.upper(), body
-    assert body.count("ALTER FUNCTION") == 1, body
+    for option in ("OPTION A", "OPTION A2", "OPTION B", "OPTION C",
+                   "OPTION D"):
+        assert option in text, option
 
 
 def test_the_rollback_restores_security_invoker():
@@ -173,7 +245,90 @@ def test_the_rollback_says_it_loses_no_data():
 
 
 def test_neither_file_contains_a_credential():
+    """Checked by VALUE, not by key name. Option C has to show the shape
+    of a `CREATE USER MAPPING`, which means the word `password` appears
+    legitimately - so the rule is that any line mentioning one carries a
+    redaction marker instead of a value."""
     for path in (MIGRATION, ROLLBACK):
-        text = path.read_text(encoding="utf-8").lower()
-        for forbidden in ("password", "postgresql://", "secret", "bearer"):
-            assert forbidden not in text, (path.name, forbidden)
+        for n, line in enumerate(path.read_text(encoding="utf-8")
+                                 .splitlines(), 1):
+            low = line.lower()
+            names_one = any(k in low for k in ("password", "secret",
+                                               "bearer", "postgresql://"))
+            #: prose may discuss a credential; only a line that also
+            #: carries a quoted literal is in a position to leak a value
+            if names_one and "'" in line:
+                assert "<<REDACTED>>" in line, (path.name, n, line.strip())
+            #: a long opaque token is a credential whatever it is called
+            for word in line.replace("'", " ").replace('"', " ").split():
+                if len(word) >= 24 and word.isalnum() and not word.isupper():
+                    raise AssertionError(
+                        f"{path.name}:{n} looks like a secret: {word[:8]}...")
+
+
+# ---------------------------------------------------------------------------
+# the permission checker: it must not mistake its own console for a refusal
+# ---------------------------------------------------------------------------
+
+_pspec = importlib.util.spec_from_file_location(
+    "verify_v3_feed_permission",
+    ROOT / "06_QA" / "verify_v3_feed_permission.py")
+perm = importlib.util.module_from_spec(_pspec)
+_pspec.loader.exec_module(perm)
+
+
+def test_the_emoji_in_the_builders_output_cannot_be_read_as_a_failure():
+    """The v3 builder returns a status string containing U+1F517. On a
+    cp1252 Windows console printing it raised UnicodeEncodeError AFTER the
+    rebuild had already succeeded, and the first run reported all three
+    employees as FAIL - a permission conclusion drawn from a terminal
+    encoding. `printable` is what stops that recurring."""
+    raw = "=== staff 36 ===\nRef,Colour,What to do,\U0001f517 Details"
+    out = perm.printable(raw)
+    out.encode("cp1252")          # must not raise
+    out.encode("ascii")           # must not raise
+    assert "staff 36" in out
+    assert "\U0001f517" not in out
+
+
+def test_printable_never_hides_the_text_it_cannot_encode():
+    """It must escape rather than drop, so evidence is not silently lost.
+
+    Asserted without writing an escape literal: a doubled backslash in a
+    source line is exactly what got collapsed while this file was being
+    written, which made the two sides of the comparison identical and the
+    test pass for the wrong reason.
+    """
+    backslash = chr(92)
+    out = perm.printable(chr(0x1F517))
+    assert out.startswith(backslash)
+    assert "U0001f517" in out
+    assert out.isascii()
+    assert perm.printable("plain") == "plain"
+    assert perm.printable(None) == "None"
+
+
+def test_the_checker_names_both_employee_answer_tables():
+    """These are the two the whole least-privilege argument rests on."""
+    assert "staging_ai.mywork_note_answer" in perm.ANSWER_TABLES
+    assert "staging_ai.mywork_llm_answer" in perm.ANSWER_TABLES
+
+
+def test_the_checker_defaults_to_dry_and_to_the_three_v3_members():
+    """A rebuild must need --live to be real."""
+    src = (ROOT / "06_QA" / "verify_v3_feed_permission.py").read_text(
+        encoding="utf-8")
+    #: p_dry is the inverse of --live, so omitting --live means dry
+    assert "(sid, not args.live)" in src
+    assert "[36, 144, 324]" in src
+
+
+def test_the_checker_prints_no_dsn():
+    """It reads a DSN from the delivery file; it must echo only the user."""
+    src = (ROOT / "06_QA" / "verify_v3_feed_permission.py").read_text(
+        encoding="utf-8")
+    assert "the DSN itself is not printed" in src
+    #: the only thing taken off the parsed DSN is the username
+    assert "urlparse(dsn).username" in src
+    for bad in ("print(dsn", "print(f\"{dsn", "{dsn}"):
+        assert bad not in src, bad

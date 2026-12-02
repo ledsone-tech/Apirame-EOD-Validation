@@ -5,15 +5,18 @@
 --   server   178.18.248.100:5435  database order_management_copy
 --   owner    mcp_dbhub            (NOT dbhub_mcp - see the note below)
 --
--- *** NOT APPLIED. THIS NEEDS THE DATABASE OWNER'S EXPLICIT APPROVAL. ***
+-- *** APPLIED 2026-12-02, FOUND NON-VIABLE, AND ROLLED BACK THE SAME ***
+-- *** SESSION. DO NOT RE-APPLY OPTION A ON ITS OWN. See WHY below.   ***
 --
--- The session that wrote this file connects as `mcp_dbhub`, which IS the
--- owner of this function, so it COULD have run the ALTER. It did not. The
--- instruction of 2026-12-02 says "Obtain explicit database-owner approval
--- before applying any production function or permission changes" and "Do
--- not alter production permissions or external script deployments without
--- their owners' authorization". Having the privilege is not having the
--- authorisation.
+-- The database owner's approval was recorded by the account owner, and
+-- Option A was applied. It passed every static check and then failed the
+-- only test that matters - a real feed rebuild. It was rolled back within
+-- about fourteen minutes and the database is back at its 2026-12-02
+-- baseline. Nothing here is currently in force.
+--
+-- NO NAMED DATABASE OWNER was supplied and no approval timestamp or
+-- ticket was quoted, so this file records the account owner's instruction
+-- rather than inventing an approver.
 -- =====================================================================
 
 -- ---------------------------------------------------------------------
@@ -30,53 +33,146 @@
 --   mywork_note_answer    SELECT only              nothing
 --   mywork_sku_block      SELECT only              nothing
 --
--- So a v3 rebuild raises permission denied, which the worker reports as
--- V3_FEED_NOT_BUILT. `ops_admin` cannot even SELECT `mywork_feed_slot`,
--- so the slot-to-row read-back is unavailable to it as well.
---
--- By contrast `fn_task_submit` and the v2 feed `fn_job_person_sheet_feed`
--- are both SECURITY DEFINER, owned by `dbhub_mcp`, with their search_path
--- pinned - which is exactly why PostgreSQL submission and the v2 feed
--- already work for all four Renuha members.
---
 -- NOTE ON THE TWO OWNERS. `dbhub_mcp` owns the v2 feed and
 -- `fn_task_submit`; `mcp_dbhub` owns the v3 feed and the four mywork_*
--- tables. The names are near-anagrams and are easy to misread. The v3
--- chain belongs to `mcp_dbhub` throughout, which is what makes option A
--- below self-consistent: the function and every table it touches already
--- share one owner.
+-- tables. The names are near-anagrams and are easy to misread.
+--
+-- AND NOTE WHICH OF THEM IS A SUPERUSER. `dbhub_mcp` has rolsuper =
+-- true; `mcp_dbhub` does not. So the v2 feed and `fn_task_submit`, both
+-- SECURITY DEFINER with PUBLIC EXECUTE, already run as a SUPERUSER for
+-- any caller. That is pre-existing and is NOT touched here, but it is
+-- worth a separate look by the database owner.
 
 -- ---------------------------------------------------------------------
--- OPTION A - RECOMMENDED: match the v2 pattern, grant nothing
+-- WHY OPTION A ALONE DOES NOT WORK - the measurement that settles it
 -- ---------------------------------------------------------------------
--- One line. `ops_admin` gains NO table privilege whatsoever; it already
--- has EXECUTE. The body runs as `mcp_dbhub`, which owns all four tables,
--- so the function reaches them without any role gaining standing access.
+-- The function does two different things, and only one of them is
+-- reachable without the foreign server:
 --
--- This is strictly least-privilege, and it is the pattern this database
--- already uses for the two functions that matter most.
+--   p_dry = true   builds the feed text and RETURNS it.      No dblink.
+--   p_dry = false  builds it AND PUSHES it to Supabase
+--                  through `dblink` on foreign server
+--                  `supabase_discord`.                       Needs dblink.
 --
--- Safe to do because the function's search_path is ALREADY pinned
--- (`search_path=staging_ai, public`). A SECURITY DEFINER function with an
--- unpinned search_path is the classic escalation bug; this one is not
--- exposed to it, and the migration does not change it.
+-- Under SECURITY DEFINER the body runs as the definer, `mcp_dbhub`. A
+-- `dblink` call through a foreign server resolves its credential from
+-- `pg_user_mappings` for THE ROLE THE BODY RUNS AS - and there is no
+-- mapping for `mcp_dbhub`:
+--
+--      SELECT srvname, usename FROM pg_user_mappings
+--       WHERE srvname = 'supabase_discord';
+--      -- dbhub_mcp, llm_claude, postgres.   mcp_dbhub is NOT there.
+--
+-- So with Option A applied, a live rebuild fails for EVERY caller:
+--
+--      ERROR: user mapping not found for user "mcp_dbhub",
+--             server "supabase_discord"
+--      CONTEXT: SQL statement "SELECT dblink_...
+--
+-- Measured for staff 36, 144 and 324: all three failed in ~1.0 s.
+--
+-- THE TRAP. A DRY run passes cleanly under Option A - it never reaches
+-- dblink - and `ops_admin` really does gain no table privilege. Every
+-- static check says success. Reporting V3_FEED_PUBLISHED on that
+-- evidence would have been wrong, which is exactly why the rule is to
+-- verify the feed itself and not the absence of an error.
+--
+-- WORSE, AND SEPARATELY WORTH FIXING. The five-minute job
+-- `PERSON_SHEET_FEED` calls the wrapper `fn_job_person_sheet_feed_mw`,
+-- which HAS AN EXCEPTION HANDLER and does no pushing of its own. So
+-- while Option A was in force the inner v3 push was failing and the job
+-- still recorded `status = OK` at 17:09 and 17:15 with `error = (none)`.
+-- A green job row is NOT evidence that the v3 feed was pushed. No
+-- delivery is known to have been lost in that window: the three feeds
+-- and sheets read 3/3, 8/8 and 8/8 with unchanged fingerprints both
+-- before and after, so there was nothing new to push.
 
-ALTER FUNCTION staging_ai.fn_job_person_sheet_feed_v3(integer, boolean)
-    SECURITY DEFINER;
+-- ---------------------------------------------------------------------
+-- OPTION A - applied 2026-12-02, rolled back. NOT sufficient alone.
+-- ---------------------------------------------------------------------
+-- Keep it here because it is still the right HALF of the fix, and
+-- because the next person needs to see it was tried and why it failed.
+-- Re-apply it only together with Option C below.
+--
+-- Safe in itself: the search_path is already pinned
+-- (`search_path=staging_ai, public`), so this is not exposed to the
+-- classic SECURITY DEFINER escalation bug.
+--
+--   BEFORE  prosecdef = false, proowner = mcp_dbhub, proacl =
+--           `=X/mcp_dbhub | mcp_dbhub=X/mcp_dbhub | sync_ro=X/mcp_dbhub`
+--   AFTER   prosecdef = true; proowner, proacl, proconfig UNCHANGED;
+--           ops_admin still sel/ins/upd/del = false on all four tables
+--   NOW     rolled back to the BEFORE state, verified field by field
+--
+-- ALTER FUNCTION staging_ai.fn_job_person_sheet_feed_v3(integer, boolean)
+--     SECURITY DEFINER;
 
 -- ---------------------------------------------------------------------
--- OPTION A2 - OPTIONAL HARDENING, a separate decision
+-- OPTION C - THE MISSING HALF. Needs the Supabase FDW credential.
 -- ---------------------------------------------------------------------
--- Today PUBLIC holds EXECUTE on this function (acl `=X/mcp_dbhub`), as it
--- does on the v2 feed and on `fn_task_submit`. Under SECURITY INVOKER
--- that is harmless, because a caller with no table rights simply fails.
--- Under SECURITY DEFINER it means ANY role that can connect could rebuild
--- ANY person's feed, since `p_only` is a staff id supplied by the caller.
+-- Give the definer the mapping it lacks, then Option A works as intended
+-- and `ops_admin` still gains no table privilege and no credential.
 --
--- That is not a regression introduced by Option A - it is already true of
--- the v2 feed today - but it is worth closing while the file is open.
--- Left commented because it changes who may call the function, which is a
--- second decision and not required to unblock team 20.
+-- This cannot be written here, because it takes the `supabase_discord`
+-- user and password. THEY MUST NOT BE COMMITTED. Have the database owner
+-- run it with the real values, or copy them from the existing mapping:
+--
+--   CREATE USER MAPPING FOR mcp_dbhub
+--       SERVER supabase_discord
+--       OPTIONS (user '<<REDACTED>>', password '<<REDACTED>>');
+--
+-- Then re-apply Option A, and verify with a LIVE rebuild - not a dry one:
+--
+--   python 06_QA/verify_v3_feed_permission.py --team team20 --live
+--
+-- Rollback for Option C is `DROP USER MAPPING FOR mcp_dbhub SERVER
+-- supabase_discord;`, and it must be done BEFORE rolling Option A back,
+-- or the live path breaks again in the same silent way.
+
+-- ---------------------------------------------------------------------
+-- OPTION D - REJECTED: make the superuser the definer instead
+-- ---------------------------------------------------------------------
+-- `ALTER FUNCTION ... OWNER TO dbhub_mcp` would hand the function a
+-- definer that already HAS the mapping, so Option A would start working
+-- with no new credential at all. Rejected: `dbhub_mcp` is a SUPERUSER
+-- and PUBLIC holds EXECUTE, so any role that can connect would be able
+-- to run this function as superuser. That is the single worst property
+-- of the existing v2 pattern; it should not be copied to v3.
+--
+-- If it is ever taken anyway, Option A2 below stops being optional.
+
+-- ---------------------------------------------------------------------
+-- OPTION A2 - recommended whenever Option A is in force
+-- ---------------------------------------------------------------------
+-- PUBLIC holds EXECUTE on this function (acl `=X/mcp_dbhub`), as it does
+-- on the v2 feed and on `fn_task_submit`. Under SECURITY INVOKER that is
+-- harmless: a caller with no table rights simply fails. Under SECURITY
+-- DEFINER it means any role that can connect may rebuild ANY person's
+-- feed, because `p_only` is a staff id chosen by the caller.
+--
+-- MEASURED 2026-12-02. The function does not merely rebuild; it RETURNS
+-- the feed it built, and that content is drawn from the two
+-- employee-answer tables as well as the task tables:
+--
+--   mywork_note_answer   `(SELECT a.outcome ... WHERE a.item_id = tk.id
+--                          AND a.staff_id = r.ph_staff_id ...)`
+--   mywork_llm_answer    `'Suggested answer: ' || l.answer ||
+--                          ' (your team leader will confirm)'`
+--
+-- So Option A grants no role the ability to READ those tables - verified
+-- false for all four - but calling the function returns material DERIVED
+-- from them, for whichever staff id the caller names.
+--
+-- Three things bound it, none of them an access control:
+--   * one employee per call, never a bulk extract;
+--   * it returns only what already appears on that employee's own sheet;
+--   * the `Suggested answer:` branch is gated by engine_config
+--     `mywork_llm_gate_open`, which read 'no' on 2026-12-02. Opening that
+--     gate widens this.
+--
+-- NOT applied. It changes WHO MAY CALL a live production function, which
+-- is a second decision and could break an existing caller that relies on
+-- PUBLIC EXECUTE. Check for such callers first.
 --
 -- REVOKE EXECUTE ON FUNCTION
 --     staging_ai.fn_job_person_sheet_feed_v3(integer, boolean) FROM PUBLIC;
@@ -95,24 +191,22 @@ ALTER FUNCTION staging_ai.fn_job_person_sheet_feed_v3(integer, boolean)
 --   GRANT SELECT ON staging_ai.mywork_note_answer  TO ops_admin;
 --   GRANT SELECT ON staging_ai.mywork_sku_block    TO ops_admin;
 --
--- Rejected for two reasons, both concrete:
+-- Rejected for three reasons now, the third learned the hard way:
 --
 -- 1. `mywork_note_answer` and `mywork_llm_answer` hold EMPLOYEES' OWN
 --    ANSWERS. Option B would give the publishing role standing, direct
---    read access to them in every query it ever runs - not only inside
---    this function. The brief requires preserving employee-entered
---    values; the smallest way to honour that is not to hand the role the
---    ability to read or touch them at all.
--- 2. It is permanent and ambient. Option A's reach lasts exactly as long
---    as the function call.
---
--- Option B is also MORE privilege for the same outcome, which is the
--- definition of not least-privilege.
+--    read access to them in every query it ever runs.
+-- 2. It is permanent and ambient, where a definer's reach lasts exactly
+--    as long as the call.
+-- 3. IT WOULD NOT HAVE WORKED EITHER. The live path needs a dblink user
+--    mapping, and `ops_admin` has none. Option B would have produced the
+--    same `user mapping not found` failure, after granting four tables
+--    for nothing.
 
 -- ---------------------------------------------------------------------
--- AFTER APPLYING - verification, in this order
+-- VERIFYING ANY OF THIS - in this order, and never skip step 4
 -- ---------------------------------------------------------------------
--- 1. the flag actually flipped, and search_path is still pinned:
+-- 1. the flag, and that search_path is still pinned:
 --
 --      SELECT prosecdef, proconfig, pg_get_userbyid(proowner)
 --        FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
@@ -130,29 +224,30 @@ ALTER FUNCTION staging_ai.fn_job_person_sheet_feed_v3(integer, boolean)
 --                           'mywork_note_answer','mywork_sku_block');
 --      -- every value must still be false.
 --
--- 3. a DRY rebuild for ONE employee, as ops_admin, before any live one:
+-- 3. the definer has a dblink user mapping, or step 4 cannot pass:
 --
---      SELECT staging_ai.fn_job_person_sheet_feed_v3(144, true);
+--      SELECT srvname, usename FROM pg_user_mappings
+--       WHERE srvname = 'supabase_discord';
 --
--- 4. only then a live rebuild, and verify the feed from outside the
---    database - the reference must appear in that employee's own feed and
---    nobody else's:
+-- 4. a LIVE rebuild, as ops_admin. A DRY run proves nothing about the
+--    push, because it never opens dblink:
+--
+--      python 06_QA/verify_v3_feed_permission.py --team team20 --live
+--
+-- 5. and the feed from outside the database - the reference must appear
+--    in that employee's own feed and nobody else's:
 --
 --      python 06_QA/verify_v3_delivery.py --team team20 --bp BP-<id>
 --
---    Do not report V3_FEED_PUBLISHED on the strength of step 3 or on the
---    function returning without error.
+--    Do not report V3_FEED_PUBLISHED on the strength of steps 1-3, on a
+--    dry run, or on `PERSON_SHEET_FEED` showing `OK` - its wrapper has an
+--    EXCEPTION handler and swallows exactly this failure.
 --
--- 5. `send_permit` is NOT touched by this migration and must still be
---    read before any submission. This changes who can build a feed, not
---    whether a task may be sent.
+-- 6. `send_permit` is NOT touched by any of this and must still be read
+--    before any submission.
 
 -- ---------------------------------------------------------------------
 -- ROLLBACK
 -- ---------------------------------------------------------------------
--- See 2026-12-02_v3_feed_security_definer_rollback.sql, which restores
--- SECURITY INVOKER and re-grants EXECUTE to PUBLIC if A2 was applied.
--- Rolling back returns the system to V3_FEED_NOT_BUILT, which is a
--- working state: PostgreSQL submission and the v2 feed are unaffected,
--- and the external v3 writer keeps the three sheets up to date on its own
--- 30-minute cadence.
+-- 2026-12-02_v3_feed_security_definer_rollback.sql. It was RUN on
+-- 2026-12-02 and the database is in its post-rollback state now.
