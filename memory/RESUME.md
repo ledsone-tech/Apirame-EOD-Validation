@@ -10,10 +10,18 @@ Jasmini published TMP-23-0001 at **09:56:24**; the worker only started at
 at 13:31:59. `automation/install_publish_request_worker.ps1` now registers a
 second trigger - every **10 minutes**, indefinitely - and team23 was
 re-registered: logon + `PT10M`, state Running, heartbeat 14:06:41 idle.
-Uncommitted. Teams 18/19/22/DM still have the single at-logon trigger.
-**Still owed, needs a go-ahead:** an immediate
-`fn_job_person_sheet_feed_v2(<staff_id>)` call after a successful submit (a
-database write, so not done). Details: `memory/sessions/2026-12-02.md`.
+Then, on written instruction the same day, the worker was made to finish the
+job: `publish_feed` (the second whitelisted write, `CONTRACT.md` §3.1a),
+`collector/sheet_refresh.py` (rewrites the `r=` stamp in B4 and nothing else),
+and `deliver_now` (`TASK_SAVED → FEED_UPDATED → SHEET_REFRESH_PENDING →
+DELIVERED`). Commits **348d895** and **a044ebe**, pushed 14:27 SL. Suite
+**3076 passed**, 5 skipped. Pilot on staff 216 / BP-710253 **DELIVERED**, read
+back at row 34, employee cells intact.
+
+**Open:** teams 18/19/22/DM still have the single at-logon trigger (re-run
+`install_publish_request_worker.ps1 -Team <team> -Live`), and the two v3 pilot
+employees (198, 33) have written sheets with no IMPORTDATA, so the B4 step is
+correctly refused for them. Details: `memory/sessions/2026-12-02.md`.
 
 ## Update 2026-12-01 — THE 09:00 EOD WAS LOST TO A 4-MINUTE DB OUTAGE. RE-RUN, AND RETRY ADDED
 
