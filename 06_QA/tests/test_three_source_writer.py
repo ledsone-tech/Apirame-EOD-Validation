@@ -391,11 +391,20 @@ def test_an_uncoloured_tab_gets_no_requests():
 # exists to report was the one you had to scroll for. Observed on the live
 # Team 18 workbook on 2026-11-27.
 
+#: The staff id column, by whichever name the live spec gives it. The tab
+#: became employee-wise on 2026-12-02 and renamed `Staff ID` to
+#: `Canonical Staff ID`; what these tests pin is the ORDERING, so they
+#: follow the spec rather than naming a column that can be renamed again.
+_STAFF_COL = ("Canonical Staff ID"
+              if "Canonical Staff ID" in tsr.EOD_SUMMARY.headers
+              else "Staff ID")
+
+
 def _eod_row(work_date: str, staff_id: int) -> list:
     row = [""] * len(tsr.EOD_SUMMARY.headers)
     row[tsr.EOD_SUMMARY.key_index] = f"{work_date}:{staff_id}"
     row[tsr.EOD_SUMMARY.headers.index("Work Date")] = work_date
-    row[tsr.EOD_SUMMARY.headers.index("Staff ID")] = str(staff_id)
+    row[tsr.EOD_SUMMARY.headers.index(_STAFF_COL)] = str(staff_id)
     return row
 
 
@@ -418,7 +427,7 @@ def test_the_order_within_one_work_date_is_not_shuffled():
     merged, _, _ = tsw.merge_rows(
         [], rows, tsr.EOD_SUMMARY.key_index,
         sort_index=tsr.EOD_SUMMARY.newest_first_index)
-    ids = [r[tsr.EOD_SUMMARY.headers.index("Staff ID")] for r in merged]
+    ids = [r[tsr.EOD_SUMMARY.headers.index(_STAFF_COL)] for r in merged]
     assert ids == ["122", "85", "325"], ids
 
 
@@ -475,7 +484,7 @@ def test_a_reorder_alone_is_written_not_reported_unchanged():
 
 def _summary_rows(*pairs):
     """Minimal EOD Summary rows: (row key, work date) per row."""
-    idx_key = tsr.EOD_SUMMARY.headers.index("Card Key")
+    idx_key = tsr.EOD_SUMMARY.key_index
     idx_day = tsr.EOD_SUMMARY.headers.index("Work Date")
     rows = []
     for key, day in pairs:
@@ -689,24 +698,40 @@ def test_both_tabs_use_the_same_palette():
 
 
 # -- the write path removes a superseded placeholder --------------------
+#
+# The `:NONE` placeholder belongs to the PER-CARD tab, and since
+# 2026-12-02 that tab is `EOD Card Detail`: `EOD Summary` is employee-wise
+# and an employee's key is the same whether they filed nothing or twenty,
+# so it has no placeholder to supersede. These tests follow the behaviour
+# to the spec that owns it; the assertions are unchanged.
+
+CARD_TAB = tsr.EOD_CARD_DETAIL
+
 
 def _card_rows(*keys):
     rows = []
     for k in keys:
-        r = [""] * len(tsr.EOD_SUMMARY.headers)
+        r = [""] * len(CARD_TAB.headers)
         r[0] = k
-        r[tsr.EOD_SUMMARY.headers.index("Work Date")] = k.split(":")[0]
+        r[CARD_TAB.headers.index("Work Date")] = k.split(":")[0]
         rows.append(r)
     return rows
 
 
+def _card_writer(on_tab=()):
+    ws = _BandWs(CARD_TAB.headers, on_tab)
+    book = _RecordingBook(STAGING, {CARD_TAB.title: ws})
+    return tsw.ThreeSourceWriter(book=book,
+                                 expected_spreadsheet_id=STAGING,
+                                 dry_run=False), book, ws
+
+
 def test_a_write_removes_a_placeholder_a_card_has_superseded():
     on_tab = _card_rows("2026-11-30:96:NONE")
-    w, book = _band_writer(on_tab)
-    result = w.write_tab(tsr.EOD_SUMMARY,
-                         _card_rows("2026-11-30:96:5144"))
+    w, book, _ws = _card_writer(on_tab)
+    result = w.write_tab(CARD_TAB, _card_rows("2026-11-30:96:5144"))
     assert result.state == tsw.WRITTEN, result.detail
-    keys = [r[0] for r in book.tabs[tsr.EOD_SUMMARY.title].rows]
+    keys = [r[0] for r in book.tabs[CARD_TAB.title].rows]
     assert keys == ["2026-11-30:96:5144"], keys
     assert "1 superseded placeholder(s) removed" in result.detail
 
@@ -719,11 +744,8 @@ def test_the_stranded_tail_is_cleared_when_the_block_shrinks():
     #: so dropping the placeholder leaves fewer rows than were there.
     on_tab = _card_rows("2026-11-30:96:NONE", "2026-11-30:96:5144",
                         "2026-11-30:79:5135")
-    ws = _BandWs(tsr.EOD_SUMMARY.headers, on_tab)
-    book = _RecordingBook(STAGING, {tsr.EOD_SUMMARY.title: ws})
-    w = tsw.ThreeSourceWriter(book=book, expected_spreadsheet_id=STAGING,
-                              dry_run=False)
-    w.write_tab(tsr.EOD_SUMMARY, _card_rows("2026-11-30:96:5144"))
+    w, _book, ws = _card_writer(on_tab)
+    w.write_tab(CARD_TAB, _card_rows("2026-11-30:96:5144"))
     assert ws.cleared, "a shrinking block cleared nothing"
     assert len(ws.rows) == 2, [r[0] for r in ws.rows]
 
@@ -732,7 +754,7 @@ def test_a_run_that_adds_nothing_still_does_the_cleanup():
     """The cleanup is owed even when no row was added or changed. An
     UNCHANGED return would leave both answers on the tab."""
     on_tab = _card_rows("2026-11-30:96:NONE", "2026-11-30:96:5144")
-    w, book = _band_writer(on_tab)
-    result = w.write_tab(tsr.EOD_SUMMARY, _card_rows("2026-11-30:96:5144"))
+    w, _book, _ws = _card_writer(on_tab)
+    result = w.write_tab(CARD_TAB, _card_rows("2026-11-30:96:5144"))
     assert result.state == tsw.WRITTEN, result.detail
     assert "superseded placeholder" in result.detail

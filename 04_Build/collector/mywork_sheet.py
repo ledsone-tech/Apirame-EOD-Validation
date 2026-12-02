@@ -113,6 +113,19 @@ _THIS_MONTH = re.compile(r"THIS MONTH", re.I)
 _HDR_UPDATE = re.compile(r"MY UPDATE", re.I)
 _HDR_REF = re.compile(r"^\s*REF\s*$", re.I)
 
+#: Column A is the employee's own column and is NOT part of the feed: the
+#: IMPORTDATA formula sits in B4, so the CSV supplies B onwards and the
+#: "MY UPDATE" caption in A4 is typed by hand. On Prasath's sheet (staff
+#: 216) it was never typed, so the header row carried Ref but no update
+#: marker, `_find_header` returned None, and every read of that sheet came
+#: back EMPTY: "no task table found in 34 rows". The live server-side
+#: reader calls this same shape `UPDATE@A(NOHEAD)` and reads it, so it is a
+#: headerless column, not a changed layout. These are the feed's own
+#: captions; enough of them in one row identifies the table without the
+#: caption in A.
+_HDR_FEED_TITLES = ("updated", "colour", "what to do", "when", "status")
+_HDR_FEED_MIN = 3
+
 #: A feed that has not rendered yet writes this into the sheet.
 _LOADING = re.compile(r"^\s*(loading|#n/?a|#ref|#error|updating)",
                       re.I)
@@ -324,8 +337,14 @@ def _find_header(rows: list[list[str]]) -> int | None:
     for i, row in enumerate(rows[:20]):
         has_update = any(_HDR_UPDATE.search(c or "") for c in row)
         has_ref = any(_HDR_REF.match((c or "").strip()) for c in row)
-        if has_update and has_ref:
+        if not has_ref:
+            continue
+        if has_update:
             return i
+        feed_hits = sum(1 for c in row
+                        if (c or "").strip().lower() in _HDR_FEED_TITLES)
+        if feed_hits >= _HDR_FEED_MIN:
+            return i                    # NOHEAD: A4 caption never typed
     return None
 
 
@@ -382,6 +401,16 @@ def parse_csv(text: str, *, staff_id: int, employee: str,
 
     header = rows[header_i]
     cols = _column_map(header)
+    nohead_update = False
+    if "a_update" not in cols:
+        # NOHEAD, as above: the employee's column is the one immediately
+        # left of the feed's first column. Inferred only when the feed's
+        # own anchor is present, so a genuinely different layout still
+        # returns LAYOUT_CHANGED rather than a guessed column.
+        anchor = cols.get("b_refreshed", cols.get("c_ref"))
+        if anchor is not None and anchor >= 1:
+            cols["a_update"] = anchor - 1
+            nohead_update = True
     missing = [k for k in ("a_update", "c_ref", "j_note", "k_proof")
                if k not in cols]
     if missing:
@@ -393,6 +422,11 @@ def parse_csv(text: str, *, staff_id: int, employee: str,
             **base)
 
     warnings: list[str] = []
+    if nohead_update:
+        warnings.append(
+            f"column {chr(65 + cols['a_update'])} carries the employee "
+            f"update but has no caption of its own (NOHEAD); it was taken "
+            f"from the feed's first column, not guessed")
     # The documented positions. A move is not fatal - the map above found
     # the real ones - but it must be recorded, because the historical note
     # and any other consumer still assume A/C/J/K.

@@ -1,9 +1,69 @@
 # RESUME: read this first
 
-**Last updated:** 2026-12-01, about 09:55 (Asia/Colombo). Overwrite this file at every checkpoint. A fuller handoff for a new session:
+**Last updated:** 2026-12-02, about 15:20 (Asia/Colombo). Overwrite this file at every checkpoint. A fuller handoff for a new session:
 `memory/handoff-2026-11-11.md` (older but still valid for background).
 
-## Update 2026-12-01 (latest) — THE 09:00 EOD WAS LOST TO A 4-MINUTE DB OUTAGE. RE-RUN, AND RETRY ADDED
+## Update 2026-12-02 (latest) — `EOD Summary` IS EMPLOYEE-WISE, ALL FOUR TEAMS
+
+One row per employee per work date, however many work cards they filed.
+`CONTRACT.md` **1.10.0 §1.12**. Suite **3102 passed**, 5 skipped.
+
+- **The tab was one row per work card** — 181 card rows across the four
+  workbooks. All 181 moved whole to a new live **`EOD Card Detail`** tab
+  and to a dated **`EOD Summary archive 2026-12-02`**, both verified cell
+  for cell BEFORE the live tab was cleared. New **`EOD Dashboard KPIs`**
+  tab, one row per work date, every counter summed from the summary rows
+  themselves. Migration:
+  `automation/migrate_eod_summary_to_employee_wise.py` (dry run default).
+- **Read back from Google, all four PASS**: rows per date equal the live
+  `ph_allocation_employee` membership — team18 5, team19 6, team22 3,
+  team23 6 — each employee once, KPIs reconciling.
+  Verifier: `06_QA/read_back_eod_summary.py --all-teams`.
+- **No deadline and no scheduler changed.** `Timeliness` relabels the
+  verdict the existing cutoff already produced; the new module holds no
+  time value. The one 09:00 job was re-verified against the new code
+  (B/A/A2 PASS, B's key already spent, snapshot not restamped).
+- **No separate 15:00 EOD job exists for any PH team.**
+  `Team18_EOD_Validation_1500` and `Team18_EOD_Reconciliation` are both
+  **Disabled**; the only enabled 15:00 job is `DM_EOD_Validation_1500` —
+  Digital Marketing, different repo (`~/dm-eod-d1`), a live dependency.
+  **Do not disable it.**
+- **`PASS`/`FAIL` stay unreachable** on `Validation Result`, `VERIFIED`
+  unreachable on `Evidence Verification` (nothing fetches a proof link),
+  and `Blocked` is 0 because `daily_task.status` has only `Done` and
+  `In Progress` and `blocker` is empty on all 4,960 rows.
+- **Defect found and fixed:** team 19's `EOD Summary` was right (6 rows)
+  but `config/team19_mywork_sources.json` lists 4 of 6 live members, so
+  Thuwaraga and Paul Roshan were reported as `staff 135` / `staff 134`.
+  `ph_allocation_employee.name` is now carried on `Identity.alloc_name`
+  as a **display-only** name fallback; resolution still goes through
+  `staffUserId` alone. **The registry still owes those two entries with
+  their My Work sheet ids** — open item 14.
+- **Open:** item 14 (team-19 registry), item 15 (`Assigned Task Count`
+  read 25 for Jasmini against 4 work cards — a question about the
+  existing count, untouched here).
+
+## Update 2026-12-02 (latest) — THE TEAM 23 PUBLISH WORKER WAS DOWN 09:56-13:31. KEEP-ALIVE TRIGGER ADDED
+
+Jasmini published TMP-23-0001 at **09:56:24**; the worker only started at
+**13:31:19** (at-logon trigger, nobody logged on) and submitted **BP-710253**
+at 13:31:59. `automation/install_publish_request_worker.ps1` now registers a
+second trigger - every **10 minutes**, indefinitely - and team23 was
+re-registered: logon + `PT10M`, state Running, heartbeat 14:06:41 idle.
+Then, on written instruction the same day, the worker was made to finish the
+job: `publish_feed` (the second whitelisted write, `CONTRACT.md` §3.1a),
+`collector/sheet_refresh.py` (rewrites the `r=` stamp in B4 and nothing else),
+and `deliver_now` (`TASK_SAVED → FEED_UPDATED → SHEET_REFRESH_PENDING →
+DELIVERED`). Commits **348d895** and **a044ebe**, pushed 14:27 SL. Suite
+**3076 passed**, 5 skipped. Pilot on staff 216 / BP-710253 **DELIVERED**, read
+back at row 34, employee cells intact.
+
+**Open:** teams 18/19/22/DM still have the single at-logon trigger (re-run
+`install_publish_request_worker.ps1 -Team <team> -Live`), and the two v3 pilot
+employees (198, 33) have written sheets with no IMPORTDATA, so the B4 step is
+correctly refused for them. Details: `memory/sessions/2026-12-02.md`.
+
+## Update 2026-12-01 — THE 09:00 EOD WAS LOST TO A 4-MINUTE DB OUTAGE. RE-RUN, AND RETRY ADDED
 
 Suite **2935 passed**, 5 skipped. Working tree has **uncommitted** changes to
 `automation/run_all_teams_0900.py` and `06_QA/tests/test_all_teams_0900.py`.

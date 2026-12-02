@@ -46,6 +46,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -115,6 +116,14 @@ class BoardWriter:
         by raising, never by returning an empty list: `sync_one` reads an
         empty list as "not submitted yet" and goes on to submit.
         """
+        raise NotImplementedError
+
+    def feed_version(self, staff_id: int) -> str:
+        """Which feed builder serves this employee: "v2" or "v2+v3"."""
+        raise NotImplementedError
+
+    def publish_feed(self, staff_id: int) -> str:
+        """Rebuild this one employee's feed now. The database's own answer."""
         raise NotImplementedError
 
 
@@ -616,9 +625,19 @@ class PostgresBoardWriter(BoardWriter):
 
     * `approved_by` must name whoever authorised production writes;
     * `enable_writes` must be explicitly true;
-    * `submit()` is the **only** statement allowed to write, and it is
-      matched against a whitelist rather than screened by a blacklist;
+    * `submit()` and `publish_feed()` are the **only** statements allowed
+      to write, and each is matched against a whitelist rather than
+      screened by a blacklist;
     * every read still goes through `assert_read_only`.
+
+    `publish_feed()` was added on 2026-12-02, on written instruction, after
+    TMP-23-0001 reached `person_board_post` at 13:31:50 and Prasath's sheet
+    at some point after 14:00: the scheduled job PERSON_SHEET_FEED rebuilds
+    each person only about every 30 minutes, so a published task waits for
+    a job that has no idea it exists. It calls the same
+    `fn_job_person_sheet_feed_v2/v3` that job calls, for one `p_only`
+    employee and nobody else. It writes `person_sheet_position` and pushes
+    that person's CSV to Supabase; it creates no task and changes no task.
     """
 
     #: The one write-capable statement this class may ever run.
@@ -636,6 +655,27 @@ class PostgresBoardWriter(BoardWriter):
         "p_objective => %(objective)s, "
         "p_objective_how => %(objective_how)s) AS result"
     )
+
+    #: The second write-capable statement, one employee at a time. Two
+    #: separate constants rather than one with an interpolated version, so
+    #: that neither can be turned into the other by a caller.
+    FEED_SQL_V2 = ("SELECT staging_ai.fn_job_person_sheet_feed_v2("
+                   "p_only => %(staff_id)s) AS result")
+    FEED_SQL_V3 = ("SELECT staging_ai.fn_job_person_sheet_feed_v3("
+                   "p_only => %(staff_id)s) AS result")
+
+    #: Which employees the v3 feed also serves. Read from the live
+    #: configuration, never assumed: on 2026-12-02 it held ten staff ids
+    #: and 216 was not one of them.
+    V3_IDS_SQL = ("SELECT config_value FROM staging_ai.engine_config "
+                  "WHERE config_key = 'mywork_v3_staff_ids'")
+
+    #: The employee's own feed key. It ties the sheet being refreshed to
+    #: the employee whose task was published, so a refresh can never be
+    #: aimed at the wrong person's sheet. The value is a secret and is
+    #: never logged, never written to a file and never put in a fixture.
+    FEED_KEY_SQL = ("SELECT feed_key FROM staging_ai.ph_sheet_link "
+                    "WHERE kind = 'PERSON' AND ph_staff_id = %(staff_id)s")
 
     def __init__(self, dsn: str | None, *, approved_by: str | None,
                  enable_writes: bool = False, connect=None):
@@ -689,6 +729,45 @@ class PostgresBoardWriter(BoardWriter):
         if isinstance(value, str):
             return json.loads(value)
         return dict(value or {})
+
+    # -- the second write, scoped to one employee --------------------------
+    def feed_version(self, staff_id: int) -> str:
+        """"v2" or "v2+v3", from `engine_config`, for this employee."""
+        rows = self._read(self.V3_IDS_SQL, {})
+        raw = str(rows[0]["config_value"]) if rows else ""
+        ids = {int(p) for p in re.findall(r"\d+", raw)}
+        return "v2+v3" if int(staff_id) in ids else "v2"
+
+    def feed_key_for(self, staff_id: int) -> str:
+        """This employee's feed key from `ph_sheet_link`, or ""."""
+        rows = self._read(self.FEED_KEY_SQL, {"staff_id": int(staff_id)})
+        return str(rows[0]["feed_key"]) if rows else ""
+
+    def publish_feed(self, staff_id: int) -> str:
+        """Rebuild one employee's feed now, with the live job's own function.
+
+        Returns what the database said, for the log: the v2 call answers
+        "1 person boards pushed". A v3 employee gets both builds, in the
+        same order the scheduled job runs them.
+        """
+        sid = int(staff_id)
+        version = self.feed_version(sid)
+        statements = [("v2", self.FEED_SQL_V2)]
+        if version == "v2+v3":
+            statements.append(("v3", self.FEED_SQL_V3))
+        if (self.FEED_SQL_V2 is not PostgresBoardWriter.FEED_SQL_V2
+                or self.FEED_SQL_V3 is not PostgresBoardWriter.FEED_SQL_V3):
+            raise NotConfigured("a feed statement has been tampered with")
+        conn = self.connection()
+        answers = []
+        for label, sql in statements:
+            with conn.cursor() as cur:
+                cur.execute(sql, {"staff_id": sid})
+                row = cur.fetchone()
+            conn.commit()
+            value = row[0] if isinstance(row, (list, tuple)) else row
+            answers.append(f"{label}: {str(value).strip()}")
+        return f"staff {sid} ({version}) " + "; ".join(answers)
 
     # -- reads, still guarded ---------------------------------------------
     def read_task(self, post_id: int) -> dict | None:
@@ -846,7 +925,28 @@ class FakeBoard(BoardWriter):
     #: True makes the idempotency lookup fail, to prove a pass then refuses
     #: to submit instead of guessing that nothing was submitted before.
     search_broken: bool = False
+    #: Staff ids the fake answers "v2+v3" for, and every feed build asked
+    #: of it, so a test can prove the build was scoped to one employee.
+    v3_ids: tuple = ()
+    #: staff id -> that employee's feed key, so a test can model the real
+    #: tie between a sheet and its owner without using a real key.
+    feed_keys: dict = field(default_factory=dict)
+    feed_builds: list = field(default_factory=list)
+    feed_broken: bool = False
     _tasks: dict = field(default_factory=dict)
+
+    def feed_version(self, staff_id):
+        return "v2+v3" if int(staff_id) in self.v3_ids else "v2"
+
+    def feed_key_for(self, staff_id):
+        return self.feed_keys.get(int(staff_id), f"key-for-{int(staff_id)}")
+
+    def publish_feed(self, staff_id):
+        if self.feed_broken:
+            raise RuntimeError("the feed builder is unavailable")
+        self.feed_builds.append(int(staff_id))
+        return (f"staff {int(staff_id)} ({self.feed_version(staff_id)}) "
+                f"v2: 1 person boards pushed")
 
     def submit(self, sub):
         self.submitted.append(sub)

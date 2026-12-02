@@ -114,6 +114,16 @@ if ($Live) {
 $action = New-ScheduledTaskAction -Execute $python.Source `
     -Argument $argLine -WorkingDirectory (Split-Path $here -Parent)
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+# KEEP-ALIVE (2 Dec 2026): the at-logon trigger on its own left the worker
+# down from 09:56 to 13:31 on 2 Dec 2026 - nobody was logged on - so request
+# 2026-12-02:REQ:TMP-23-0001:1 sat on the Publish Requests tab for 3.5 hours
+# and BP-710253 only reached PostgreSQL at 13:31:50. This second trigger
+# starts the worker every 10 minutes while the session is up; MultipleInstances
+# IgnoreNew makes a start while it is already running a no-op, so nothing is
+# submitted twice. It cannot cover a logged-off PC: the principal is
+# Interactive by design, and that is unchanged here.
+$keepAlive = New-ScheduledTaskTrigger -Once -At (Get-Date).Date.AddMinutes(2) -RepetitionInterval (New-TimeSpan -Minutes 10) -RepetitionDuration (New-TimeSpan -Days 3650)
+$triggers = @($trigger, $keepAlive)
 $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME `
     -LogonType Interactive -RunLevel Limited
 # No ExecutionTimeLimit: this is a long-running poll, not a checkpoint.
@@ -132,9 +142,9 @@ $desc = if ($Live) {
 
 if ($PSCmdlet.ShouldProcess($TaskName, 'Register at logon')) {
     Register-ScheduledTask -TaskName $TaskName -Action $action `
-        -Trigger $trigger -Principal $principal -Settings $settings `
+        -Trigger $triggers -Principal $principal -Settings $settings `
         -Description $desc -Force | Out-Null
-    Write-Host "registered $TaskName (at logon, interval ${IntervalSeconds}s)"
+    Write-Host "registered $TaskName (at logon + every 10 min keep-alive, interval ${IntervalSeconds}s)"
 }
 
 Write-Host ''
