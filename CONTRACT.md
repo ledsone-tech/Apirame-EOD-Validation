@@ -277,6 +277,42 @@ sandbox schema. The only sanctioned write path in the wider system is
 `staging_ai.fn_task_submit` through the Central Queue publishing doors, which is
 a product action and not part of this system's reads.
 
+### 3.1a The second sanctioned write: one employee's feed — APPROVED 2026-12-02
+
+**On written instruction of 2026-12-02**, `PostgresBoardWriter` may call one
+more function: `staging_ai.fn_job_person_sheet_feed_v2(p_only => <staff id>)`,
+and `..._v3` as well for an employee the live
+`engine_config.mywork_v3_staff_ids` names. Nothing else changed: the whitelist
+still names every write-capable statement, each is still checked against the
+class constant before it runs, and every read still goes through
+`assert_read_only`.
+
+**Why.** TMP-23-0001 reached `person_board_post` at 13:31:50 on 2026-12-02 and
+staff 216's own sheet some time after 14:00, because `PERSON_SHEET_FEED`
+rebuilds each person about every **30 minutes** and has no idea a task was just
+published. The publisher now rebuilds that one person's feed itself.
+
+**What it writes.** `person_sheet_position` for that employee, and that
+employee's CSV and page JSON into Supabase. It creates no task, closes no task
+and touches no other employee: `p_only` is the whole scope.
+
+**On the Google side it writes exactly one cell**, `B4`, the
+`=IMPORTDATA(B3&"&r=<stamp>")` formula, and only when B3 already carries that
+employee's own `ph_sheet_link.feed_key`. `collector.sheet_refresh.plan_refresh`
+refuses every other formula shape rather than rewriting it, and
+`_MyWorkSheets.write_refresh_cell` refuses any address but `B4`. Columns A, J
+and K — the employee's update, note and proof — are read and never written.
+
+| `blos_keys` name | Value in force | State | Where |
+|---|---|---|---|
+| `sheet_refresh_read_attempts` | 6 | PROPOSED — a bound on waiting for Google, not a business rule | `collector.sheet_refresh.DEFAULTS`, overridable by `EOD_SHEET_REFRESH_ATTEMPTS` |
+| `sheet_refresh_read_pause_seconds` | 10 | PROPOSED — as above | `collector.sheet_refresh.DEFAULTS`, overridable by `EOD_SHEET_REFRESH_PAUSE_SECONDS` |
+
+`DELIVERED` is issued only when the BP reference was read back from a sheet
+that belongs to the intended `staff_id`. A sheet that is still stale is
+`SHEET_REFRESH_PENDING`, which is not a failed delivery; `DELIVERY_FAILED` is
+reserved for a concrete fault.
+
 ### 3.2a The owner role is authorised, on the record
 
 **2026-11-25.** The account owner explicitly and repeatedly authorised

@@ -431,14 +431,59 @@ class _MyWorkSheets(sync.SheetChecker):
             (ROOT / "config" / "team18_mywork_sources.json")
             .read_text(encoding="utf-8"))["sources"]
 
-    def sheet_for(self, staff_id: int):
-        src = next((s for s in self._sources
-                    if int(s["staff_id"]) == int(staff_id)), None)
+    def source_for(self, staff_id: int) -> dict | None:
+        return next((s for s in self._sources
+                     if int(s["staff_id"]) == int(staff_id)), None)
+
+    def _worksheet(self, staff_id: int):
+        """The employee's first worksheet, or None if they are not ours."""
+        src = self.source_for(staff_id)
         if src is None:
-            return None
+            return None, None
         import google_credentials as gc
         client = gc.authorize(os.environ.get("EOD_GSHEETS_CRED_FILE"))
-        ws = client.open_by_key(src["sheet_id"]).get_worksheet(0)
+        return client.open_by_key(src["sheet_id"]).get_worksheet(0), src
+
+    def read_refresh_cells(self, staff_id: int) -> tuple[str, str]:
+        """(the B4 formula, the B3 value) - read as formulas, not values."""
+        from collector import sheet_refresh as sr
+        ws, src = self._worksheet(staff_id)
+        if ws is None:
+            raise KeyError(f"staff {staff_id} is not in this team's My Work "
+                           f"registry")
+        got = ws.get(f"{sr.URL_CELL}:{sr.FORMULA_CELL}",
+                     value_render_option="FORMULA")
+        flat = [(r[0] if r else "") for r in (got or [])]
+        url = flat[0] if len(flat) > 0 else ""
+        formula = flat[1] if len(flat) > 1 else ""
+        return str(formula), str(url)
+
+    def write_refresh_cell(self, staff_id: int, cell: str,
+                           formula: str) -> None:
+        """Write ONE cell on the employee's sheet, and only the feed cell.
+
+        The cell is checked here as well as in `sheet_refresh.plan_refresh`,
+        because this is the method that touches a live employee sheet: a
+        caller that passed the wrong address would overwrite somebody's own
+        work, and no outcome is worth that.
+        """
+        from collector import sheet_refresh as sr
+        if str(cell).strip().upper() != sr.FORMULA_CELL:
+            raise ValueError(
+                f"refusing to write {cell!r} on staff {staff_id}'s My Work "
+                f"sheet: only {sr.FORMULA_CELL} may ever be written")
+        ws, _src = self._worksheet(staff_id)
+        if ws is None:
+            raise KeyError(f"staff {staff_id} is not in this team's My Work "
+                           f"registry")
+        ws.update([[formula]], sr.FORMULA_CELL,
+                  value_input_option="USER_ENTERED")
+
+    def sheet_for(self, staff_id: int):
+        src = self.source_for(staff_id)
+        if src is None:
+            return None
+        ws, _src = self._worksheet(staff_id)
         rows = ws.get_all_values()
         text = "\n".join(",".join(str(c).replace(",", " ") for c in r)
                          for r in rows)

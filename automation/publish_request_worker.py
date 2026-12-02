@@ -91,6 +91,7 @@ import run_queue_publisher as rqp                 # noqa: E402
 import sync_queue_to_board as sync                # noqa: E402
 from collector import publish_profile as pp
 from collector import publish_requests as pr      # noqa: E402
+from collector import sheet_refresh as srf         # noqa: E402
 from collector import send_permit as sp           # noqa: E402
 from collector import queue_intake as qi          # noqa: E402
 from collector import task_identity as ti         # noqa: E402
@@ -464,6 +465,8 @@ def process_one(req: pr.Request, *, tab, queue, board, sheets, pilot,
 
     result = sync.sync_one(row, cfg=pilot, board=board, queue=queue,
                            sheets=sheets, dry_run=False, now=now)
+    delivery = deliver_now(result, board=board, sheets=sheets, audit=audit,
+                           request_id=req.request_id, run_id=run_id)
     audit.write({"event": "publish_request_processed",
                  "at": datetime.now(SL).isoformat(timespec="seconds"),
                  "request_id": req.request_id, "temp_ref": req.temp_ref,
@@ -472,8 +475,80 @@ def process_one(req: pr.Request, *, tab, queue, board, sheets, pilot,
                  "recovered": result.recovered,
                  "writeback": result.writeback,
                  "reason": (result.reason or "")[:300]})
-    return pr.outcome_from_sync(result,
-                                writeback_failed_marker=sync.WRITEBACK_FAILED)
+    outcome = pr.outcome_from_sync(
+        result, writeback_failed_marker=sync.WRITEBACK_FAILED)
+    if delivery is not None:
+        log(f"    delivery {delivery.state}: {delivery.reason}")
+        outcome = pr.Outcome(
+            outcome.state,
+            f"{outcome.reason} | {delivery.state}: {delivery.reason}"[:500],
+            outcome.bp_ref, outcome.findings)
+    return outcome
+
+
+def _refresh_bound(env_name: str, key: str, explicit):
+    """How long to wait on Google: the caller, the environment, or the
+    documented default - in that order. Never a constant in this function.
+    """
+    if explicit is not None:
+        return explicit
+    raw = os.environ.get(env_name)
+    if raw:
+        try:
+            return float(raw) if "." in raw else int(raw)
+        except ValueError:
+            log(f"    {env_name}={raw!r} is not a number; using the "
+                f"documented default")
+    return srf.DEFAULTS[key]
+
+
+def deliver_now(result, *, board, sheets, audit, request_id: str,
+                run_id: str, attempts: int | None = None,
+                pause_seconds: float | None = None, sleep=None):
+    """Make the employee's sheet show the task, now, and read it back.
+
+    Returns a `sheet_refresh.DeliveryAttempt`, or None when there is
+    nothing to deliver (no post was created) or the pieces are missing.
+
+    This runs AFTER `sync_one` and changes nothing it decided: the task is
+    already saved or already failed. A fault here is reported, never raised
+    into the submission path - a task that exists must not be reported as
+    unsubmitted because Google timed out.
+    """
+    bp_ref = getattr(result, "bp_ref", None)
+    staff_id = getattr(result, "staff_id", None)
+    if not bp_ref or staff_id is None:
+        return None
+    if not hasattr(board, "publish_feed"):
+        return None
+    try:
+        feed_key = board.feed_key_for(staff_id)
+    except Exception as exc:                                # noqa: BLE001
+        log(f"    delivery not attempted: no feed key for staff "
+            f"{staff_id}: {exc}")
+        return None
+
+    attempt = srf.refresh_and_confirm(
+        bp_ref=str(bp_ref), staff_id=int(staff_id), feed_key=feed_key,
+        read_formula=lambda: sheets.read_refresh_cells(int(staff_id)),
+        write_formula=lambda cell, f: sheets.write_refresh_cell(
+            int(staff_id), cell, f),
+        read_sheet=lambda: sheets.sheet_for(int(staff_id)),
+        build_feed=lambda: board.publish_feed(int(staff_id)),
+        attempts=_refresh_bound("EOD_SHEET_REFRESH_ATTEMPTS",
+                                "sheet_refresh_read_attempts", attempts),
+        pause_seconds=_refresh_bound("EOD_SHEET_REFRESH_PAUSE_SECONDS",
+                                     "sheet_refresh_read_pause_seconds",
+                                     pause_seconds),
+        sleep=sleep)
+    audit.write({"event": "post_publish_delivery",
+                 "at": attempt.at, "request_id": request_id,
+                 "worker_run": run_id, "bp_ref": attempt.bp_ref,
+                 "staff_id": attempt.staff_id, "state": attempt.state,
+                 "reads": attempt.reads,
+                 "reason": (attempt.reason or "")[:300],
+                 "notes": [str(n)[:200] for n in attempt.notes]})
+    return attempt
 
 
 def one_pass(*, tab, cfg, live: bool, run_id: str, audit,

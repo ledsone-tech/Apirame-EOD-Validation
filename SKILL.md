@@ -330,6 +330,19 @@ so using it is not a bypass.
    back to the queue row **only after** `fn_task_submit` returns a real `post_id`.
 4. Verify by §6. Do **not** stop at the worker's `SUBMITTED` line.
 
+**The sheet now refreshes itself (added 2026-12-02).** After a successful
+submission the worker calls `deliver_now`, which does three things in order and
+logs one `delivery <STATE>` line: rebuilds that **one** employee's feed
+(`fn_job_person_sheet_feed_v2(p_only => staff)`, plus `_v3` if
+`engine_config.mywork_v3_staff_ids` names them), rewrites the `r=` stamp in
+cell **B4** of their sheet so `IMPORTDATA` fetches again, then re-reads their
+sheet up to `EOD_SHEET_REFRESH_ATTEMPTS` times. States:
+`TASK_SAVED` → `FEED_UPDATED` → `SHEET_REFRESH_PENDING` → `DELIVERED`, with
+`DELIVERY_FAILED` for a concrete fault. **`DELIVERED` means the BP reference
+was read back from that employee's own Google Sheet** — nothing else earns it,
+and `SHEET_REFRESH_PENDING` is not a failure. Rules in `CONTRACT.md` §3.1a;
+logic in `collector/sheet_refresh.py`; it writes B4 and nothing else, ever.
+
 **Two validation layers, and the Apps Script must not drift from them.**
 `collector.queue_validation.REQUIRED` is the single definition of "required field" (12
 fields); the sheet's `Required Fields` / `Missing` formula is *built* from it, and both
