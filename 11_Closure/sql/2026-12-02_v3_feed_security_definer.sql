@@ -1,0 +1,158 @@
+-- =====================================================================
+-- V3 FEED BUILDER: let the publishing role build a v3 feed
+--
+--   target   staging_ai.fn_job_person_sheet_feed_v3(integer, boolean)
+--   server   178.18.248.100:5435  database order_management_copy
+--   owner    mcp_dbhub            (NOT dbhub_mcp - see the note below)
+--
+-- *** NOT APPLIED. THIS NEEDS THE DATABASE OWNER'S EXPLICIT APPROVAL. ***
+--
+-- The session that wrote this file connects as `mcp_dbhub`, which IS the
+-- owner of this function, so it COULD have run the ALTER. It did not. The
+-- instruction of 2026-12-02 says "Obtain explicit database-owner approval
+-- before applying any production function or permission changes" and "Do
+-- not alter production permissions or external script deployments without
+-- their owners' authorization". Having the privilege is not having the
+-- authorisation.
+-- =====================================================================
+
+-- ---------------------------------------------------------------------
+-- THE PROBLEM, MEASURED 2026-12-02
+-- ---------------------------------------------------------------------
+-- `fn_job_person_sheet_feed_v3` is SECURITY INVOKER (prosecdef = false),
+-- so it executes with the CALLER's privileges. The publishing role
+-- `ops_admin` holds NO privilege on four tables the function needs, all
+-- owned by `mcp_dbhub`:
+--
+--   table                 what the function does   ops_admin today
+--   mywork_feed_slot      SELECT, INSERT, DELETE   nothing
+--   mywork_llm_answer     SELECT only              nothing
+--   mywork_note_answer    SELECT only              nothing
+--   mywork_sku_block      SELECT only              nothing
+--
+-- So a v3 rebuild raises permission denied, which the worker reports as
+-- V3_FEED_NOT_BUILT. `ops_admin` cannot even SELECT `mywork_feed_slot`,
+-- so the slot-to-row read-back is unavailable to it as well.
+--
+-- By contrast `fn_task_submit` and the v2 feed `fn_job_person_sheet_feed`
+-- are both SECURITY DEFINER, owned by `dbhub_mcp`, with their search_path
+-- pinned - which is exactly why PostgreSQL submission and the v2 feed
+-- already work for all four Renuha members.
+--
+-- NOTE ON THE TWO OWNERS. `dbhub_mcp` owns the v2 feed and
+-- `fn_task_submit`; `mcp_dbhub` owns the v3 feed and the four mywork_*
+-- tables. The names are near-anagrams and are easy to misread. The v3
+-- chain belongs to `mcp_dbhub` throughout, which is what makes option A
+-- below self-consistent: the function and every table it touches already
+-- share one owner.
+
+-- ---------------------------------------------------------------------
+-- OPTION A - RECOMMENDED: match the v2 pattern, grant nothing
+-- ---------------------------------------------------------------------
+-- One line. `ops_admin` gains NO table privilege whatsoever; it already
+-- has EXECUTE. The body runs as `mcp_dbhub`, which owns all four tables,
+-- so the function reaches them without any role gaining standing access.
+--
+-- This is strictly least-privilege, and it is the pattern this database
+-- already uses for the two functions that matter most.
+--
+-- Safe to do because the function's search_path is ALREADY pinned
+-- (`search_path=staging_ai, public`). A SECURITY DEFINER function with an
+-- unpinned search_path is the classic escalation bug; this one is not
+-- exposed to it, and the migration does not change it.
+
+ALTER FUNCTION staging_ai.fn_job_person_sheet_feed_v3(integer, boolean)
+    SECURITY DEFINER;
+
+-- ---------------------------------------------------------------------
+-- OPTION A2 - OPTIONAL HARDENING, a separate decision
+-- ---------------------------------------------------------------------
+-- Today PUBLIC holds EXECUTE on this function (acl `=X/mcp_dbhub`), as it
+-- does on the v2 feed and on `fn_task_submit`. Under SECURITY INVOKER
+-- that is harmless, because a caller with no table rights simply fails.
+-- Under SECURITY DEFINER it means ANY role that can connect could rebuild
+-- ANY person's feed, since `p_only` is a staff id supplied by the caller.
+--
+-- That is not a regression introduced by Option A - it is already true of
+-- the v2 feed today - but it is worth closing while the file is open.
+-- Left commented because it changes who may call the function, which is a
+-- second decision and not required to unblock team 20.
+--
+-- REVOKE EXECUTE ON FUNCTION
+--     staging_ai.fn_job_person_sheet_feed_v3(integer, boolean) FROM PUBLIC;
+-- GRANT  EXECUTE ON FUNCTION
+--     staging_ai.fn_job_person_sheet_feed_v3(integer, boolean)
+--     TO ops_admin, sync_ro, mcp_dbhub;
+
+-- ---------------------------------------------------------------------
+-- OPTION B - REJECTED: grant the tables to ops_admin
+-- ---------------------------------------------------------------------
+-- Recorded so the choice is auditable, and so nobody "simplifies" to it
+-- later. It would be:
+--
+--   GRANT SELECT, INSERT, DELETE ON staging_ai.mywork_feed_slot  TO ops_admin;
+--   GRANT SELECT ON staging_ai.mywork_llm_answer   TO ops_admin;
+--   GRANT SELECT ON staging_ai.mywork_note_answer  TO ops_admin;
+--   GRANT SELECT ON staging_ai.mywork_sku_block    TO ops_admin;
+--
+-- Rejected for two reasons, both concrete:
+--
+-- 1. `mywork_note_answer` and `mywork_llm_answer` hold EMPLOYEES' OWN
+--    ANSWERS. Option B would give the publishing role standing, direct
+--    read access to them in every query it ever runs - not only inside
+--    this function. The brief requires preserving employee-entered
+--    values; the smallest way to honour that is not to hand the role the
+--    ability to read or touch them at all.
+-- 2. It is permanent and ambient. Option A's reach lasts exactly as long
+--    as the function call.
+--
+-- Option B is also MORE privilege for the same outcome, which is the
+-- definition of not least-privilege.
+
+-- ---------------------------------------------------------------------
+-- AFTER APPLYING - verification, in this order
+-- ---------------------------------------------------------------------
+-- 1. the flag actually flipped, and search_path is still pinned:
+--
+--      SELECT prosecdef, proconfig, pg_get_userbyid(proowner)
+--        FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+--       WHERE n.nspname = 'staging_ai'
+--         AND p.proname = 'fn_job_person_sheet_feed_v3';
+--
+-- 2. ops_admin STILL has no table privilege (Option A must not leak any):
+--
+--      SELECT c.relname,
+--             has_table_privilege('ops_admin', c.oid, 'SELECT') AS sel,
+--             has_table_privilege('ops_admin', c.oid, 'INSERT') AS ins
+--        FROM pg_class c
+--       WHERE c.relnamespace = 'staging_ai'::regnamespace
+--         AND c.relname IN ('mywork_feed_slot','mywork_llm_answer',
+--                           'mywork_note_answer','mywork_sku_block');
+--      -- every value must still be false.
+--
+-- 3. a DRY rebuild for ONE employee, as ops_admin, before any live one:
+--
+--      SELECT staging_ai.fn_job_person_sheet_feed_v3(144, true);
+--
+-- 4. only then a live rebuild, and verify the feed from outside the
+--    database - the reference must appear in that employee's own feed and
+--    nobody else's:
+--
+--      python 06_QA/verify_v3_delivery.py --team team20 --bp BP-<id>
+--
+--    Do not report V3_FEED_PUBLISHED on the strength of step 3 or on the
+--    function returning without error.
+--
+-- 5. `send_permit` is NOT touched by this migration and must still be
+--    read before any submission. This changes who can build a feed, not
+--    whether a task may be sent.
+
+-- ---------------------------------------------------------------------
+-- ROLLBACK
+-- ---------------------------------------------------------------------
+-- See 2026-12-02_v3_feed_security_definer_rollback.sql, which restores
+-- SECURITY INVOKER and re-grants EXECUTE to PUBLIC if A2 was applied.
+-- Rolling back returns the system to V3_FEED_NOT_BUILT, which is a
+-- working state: PostgreSQL submission and the v2 feed are unaffected,
+-- and the external v3 writer keeps the three sheets up to date on its own
+-- 30-minute cadence.

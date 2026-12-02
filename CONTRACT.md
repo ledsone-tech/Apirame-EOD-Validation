@@ -1,6 +1,17 @@
 # CONTRACT.md — Yarl PH EOD Validation System
 
-Version 1.13.0 · 2026-12-02 · repository `ledsone-tech/Apirame-EOD-Validation`
+Version 1.14.0 · 2026-12-02 · repository `ledsone-tech/Apirame-EOD-Validation`
+
+> **1.14.0** adds §1.16 and **corrects two statements in §1.15**. v3
+> delivery is **not broken**: `PERSON_SHEET_FEED` rebuilds both feeds
+> **every 5 minutes** and already dispatches to v3, so the pipeline is
+> eventually consistent rather than blocked — the "30 minutes" was a
+> different Apps Script that only repairs an A4 formula. And a v3 sheet
+> **is** verifiable: `B3` still holds the employee's feed URL, so
+> `06_QA/verify_v3_delivery.py` reads feed and sheet and reports
+> `DELIVERED` / `FEED_PUBLISHED` / `MISROUTED` on evidence, without
+> writing. The SECURITY DEFINER migration is prepared with a rollback
+> and **not applied**; it would buy immediacy, not correctness.
 
 > **1.13.0** adds §1.15: **Renuha Team publishing is ARMED.** All three
 > gates are open on the account owner's instruction, and
@@ -1526,6 +1537,106 @@ so it is left as the account owner's call rather than done unasked.
 
 ---
 
+### 1.16 v3 delivery is NOT broken — it is eventually consistent, and now observable
+
+Asked for 2026-12-02: fix v3 automatic delivery for the three Renuha
+members. Investigating it changed the diagnosis twice, and §1.15's account
+should be read with this section.
+
+#### Two earlier statements were wrong
+
+**"The v3 sheets contain no formula, so nothing can be verified."** Only
+half true, and the wrong half was load-bearing. `B4` is indeed the header
+word `Ref` with no formula — but **`B3` still holds that employee's own
+`ph-sheet-feed` URL**, exactly as on a v2 sheet. So both halves of
+delivery are observable without writing anything:
+
+* GET the URL in `B3` → is the reference in that employee's feed?
+* read the sheet's own `Ref` column → is it written on the sheet?
+
+All four feeds answered `HTTP 200` with distinct fingerprints, and for the
+three v3 members the written row count **equalled** the feed row count
+(3/3, 8/8, 8/8) — the external writer is keeping them in step.
+
+**"The v3 writer runs every 30 minutes."** That figure belongs to a
+different thing: `engine_config.sheet_self_repair`, an Apps Script owned
+by an account outside this project (named in that config row, not here)
+whose `healSheets` trigger only repairs a missing
+`=IMPORTDATA(A3&"&r=n")` in **A4** — note A3/A4, not the B3/B4 this
+repository uses. It is not the v3 row writer.
+
+The real builder is `staging_ai.job_registry` job **`PERSON_SHEET_FEED`**:
+`fn_job_person_sheet_feed_mw()`, owner "Claude MyWork Bot", **every 5
+minutes**, `enabled`, last status `OK`. That function reads
+`engine_config.mywork_v3_staff_ids` and dispatches to **both** the v2 and
+the v3 builder, running as its owner `mcp_dbhub`, which holds the
+privileges our publishing role lacks.
+
+**So the v3 pipeline already works end to end.** Our worker cannot
+*trigger* the rebuild, but it does not need to for correctness — only for
+immediacy. The honest description is not `BLOCKED`; it is **eventually
+consistent, bounded by a 5-minute job.**
+
+#### Measured latency, and why most of the numbers are not latency
+
+The brief asked for measured latency rather than a guarantee.
+
+| What | Value | How |
+|---|---|---|
+| feed rebuild bound | **≤ 5 min** | `PERSON_SHEET_FEED.every_minutes = 5` |
+| fastest observed feed placement | **0 s and 239 s** | `placed_at − created_at` |
+| feed → sheet lag, observed now | **0** (counts equal) | feed vs written rows |
+| end-to-end for a new task | **not measured** | needs a pilot task; none supplied |
+
+**`mywork_feed_slot.placed_at` is not a delivery clock.** Its mean and
+maximum come out as days because slots were **bulk-placed** when v3
+launched on 2026-11-21, so an old post's `placed_at` records the backfill,
+not its delivery. Any report quoting a multi-day v3 latency from this
+table is quoting an artefact. Only the minimum is meaningful, and it
+agrees with the 5-minute bound.
+
+#### What was built, and what it refuses to do
+
+`06_QA/verify_v3_delivery.py` — read-only, four states mapped onto the
+existing lifecycle: `V3_FEED_NOT_BUILT` → `FEED_PUBLISHED` (feed verified,
+sheet pending) → `DELIVERED`, plus `MISROUTED`, which can never read as
+delivered even when the reference is also on the right sheet. It never
+writes a cell, never writes to the database, needs no `mywork_feed_slot`
+privilege, and prints only an 8-character fingerprint of a feed URL,
+never the URL or key. Proven live: `BP-273198` reported `DELIVERED` for
+staff 144 and absent from the other three — per-employee isolation
+demonstrated rather than asserted.
+
+#### The migration, prepared and NOT applied
+
+`11_Closure/sql/2026-12-02_v3_feed_security_definer.sql` plus its
+rollback. The measured cause: `fn_job_person_sheet_feed_v3` is
+`prosecdef = false`, so it runs as the caller, and `ops_admin` holds no
+privilege on **four** `mcp_dbhub`-owned tables, not one —
+`mywork_feed_slot` (SELECT/INSERT/DELETE needed), and `mywork_llm_answer`,
+`mywork_note_answer`, `mywork_sku_block` (SELECT only).
+
+**Option A, recommended: one `ALTER FUNCTION … SECURITY DEFINER`.**
+`ops_admin` gains **no** table privilege; it already has EXECUTE, and the
+body would run as `mcp_dbhub`, which owns all four tables. Safe because
+the function's `search_path` is already pinned. It matches what
+`fn_task_submit` and the v2 feed already do.
+
+**Option B, rejected and recorded as rejected: GRANT the four tables.**
+`mywork_note_answer` and `mywork_llm_answer` hold **employees' own
+answers**, so Option B would give the publishing role standing, ambient
+read access to them in every query it ever runs — more privilege for the
+same outcome.
+
+**It is not applied.** The session that wrote it connects as `mcp_dbhub`,
+which *is* the function's owner, so it could have run the `ALTER`. Having
+the privilege is not having the authorisation, and the instruction
+required the database owner's explicit approval. Applying it would only
+convert "≤ 5 minutes" into "immediate" — a latency improvement, not a
+repair.
+
+---
+
 ## 2. Checkpoint names are identifiers, not settings
 
 `0900`, `1500`, `1745` and the run keys `ASSIGNMENT_0900` / `EOD_1500` are
@@ -2131,7 +2242,7 @@ and so an approval. Carried in §7 below.
 | 17 | ~~**Renuha Team has no authorised publisher and no publish worker**~~ — **CLOSED 2026-12-02** (§1.15). All three gates are open on the account owner's instruction and `Team20_Publish_Request_Worker` is registered `--live`. Two things that were part of this item are **not** closed and are carried as 20 and 21: no named management sign-off exists, and no task has actually been published for this team. | — | — |
 | 20 | **No named management sign-off exists for live task publishing, on any team** (§1.15). CLAUDE.md records it as needing Suman's approval. Every team — 18, dm, 19, 22, 23 and now 20 — is enabled on `approved_by = "Account owner …"` and nothing more; `_management_signoff` is `PENDING` in all six pilot configs. The 2026-12-02 instruction stated that "management approval has now been granted" but **named no approver, date or reference**, and forbade fabricating any of them, so nothing further could be recorded. This is a governance gap, not a code gap: if Suman's approval exists, it needs recording; if it does not, six teams are publishing on the account owner's authority alone. | account owner + Suman | nothing technically; the audit trail for every team's live publishing |
 | 21 | **No task has been published for team 20, so its end-to-end chain is unverified** (§1.15). The `Central Task Queue` holds no task row, Task IDs are `MANUAL_ONLY` for this team, and the instruction said to use an explicitly approved pilot request and not to invent a production employee task — none was supplied. The gates, idempotency key, feed-key isolation and refusal paths are all tested; `fn_task_submit` → real `BP-` ref → sheet read-back is not. To close it: the lead types one queue row with a hand-issued `TMP-20-` id and clicks Publish, **or** the requester names a pilot task to use. | requester / team lead | the only remaining unproven link in team 20's publishing |
-| 22 | **The publishing role cannot build a v3 feed, and the reason is specific** (§1.15). `staging_ai.fn_job_person_sheet_feed_v3` has `prosecdef = false`, so it runs as the caller, and `ops_admin` holds **no** privilege on `staging_ai.mywork_feed_slot` (owner `mcp_dbhub`; SELECT/INSERT/UPDATE/DELETE all false). So v3 rebuilds raise permission denied — `V3_FEED_NOT_BUILT` — and since `ops_admin` cannot even SELECT that table, the `slot + 5` read-back is unavailable to the worker too. `fn_task_submit` and the v2 feed are SECURITY DEFINER, which is why those work. The fix is a GRANT on `mywork_feed_slot` **or** SECURITY DEFINER on the v3 function; both are database-owner decisions, explicitly withheld. Supersedes the part of item 16 that said the feed rebuild "would work for all four" — that was asserted without measuring. | database owner | the v3 feed rebuild and automatic DELIVERED proof for staff 36, 144, 324 |
+| 22 | **The publishing role cannot build a v3 feed — which costs immediacy, not correctness** (§1.16 supersedes the framing in §1.15). `staging_ai.fn_job_person_sheet_feed_v3` has `prosecdef = false`, so it runs as the caller, and `ops_admin` holds **no** privilege on `staging_ai.mywork_feed_slot` (owner `mcp_dbhub`; SELECT/INSERT/UPDATE/DELETE all false). So v3 rebuilds raise permission denied — `V3_FEED_NOT_BUILT` — and since `ops_admin` cannot even SELECT that table, the `slot + 5` read-back is unavailable to the worker too. `fn_task_submit` and the v2 feed are SECURITY DEFINER, which is why those work. **It is not an outage.** `PERSON_SHEET_FEED` (`fn_job_person_sheet_feed_mw`, owner Claude MyWork Bot) rebuilds v2 **and** v3 every **5 minutes** as `mcp_dbhub`, which has the rights, so the three v3 members do receive their tasks — within ~5 minutes rather than instantly. The prepared migration (`11_Closure/sql/2026-12-02_v3_feed_security_definer.sql`, with rollback) would make it immediate: one `ALTER FUNCTION … SECURITY DEFINER`, granting `ops_admin` **no** table privilege. The GRANT alternative is recorded as rejected because two of the four tables hold employees' own answers. **Not applied:** this session connects as the function's owner and could have run it, but the instruction required the database owner's explicit approval. Also supersedes item 16's claim that the rebuild "would work for all four". | database owner | immediacy for staff 36, 144, 324 — not their delivery |
 | 18 | **A worker that starts at logon does not run while the PC is logged off or powered off.** Stated here because the brief asked for it explicitly: the keep-alive trigger restarts a crashed worker, it does **not** make one execute on a machine nobody is logged into. All five publish workers share this limitation, and it is a hosting decision — moving them to a service or a server — not something this repository can fix. | account owner | unattended processing outside logged-on hours, for every team |
 | 19 | **A worker behind a visible console window dies with `0xC000013A`** (§1.15). Found 2026-12-02: `Team19_` and `Team20_Publish_Request_Worker` both exited `STATUS_CONTROL_C_EXIT` and left their heartbeats stuck at `starting`, while team18/22/23 — processes started in the logon session at 13:31 and never restarted — were `idle` and seconds fresh. The 10-minute keep-alive dutifully restarted the dead ones, and each new instance died the same way, so the keep-alive masked the fault instead of fixing it. A console process receives a control event when its window closes or its starting session ends. The remedy was already in this repository for the same exit code — `run_live_checkpoint_hidden.vbs` — so `publish_request_worker_hidden.vbs` plus `-Hidden` was added and used for team 20. **`-Hidden` defaults OFF and team18/22/23 were left alone:** re-registering three working workers to fix two broken ones would have stopped the three. Team 19 **recovered by itself** before the session ended (all five heartbeats `idle` at 11–21 s), but still carries the visible-console action and so remains susceptible; the same one-line fix applies, and since it restarts a live worker it is the account owner's call. | account owner | any worker that is ever restarted rather than started at logon — team 19 first |
 

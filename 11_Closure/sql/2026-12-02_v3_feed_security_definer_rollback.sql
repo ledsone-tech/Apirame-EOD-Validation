@@ -1,0 +1,62 @@
+-- =====================================================================
+-- ROLLBACK for 2026-12-02_v3_feed_security_definer.sql
+--
+--   target   staging_ai.fn_job_person_sheet_feed_v3(integer, boolean)
+--   server   178.18.248.100:5435  database order_management_copy
+--   owner    mcp_dbhub
+--
+-- Run as the function's owner (`mcp_dbhub`) or a superuser.
+--
+-- ROLLING BACK IS SAFE AND LOSES NOTHING. It returns the v3 feed rebuild
+-- to V3_FEED_NOT_BUILT for the publishing role, which is the state the
+-- system ran in before the migration and which is NOT an outage:
+--
+--   * PostgreSQL submission through `fn_task_submit` is unaffected.
+--   * The v2 feed and the v2 sheet refresh are unaffected.
+--   * The external v3 writer keeps the three v3 sheets in step with their
+--     feeds on its own ~30-minute cadence, as it did before.
+--
+-- What is lost is only the IMMEDIATE v3 rebuild, so those three members
+-- go back to the writer's cadence. The worker reports that honestly as
+-- FEED_PUBLISHED / SHEET_PENDING rather than DELIVERED.
+--
+-- No data is written, deleted or migrated by either direction of this
+-- change. It alters one flag, and optionally one EXECUTE grant.
+-- =====================================================================
+
+-- ---------------------------------------------------------------------
+-- 1. undo Option A - back to SECURITY INVOKER
+-- ---------------------------------------------------------------------
+ALTER FUNCTION staging_ai.fn_job_person_sheet_feed_v3(integer, boolean)
+    SECURITY INVOKER;
+
+-- ---------------------------------------------------------------------
+-- 2. undo Option A2 - ONLY if the hardening was applied
+-- ---------------------------------------------------------------------
+-- Restores the grant exactly as it was found on 2026-12-02, whose acl
+-- read `=X/mcp_dbhub | mcp_dbhub=X/mcp_dbhub | sync_ro=X/mcp_dbhub` -
+-- that is, PUBLIC and sync_ro both held EXECUTE.
+--
+-- Leave these commented if Option A2 was never applied; running them
+-- would then WIDEN access rather than restore it, which is the opposite
+-- of a rollback.
+--
+-- GRANT EXECUTE ON FUNCTION
+--     staging_ai.fn_job_person_sheet_feed_v3(integer, boolean) TO PUBLIC;
+-- GRANT EXECUTE ON FUNCTION
+--     staging_ai.fn_job_person_sheet_feed_v3(integer, boolean) TO sync_ro;
+
+-- ---------------------------------------------------------------------
+-- 3. confirm the rollback
+-- ---------------------------------------------------------------------
+--      SELECT p.prosecdef,                       -- must be false again
+--             p.proconfig,                       -- still search_path pinned
+--             pg_get_userbyid(p.proowner)        -- still mcp_dbhub
+--        FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+--       WHERE n.nspname = 'staging_ai'
+--         AND p.proname = 'fn_job_person_sheet_feed_v3';
+--
+-- And confirm the state the system falls back to is being reported
+-- honestly rather than as a delivery:
+--
+--      python 06_QA/verify_v3_delivery.py --team team20 --inventory
