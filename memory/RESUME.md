@@ -1,9 +1,21 @@
 # RESUME: read this first
 
-**Last updated:** 2026-12-01, about 09:55 (Asia/Colombo). Overwrite this file at every checkpoint. A fuller handoff for a new session:
+**Last updated:** 2026-12-02, about 14:10 (Asia/Colombo). Overwrite this file at every checkpoint. A fuller handoff for a new session:
 `memory/handoff-2026-11-11.md` (older but still valid for background).
 
-## Update 2026-12-01 (latest) — THE 09:00 EOD WAS LOST TO A 4-MINUTE DB OUTAGE. RE-RUN, AND RETRY ADDED
+## Update 2026-12-02 (latest) — THE TEAM 23 PUBLISH WORKER WAS DOWN 09:56-13:31. KEEP-ALIVE TRIGGER ADDED
+
+Jasmini published TMP-23-0001 at **09:56:24**; the worker only started at
+**13:31:19** (at-logon trigger, nobody logged on) and submitted **BP-710253**
+at 13:31:59. `automation/install_publish_request_worker.ps1` now registers a
+second trigger - every **10 minutes**, indefinitely - and team23 was
+re-registered: logon + `PT10M`, state Running, heartbeat 14:06:41 idle.
+Uncommitted. Teams 18/19/22/DM still have the single at-logon trigger.
+**Still owed, needs a go-ahead:** an immediate
+`fn_job_person_sheet_feed_v2(<staff_id>)` call after a successful submit (a
+database write, so not done). Details: `memory/sessions/2026-12-02.md`.
+
+## Update 2026-12-01 — THE 09:00 EOD WAS LOST TO A 4-MINUTE DB OUTAGE. RE-RUN, AND RETRY ADDED
 
 Suite **2935 passed**, 5 skipped. Working tree has **uncommitted** changes to
 `automation/run_all_teams_0900.py` and `06_QA/tests/test_all_teams_0900.py`.
