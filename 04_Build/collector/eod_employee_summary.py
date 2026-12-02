@@ -111,11 +111,16 @@ BLOCKED_STATUSES = frozenset({"blocked", "on hold", "on-hold", "waiting",
                               "stuck", "impediment"})
 
 #: Google refuses a cell over 50,000 characters, and one employee's day
-#: can carry twenty work cards of free text. Truncating with a pointer is
-#: the only option that neither loses the per-card record (it is on
-#: `EOD Card Detail`) nor fails the whole write.
+#: can carry twenty work cards of free text, so a very long day is
+#: truncated rather than failing the whole write.
+#:
+#: The marker used to read "see EOD Card Detail". That tab was deleted on
+#: 2026-12-02 at the requester's instruction, so the pointer would now
+#: send a reader to a tab that does not exist. It says where the text
+#: really is instead: `ph_dashboard.public.daily_task`, which this cell
+#: was summarised from and which still holds every word.
 CELL_LIMIT = 45000
-TRUNCATED = " ... [truncated - see EOD Card Detail]"
+TRUNCATED = " ... [truncated - full text in ph_dashboard daily_task]"
 
 
 def _status(card) -> str:
@@ -136,8 +141,8 @@ def submitted_at_cell(value) -> str:
     reads `2026-12-01 18:01:04.586085` - six digits of precision nobody
     asked for, in the one column a manager scans down to see who was
     late. Truncated, not rounded: a time is never moved closer to or
-    past a cutoff by being displayed. The full stamp stays on
-    `EOD Card Detail`, which is the per-card record.
+    past a cutoff by being displayed. The full stamp, to the microsecond,
+    is in `daily_task.submittedAt`.
     """
     text = str(value or "").strip()
     return text.split(".")[0] if "." in text else text
@@ -169,9 +174,11 @@ def work_summary(cards) -> str:
     """What the employee said they did, numbered as they filed it.
 
     One line per card in `task_no` order, carrying the card's own status
-    and hours so the line cannot be read as a verified completion. The
-    full record stays on `EOD Card Detail`; this is the manager's
-    one-cell read of it.
+    and hours so the line cannot be read as a verified completion.
+
+    Since `EOD Card Detail` was deleted on 2026-12-02 this cell is the
+    only per-card wording on the tab, which raises what it carries: it is
+    summarised from `daily_task`, and that table remains the full record.
     """
     bits = []
     for n, c in enumerate(sorted(cards, key=lambda x: getattr(x, "task_no", 0)),

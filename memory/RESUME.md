@@ -1,7 +1,38 @@
 # RESUME: read this first
 
-**Last updated:** 2026-12-02, about 16:10 (Asia/Colombo). Overwrite this file at every checkpoint. A fuller handoff for a new session:
+**Last updated:** 2026-12-02, about 17:05 (Asia/Colombo). Overwrite this file at every checkpoint. A fuller handoff for a new session:
 `memory/handoff-2026-11-11.md` (older but still valid for background).
+
+## Update 2026-12-02 (latest) — `EOD Card Detail` DELETED, cards retired
+
+`CONTRACT.md` **1.12.0 §1.14**. Suite **3123 passed**. Read §1.12 only
+together with §1.14: **the "nothing is lost" guarantee was deliberately
+reversed the same day.**
+
+- The user asked for `EOD Card Detail` and
+  `EOD Summary archive 2026-12-02` gone from **all five** workbooks and
+  for per-card rows to stop being maintained. They were told first that
+  the card tab was live and the only remaining copy, and chose it.
+  **9 tabs, 384 rows, deleted on purpose** (team18 40+40, team19 65+65,
+  team20 22, team22 24+24, team23 52+52).
+- **`ph_dashboard.public.daily_task` is untouched** and is the full
+  per-card record. Every deleted row was exported first to
+  `03_Data/retired_eod_tabs/` (git-ignored: staff names + work text) by
+  `automation/remove_retired_eod_tabs.py` — the only script here that
+  deletes a worksheet. It matches the two titles **exactly**, not by
+  pattern, so `EOD Summary archive 2026-12-01` survived untouched, and it
+  refuses to delete if the export fails.
+- **The switch: `EOD_CARD_DETAIL` is out of `tsr.TABS`**, so nothing
+  writes it and nothing recreates it. Spec kept, unused, in the new
+  `tsr.RETIRED_TABS`.
+- `06_QA/read_back_eod_summary.py` now **FAILS if a retired tab
+  reappears** (it used to read the tab as proof of preservation).
+- Dangling pointers fixed: sweep-back sweeps 2 tabs not 3;
+  `Details Link` names the workbook only; the `Work Summary` truncation
+  marker points at `daily_task`; `setup_eod_tabs_for_team.py` no longer
+  creates the tab, so the next team does not get it back.
+- `EOD Summary` itself is unchanged — 24 columns, all §1.12 refusals, and
+  rows per date still 5 / 6 / 4 / 3 / 6.
 
 ## Update 2026-12-02 (latest) — RENUHA TEAM IS PH TEAM 20, REPORTING LIVE
 

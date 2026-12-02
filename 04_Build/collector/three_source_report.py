@@ -467,9 +467,27 @@ def eod_summary_row(outcome, *, validated_at: str, basis: str) -> list:
     ]
 
 
+#: `EOD_CARD_DETAIL` is deliberately NOT here as of 2026-12-02.
+#:
+#: The requester asked for the `EOD Card Detail` tab to be removed from
+#: every team's workbook and for per-card rows to stop being maintained,
+#: having been told what that costs: the per-card record is gone, and
+#: `EOD Summary` keeps only the aggregated counts. Taking the spec out of
+#: this tuple is the whole switch - `build_blocks` supplies no card rows
+#: and `ThreeSourceWriter` is never asked for that tab, so nothing
+#: recreates it after the deletion.
+#:
+#: The TabSpec and `eod_card_rows` above are kept, unused by any run, so
+#: the retired shape stays documented and a historical export can still be
+#: parsed. They are not a live tab and must not be put back in `TABS`
+#: without the requester asking for the cards back.
 TABS: tuple = (QA_0900, QA_1500, DETAIL, REGISTER, ESCALATIONS, EOD_SUMMARY,
-               EOD_CARD_DETAIL, EOD_KPI)
+               EOD_KPI)
 TAB_TITLES: tuple = tuple(t.title for t in TABS)
+
+#: Retired tabs: defined, never written, and deleted from the live
+#: workbooks. Named so a test can assert they stay out of `TABS`.
+RETIRED_TABS: tuple = (EOD_CARD_DETAIL,)
 
 
 def spec(title: str) -> TabSpec:

@@ -43,6 +43,11 @@ config/team18_delivery.json
 03_Data/team19_live_runs.json
 03_Data/team22_live_runs.json
 03_Data/team23_live_runs.json
+# Local exports taken before the retired EOD tabs were deleted on
+# 2026-12-02. They carry staff names and the employees' own work text,
+# both of which CLAUDE.md forbids committing.
+03_Data/retired_eod_tabs/
+
 # Run ledgers are local execution state, not source. Their backups are too.
 03_Data/*_live_runs.json
 03_Data/*_live_runs.json.bak_*

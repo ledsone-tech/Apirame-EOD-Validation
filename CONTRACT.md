@@ -1,6 +1,15 @@
 # CONTRACT.md — Yarl PH EOD Validation System
 
-Version 1.11.0 · 2026-12-02 · repository `ledsone-tech/Apirame-EOD-Validation`
+Version 1.12.0 · 2026-12-02 · repository `ledsone-tech/Apirame-EOD-Validation`
+
+> **1.12.0** adds §1.14: **`EOD Card Detail` is retired** and was deleted
+> from all five workbooks with `EOD Summary archive 2026-12-02`, 9 tabs
+> and 384 rows, at the requester's instruction and after they were told it
+> was the only remaining copy. **This reverses §1.12's "nothing is lost"
+> guarantee on purpose**, so §1.12 must be read with this section.
+> `ph_dashboard.public.daily_task` is untouched and remains the full
+> per-card record; every deleted row was also exported locally first. The
+> read-back now FAILS if a retired tab reappears.
 
 > **1.11.0** adds §1.13: **Renuha Team is PH team 20**, reporting
 > integrated into the existing pipeline — one registry line, a
@@ -1279,6 +1288,88 @@ staffUserId returns nothing.
 All five teams read back PASS together, with rows per date matching each
 live allocation: team18 5, team19 6, **team20 4**, team22 3, team23 6.
 Suite 3123 passed.
+
+---
+
+### 1.14 `EOD Card Detail` is RETIRED — per-card rows are no longer kept
+
+Asked for 2026-12-02, after §1.12 had been delivered: remove
+`EOD Card Detail` and `EOD Summary archive 2026-12-02` from **all five**
+workbooks, and stop maintaining per-card rows.
+
+**This reverses a guarantee §1.12 was built to give.** That section's
+whole point was that aggregating to one row per employee lost nothing,
+because the per-card record moved whole to `EOD Card Detail` — 181 rows,
+copied twice and verified cell for cell before anything was cleared. The
+requester was told, before deciding, that the tab is the live per-card
+tab, that the writer refills it every run, that `Details Link` points at
+it, and that after the archive went it would be **the only remaining copy
+of those rows**. They chose to remove it and to stop maintaining cards.
+So the loss is deliberate, and this section exists so nobody later reads
+§1.12 and expects a tab that is gone.
+
+#### What is gone
+
+| Team | Card rows deleted | Archive rows deleted |
+|---|---|---|
+| team18 Utharsika | 40 | 40 |
+| team19 Thuwaraga | 65 | 65 |
+| team20 Renuha | 22 | — (never had one) |
+| team22 Jubista | 24 | 24 |
+| team23 Jasmini | 52 | 52 |
+
+Nine tabs, by `automation/remove_retired_eod_tabs.py`. It is the only
+script here that deletes a worksheet, so it is narrow on purpose: it
+matches the two titles **exactly** rather than by pattern — an
+`EOD Summary archive *` glob would have taken
+`EOD Summary archive 2026-12-01` too, which nobody asked about — it
+counts the tabs before and after and fails if anything else disappeared,
+and it **exports every row to `03_Data/retired_eod_tabs/` first and
+refuses to delete if that export fails**. Losing the tab was agreed;
+making the rows unrecoverable in the same minute was not, and a local
+file costs nothing. Those CSVs carry staff names and the employees' own
+work text, so they are git-ignored.
+
+**`ph_dashboard.public.daily_task` is unaffected and remains the full
+per-card record.** Nothing was deleted from any database — the system is
+read-only against every source by contract (§3.1). What was lost is the
+*reporting* copy, not the source.
+
+#### The switch, and why it is one line
+
+`EOD_CARD_DETAIL` is out of `tsr.TABS`. That tuple is what `build_blocks`
+supplies and what `ThreeSourceWriter` accepts, so taking the spec out
+stops the tab being written and nothing recreates it after the deletion.
+The TabSpec, `EOD_SUMMARY_CARD_HEADERS` and `eod_card_rows` are **kept and
+unused**, listed in the new `tsr.RETIRED_TABS`, so the retired shape stays
+documented and the exported CSVs can still be parsed. They must not go
+back into `TABS` without the requester asking for the cards back.
+
+Four follow-on changes, because a deleted tab must not leave dangling
+references:
+
+* the late-card **sweep-back** now sweeps `EOD Summary` and
+  `EOD Dashboard KPIs` together, two tabs rather than three;
+* **`Details Link`** names the workbook and stops there. It used to carry
+  the card tab's `#gid=`, and an anchor to a gid that no longer exists
+  opens a blank sheet and reads as a fault;
+* the **truncation marker** in a long `Work Summary` said "see EOD Card
+  Detail" and now points at `ph_dashboard daily_task`, which is where the
+  full text actually is;
+* **`setup_eod_tabs_for_team.py`** no longer creates the tab, so the next
+  team to join does not get back exactly what was removed.
+
+#### What the read-back now checks
+
+`06_QA/read_back_eod_summary.py` read the card tab and reported its row
+count as evidence of preservation. It now asserts the **absence** of every
+`RETIRED_TABS` title and **FAILS if one reappears** — a returning tab
+would mean something is still writing cards, which is the opposite of what
+was asked.
+
+The `EOD Summary` layout, its 24 columns and all of §1.12's refusals are
+unchanged. Rows per work date still match each live allocation: team18 5,
+team19 6, team20 4, team22 3, team23 6. Suite 3123 passed.
 
 ---
 

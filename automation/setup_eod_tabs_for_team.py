@@ -47,12 +47,16 @@ from collector import team_profile as tp                 # noqa: E402
 from collector import three_source_report as tsr         # noqa: E402
 from collector import three_source_writer as tsw         # noqa: E402
 
-#: The three tabs a team needs, and how each may be treated.
-#: `set_header` marks the one tab that may have its header row REPLACED,
-#: and only when it holds no data. The other two are create-or-verify.
+#: The tabs a team needs, and how each may be treated. `set_header` marks
+#: the one tab that may have its header row REPLACED, and only when it
+#: holds no data; the other is create-or-verify.
+#:
+#: `EOD_CARD_DETAIL` was created here until 2026-12-02, when the requester
+#: had it deleted from every workbook and per-card rows retired. Creating
+#: it for a new team would put back exactly what was removed, so it is
+#: taken from this list and `tsr.TABS` no longer holds it either.
 TABS = (
     (tsr.EOD_SUMMARY, True),
-    (tsr.EOD_CARD_DETAIL, False),
     (tsr.EOD_KPI, False),
 )
 
