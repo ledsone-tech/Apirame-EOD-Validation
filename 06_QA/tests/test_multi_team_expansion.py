@@ -85,21 +85,33 @@ def test_renuha_team20_is_configured_and_is_ph_team_20():
     assert cfg["team_name"] == "Renuha Team"
 
 
-def test_renuha_has_no_authorised_publisher():
-    """Reporting was integrated; task publishing was NOT.
+def test_renuha_publisher_entry_commits_no_approval():
+    """Team 20 publishing was authorised on 2026-12-02.
 
-    `publishers.entries` is empty, so no row of this team's Central Task
-    Queue can reach `fn_task_submit`, whatever else is configured. Being
-    the team lead is not an authorisation to publish. This test is the
-    thing that fails if somebody adds an entry without a dated approval.
+    This test asserted `publishers.entries == []` until then - the right
+    guard while publishing was unapproved, and deliberately reversed by
+    the account owner's instruction. Keeping it would only have recorded a
+    decision that has since been made, so it now guards the property that
+    outlived that one: **the committed file must still approve nobody.**
+
+    An entry may name the lead and her staff id, because the overlay keys
+    on the label and cannot introduce a publisher. But `approved_by` and
+    `approved_at` must stay null in git: the approval lives only in
+    `~/.eod_secrets/team20_publishers.json`, on the one PC it was given
+    on, so checking this repository out elsewhere grants nothing.
     """
     cfg = json.loads(tp.get_profile("team20").config_file
                      .read_text(encoding="utf-8"))
     entries = cfg["publishers"]["entries"]
-    assert entries == [], (
-        f"team20 has gained {len(entries)} publisher entr(ies). Live task "
-        f"publishing for Renuha Team was never approved; an entry needs "
-        f"staff_id AND approved_by AND approved_at, and a human decision.")
+    assert len(entries) == 1, entries
+    entry = entries[0]
+    assert entry["staff_id"] == 114, entry
+    assert entry["approved_by"] is None, (
+        "an approval has been COMMITTED. It belongs only in the "
+        "git-ignored overlay; in git it would travel with the repository.")
+    assert entry["approved_at"] is None, entry
+    #: and the unevidenced management sign-off must stay recorded as such
+    assert "PENDING" in entry["_management_signoff"], entry
 
 
 def test_default_team_is_still_team18():

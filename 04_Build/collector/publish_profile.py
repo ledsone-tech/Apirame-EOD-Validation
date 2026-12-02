@@ -185,9 +185,17 @@ DM = PublishProfile(
 #:
 #: **A PROFILE GRANTS NOTHING.** It says which namespace a team would
 #: publish under; whether anybody may publish is still
-#: `task_queue.resolve_publisher` reading that team's own configuration,
-#: and `publishers.entries` is `[]` in all three pilot configs - so the
-#: answer for these teams is nobody. The isolation checks in
+#: `task_queue.resolve_publisher` reading that team's own configuration.
+#:
+#: This paragraph used to end "and `publishers.entries` is `[]` in all
+#: three pilot configs - so the answer for these teams is nobody". That
+#: stopped being true on 2026-12-01, when the requester authorised the
+#: three leads and each pilot config gained its entry; team 20 followed on
+#: 2026-12-02. The statement it was making still holds - a profile grants
+#: nothing - but the fact it rested on has changed, so it is corrected
+#: here rather than left to mislead the next reader.
+#:
+#: The isolation checks in
 #: `load_profiles()` are the reason they are declared together: they fail
 #: the import if any two teams would be indistinguishable in
 #: `person_board_post`.
@@ -209,6 +217,23 @@ TEAM19 = PublishProfile(
     heartbeat_env="EOD_TEAM19_PUBLISH_WORKER_HEARTBEAT",
     overlay_name="team19_publishers.json",
     overlay_env="EOD_TEAM19_PUBLISHERS_FILE",
+)
+
+#: Renuha Team, added 2026-12-02 when the requester authorised Team 20
+#: publishing. Unlike 19/22/23 at their creation, this profile is declared
+#: together with a real publisher entry and a real approval overlay, so
+#: `resolve_publisher` answers staff 114 rather than nobody. The gates
+#: still decide: see `config/team20_pilot.json` and CONTRACT.md §1.15.
+TEAM20 = PublishProfile(
+    team_key="team20",
+    queue_ref_prefix="TEAM20-QUEUE-",
+    bot="TEAM20_QUEUE",
+    log_name="team20_publish_worker.log",
+    heartbeat_name="team20_publish_worker_heartbeat.json",
+    log_env="EOD_TEAM20_PUBLISH_WORKER_LOG",
+    heartbeat_env="EOD_TEAM20_PUBLISH_WORKER_HEARTBEAT",
+    overlay_name="team20_publishers.json",
+    overlay_env="EOD_TEAM20_PUBLISHERS_FILE",
 )
 
 TEAM22 = PublishProfile(
@@ -237,7 +262,8 @@ TEAM23 = PublishProfile(
 
 DEFAULT_TEAM_KEY = "team18"
 
-_PROFILES: tuple[PublishProfile, ...] = (TEAM18, DM, TEAM19, TEAM22, TEAM23)
+_PROFILES: tuple[PublishProfile, ...] = (TEAM18, DM, TEAM19, TEAM20, TEAM22,
+                                         TEAM23)
 
 
 def load_profiles() -> dict[str, PublishProfile]:

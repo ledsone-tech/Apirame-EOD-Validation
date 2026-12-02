@@ -49,7 +49,11 @@ param(
     # SAME publish_request_worker.py with its own --team: the profile
     # supplies that team's spreadsheet, DSN, overlay, log, heartbeat and
     # source_ref prefix, so the teams cannot read each other's requests.
-    [ValidateSet('team18', 'team19', 'team22', 'team23', 'dm')]
+    # team20 (Renuha) added 2026-12-02, when the account owner authorised
+    # that team's publishing and its publish profile was declared. A key
+    # absent from this set is refused by name rather than registering a
+    # task that would die on `unknown team`.
+    [ValidateSet('team18', 'team19', 'team20', 'team22', 'team23', 'dm')]
     [string]$Team = 'team18',
     [switch]$Remove,
     # Pass this ONLY once the standing publisher authorisation is recorded:
@@ -57,6 +61,10 @@ param(
     # enabled in ~/.eod_secrets/team18_delivery.json. The worker refuses
     # --live without the latter and will tell you so.
     [switch]$Live,
+    # Run the worker with no console window, via
+    # publish_request_worker_hidden.vbs. Default OFF so the three workers
+    # already running are not disturbed; see the comment at the action.
+    [switch]$Hidden,
     [int]$IntervalSeconds = 20
 )
 
@@ -111,7 +119,35 @@ if ($Live) {
     Write-Host ''
 }
 
-$action = New-ScheduledTaskAction -Execute $python.Source `
+# WINDOWLESS (2 Dec 2026): without -Hidden the worker runs behind a visible
+# console, and a console process dies with 0xC000013A (STATUS_CONTROL_C_EXIT)
+# when that window is closed or the starting session ends. That is exactly
+# how the team19 and team20 workers died on 2 Dec: both left their heartbeats
+# stuck at `starting`, while team18/22/23 - whose processes were started in
+# the logon session and never restarted - stayed `idle` and fresh. The
+# keep-alive below then restarted the dead ones every ten minutes, and each
+# new instance died the same way.
+#
+# DEFAULT OFF on purpose. team18, team22 and team23 are running right now
+# with the visible-console action; re-registering them to gain a flag they
+# do not need would stop three working workers to fix two that are not.
+# Pass -Hidden for the team being repaired.
+if ($Hidden) {
+    $vbs = Join-Path $here 'publish_request_worker_hidden.vbs'
+    if (-not (Test-Path $vbs)) {
+        throw "-Hidden needs $vbs, which is missing."
+    }
+    $exe = 'C:\Windows\System32\cscript.exe'
+    $argLine = "//nologo `"$vbs`" --team $Team --interval $IntervalSeconds"
+    if ($Live) { $argLine += ' --live' }
+    Write-Host 'HIDDEN: the worker will run with no console window, so it'
+    Write-Host '        cannot be killed by closing one (0xC000013A).'
+    Write-Host ''
+} else {
+    $exe = $python.Source
+}
+
+$action = New-ScheduledTaskAction -Execute $exe `
     -Argument $argLine -WorkingDirectory (Split-Path $here -Parent)
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
 # KEEP-ALIVE (2 Dec 2026): the at-logon trigger on its own left the worker

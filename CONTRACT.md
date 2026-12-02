@@ -1,6 +1,17 @@
 # CONTRACT.md — Yarl PH EOD Validation System
 
-Version 1.12.0 · 2026-12-02 · repository `ledsone-tech/Apirame-EOD-Validation`
+Version 1.13.0 · 2026-12-02 · repository `ledsone-tech/Apirame-EOD-Validation`
+
+> **1.13.0** adds §1.15: **Renuha Team publishing is ARMED.** All three
+> gates are open on the account owner's instruction, and
+> `Team20_Publish_Request_Worker` runs `--live` and windowless. Three
+> things are explicitly NOT claimed: no **named** management sign-off
+> exists for any team (open item 20), **no task has been published** for
+> team 20 so its end-to-end chain is unverified (21), and the v3 feed
+> rebuild is `V3_FEED_NOT_BUILT` because `fn_job_person_sheet_feed_v3` is
+> not SECURITY DEFINER and `ops_admin` has no rights on
+> `mywork_feed_slot` (22). Open item 19 records a worker defect found and
+> fixed here: `0xC000013A` from a visible console window.
 
 > **1.12.0** adds §1.14: **`EOD Card Detail` is retired** and was deleted
 > from all five workbooks with `EOD Summary archive 2026-12-02`, 9 tabs
@@ -1373,6 +1384,146 @@ team19 6, team20 4, team22 3, team23 6. Suite 3123 passed.
 
 ---
 
+### 1.15 Renuha Team publishing is ARMED — three gates open, delivery unproven
+
+Asked for 2026-12-02: complete the publisher authorisation, identity
+registration, worker deployment and controlled end-to-end verification for
+PH team 20, on the statement that "management approval has now been
+granted".
+
+#### The approval, recorded as what it actually is
+
+The same instruction said "Do not fabricate the approver's name, approval
+timestamp, or approval evidence." **It names no approver, no approval date
+and no reference.** So what is recorded is what can be evidenced: the
+account owner's own written instruction of 2026-12-02 — the identical
+basis on which every other team was enabled.
+
+| Team | `approved_by` recorded in the overlay |
+|---|---|
+| team18 | Account owner, 2026-11-19 |
+| dm | Account owner, written instruction 2026-11-23 |
+| team19 / team22 / team23 | Account owner, instruction in session 2026-12-01 |
+| **team20** | **Account owner, instruction in session 2026-12-02** |
+
+**No named management sign-off exists for any team.** CLAUDE.md records
+live task publishing as needing Suman's approval; nothing in the repository
+or in this instruction evidences it, so `_management_signoff` stays
+`PENDING` for team 20 and says in full why. Writing a manager's name on an
+unattributed assertion is the one thing the instruction forbade.
+
+#### The three gates, each verified rather than assumed
+
+* **Gate A — approval.** `config/team20_pilot.json` now names `Renuha`
+  with `staff_id: 114`, and **commits no approval**: both approval fields
+  are `null`. The dated approval lives only in the git-ignored
+  `~/.eod_secrets/team20_publishers.json`. Verified: with the overlay
+  `Publisher.authorised` is true for 114; from the committed file alone it
+  is false for **every** team, so a checkout elsewhere grants nothing.
+  The overlay this replaced carried an empty `entries` list — the wrong
+  key, since the loader reads `publishers` — so it had been granting
+  nothing whatever it appeared to say. Fail-closed, but silently.
+* **Gate B — identity.** The lead's company address → `114` → `team20`
+  (the address itself is in the git-ignored registry, not here),
+  registered `confirmed: true` on three independent grounds and **no name
+  matching**: the identity bridge resolving `ph_staff_user_id 90`,
+  `sub_team_lead` naming 114 as lead, and `v_registry_person_today`
+  holding that address for 114. Exercised in both directions — the real
+  address is accepted; a blank session, an unregistered address, another
+  team's lead and a disagreeing `Publisher` cell are each refused with
+  their own code. The registry is team-scoped: team 20 sees one entry.
+* **Gate C — writes.** `enabled: true` and a dated `approved_by` in
+  `~/.eod_secrets/team20_delivery.json`. `poll_seconds` is **20**, which
+  was read rather than assumed and matches all four live teams;
+  `max_attempts` 3. The worker's `--status` went from two named blockers
+  to `none`.
+
+`automation/enable_team20_delivery.py` re-checks Gates A and B before it
+will open Gate C, so the three can only be completed in order, and
+`--disable --write` withdraws it with no approval needed.
+
+#### What is NOT proven, and will not be claimed
+
+**No task has been published for this team.** Team 20's `Central Task
+Queue` holds no task row — only its banner and header — its Task IDs are
+`MANUAL_ONLY`, and the instruction says to use an explicitly approved
+pilot request and not to invent a production employee task. None was
+supplied. So the end-to-end chain through `fn_task_submit` to a real
+`BP-` reference is **untested for this team**, and `PASS` is not claimed
+for it.
+
+#### `V3_FEED_NOT_BUILT` — measured, not inferred
+
+The instruction's two stated v3 limitations were checked directly against
+`178.18.248.100:5435/order_management_copy`, and both hold, for a reason
+more specific than "permissions":
+
+* `staging_ai.fn_job_person_sheet_feed_v3` has **`prosecdef = false`**, so
+  it runs with the **caller's** privileges — unlike `fn_task_submit` and
+  the v2 feed, which are both SECURITY DEFINER and owned by `dbhub_mcp`.
+* the publishing role `ops_admin` holds **no privilege at all** on
+  `staging_ai.mywork_feed_slot` — SELECT, INSERT, UPDATE and DELETE all
+  false, the table being owned by `mcp_dbhub`.
+
+So the v3 rebuild raises permission denied for the worker, and because
+`ops_admin` cannot even SELECT that table, **the `slot + 5` row-position
+read-back cannot be used by the worker either** — only by a separate
+`mcp_dbhub` session. Fixing it needs a GRANT or SECURITY DEFINER, both
+database-owner decisions the instruction withholds.
+
+This corrected a claim this repository was already making: team 20's
+`_delivery_state` said the feed rebuild "would work for all four". That
+was asserted without measuring the publishing role and is false for v3.
+
+**Terminal states, taken from the engine rather than invented.** The brief
+asked for `FEED_VERIFIED_SHEET_PENDING` as distinct from `DELIVERED`; that
+distinction already exists as `task_delivery.SAVED` →
+`FEED_PUBLISHED` → `SHEET_VISIBLE`. `FEED_PUBLISHED` is the honest
+terminal state for a v3 member and only `SHEET_VISIBLE` may be read as
+delivered. No new state was added.
+
+| Member | PostgreSQL submit | Feed rebuild | Sheet delivery |
+|---|---|---|---|
+| Renuha 114 (v2) | available | v2, available | B4 refresh available |
+| Shanthini 36 (v3) | available | **V3_FEED_NOT_BUILT** | no formula to refresh |
+| Tharshana 144 (v3) | available | **V3_FEED_NOT_BUILT** | no formula to refresh |
+| Vaishnavi 324 (v3) | available | **V3_FEED_NOT_BUILT** | no formula to refresh |
+
+All four feed keys are distinct and each belongs to exactly one person, so
+a rebuild for one employee cannot land on another's sheet.
+
+#### Worker
+
+`Team20_Publish_Request_Worker` is registered with `--live`, a logon
+trigger and a 10-minute keep-alive, `MultipleInstances = IgnoreNew` (which
+is the duplicate-instance prevention), unlimited run time and
+`RestartCount 3`. The four Team 18 jobs were read back untouched, and no
+EOD scheduler was created or modified.
+
+**A registered trigger is not a running worker**, and a keep-alive does
+not make one run while the PC is logged off or powered down.
+
+Open item 19 records a real defect found while verifying this: the team20
+**and team19** workers both exited `0xC000013A` `STATUS_CONTROL_C_EXIT`
+and left their heartbeats stuck at `starting`, while team18, team22 and
+team23 — processes started in the logon session at 13:31 and never
+restarted — were `idle` and seconds fresh. The 10-minute keep-alive
+restarted the dead ones every ten minutes and each new instance died the
+same way, so **the keep-alive was masking the fault, not fixing it.**
+
+The remedy was already in this repository for the identical exit code
+(`run_live_checkpoint_hidden.vbs`), so the worker gained the same
+treatment: `publish_request_worker_hidden.vbs` and a `-Hidden` switch.
+After re-registering team 20 with it, the heartbeat reads `idle` with an
+age cycling 5–16 s across four readings — polling, like the three healthy
+workers. **`-Hidden` defaults OFF and team18/22/23 were not touched**:
+re-registering three working workers to fix two broken ones would have
+stopped the three. **Team 19 still has the visible-console action and a
+stuck heartbeat** — the same one-line fix applies, but applying it
+restarts a live worker, so it is left as the account owner's call.
+
+---
+
 ## 2. Checkpoint names are identifiers, not settings
 
 `0900`, `1500`, `1745` and the run keys `ASSIGNMENT_0900` / `EOD_1500` are
@@ -1975,8 +2126,12 @@ and so an approval. Carried in §7 below.
 | 15 | **`Assigned Task Count` is not evenly derived across employees** (§1.12 column 7). It is `EodOutcome.assigned_actionable`, unchanged by this redesign, and on 2026-12-01 it read 25 for Jasmini, 11 for Theepana, 3 for Dilani and 1 for Prasath against 3-4 work cards each. Whether a lead's count should include tasks she raised for others is a business question about the existing count, not about the aggregation. Reported, not changed. | requester | nothing; the column may mislead a reader comparing it to the card count |
 
 | 16 | **Immediate My Work delivery reaches 1 of Renuha Team's 4 members** (§1.13). Shanthini (36), Tharshana (144) and Vaishnavi (324) use the v3 one-screen layout and their sheets contain **no formula at all** (`A1:K60` has not one cell starting with `=`), so `collector.sheet_refresh` has nothing to rewrite and no BP-Ref read-back is possible from here. **The v3 sheet writer is not in this repository.** The PostgreSQL submit and the immediate Supabase v2+v3 feed rebuild are unaffected and would work for all four. Two ways forward, both decisions rather than code: have the v3 writer expose a per-employee push this worker may call, or accept that v3 members see a task at the v3 writer's own cadence and stop promising immediate delivery for them. Until one is chosen, nothing here may report DELIVERED for those three. | DM/v3 owner + requester | immediate delivery for 3 of 4 Renuha members; nothing on the EOD reporting |
-| 17 | **Renuha Team has no authorised publisher and no publish worker** (§1.13). `publishers.entries` is empty in `config/team20_pilot.json` and `~/.eod_secrets/team20_publishers.json`, so no queue row can reach `fn_task_submit`; `Team20_Publish_Request_Worker` was deliberately **not** installed, because it would run doing nothing. Authorising a publisher is a dated human act (staff 114 is the lead, which is not itself an authorisation), and CLAUDE.md records live task publishing as needing Suman's approval. Once that exists: add the entry, then `install_publish_request_worker.ps1 -Team team20 -Live`. | account owner + Suman | all task publishing for team 20; nothing on its EOD reporting |
-| 18 | **A worker that starts at logon does not run while the PC is logged off or powered off.** Stated here because the brief asked for it explicitly: the keep-alive trigger restarts a crashed worker, it does **not** make one execute on a machine nobody is logged into. The four running publish workers (`Team18/19/22/23_Publish_Request_Worker`) share this limitation, and it is a hosting decision — moving them to a service or a server — not something this repository can fix. | account owner | unattended processing outside logged-on hours, for every team |
+| 17 | ~~**Renuha Team has no authorised publisher and no publish worker**~~ — **CLOSED 2026-12-02** (§1.15). All three gates are open on the account owner's instruction and `Team20_Publish_Request_Worker` is registered `--live`. Two things that were part of this item are **not** closed and are carried as 20 and 21: no named management sign-off exists, and no task has actually been published for this team. | — | — |
+| 20 | **No named management sign-off exists for live task publishing, on any team** (§1.15). CLAUDE.md records it as needing Suman's approval. Every team — 18, dm, 19, 22, 23 and now 20 — is enabled on `approved_by = "Account owner …"` and nothing more; `_management_signoff` is `PENDING` in all six pilot configs. The 2026-12-02 instruction stated that "management approval has now been granted" but **named no approver, date or reference**, and forbade fabricating any of them, so nothing further could be recorded. This is a governance gap, not a code gap: if Suman's approval exists, it needs recording; if it does not, six teams are publishing on the account owner's authority alone. | account owner + Suman | nothing technically; the audit trail for every team's live publishing |
+| 21 | **No task has been published for team 20, so its end-to-end chain is unverified** (§1.15). The `Central Task Queue` holds no task row, Task IDs are `MANUAL_ONLY` for this team, and the instruction said to use an explicitly approved pilot request and not to invent a production employee task — none was supplied. The gates, idempotency key, feed-key isolation and refusal paths are all tested; `fn_task_submit` → real `BP-` ref → sheet read-back is not. To close it: the lead types one queue row with a hand-issued `TMP-20-` id and clicks Publish, **or** the requester names a pilot task to use. | requester / team lead | the only remaining unproven link in team 20's publishing |
+| 22 | **The publishing role cannot build a v3 feed, and the reason is specific** (§1.15). `staging_ai.fn_job_person_sheet_feed_v3` has `prosecdef = false`, so it runs as the caller, and `ops_admin` holds **no** privilege on `staging_ai.mywork_feed_slot` (owner `mcp_dbhub`; SELECT/INSERT/UPDATE/DELETE all false). So v3 rebuilds raise permission denied — `V3_FEED_NOT_BUILT` — and since `ops_admin` cannot even SELECT that table, the `slot + 5` read-back is unavailable to the worker too. `fn_task_submit` and the v2 feed are SECURITY DEFINER, which is why those work. The fix is a GRANT on `mywork_feed_slot` **or** SECURITY DEFINER on the v3 function; both are database-owner decisions, explicitly withheld. Supersedes the part of item 16 that said the feed rebuild "would work for all four" — that was asserted without measuring. | database owner | the v3 feed rebuild and automatic DELIVERED proof for staff 36, 144, 324 |
+| 18 | **A worker that starts at logon does not run while the PC is logged off or powered off.** Stated here because the brief asked for it explicitly: the keep-alive trigger restarts a crashed worker, it does **not** make one execute on a machine nobody is logged into. All five publish workers share this limitation, and it is a hosting decision — moving them to a service or a server — not something this repository can fix. | account owner | unattended processing outside logged-on hours, for every team |
+| 19 | **A worker behind a visible console window dies with `0xC000013A`** (§1.15). Found 2026-12-02: `Team19_` and `Team20_Publish_Request_Worker` both exited `STATUS_CONTROL_C_EXIT` and left their heartbeats stuck at `starting`, while team18/22/23 — processes started in the logon session at 13:31 and never restarted — were `idle` and seconds fresh. The 10-minute keep-alive dutifully restarted the dead ones, and each new instance died the same way, so the keep-alive masked the fault instead of fixing it. A console process receives a control event when its window closes or its starting session ends. The remedy was already in this repository for the same exit code — `run_live_checkpoint_hidden.vbs` — so `publish_request_worker_hidden.vbs` plus `-Hidden` was added and used for team 20. **`-Hidden` defaults OFF and team18/22/23 were left alone:** re-registering three working workers to fix two broken ones would have stopped the three. **Team 19 is still running the visible-console action and still has a stuck heartbeat** — the same one-line fix applies, but it restarts a live worker, so it is the account owner's call. | account owner | team 19's worker now; any worker that is ever restarted rather than started at logon |
 
 **Digital Marketing**, added 2026-11-26. P1–P5 are the prerequisite numbers
 the D1 v3 requirement §7 uses; they are repeated here under their own ids so

@@ -110,14 +110,26 @@
     ]
   },
   "publishers": {
-    "_note": "Who may put a task on this team's Central Task Queue tab. An entry is AUTHORISED only when staff_id is set AND approved_by/approved_at are both set - collector.task_queue.Publisher.authorised. THIS LIST IS EMPTY, and that is the point: no publisher has been authorised for Renuha Team, so no row of its queue can reach fn_task_submit. Renuha's own canonical staff id is 114 and staging_ai.sub_team_lead names 114 as this team's lead, but being the lead is not an authorisation to publish - that is a separate, dated approval which has not been given. Adding that entry is a human act.",
-    "entries": []
+    "_note": "Who may put a task on this team's Central Task Queue tab. An entry is AUTHORISED only when staff_id is set AND approved_by/approved_at are both set - collector.task_queue.Publisher.authorised. This committed file approves NOBODY: both approval fields below are null. A standing approval lives only in the git-ignored overlay ~/.eod_secrets/team20_publishers.json on the one PC it was given on, and deleting that file withdraws it immediately.",
+    "entries": [
+      {
+        "label": "Renuha",
+        "staff_id": 114,
+        "candidate_staff_id": null,
+        "resolution": "staff_id 114 is what the identity bridge RESOLVES for allocation 154 / ph_staff_user_id 90, mapping_state VERIFIED_3_SOURCES in config/team20_mywork_sources.json, and 114 is a member of this team's roster above. staging_ai.sub_team_lead independently names 114 as this team's lead. The numeric values are never equated: 90 identifies this person inside the PH Dashboard, 114 is canonical.",
+        "approved_by": null,
+        "approved_at": null,
+        "_management_signoff": "PENDING. No named manager has signed this off. On 2026-12-02 the account owner instructed: 'Management approval has now been granted to proceed with Renuha Team 20's existing task publishing integration.' That instruction NAMES NO APPROVER and carries no approval date or reference, so what is recorded in the overlay is the account owner's own authorisation - the same basis on which teams 18, 19, 22 and 23 were enabled - and NOT a management sign-off by Suman, which CLAUDE.md still records as the requirement for live task publishing and which remains unevidenced. Recording it any other way would be inventing the approver."
+      }
+    ]
   },
   "_delivery_state": {
     "_note": "What the publish-and-deliver path can actually do for this team, measured 2026-12-02. Recorded here so nobody reads the empty publishers list as the only obstacle.",
     "google_sheet_delivery": "PARTIAL - 1 of 4 members",
     "v2_importdata_refreshable": [114],
     "v3_no_formula_not_refreshable": [36, 144, 324],
-    "_blocker": "Shanthini (36), Tharshana (144) and Vaishnavi (324) use the v3 one-screen My Work layout and their sheets hold NO formula at all, so collector.sheet_refresh has nothing to rewrite and no BP-Ref read-back is possible from this repository. The v3 sheet writer is not in this codebase. See CONTRACT.md open item 16. The PostgreSQL submission and the immediate Supabase feed rebuild (v2 and v3) are unaffected and would work for all four."
+    "_blocker": "Shanthini (36), Tharshana (144) and Vaishnavi (324) use the v3 one-screen My Work layout and their sheets hold NO formula at all, so collector.sheet_refresh has nothing to rewrite and no BP-Ref read-back is possible from this repository. The v3 sheet writer is not in this codebase. See CONTRACT.md open item 16.",
+    "_v3_feed_rebuild_blocker": "V3_FEED_NOT_BUILT. Measured 2026-12-02 on 178.18.248.100:5435/order_management_copy: staging_ai.fn_job_person_sheet_feed_v3 has prosecdef = false, so it executes with the CALLER's privileges, and the publishing role ops_admin holds NO privilege at all on staging_ai.mywork_feed_slot - SELECT, INSERT, UPDATE and DELETE are all false, the table being owned by mcp_dbhub. So the v3 rebuild raises permission denied for the worker. By contrast fn_task_submit and the v2 feed fn_job_person_sheet_feed are both SECURITY DEFINER and owned by dbhub_mcp, which is why PostgreSQL submission and the v2 feed DO work for all four members. ops_admin cannot even SELECT mywork_feed_slot, so the slot+5 row-position read-back cannot be used by the worker either - only by a separate mcp_dbhub session. Fixing this needs either a GRANT on mywork_feed_slot or SECURITY DEFINER on the v3 function, and BOTH are database-owner decisions that the 2026-12-02 instruction explicitly withholds.",
+    "_earlier_claim_corrected": "This block previously said the Supabase feed rebuild 'would work for all four'. That was asserted without measuring the publishing role's privileges and is false for v3; corrected 2026-12-02 after checking pg_proc.prosecdef and has_table_privilege directly."
   }
 }
