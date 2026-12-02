@@ -1,6 +1,18 @@
 # CONTRACT.md — Yarl PH EOD Validation System
 
-Version 1.9.0 · 2026-11-30 · repository `ledsone-tech/Apirame-EOD-Validation`
+Version 1.10.0 · 2026-12-02 · repository `ledsone-tech/Apirame-EOD-Validation`
+
+> **1.10.0** adds §1.12: `EOD Summary` is **employee-wise** — exactly one
+> row per verified team member per work date, for all four PH teams. It
+> approves no new business value, moves **no deadline** and changes **no
+> scheduler**: `Timeliness` relabels the verdict the existing cutoff
+> already produced. It records that the per-card layout moved whole to
+> `EOD Card Detail` with 181 of 181 rows verified cell for cell before
+> anything was cleared, that `PASS`/`FAIL` and `VERIFIED` evidence stay
+> unreachable, that `Blocked` is 0 because the source has no such state,
+> and that no separate 15:00 EOD job exists for any PH team. It also
+> records a defect it surfaced: team 19's source registry is behind the
+> live allocation by two members.
 
 > **1.9.0** adds §1.11: `staff_id` is the canonical employee key,
 > **verified against the schema before being relied on**, and now enforced
@@ -999,6 +1011,125 @@ mapping appears for Mathumathy or Neethira Bens without that approval.
 
 ---
 
+### 1.12 `EOD Summary` is employee-wise — ONE row per employee per work date
+
+Required 2026-12-02 by the requester, for **all four PH teams** (18, 19,
+22, 23): the tab must show exactly one row per verified team member per
+work date, however many EOD work cards that member filed.
+
+#### What it replaced, and why it was not an edit
+
+The tab carried **one row per PH Dashboard work card** (§1.9 layout,
+approved 2026-12-01). An employee filing four cards occupied four rows,
+so Jasmini Team's six people produced **16 rows for 2026-12-01** and
+"did each of my people file?" needed scrolling and arithmetic. Measured
+on the live tabs before the change: team18 40 rows, team19 65, team22 24,
+team23 52 — **181 card rows across three work dates**.
+
+The two shapes cannot share a tab (19 card columns against 24 employee
+columns), so this is a migration, run by
+`automation/migrate_eod_summary_to_employee_wise.py`.
+
+#### Nothing was lost, and that was verified before anything was cleared
+
+Every card row was copied **twice** by `duplicate_sheet` (whole
+worksheet: values, formats, widths, frozen panes, conditional rules) and
+each copy compared **cell for cell** against what was read, before the
+live tab was touched:
+
+| Tab | What it is |
+|---|---|
+| `EOD Card Detail` | the **live** per-card tab, the 19 columns unchanged, still filled every run |
+| `EOD Summary archive 2026-12-02` | a dated, frozen record, kept as well as the live copy |
+
+181 of 181 rows verified. The live tab is cleared **last** and only on a
+clean comparison; a failed verification leaves it untouched.
+
+#### The three tabs, and one source
+
+| Tab | Grain | Key |
+|---|---|---|
+| `EOD Summary` | one employee per work date | `Employee Key` = `<work date>:<canonical staff id>` |
+| `EOD Card Detail` | one PH Dashboard work card | `Card Key` = `<work date>:<staff id>:<register row id>` |
+| `EOD Dashboard KPIs` | one work date | `KPI Key` = `<work date>:<team>` |
+
+All three are built from **one** collection in `build_blocks`, and the
+sweep-back for late-arriving cards re-reads all three together — sweeping
+the summary alone would leave them describing different days.
+
+Every KPI counter is summed **from the `EOD Summary` rows themselves**,
+not recomputed from the source: a counter derived from a second pass can
+disagree with the table printed beside it, and then neither can be
+trusted.
+
+#### What it still refuses to conclude (§4.4 unchanged)
+
+| Column | Reachable values | Why not the rest |
+|---|---|---|
+| `Validation Result` | `REVIEW`, `NOT VERIFIED` | **`PASS` and `FAIL` are unreachable.** No scoring policy is approved and the requirement forbids introducing one. No branch produces either, no conditional format colours either, and a test asserts it over every input combination |
+| `Evidence Verification` | `PARTIAL`, `NOT VERIFIED` | **`VERIFIED` is unreachable today.** A proof URL is PROVIDED, never verified: nothing in this repository fetches one, and `daily_task.review` is empty on all 4,960 rows. The branch is real so it answers the day an inspector exists |
+| `Blocked` | the source's own status word | **0 for every employee, truthfully.** `daily_task.status` holds only `Done` (4,947) and `In Progress` (13) over every row ever stored, and `blocker` is empty on all 4,960. A non-empty blocker or a review comment is **not** a blocked task |
+| `EOD Submission Status` | `SUBMITTED`, `NOT SUBMITTED`, `NOT VERIFIED` | An unreadable register, an unresolved identity and a cutoff that has not passed are all `NOT VERIFIED`. Reporting any of them as `NOT SUBMITTED` is the worst thing this tab can do to an employee |
+
+`NOT VERIFIED` is **grey, never red**, in every column. A system state
+must not be presented as an employee failure.
+
+#### No deadline and no scheduler was changed
+
+`Timeliness` relabels the verdict `eod_previous_day.classify_timeliness`
+already produced against the cutoff `collector.checkpoints` already
+approved. `eod_employee_summary` holds **no time value of its own**
+(D7). The one 09:00 job (§5.4) is untouched and was re-verified against
+the new code: B/A/A2 PASS, and phase B found its run key already spent,
+so today's 09:00 snapshot was not restamped.
+
+**There is no separate 15:00 EOD validation job for any PH team.**
+Verified 2026-12-02 from the Windows task store: `Team18_EOD_Validation_1500`
+is **Disabled**, `Team18_EOD_Reconciliation` is **Disabled**, and the only
+enabled 15:00 job is `DM_EOD_Validation_1500` — Digital Marketing, a
+different department in a different repository
+(`C:\Users\LED 222\dm-eod-d1`), with its own roster source and MD-064
+escalation publishing. It is a live dependency and **must not be
+disabled**.
+
+#### A defect this surfaced, and fixed
+
+Team 19's `EOD Summary` correctly showed **6** rows while its git-ignored
+source registry listed **4** of that team's 6 live
+`ph_allocation_employee` members. Two people who file work every day —
+`staff 135` and `staff 134` — were being reported **without their names**.
+
+`ph_allocation_employee.name` is now carried on `identity_bridge.Identity`
+as `alloc_name` and used as the name fallback, so a registry falling
+behind the allocation cannot cost an employee their name. It is a
+**display value only**: resolution still goes through `staffUserId`
+alone, and a name is never matched on. The registry remains the preferred
+spelling and is **still owed those two entries** (§7).
+
+#### Acceptance, read back from Google 2026-12-02
+
+Rows per work date equal the live `ph_allocation_employee` membership for
+every team, each employee exactly once, every KPI reconciling with the
+rows above it:
+
+| Team | Allocation | Rows per date | Card rows kept | Read-back |
+|---|---|---|---|---|
+| team18 Utharsika | 5 | **5** | 40 | PASS |
+| team19 Thuwaraga | 6 | **6** | 65 | PASS |
+| team22 Jubista | 3 | **3** | 24 | PASS |
+| team23 Jasmini | 6 | **6** | 52 | PASS |
+
+Verifier: `06_QA/read_back_eod_summary.py` (read-only). It fails on the
+invariants that need no file — a duplicated employee, a date showing a
+different employee set, a verdict outside `REVIEW`/`NOT VERIFIED`, a KPI
+that does not reconcile — and reports a registry disagreement as a
+**warning**, because a stale file must not fail a correct tab.
+
+Tests: `06_QA/tests/test_eod_employee_summary.py`, 28 tests covering
+TC01-TC12 against Jasmini Team's real 2026-12-01 data. Suite 3102 passed.
+
+---
+
 ## 2. Checkpoint names are identifiers, not settings
 
 `0900`, `1500`, `1745` and the run keys `ASSIGNMENT_0900` / `EOD_1500` are
@@ -1596,6 +1727,9 @@ and so an approval. Carried in §7 below.
 
 | 12 | **Post 589157 carries Team 18's publishing identity for a Digital Marketing employee** (§1.8). `source_ref = TEAM18-QUEUE-TMP-DM-0001`, `owner_bot = TEAM18_QUEUE`, staff 51. The code defect is fixed and the task is protected from a second submission, but the row itself is **not corrected**: an `UPDATE` on `person_board_post` is a production write nobody has authorised, and the system is read-only against every database by contract (§3.1). The assessment and its risks are in `09_Documentation/BP-589157_REMEDIATION.md`. **No remediation performed.** | account owner + DBA | nothing today; the row misreports which team sent the task |
 | 13 | **Post 589157 was rejected by the lead at 14:17:01 SL on 2026-11-27** (`REJECTED BY LEAD (staff 24): Reason OK`), so `closed_at` is set and `PERSON_SHEET_FEED` (every 5 min) will not render it again. Row 14 of the DM Central Task Queue still reads `SYNCED` with a blank `Current Status`, which is true of the submission and **not** of the delivery. The 08:30 reconciliation now reports it correctly as `NEEDS_HUMAN`, "the task was closed before it could be delivered". Whether a rejected task should be re-raised is a business decision, not a code one. | DM owner | nothing; the tab overstates the outcome until someone acts |
+
+| 14 | **`config/team19_mywork_sources.json` is behind the live allocation by two members** (§1.12). The registry lists 4 of team 19's 6 `ph_allocation_employee` members; Thuwaraga (alloc 144, staff 135) and Paul Roshan (alloc 148, staff 134) are missing. Their rows are correct on the tab and now carry their names from `ph_allocation_employee.name`, but the registry is also where each member's **My Work sheet id** lives, so until it is updated those two sheets are not read for the My Work indicator. Adding an entry needs the sheet opened and its title confirmed — the same verification every other entry carries — so it is **not** written from a name match. | account owner | the My Work source for two team-19 members; nothing on `EOD Summary` |
+| 15 | **`Assigned Task Count` is not evenly derived across employees** (§1.12 column 7). It is `EodOutcome.assigned_actionable`, unchanged by this redesign, and on 2026-12-01 it read 25 for Jasmini, 11 for Theepana, 3 for Dilani and 1 for Prasath against 3-4 work cards each. Whether a lead's count should include tasks she raised for others is a business question about the existing count, not about the aggregation. Reported, not changed. | requester | nothing; the column may mislead a reader comparing it to the card count |
 
 **Digital Marketing**, added 2026-11-26. P1–P5 are the prerequisite numbers
 the D1 v3 requirement §7 uses; they are repeated here under their own ids so

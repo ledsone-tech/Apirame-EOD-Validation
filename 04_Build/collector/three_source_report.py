@@ -300,20 +300,100 @@ EOD_SUMMARY_CARD_HEADERS = (
     "EOD Status", "Validated At", "Validation Notes",
 )
 
-EOD_SUMMARY = TabSpec(
-    title="EOD Summary",
+#: The per-work-card layout is NOT retired: it moves, whole, to its own
+#: tab. `EOD Summary` becomes employee-wise and `EOD Card Detail` carries
+#: exactly the nineteen columns the lead has been reading, so the
+#: aggregation loses nothing and the detail stays one tab away.
+EOD_CARD_DETAIL = TabSpec(
+    title="EOD Card Detail",
     headers=EOD_SUMMARY_CARD_HEADERS,
     key_column="Card Key",
-    purpose=("One row per employee per work date, for the previous "
-             "working day's EOD assessed on the next working morning. "
-             "`Result` is REVIEW or BLOCKED only: no score, no PASS, no "
-             "FAIL, because no scoring policy is approved."),
+    purpose=("One row per PH Dashboard work card - the per-card record "
+             "`EOD Summary` carried until 2026-12-02, unchanged, so "
+             "aggregating to one row per employee loses no information."),
+    append_only=True,
+    newest_first_column="Work Date",
+    placeholder_key_suffix="NONE",
+    date_banded=True,
+)
+
+
+#: The TAB's layout as of 2026-12-02: ONE ROW PER EMPLOYEE per work date,
+#: whatever number of work cards that employee filed. The 23 columns the
+#: requester asked for, behind the key the upsert needs.
+#:
+#: `Employee Key` is `<work date>:<canonical staff id>` - the idempotent
+#: upsert key the brief names - so a second run of the same morning
+#: corrects the employee's row instead of adding a twin, and a late
+#: filing updates that one row rather than appending a second.
+#:
+#: `Validation Result` carries REVIEW / NOT VERIFIED only. PASS and FAIL
+#: are in `eod_employee_summary.VALIDATION_RESULTS` and unreachable: no
+#: scoring policy is approved, and the brief forbids introducing one.
+EOD_SUMMARY_EMPLOYEE_HEADERS = (
+    "Employee Key",
+    "Work Date", "Employee Name", "Canonical Staff ID",
+    "EOD Submission Status", "Submitted At (Asia/Colombo)", "Timeliness",
+    "Assigned Task Count", "EOD Work Card Count",
+    "Claimed Done", "In Progress", "Blocked", "System Closed / Excluded",
+    "Work Categories", "Accounts / Marketplaces", "Total Reported Hours",
+    "Task IDs / SKU / Listing References", "Work Summary",
+    "Proof Provided Count", "Missing Proof Count", "Evidence Verification",
+    "Validation Result", "Exact Validation Reason", "Details Link",
+)
+
+EOD_SUMMARY = TabSpec(
+    title="EOD Summary",
+    headers=EOD_SUMMARY_EMPLOYEE_HEADERS,
+    key_column="Employee Key",
+    purpose=("Exactly ONE row per verified team member per work date, "
+             "with every EOD work card that person filed aggregated into "
+             "it. `Validation Result` is REVIEW or NOT VERIFIED only: no "
+             "score, no PASS, no FAIL, because no scoring policy is "
+             "approved. Per-card records live on `EOD Card Detail`."),
     append_only=True,
     # Yesterday at the top. This tab reports the PREVIOUS working day, so
     # the row the lead opens it for is always the newest one; appended in
     # arrival order it sat below every older day instead.
     newest_first_column="Work Date",
-    placeholder_key_suffix="NONE",
+    #: No placeholder suffix. On the card tab a `:NONE` row stood for "no
+    #: cards yet" and had to vanish when real cards arrived under their
+    #: own keys. Here the employee's key is the SAME whether they filed
+    #: nothing or twenty, so the upsert simply updates it - there is no
+    #: superseded row to clean up, and declaring a suffix would make
+    #: `drop_superseded_placeholders` hunt for one that cannot exist.
+    date_banded=True,
+)
+
+
+#: The dashboard counters from §1 of the brief, one row per work date.
+#:
+#: A separate tab rather than a banner above the table: the writer's
+#: contract is header row 1, data row 2 (`R_HEADER` / `R_DATA`), and
+#: every tab it owns shares it. A KPI row per date also keeps the
+#: history - the day a lead asks "how many were late last Tuesday" the
+#: answer is on the tab rather than recomputed from a changed source.
+EOD_KPI_HEADERS = (
+    "KPI Key",
+    "Work Date", "Team", "Total Verified Employees",
+    "EOD Submitted", "EOD Not Submitted",
+    "On-Time Submissions", "Late Submissions",
+    "Total Reported Work Cards", "Claimed Completed Tasks",
+    "Tasks With Proof", "Missing Proof",
+    "Employees Requiring Review", "Employees Not Verified",
+    "Total Reported Hours", "EOD Cutoff At", "Cutoff Authority",
+    "Source Health", "Validated At",
+)
+
+EOD_KPI = TabSpec(
+    title="EOD Dashboard KPIs",
+    headers=EOD_KPI_HEADERS,
+    key_column="KPI Key",
+    purpose=("The §1 dashboard counters, one row per work date, every "
+             "one summed from the `EOD Summary` rows of that date - "
+             "never hard-coded and never computed from a second source."),
+    append_only=True,
+    newest_first_column="Work Date",
     date_banded=True,
 )
 
@@ -387,7 +467,8 @@ def eod_summary_row(outcome, *, validated_at: str, basis: str) -> list:
     ]
 
 
-TABS: tuple = (QA_0900, QA_1500, DETAIL, REGISTER, ESCALATIONS, EOD_SUMMARY)
+TABS: tuple = (QA_0900, QA_1500, DETAIL, REGISTER, ESCALATIONS, EOD_SUMMARY,
+               EOD_CARD_DETAIL, EOD_KPI)
 TAB_TITLES: tuple = tuple(t.title for t in TABS)
 
 

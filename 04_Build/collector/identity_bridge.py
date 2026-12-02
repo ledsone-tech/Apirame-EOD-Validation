@@ -57,6 +57,7 @@ What this module refuses to do
 
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass
 
 #: Resolution outcomes. A report prints these, so they are words.
@@ -94,6 +95,18 @@ class Identity:
     #: True only when a human has signed the mapping off. B-07: nobody
     #: has, on any row, so this is False everywhere today.
     mapping_confirmed: bool = False
+    #: `ph_allocation_employee.name` - the LIVE allocation's own spelling.
+    #:
+    #: A DISPLAY value and nothing else. It is never matched on, never
+    #: bridged on and never used to resolve anybody: resolution goes
+    #: through `staffUserId` alone, because a name match is how one EOD
+    #: was already attributed to the wrong person. It is carried because
+    #: a report has an `Employee Name` column and the only other source
+    #: of a name is each team's git-ignored registry - which can fall
+    #: behind the allocation. Team 19's had: on 2026-12-02 it listed 4 of
+    #: that team's 6 live members, so two people were reported as
+    #: `staff 135` and `staff 134` while filing work every day.
+    alloc_name: str = ""
 
     @property
     def is_resolved(self) -> bool:
@@ -251,6 +264,22 @@ def build(alloc_rows: list[dict] | None,
                     f"{BRIDGE_COLUMN} {via}; the staff_id came from that "
                     f"map row, not from configuration"),
             mapping_confirmed=m.get("confirmed_at") is not None)
+
+    #: One pass, after the loop, so the display name reaches every
+    #: identity above - resolved, unresolved and ambiguous alike - without
+    #: being threaded through six construction sites where it could be
+    #: forgotten on exactly the branch that needs it most.
+    names = {}
+    for row in alloc_rows:
+        try:
+            names[int(row["alloc_employee_id"])] = str(
+                row.get("alloc_name") or "").strip()
+        except (KeyError, TypeError, ValueError):
+            continue
+    for alloc_id, ident in list(out.items()):
+        name = names.get(alloc_id, "")
+        if name:
+            out[alloc_id] = dataclasses.replace(ident, alloc_name=name)
     return out
 
 

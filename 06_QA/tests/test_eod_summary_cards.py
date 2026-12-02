@@ -238,8 +238,12 @@ def _keyed(*keys):
 
 
 def _drop(rows):
+    #: `EOD_CARD_DETAIL` since 2026-12-02: the `:NONE` placeholder is a
+    #: property of the PER-CARD tab, and that is now the card tab's spec.
+    #: `EOD Summary` is employee-wise and declares no placeholder suffix,
+    #: because an employee's key does not change when their cards arrive.
     return [r[0] for r in
-            tsr.drop_superseded_placeholders(rows, tsr.EOD_SUMMARY)]
+            tsr.drop_superseded_placeholders(rows, tsr.EOD_CARD_DETAIL)]
 
 
 def test_a_placeholder_is_dropped_once_a_real_card_exists():
