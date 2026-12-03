@@ -178,6 +178,19 @@ def classify(task: AssignedTask, cards, *,
 
     cards = tuple(cards or ())
 
+    #: An assignment whose owner could not be resolved belongs to NOBODY,
+    #: and must not be compared against anybody's EOD. Without this the
+    #: `c.staff_id == task.staff_id` filter below would match it to the
+    #: cards of an employee whose own staff id is also None - two real
+    #: teams carry such a person, listed in `unresolved_members` because
+    #: no bridge row exists for them - and the report would state a
+    #: verdict about someone the task was never assigned to.
+    if task.staff_id is None:
+        return Verdict(
+            REVIEW,
+            "Assignee not resolved, so this task cannot be compared with "
+            "any employee's EOD - see the queue assignee log")
+
     #: A card that names THIS bp ref but belongs to another employee is
     #: the one case we must never resolve in the assignee's favour.
     foreign = tuple(c for c in cards

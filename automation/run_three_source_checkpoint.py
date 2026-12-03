@@ -136,6 +136,7 @@ def set_team(key: str | None) -> str:
             f"least one `sources[].staff_id`; got team_id={TEAM_ID!r} and "
             f"{len(STAFF_IDS)} staff id(s).")
     _load_staff_names(reg)
+    _load_queue_resolver(reg)
     return TEAM_KEY
 
 
@@ -151,6 +152,15 @@ def set_team(key: str | None) -> str:
 #: a name, which is how one EOD was resolved to the wrong person.
 STAFF_NAMES: dict = {}
 ALLOC_NAMES: dict = {}
+
+#: Resolves a Central Task Queue `Assigned To` NAME to one member of THIS
+#: team. Built per team by `set_team`, from the same verified registry as
+#: STAFF_IDS, because the queue tab carries a name and no id at all - so
+#: for a queue row a name is not a shortcut, it is the only key there is.
+#: Exact match on a normalised string plus declared aliases; never fuzzy,
+#: never a fallback to the employee being processed.
+QUEUE_RESOLVER = None
+ALIAS_FILE = Path(__file__).resolve().parents[1] / "config"     / "queue_assignee_aliases.json"
 
 
 def _load_staff_names(registry: dict) -> None:
@@ -388,9 +398,30 @@ def collect(cfg: dict, checkpoint: str, *, work_date: str | None = None,
     queue_rows = None
     try:
         import run_live_checkpoint as rlc
+        # `rlc.set_team` FIRST, and that is the whole fix for a
+        # measured bug: `operational_sheet_id()` reads
+        # `run_live_checkpoint`'s OWN module global `DELIVERY`, which this
+        # module's `set_team` never touches - it rebinds TEAM_KEY, CONFIG,
+        # TEAM_ID and STAFF_IDS and nothing in `rlc`. So every team read
+        # TEAM 18's queue tab, and teams 19, 20, 22 and 23 reconciled
+        # their own people against team 18's assignments. Proven by
+        # calling set_team(t) then operational_sheet_id() for each team
+        # and comparing with that team's own delivery id: four of five
+        # returned team 18's workbook. `rlc.set_team` rebinds DELIVERY
+        # among everything else, so one call puts each team on its own
+        # queue - and the guard below refuses to read anyway if it did
+        # not, because a wrong queue is a silent wrong answer.
+        rlc.set_team(TEAM_KEY)
         sid = rlc.operational_sheet_id()
+        own = _own_spreadsheet_id()
+        if own and sid != own:
+            raise SetupError(
+                f"{TEAM_KEY}: the queue would be read from "
+                f"...{sid[-8:]} but this team's own workbook is "
+                f"...{own[-8:]}. Refusing - reading another team's queue "
+                f"is how one task was attributed to five people.")
         book = gc.authorize().open_by_key(sid)
-        queue_rows = _read_queue(book)
+        queue_rows = _resolve_assignees(_read_queue(book), out)
         out["health"][sr.CENTRAL_TASK_QUEUE] = "OK"
     except Exception as exc:                            # noqa: BLE001
         out["health"][sr.CENTRAL_TASK_QUEUE] = \
@@ -447,6 +478,69 @@ def _read_queue(book) -> list:
                     "deliverable": cell(i_deliv),
                     "acceptance_criteria": cell(i_accept)})
     return out
+
+
+def _load_queue_resolver(registry: dict) -> None:
+    """Build this team's name resolver from its own verified registry."""
+    global QUEUE_RESOLVER
+    from collector import queue_assignee as qa
+    QUEUE_RESOLVER = qa.build(registry, TEAM_KEY, ALIAS_FILE)
+
+
+def _own_spreadsheet_id() -> str:
+    """This team's OWN workbook id, for the queue-source guard."""
+    from collector import team_profile as tp
+    try:
+        return json.loads(
+            tp.get_profile(TEAM_KEY).delivery_file.read_text(
+                encoding="utf-8")).get("spreadsheet_id") or ""
+    except Exception:                                   # noqa: BLE001
+        #: The guard is a safety net, not a new source of failure: if the
+        #: delivery file cannot be read the caller's own error handling
+        #: already covers it.
+        return ""
+
+
+def _resolve_assignees(rows: list, out: dict) -> list:
+    """Attach the resolved staff id to each queue row. Never guesses.
+
+    The row keeps its `assigned_to` text and gains `staff_id`,
+    `assignee_state` and `assignee_note`. A row whose name does not
+    resolve to exactly one member of THIS team gets `staff_id = None`:
+    it is kept and reported, never dropped and never handed to whichever
+    employee happens to be processed next. That default was the defect -
+    `reconcile` did `staff_id=row.get("staff_id", staff_id)`, and because
+    the queue has no staff id column it fired on every row.
+    """
+    resolver = QUEUE_RESOLVER
+    unresolved = []
+    if resolver is None:
+        #: No roster means nothing can be attributed. Returning the rows
+        #: unresolved is correct: the reconciliation will show them as
+        #: belonging to nobody rather than to everybody.
+        for row in rows:
+            row["staff_id"] = None
+            row["assignee_state"] = "UNRESOLVED_NO_ROSTER_LOADED"
+            row["assignee_note"] = "set_team did not build a resolver"
+            unresolved.append(row)
+        out["queue_unresolved"] = unresolved
+        return rows
+
+    for row in rows:
+        found = resolver.verify_against_roster(
+            resolver.resolve(row.get("assigned_to")), row.get("staff_id"))
+        row["staff_id"] = found.staff_id
+        row["assignee_state"] = found.state
+        row["assignee_note"] = found.note()
+        if not found.is_resolved:
+            unresolved.append(row)
+
+    out["queue_unresolved"] = unresolved
+    if resolver.duplicate_names:
+        out["queue_duplicate_names"] = sorted(resolver.duplicate_names)
+    if resolver.bad_aliases:
+        out["queue_bad_aliases"] = dict(resolver.bad_aliases)
+    return rows
 
 
 def _require_ph_dsn(cfg: dict) -> str:
@@ -717,8 +811,25 @@ def build_blocks(collected: dict) -> dict:
         board = []
         for p in by_staff_posts.get(sid, []):
             board.append({**p, "bp_ref": f"BP-{p['post_id']}"})
+        #: The queue row's OWN resolved staff id, and nothing else.
+        #: This used to test only that `assigned_to` was non-empty -
+        #: never that it was THIS employee - so every member of the team
+        #: received every queue row and one BP reference was claimed by
+        #: five people. `_resolve_assignees` has already matched the
+        #: typed name against this team's verified roster; a row it could
+        #: not resolve carries `staff_id = None` and so matches nobody
+        #: here, which is the intended outcome: it is reported as
+        #: unresolved rather than given to whoever is next.
+        #: `sid` is None for a member the identity bridge could not
+        #: resolve - two teams have one, listed in the registry's
+        #: `unresolved_members`. They receive NO queue rows, which is
+        #: right: a queue row resolves to a staff id and they have none.
+        #: Comparing the two Nones would hand them every unattributed
+        #: row instead.
         mine_queue = [q for q in (queue_rows or [])
-                      if q.get("assigned_to", "").strip()]
+                      if sid is not None
+                      and q.get("staff_id") is not None
+                      and int(q["staff_id"]) == int(sid)]
 
         tasks = sr.reconcile(board_tasks=board if mw_ok else None,
                              queue_rows=mine_queue if q_ok else None,

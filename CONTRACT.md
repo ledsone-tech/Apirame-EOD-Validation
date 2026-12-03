@@ -1,6 +1,6 @@
 # CONTRACT.md — Yarl PH EOD Validation System
 
-Version 1.17.0 · 2026-12-03 · repository `ledsone-tech/Apirame-EOD-Validation`
+Version 1.19.0 · 2026-12-03 · repository `ledsone-tech/Apirame-EOD-Validation`
 
 > **1.14.0** adds §1.16 and **corrects two statements in §1.15**. v3
 > delivery is **not broken**: `PERSON_SHEET_FEED` rebuilds both feeds
@@ -1883,6 +1883,120 @@ warns against.
 
 ---
 
+### 1.20 A queue row belongs to ONE person, resolved by name
+
+Added 2026-12-03, on the requester's instruction to match
+`CENTRAL_TASK_QUEUE` assignments "primarily using the employee's NAME,
+not by relying only on Staff ID or Allocation ID".
+
+#### Why a name, when a name match caused an earlier incident
+
+`identity_bridge.Identity.alloc_name` carries a hard rule: a name is
+"never matched on, never bridged on and never used to resolve anybody...
+because a name match is how one EOD was already attributed to the wrong
+person". That rule is about bridging **id spaces** - somebody who already
+has an `alloc_employee_id` must be resolved through `staffUserId`, never
+by spelling.
+
+The queue tab is not that case. Its `Assigned To` column holds **a name
+typed by a lead and no id of any kind**, so for a queue row a name is not
+a shortcut, it is the only key there is. The new
+`collector.queue_assignee` therefore resolves names, and keeps the older
+rule by being deliberately unclever - see §1.20.3.
+
+#### Three defects, all measured
+
+**1. Every team read TEAM 18's queue tab.** `_collect` called
+`rlc.operational_sheet_id()`, which reads `run_live_checkpoint`'s own
+module global `DELIVERY`. This module's `set_team` rebinds `TEAM_KEY`,
+`CONFIG`, `TEAM_ID` and `STAFF_IDS` - and nothing in `rlc`. Proven by
+calling `set_team(t)` then `operational_sheet_id()` for each team and
+comparing with that team's own delivery id: **four of five returned team
+18's workbook**. So teams 19, 20, 22 and 23 reconciled their own people
+against team 18's assignments. `rlc.set_team(TEAM_KEY)` now runs first,
+and a guard refuses the read outright if the id still is not the team's
+own, because a wrong queue is a silent wrong answer rather than a
+failure.
+
+**2. Each queue row was attributed to EVERY member of the team.**
+`mine_queue` tested only that `assigned_to` was **non-empty**, never that
+it was *this* employee. The name said "mine"; the filter was unfinished.
+
+**3. `reconcile` defaulted the owner to whoever was being processed.**
+`staff_id=row.get("staff_id", staff_id)`, in all three queue branches.
+The queue has no `staff_id` column, so that default fired on every row.
+It is gone, and a test asserts the two-argument form never returns.
+
+Together: `BP-479516`, which has exactly one owner
+(`person_board_post.staff_id = 356`), appeared on all five workbooks
+under five different people.
+
+#### 1.20.3 What the resolver will not do
+
+* **Exact match on a normalised string.** No fuzzy matching, no edit
+  distance, no prefix or substring rule, no initial expansion. Two
+  members of *different* teams in the live roster have normalised names
+  where one is a strict substring of the other, so any near-match rule
+  would swap two real people the moment a row were read against the wrong
+  team's roster - which is defect 1. A test pins this with an invented
+  pair of the same shape.
+* **Normalisation is limited to what cannot change identity**: NFKC,
+  non-breaking and zero-width spaces, whitespace collapse, case folding.
+  **Punctuation is not stripped**, because `X (Jaf)` and `X Jaffna` are
+  not the same string and pretending otherwise is a guess.
+* **Every alias is declared by a human**, in the git-ignored
+  `config/queue_assignee_aliases.json` (template committed), and keyed to
+  a `staff_id` rather than to another name, so it can never chain or
+  point at two people. An alias naming a staff id that is not on that
+  team is **reported as a configuration error, not obeyed**, and an alias
+  can never override a real roster spelling.
+* **More than one candidate resolves to nobody.** The first match is
+  never taken.
+* **A name absent from the team's roster resolves to nobody**, however
+  confident it looks; so does an empty cell. There is no fallback to the
+  employee being processed.
+* **Ids are a check, not the key.** Once a name resolves,
+  `verify_against_roster` confirms the staff id against the team's
+  registry; a disagreement **downgrades to unresolved** rather than
+  letting either side win.
+* An unresolved row is **kept and reported**, never dropped and never
+  reassigned: `out["queue_unresolved"]`, and the validation column says
+  `REVIEW`. `eod_task_validation.classify` now refuses outright to judge
+  a task whose `staff_id` is None - without that, it would have matched
+  such a task to the cards of an employee whose own staff id is also
+  None, and two teams have exactly such a person.
+
+#### What the live data needed
+
+Measured 2026-12-03 from all five queue tabs: **76 rows, 15 distinct
+spellings, every one resolved to exactly one roster member, 0
+unresolved.** Only two needed a declared alias - a surname-first form,
+and a transposed double letter where **both spellings of one person
+appear in the same tab**. One more resolved by case folding alone. Team
+20's queue held 0 rows, so no alias has been invented for it.
+
+#### Before and after
+
+| Team | queue rows | members | attributions before | after |
+|---|---|---|---|---|
+| team18 | 28 (own) | 5 | 140 | **28** |
+| team19 | 16 | 5 | 140 (team 18's 28 x 5) | **16** |
+| team20 | 0 | 4 | 112 (team 18's 28 x 4) | **0** |
+| team22 | 12 | 3 | 84 (team 18's 28 x 3) | **12** |
+| team23 | 20 | 5 | 140 (team 18's 28 x 5) | **20** |
+
+`after` is measured from five dry runs; `before` is rows x members, team
+18's queue for the four teams that were reading it. **616 attributions
+became 76**, and team 18 was the only team whose queue was even the right
+one.
+
+Sweep of all five renderings: **338 distinct BP references, 0 appearing
+in more than one team, 0 carrying more than one staff id.**
+`BP-479516` is now one row, staff 356, team 18 only.
+
+Nothing was written to Google, to PostgreSQL or to any My Work Sheet, and
+the 09:00 trigger is untouched.
+
 ### 1.19 The 09:00 task runs windowless — and what that kill was hiding
 
 Added 2026-12-03, on the account owner's explicit approval ("I approve
@@ -2622,7 +2736,7 @@ and so an approval. Carried in §7 below.
 | 26 | **Assigned item IDs are not available at checkpoint time.** They live in `person_board_post.detail`; the My Work feed's Details column is a link, not the text, so `detail=""` is passed. Harmless while item 25 is open (REVIEW either way), but it is the prerequisite for closing it. | us, next change | the item-ID key doing real work |
 | 27 | **The assigned-task side is feed-derived, so it forgets closed tasks.** A 2026-12-02 run showed `BP-710256` (open) but not `BP-710252` or `BP-710257`, closed that afternoon and gone from the feed. The same blindness produced the BP-479516 "not started" closure. Historical validation needs the assigned side read from `person_board_post`, which retains them. | us, next change | historical revalidation being trustworthy |
 | 28 | **Column 21 exists in code but not on the live tabs, so phase A fails and A2 is skipped for all five teams** (§1.19). §1.18 appended `Assigned Task vs EOD Validation` to `tsr.DETAIL_HEADERS` at 08:52 on 2026-12-03 and correctly wrote nothing to Google; the 09:00 run eight minutes later therefore hit `REFUSED_HEADER_MISMATCH` on `Three-Source Task Detail`, which returns `rc=1` from A and skips A2 by design. `EOD Summary` is unaffected and was written and read back for all five teams. The fix is one Google write per workbook — `automation/add_eod_validation_column.py`, which appends the header at the right-hand end so the twenty existing columns keep their positions — and CLAUDE.md requires the user's go-ahead before any `--live` Google write. **Until it runs, `15-00 EOD Validation` is not refreshed by the 09:00 job and every run will exit 1.** **RESOLVED 2026-12-03**, go-ahead given: `add_eod_validation_column.py --live` wrote `U1` on all five workbooks and read it back, and `validate_headers` now accepts `Three-Source Task Detail` on each. Two obstacles it met: the tabs were exactly **20 columns wide**, so `U1` was outside the grid (`add_cols` widens by one empty column first), and a 429 that was waited out. The 09:14:44 run was the first able to populate the column. | closed | A/A2 passing, and the 09:00 job's exit code meaning something again |
-| 29 | **Every Central Task Queue row is attributed to EVERY member of the team, so one BP reference is claimed by several people.** Found 2026-12-03 by the new column, which is the first thing to compare a queue row against one named employee's own EOD. `BP-479516` has exactly one owner in PostgreSQL (`person_board_post.staff_id = 356`, Yathushan, team 18) yet appears on **all five** workbooks' `Three-Source Task Detail`: correctly as staff 356 in team18 (`MY_WORK+CENTRAL_TASK_QUEUE`), and as **staff 324** (team20), **staff 33** (team22) and `NOT_VERIFIABLE`/`alloc 168`/`alloc 169` (team19, team23) - all via `CENTRAL_TASK_QUEUE`. Two causes, both pre-existing: `run_three_source_checkpoint.py:720` builds `mine_queue` with a predicate that only tests `assigned_to` is **non-empty**, never that it is *this* employee - the name says "mine" and the filter is unfinished; and `source_reconcile.reconcile` then does `staff_id=row.get("staff_id", staff_id)`, defaulting an unattributed queue row to **whichever employee is being processed**. The `board` (My Work) side is correctly per-employee (`by_staff_posts.get(sid)`), so only the queue side fans out. Consequences: Detail row counts are inflated roughly by team size, and **column U verdicts on `CENTRAL_TASK_QUEUE`-sourced rows are about the wrong person** and must not be read as findings about that employee. NOT fixed here: the correct filter is `assigned_to` resolved through the identity bridge, which changes every team's Detail content and row counts - a business-visible change, and not what "populate the column" authorised. | account owner / requester | column U meaning anything on queue-sourced rows |
+| 29 | **Every Central Task Queue row is attributed to EVERY member of the team, so one BP reference is claimed by several people.** Found 2026-12-03 by the new column, which is the first thing to compare a queue row against one named employee's own EOD. `BP-479516` has exactly one owner in PostgreSQL (`person_board_post.staff_id = 356`, Yathushan, team 18) yet appears on **all five** workbooks' `Three-Source Task Detail`: correctly as staff 356 in team18 (`MY_WORK+CENTRAL_TASK_QUEUE`), and as **staff 324** (team20), **staff 33** (team22) and `NOT_VERIFIABLE`/`alloc 168`/`alloc 169` (team19, team23) - all via `CENTRAL_TASK_QUEUE`. Two causes, both pre-existing: `run_three_source_checkpoint.py:720` builds `mine_queue` with a predicate that only tests `assigned_to` is **non-empty**, never that it is *this* employee - the name says "mine" and the filter is unfinished; and `source_reconcile.reconcile` then does `staff_id=row.get("staff_id", staff_id)`, defaulting an unattributed queue row to **whichever employee is being processed**. The `board` (My Work) side is correctly per-employee (`by_staff_posts.get(sid)`), so only the queue side fans out. Consequences: Detail row counts are inflated roughly by team size, and **column U verdicts on `CENTRAL_TASK_QUEUE`-sourced rows are about the wrong person** and must not be read as findings about that employee. NOT fixed here: the correct filter is `assigned_to` resolved through the identity bridge, which changes every team's Detail content and row counts - a business-visible change, and not what "populate the column" authorised. **RESOLVED 2026-12-03** (§1.20), on the requester's instruction to match by employee NAME. Three defects, not two: the `mine_queue` filter and `reconcile`'s fallback as recorded here, plus the root cause they masked - **every team was reading team 18's queue tab**, because `rlc.operational_sheet_id()` reads `run_live_checkpoint`'s own `DELIVERY` global and this module's `set_team` never rebound it. `collector.queue_assignee` now resolves the typed name against the team's verified roster: exact on a normalised string, declared aliases only, ambiguity and absence resolve to nobody. Measured after: 616 attributions became 76, 338 BP refs across five teams, **0 in more than one team and 0 with more than one staff id**. | closed | column U meaning anything on queue-sourced rows |
 | 18 | **A worker that starts at logon does not run while the PC is logged off or powered off.** Stated here because the brief asked for it explicitly: the keep-alive trigger restarts a crashed worker, it does **not** make one execute on a machine nobody is logged into. All five publish workers share this limitation, and it is a hosting decision — moving them to a service or a server — not something this repository can fix. | account owner | unattended processing outside logged-on hours, for every team |
 | 19 | **A worker behind a visible console window dies with `0xC000013A`** (§1.15). Found 2026-12-02: `Team19_` and `Team20_Publish_Request_Worker` both exited `STATUS_CONTROL_C_EXIT` and left their heartbeats stuck at `starting`, while team18/22/23 — processes started in the logon session at 13:31 and never restarted — were `idle` and seconds fresh. The 10-minute keep-alive dutifully restarted the dead ones, and each new instance died the same way, so the keep-alive masked the fault instead of fixing it. A console process receives a control event when its window closes or its starting session ends. The remedy was already in this repository for the same exit code — `run_live_checkpoint_hidden.vbs` — so `publish_request_worker_hidden.vbs` plus `-Hidden` was added and used for team 20. **`-Hidden` defaults OFF and team18/22/23 were left alone:** re-registering three working workers to fix two broken ones would have stopped the three. Team 19 **recovered by itself** before the session ended (all five heartbeats `idle` at 11–21 s), but still carries the visible-console action and so remains susceptible; the same one-line fix applies, and since it restarts a live worker it is the account owner's call. | account owner | any worker that is ever restarted rather than started at logon — team 19 first |
 
