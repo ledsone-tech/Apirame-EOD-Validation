@@ -1,6 +1,6 @@
 # CONTRACT.md — Yarl PH EOD Validation System
 
-Version 1.16.0 · 2026-12-03 · repository `ledsone-tech/Apirame-EOD-Validation`
+Version 1.17.0 · 2026-12-03 · repository `ledsone-tech/Apirame-EOD-Validation`
 
 > **1.14.0** adds §1.16 and **corrects two statements in §1.15**. v3
 > delivery is **not broken**: `PERSON_SHEET_FEED` rebuilds both feeds
@@ -28,6 +28,16 @@ Version 1.16.0 · 2026-12-03 · repository `ledsone-tech/Apirame-EOD-Validation`
 > BP Ref field**, so exact-ref matching is impossible there and
 > `MATCH` stays reachable only by a real ref. Nothing written to
 > Google yet.
+>
+> **1.17.0** adds §1.19: the 09:00 task's action now runs through
+> `run_all_teams_0900_hidden.vbs`, because on 2026-12-03 the run was
+> **killed** at 09:04:36 with `0xC000013A` mid-way through team23/B and
+> never reached phase A, so five teams' `EOD Summary` silently kept the
+> previous block. It also records that the kill **masked a second,
+> larger fault**: §1.18's new column 21 exists in code but not on the
+> live tabs, so phase A now returns `REFUSED_HEADER_MISMATCH` and A2 is
+> skipped for all five teams. The column migration is open item 28 and
+> needs the Google go-ahead CLAUDE.md requires.
 
 > **1.13.0** adds §1.15: **Renuha Team publishing is ARMED.** All three
 > gates are open on the account owner's instruction, and
@@ -1821,8 +1831,182 @@ Dry runs, both windows: 2026-12-03 → 132 rows, all `REVIEW - window still
 open`; 2026-12-02 → 135 rows, **81 NOT SUBMITTED / 53 REVIEW /
 1 MISMATCH**. Every row 21 columns. Live read-back of all five teams
 confirms the twenty existing columns intact and in order, column 21 free.
-**Nothing has been written to Google**: that needs the go-ahead CLAUDE.md
-requires.
+#### Written to Google 2026-12-03, and one claim of mine corrected
+
+The header `Assigned Task vs EOD Validation` is now at **U1** of all five
+`Three-Source Task Detail` tabs, read back on each, and
+`three_source_writer.validate_headers` accepts the tab again on all five.
+Two things the first attempt found: the tabs were created exactly **20
+columns wide**, so U1 was outside the grid and every write failed with
+"exceeds grid limits" (Google's message says *Max rows*, misleadingly) -
+`add_cols` widens by one empty column first; and a 429, waited out.
+
+This mattered more than it looked: `validate_headers` *names what
+differs, never adapts to it*, so from the moment `DETAIL_HEADERS` gained
+a 21st name, every live Task Detail tab stopped matching and **any
+checkpoint would have refused that tab**. Writing the header closed that
+window rather than opening one.
+
+**I was wrong about the scheduler, in a way worth recording.** I reported
+that the 09:00 scheduler was disabled for Team 18 and non-existent for
+teams 19, 20, 22 and 23, and that nothing would populate the column. That
+conclusion came from a `Get-ScheduledTask` filter matching only
+`Assignment_QA|EOD_Valid|Checkpoint`-style names, which cannot see a
+*shared* task. The truth:
+
+**`Team18_Daily_0900_Validation`** is the single approved trigger for all
+five teams. Its action is `cscript run_all_teams_0900_hidden.vbs` →
+`run_all_teams_0900.cmd` → `run_all_teams_0900.py`, with the team list,
+order and pacing in `config/ph_morning_run.json` (approved by Apirame,
+written instruction 2026-11-30; `management_signoff` still **PENDING**
+for the multi-team scope; `_blos_state: NOT_BLOS_BACKED`). Team 20's
+earlier exclusion was lifted 2026-12-02. The older per-team
+`Team18_Assignment_QA_0900` and `Team18_EOD_Validation_1500` tasks are
+indeed Disabled - they were **superseded**, not abandoned, and
+`run_daily_0900_validation.cmd` is kept as the rollback target.
+
+The run is built for exactly the hazard I then worried about: phases
+ordered snapshot-first (measured, not assumed - B is 33-35s of a 61-65s
+per-team total), **22s pacing between team phases** because three teams
+back-to-back raised a 429 on 2026-11-30, bounded backoff on transient
+failures, per-team isolation so one team's failure does not stop the
+rest, and an exit code that is the worst outcome across all teams so Last
+Run Result is never a false 0.
+
+It ran today at 09:14:44 - *after* the header write, so it was the first
+run able to populate column 21 - and `team18/A attempt 1 rc=1 transient`
+in its log is my header write contending for quota; it backed off and
+passed on attempt 2. **No second run was started**: requirement 8 is to
+preserve the existing scheduler, and launching a parallel checkpoint
+would have been the duplicate run and quota contention the instruction
+warns against.
+
+---
+
+### 1.19 The 09:00 task runs windowless — and what that kill was hiding
+
+Added 2026-12-03, on the account owner's explicit approval ("I approve
+fixing the existing 09:00 EOD scheduler using the verified hidden-VBS
+launcher pattern… Do not create another scheduler or modify its 09:00
+trigger time").
+
+#### What happened
+
+The 09:00 run started cleanly and was **killed**, not failed:
+
+```
+09:01:13   team18 B -> PASS
+09:02:35   team19 B -> PASS
+09:04:07   team22 B -> PASS
+09:04:29   team23 B starting
+09:04:36     team23/B attempt 1 rc=3221225786 (7.4s)   <- the log stops dead
+```
+
+`3221225786` = `0xC000013A` = `STATUS_CONTROL_C_EXIT`. The task was
+registered under `InteractiveToken` executing `run_all_teams_0900.cmd`
+**directly**, so a console window existed; a console process gets a
+control event when that window closes or its session ends, and dies.
+PHASE 2 — A (the previous working day's EOD → `EOD Summary` and the
+Three-Source tabs) and A2 (`15-00 EOD Validation`) — was never reached,
+so all five leads' tabs kept the previous block all morning while the
+scheduler's own Last Run Result was a kill code rather than a business
+failure. Same shape as 2026-12-01 (§ the rc=4 incident) and as open
+item 19: **an outer signal that does not mean what it looks like.**
+
+#### The change
+
+One field: the task's **Action**. Now
+`cscript //nologo run_all_teams_0900_hidden.vbs`, which starts the same
+`.cmd` with window style 0 and **waits**, so Last Run Result is still the
+run's own worst-outcome exit code. This is the third use of a pattern
+already in `automation/` — `run_live_checkpoint_hidden.vbs` (2026-11-17)
+and `publish_request_worker_hidden.vbs` (2026-12-02), both of whose
+comments name `0xC000013A`. Applied by
+`automation/set_0900_task_hidden_launcher.ps1`, dry-run by default, which
+exports the pre-change XML to `~/.eod_secrets` and **compares the trigger
+before and after**, failing if anything moved. Trigger, principal and
+settings were not passed to `Set-ScheduledTask` at all. Read back:
+`MSFT_TaskWeeklyTrigger start=2026-11-30T09:00:00+05:30 days=62` —
+identical. `-Revert` restores the direct `.cmd`.
+
+**A latent trap was corrected at the same time.**
+`install_daily_0900_validation_task.ps1` still had
+`$Launcher = run_daily_0900_validation.cmd` — the **single-team** path.
+The live action was changed to the all-teams run on 2026-11-30 without
+updating the installer, so any `-Live` run of it would have silently
+dropped teams 19, 20, 22 and 23 off the 09:00 run *and* restored the
+visible console. `run_daily_0900_validation.cmd` is unchanged on disk and
+remains the deliberate single-team rollback target.
+
+#### What the kill was hiding, and this is the bigger finding
+
+Even without the kill, **phase A would have failed for all five teams
+today.** §1.18 appended `Assigned Task vs EOD Validation` as column 21 of
+`Three-Source Task Detail` in code at 08:52:11 — eight minutes before the
+09:00 trigger — and §1.18 itself records "Nothing has been written to
+Google". The live tabs still carry twenty columns, so the writer does the
+right thing and **refuses**:
+
+```
+Three-Source Task Detail   REFUSED_HEADER_MISMATCH  +0 ~0  missing ['Assigned Task vs EOD Validation']
+```
+
+That refusal makes A return `rc=1`, and A2 is then skipped by design —
+"a block built from a failed read would be a confident wrong row". So the
+recovery run reads `B PASS / A FAIL / A2 SKIPPED` for team18, team19,
+team20, team22 and team23.
+
+**`EOD Summary` was still written and read back for every team**, because
+each tab is written independently and only the one mismatched tab was
+refused: `+6 ~6 written and read back; 3 date band(s)`. Verified against
+the live sheets by `06_QA/read_back_eod_summary.py --all-teams`:
+READ-BACK PASS for all five, 2026-12-02 present at the exact roster size
+(team18 5, team19 6, team20 4, team22 3, team23 6), one row per employee,
+no duplicate `Employee Key`, KPI rows reconciling, and 2026-12-01 and
+2026-11-30 still present.
+
+So at 09:13 the EOD recovery was **complete for `EOD Summary`** and **not
+complete for `15-00 EOD Validation`**, which A2 would have written.
+
+#### Both halves closed, and the launcher proven in the same run
+
+The column migration landed at ~09:15 (§1.18, open item 28 — `U1` written
+and read back on all five tabs), so the run started at **09:14:56 through
+the new hidden launcher** was the first that could pass. It did, for every
+team:
+
+| team | B | A | A2 |
+|---|---|---|---|
+| team18 | PASS | PASS (attempt 2) | PASS 09:19:12 |
+| team19 | PASS | PASS | PASS 09:20:36 |
+| team22 | PASS | PASS | PASS 09:22:04 |
+| team23 | PASS | PASS | PASS 09:23:30 |
+| team20 | PASS | PASS | PASS 09:24:58 |
+
+`finished rc=0`, and the scheduler's own `LastTaskResult = 0` — **not**
+`3221225786`. That is the launcher fix verified the only way it can be:
+the run was started with `Start-ScheduledTask` from a short-lived shell,
+which is precisely what reproduced the kill every time before.
+
+`15-00 EOD Validation` read back on all five workbooks afterwards, with
+2026-12-02 at the exact roster size and every older block intact:
+
+| team | 2026-12-02 | validated at | older blocks |
+|---|---|---|---|
+| team18 | 5 rows | 09:19 | 10, oldest 2026-11-17 |
+| team19 | 6 rows | 09:20 | 3 |
+| team20 | 4 rows | 09:24 | none — **this is team 20's first block** |
+| team22 | 3 rows | 09:21 | 3 |
+| team23 | 6 rows | 09:23 | 3 |
+
+team20's tab held **no dated rows at all** before this run, so A2 had
+never completed for that team. It has now.
+
+**Note on A's retry.** team18/A read `attempt 1 rc=1 (37.4s)` then
+`attempt 2 rc=0 (32.4s)` — attempt 1 raced the migration. The retry that
+saved it is the transient-classification path added 2026-12-01; the 09:05
+run got one attempt and no retry. Worth knowing that this run's green is
+partly that retry's doing, not only the launcher's.
 
 ---
 
@@ -2437,6 +2621,7 @@ and so an approval. Carried in §7 below.
 | 25 | **The item-ID substitute key is unapproved, so `MATCH` is currently unreachable.** The Daily Task Register has no BP Ref field and employees never type one, so the only route to `MATCH` cannot fire. Item-ID overlap is deterministic and ready (`substitute_key_approved=True`), but approving a substitute key for "the assignment and the EOD agree" is a management decision, not ours. Until then full coverage reports `REVIEW`. | management | `MATCH` ever appearing in the column |
 | 26 | **Assigned item IDs are not available at checkpoint time.** They live in `person_board_post.detail`; the My Work feed's Details column is a link, not the text, so `detail=""` is passed. Harmless while item 25 is open (REVIEW either way), but it is the prerequisite for closing it. | us, next change | the item-ID key doing real work |
 | 27 | **The assigned-task side is feed-derived, so it forgets closed tasks.** A 2026-12-02 run showed `BP-710256` (open) but not `BP-710252` or `BP-710257`, closed that afternoon and gone from the feed. The same blindness produced the BP-479516 "not started" closure. Historical validation needs the assigned side read from `person_board_post`, which retains them. | us, next change | historical revalidation being trustworthy |
+| 28 | **Column 21 exists in code but not on the live tabs, so phase A fails and A2 is skipped for all five teams** (§1.19). §1.18 appended `Assigned Task vs EOD Validation` to `tsr.DETAIL_HEADERS` at 08:52 on 2026-12-03 and correctly wrote nothing to Google; the 09:00 run eight minutes later therefore hit `REFUSED_HEADER_MISMATCH` on `Three-Source Task Detail`, which returns `rc=1` from A and skips A2 by design. `EOD Summary` is unaffected and was written and read back for all five teams. The fix is one Google write per workbook — `automation/add_eod_validation_column.py`, which appends the header at the right-hand end so the twenty existing columns keep their positions — and CLAUDE.md requires the user's go-ahead before any `--live` Google write. **Until it runs, `15-00 EOD Validation` is not refreshed by the 09:00 job and every run will exit 1.** **RESOLVED 2026-12-03**, go-ahead given: `add_eod_validation_column.py --live` wrote `U1` on all five workbooks and read it back, and `validate_headers` now accepts `Three-Source Task Detail` on each. Two obstacles it met: the tabs were exactly **20 columns wide**, so `U1` was outside the grid (`add_cols` widens by one empty column first), and a 429 that was waited out. The 09:14:44 run was the first able to populate the column. | closed | A/A2 passing, and the 09:00 job's exit code meaning something again |
 | 18 | **A worker that starts at logon does not run while the PC is logged off or powered off.** Stated here because the brief asked for it explicitly: the keep-alive trigger restarts a crashed worker, it does **not** make one execute on a machine nobody is logged into. All five publish workers share this limitation, and it is a hosting decision — moving them to a service or a server — not something this repository can fix. | account owner | unattended processing outside logged-on hours, for every team |
 | 19 | **A worker behind a visible console window dies with `0xC000013A`** (§1.15). Found 2026-12-02: `Team19_` and `Team20_Publish_Request_Worker` both exited `STATUS_CONTROL_C_EXIT` and left their heartbeats stuck at `starting`, while team18/22/23 — processes started in the logon session at 13:31 and never restarted — were `idle` and seconds fresh. The 10-minute keep-alive dutifully restarted the dead ones, and each new instance died the same way, so the keep-alive masked the fault instead of fixing it. A console process receives a control event when its window closes or its starting session ends. The remedy was already in this repository for the same exit code — `run_live_checkpoint_hidden.vbs` — so `publish_request_worker_hidden.vbs` plus `-Hidden` was added and used for team 20. **`-Hidden` defaults OFF and team18/22/23 were left alone:** re-registering three working workers to fix two broken ones would have stopped the three. Team 19 **recovered by itself** before the session ended (all five heartbeats `idle` at 11–21 s), but still carries the visible-console action and so remains susceptible; the same one-line fix applies, and since it restarts a live worker it is the account owner's call. | account owner | any worker that is ever restarted rather than started at logon — team 19 first |
 

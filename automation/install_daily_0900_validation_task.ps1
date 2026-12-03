@@ -46,7 +46,20 @@ $OldQaTask = 'Team18_Assignment_QA_0900'
 $OldEodTask = 'Team18_EOD_Reconciliation'
 
 $Repo = Split-Path -Parent $PSScriptRoot
-$Launcher = Join-Path $PSScriptRoot 'run_daily_0900_validation.cmd'
+
+# The action, as it has actually been registered since 2026-11-30: the
+# ALL-TEAMS run (team18, team19, team22, team23, team20), started through the
+# hidden launcher since 2026-12-03.
+#
+# Both of those were applied to the live task without this file being updated,
+# so until 2026-12-03 it still pointed at `run_daily_0900_validation.cmd` -
+# the SINGLE-team path. Anyone running this installer with -Live would have
+# silently dropped four teams off the 09:00 run and restored the visible
+# console window that gets the run killed with 0xC000013A. Both corrected
+# here; `run_daily_0900_validation.cmd` is unchanged on disk and remains the
+# deliberate single-team rollback target.
+$Launcher = Join-Path $PSScriptRoot 'run_all_teams_0900_hidden.vbs'
+$CScript = Join-Path $env:SystemRoot 'System32\cscript.exe'
 $PilotCfg = Join-Path $Repo 'config\team18_pilot.json'
 $Secrets = Join-Path $env:USERPROFILE '.eod_secrets\team18_three_source.json'
 
@@ -194,7 +207,8 @@ if (-not $Live) {
     exit 0
 }
 
-$action = New-ScheduledTaskAction -Execute $Launcher -WorkingDirectory $Repo
+$action = New-ScheduledTaskAction -Execute $CScript `
+    -Argument ("//nologo `"$Launcher`"") -WorkingDirectory $Repo
 $t = [datetime]::ParseExact("$($block.run_at)", 'HH:mm', $null)
 $trigger = New-ScheduledTaskTrigger -Weekly `
     -DaysOfWeek Monday, Tuesday, Wednesday, Thursday, Friday `
