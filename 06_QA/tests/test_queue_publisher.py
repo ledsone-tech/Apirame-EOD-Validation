@@ -269,9 +269,13 @@ def test_the_write_back_is_keyed_on_the_task_id_not_the_row_number():
 def test_the_live_reader_and_the_reconciler_agree_on_the_key():
     """One definition of source_ref, or the morning loses the evening."""
     src = Path(sync.__file__).read_text(encoding="utf-8")
-    assert "qr.source_ref_for(temp_ref)" in src, (
+    assert "qr.source_ref_for(temp_ref," in src, (
         "the live queue reader must build source_ref from the shared "
         "helper, not from its own f-string")
+    assert "team=self.team_key" in src, (
+        "and it must pass its OWN team: called without one the helper "
+        "returns TEAM18-QUEUE- for every team, which is how BP-589157 "
+        "got a Digital Marketing task under Team 18's namespace")
     assert qr.source_ref_for("TMP-18-0001") == "TEAM18-QUEUE-TMP-18-0001"
 
 
@@ -599,7 +603,10 @@ def test_an_approved_publisher_is_eligible(approved_pilot):
 
 @pytest.mark.parametrize("field,value,expected", [
     ("temp_ref", "", "no usable Task ID"),
-    ("staff_id", 999, "not a Team 18 member"),
+    #: Resolved to a person, but one this team does not carry. Named with
+    #: the team the config actually describes, because this runner serves
+    #: four teams now and "Team 18" was printed for all of them.
+    ("staff_id", 999, "not a member of PH team 18"),
     ("queue_status", "CANCELLED", "the row reads CANCELLED"),
     ("queue_status", "VERIFIED_COMPLETED", "VERIFIED_COMPLETED"),
     ("sync_status", ti.SYNCED, "Sync Status is SYNCED"),
@@ -611,6 +618,41 @@ def test_an_ineligible_row_is_skipped_with_its_reason(approved_pilot, field,
     keep, skip = rp.eligible_rows([row], cfg=approved_pilot)
     assert keep == []
     assert expected in skip[0]["_skip_reason"]
+
+
+def test_an_assignee_name_the_roster_does_not_carry_is_named_as_such(
+        approved_pilot):
+    """A spelling the roster has no entry for is its OWN failure, and the
+    message must say so rather than blame team membership.
+
+    TMP-22-0001 is the case. Team 22's queue offered `Illakiya` in its
+    `Assigned To` dropdown; the team's roster carries `Ilakkiya`
+    (staff_id 198). The lead picked a valid dropdown value, the name
+    resolved to no staff_id at all, and the publish pass reported
+    "Illakiya is not a Team 18 member in the pilot config" - a sentence
+    with two wrong facts in it, on a Team 22 run. The reader must be
+    sent to the roster, and must not be invited to fix it by matching
+    the two spellings: `ph_holder_staff_map` links them only by
+    `NAME_NEAR (Illakiya/Ilakkiya)` with `confirmed_at` NULL, and this
+    project has already delivered one person's work to another that way.
+    """
+    row = _queue_row("TMP-18-0001", None, assignee_name="Illakiya")
+    keep, skip = rp.eligible_rows([row], cfg=approved_pilot)
+    assert keep == []
+    why = skip[0]["_skip_reason"]
+    assert "Illakiya" in why
+    assert "roster" in why
+    assert "no staff_id" in why
+    #: It must NOT claim this is a team-membership problem.
+    assert "not a member of" not in why
+    #: ... and it must not suggest resolving the name by similarity.
+    assert "never matched by similarity" in why
+
+
+def test_a_blank_assignee_cell_says_blank_not_none(approved_pilot):
+    row = _queue_row("TMP-18-0001", None, assignee_name="")
+    _, skip = rp.eligible_rows([row], cfg=approved_pilot)
+    assert "(blank)" in skip[0]["_skip_reason"]
 
 
 def test_an_already_synced_row_is_not_published_again(approved_pilot):

@@ -85,6 +85,123 @@ PREVIEW_DIR = ROOT / "03_Data"
 TEAM_ID = 18
 STAFF_IDS = [136, 325, 85, 122, 356]
 
+#: The team this process is reporting on. Team 18 until `set_team` says
+#: otherwise, so every command line and every import written before a
+#: second PH team existed keeps meaning exactly what it meant before.
+TEAM_KEY = "team18"
+
+
+def set_team(key: str | None) -> str:
+    """Point this module at one team, and return the key it settled on.
+
+    Rebinds the four module globals the run reads - `TEAM_KEY`, `CONFIG`,
+    `TEAM_ID` and `STAFF_IDS` - rather than threading a profile through
+    every call site. The roster comes from the team's OWN sources file,
+    which is the file the mappings were verified into; it is never
+    inferred from a name and never falls back to another team's.
+
+    `EOD_THREE_SOURCE_CONFIG` still wins for Team 18 so an existing
+    override keeps working, but it is IGNORED for any other team: one
+    environment variable cannot be right for five workbooks, and silently
+    pointing team 23's run at team 18's credential file is exactly the
+    cross-team leak `team_profile.load_profiles` exists to prevent.
+    """
+    global TEAM_KEY, CONFIG, TEAM_ID, STAFF_IDS
+    from collector import team_profile as tp
+
+    profile = tp.get_profile(key)
+    TEAM_KEY = profile.key
+    if profile.key == tp.DEFAULT_TEAM_KEY:
+        CONFIG = Path(os.environ.get(
+            "EOD_THREE_SOURCE_CONFIG",
+            Path.home() / ".eod_secrets" / "team18_three_source.json"))
+    else:
+        CONFIG = (Path.home() / ".eod_secrets"
+                  / ("%s_three_source.json" % profile.key))
+    if not profile.sources_file.is_file():
+        raise SetupError(
+            f"{profile.display_name}: no source registry at "
+            f"{profile.sources_file}. It carries the staff ids and the My "
+            f"Work sheet id for each member; without it the run would have "
+            f"no roster, and guessing one is how a report gets attributed "
+            f"to the wrong team.")
+    reg = json.loads(profile.sources_file.read_text(encoding="utf-8"))
+    TEAM_ID = reg.get("team_id")
+    STAFF_IDS = [int(s["staff_id"]) for s in (reg.get("sources") or [])
+                 if s.get("staff_id") is not None]
+    if not isinstance(TEAM_ID, int) or not STAFF_IDS:
+        raise SetupError(
+            f"{profile.sources_file} must carry an integer `team_id` and at "
+            f"least one `sources[].staff_id`; got team_id={TEAM_ID!r} and "
+            f"{len(STAFF_IDS)} staff id(s).")
+    _load_staff_names(reg)
+    return TEAM_KEY
+
+
+#: `staff_id -> name` and `alloc id -> name`, from the team's OWN
+#: git-ignored source registry. The employee-wise `EOD Summary` has an
+#: `Employee Name` column and `EodOutcome.employee` is `"staff 139"`,
+#: because CLAUDE.md forbids COMMITTING staff names - it does not forbid
+#: showing a lead the names of their own team on their own sheet.
+#:
+#: Empty when the registry carries no name, and then the row keeps the
+#: `staff <id>` label it has always had. A name is never guessed, never
+#: taken from another team's registry, and never derived from a match on
+#: a name, which is how one EOD was resolved to the wrong person.
+STAFF_NAMES: dict = {}
+ALLOC_NAMES: dict = {}
+
+
+def _load_staff_names(registry: dict) -> None:
+    global STAFF_NAMES, ALLOC_NAMES
+    STAFF_NAMES = {}
+    ALLOC_NAMES = {}
+    for s in (registry.get("sources") or []):
+        name = str(s.get("employee") or "").strip()
+        if not name:
+            continue
+        if s.get("staff_id") is not None:
+            STAFF_NAMES[int(s["staff_id"])] = name
+        if s.get("alloc_employee_id") is not None:
+            ALLOC_NAMES[int(s["alloc_employee_id"])] = name
+    #: An unresolved member has no staff id, so their name can only be
+    #: keyed on the allocation id. `alloc_name` is the live allocation's
+    #: own spelling, recorded when the gap was written up.
+    for m in (registry.get("unresolved_members") or []):
+        name = str(m.get("alloc_name") or "").strip()
+        if name and m.get("alloc_employee_id") is not None:
+            ALLOC_NAMES[int(m["alloc_employee_id"])] = name
+
+
+def employee_label(identity, alloc_id, staff_id) -> str:
+    """The name to show, in order of how well it is verified.
+
+    1. The team's own registry, keyed on the canonical staff id - the
+       human-verified spelling, checked against the person's My Work
+       sheet title when it was written.
+    2. The registry, keyed on the allocation id, which is the only key an
+       unresolved member has.
+    3. **`ph_allocation_employee.name`**, the live allocation's own
+       spelling, carried on the identity. This is the fallback that
+       matters: team 19's registry listed 4 of that team's 6 live members
+       on 2026-12-02, so two people who file work every day were reported
+       as `staff 135` and `staff 134`. A registry falling behind the
+       allocation must not cost an employee their name on their lead's
+       dashboard.
+    4. `staff <id>` / `alloc <id>`, as before, when no source has a name.
+
+    A name is never guessed and never matched on - it is display only,
+    and the identity it is shown beside was resolved on `staffUserId`.
+    """
+    if staff_id is not None and int(staff_id) in STAFF_NAMES:
+        return STAFF_NAMES[int(staff_id)]
+    if alloc_id is not None and int(alloc_id) in ALLOC_NAMES:
+        return ALLOC_NAMES[int(alloc_id)]
+    live = str(getattr(identity, "alloc_name", "") or "").strip()
+    if live:
+        return live
+    return f"staff {staff_id}" if staff_id else f"alloc {alloc_id}"
+
 
 class SetupError(RuntimeError):
     """Configuration is missing. The message says exactly what."""
@@ -123,7 +240,7 @@ def collect(cfg: dict, checkpoint: str, *, work_date: str | None = None,
     """Read all three sources. Read-only throughout."""
     import google_credentials as gc
 
-    ccfg = checkpoints.settings(team="team18", reload=True)
+    ccfg = checkpoints.settings(team=TEAM_KEY, reload=True)
     now = datetime.now(ccfg.tz)
     work_date = work_date or now.date().isoformat()
     cutoff_time = ccfg.cutoff_for(checkpoint)
@@ -173,7 +290,14 @@ def collect(cfg: dict, checkpoint: str, *, work_date: str | None = None,
         if alloc_rows is not None:
             suids = [r["staff_user_id"] for r in alloc_rows
                      if r.get("staff_user_id") is not None]
-            map_rows = omc_db.query(ib.MAP_SQL, {"staff_user_ids": suids})
+            #: Also fetch any map row filed under a person's SUPERSEDED
+            #: PH Dashboard id. Without widening the query the alias in
+            #: the registry can never match anything, because MAP_SQL
+            #: only returns rows for the ids asked for.
+            for older in _superseded_ids().values():
+                suids += [int(o) for o in older]
+            map_rows = omc_db.query(ib.MAP_SQL,
+                                    {"staff_user_ids": sorted(set(suids))})
     except Exception as exc:                            # noqa: BLE001
         out["health"]["order_management_copy"] = \
             f"UNAVAILABLE: {_safe(exc)}"
@@ -189,7 +313,34 @@ def collect(cfg: dict, checkpoint: str, *, work_date: str | None = None,
         _close(ph_db, omc_db)
         return out
 
-    identities = ib.build(alloc_rows, map_rows)
+    identities = ib.build(alloc_rows, map_rows,
+                          superseded_ids=_superseded_ids())
+
+    # Which allocation ids render `NO ID` instead of NOT_VERIFIABLE. READ
+    # from the team's own registry, never inferred: deciding that an
+    # absence is permanent is a human judgement about a person, and a
+    # renderer that guessed it would be asserting something no source
+    # says. See collector.three_source_report.NO_ID.
+    try:
+        from collector import team_profile as _tp
+        _reg = json.loads(_tp.get_profile(TEAM_KEY).sources_file
+                          .read_text(encoding="utf-8"))
+        tsr.set_no_id_allocations(
+            u.get("alloc_employee_id")
+            for u in (_reg.get("unresolved_members") or [])
+            if str(u.get("display_staff_id") or "").strip().upper() == "NO ID"
+            and u.get("alloc_employee_id") is not None)
+    except Exception as exc:                            # noqa: BLE001
+        # A registry we cannot read must not silently turn every absence
+        # into NOT_VERIFIABLE without saying so.
+        tsr.set_no_id_allocations(())
+        print("WARNING: could not read `display_staff_id` decisions from the "
+              "team registry (%s: %s); every unresolved person will read "
+              "NOT_VERIFIABLE." % (type(exc).__name__, exc))
+    if tsr.NO_ID_ALLOCS:
+        print("no-id allocations  %s  (Staff ID shows 'NO ID'; identity "
+              "stays unresolved)" % sorted(tsr.NO_ID_ALLOCS))
+
     out["identities"] = {
         a: {"staff_id": i.staff_id, "staff_user_id": i.staff_user_id,
             "state": i.state, "confirmed": i.mapping_confirmed}
@@ -379,6 +530,129 @@ def _safe(exc) -> str:
 # Rendering
 # ---------------------------------------------------------------------------
 
+def _superseded_ids() -> dict:
+    """`{live staff_user_id: [older ids]}` for the ACTIVE team.
+
+    Read from that team's git-ignored source registry, never from a
+    constant here: it is a statement about named people and it belongs
+    with the rest of their identity data. Absent or malformed is an empty
+    map, which is the behaviour every team had before this existed.
+
+    It supplies no staff_id. It only says which two PH Dashboard ids are
+    the same person, and `identity_bridge.build` still takes the staff_id
+    from the `ph_holder_staff_map` row it finds.
+    """
+    try:
+        from collector import team_profile as _tp
+        reg = json.loads(_tp.get_profile(TEAM_KEY).sources_file
+                         .read_text(encoding="utf-8"))
+        raw = reg.get("staff_user_id_aliases") or {}
+        out = {}
+        for live_id, older in raw.items():
+            ids = [int(o) for o in (older or []) if str(o).strip()]
+            if ids:
+                out[int(live_id)] = ids
+        return out
+    except Exception:                                   # noqa: BLE001
+        return {}
+
+
+def _sweep_back(cfg: dict, args, collected: dict, blocks: dict) -> dict:
+    """Re-read older work dates for work cards that arrived late.
+
+    Why this exists: of 4,839 register rows, 44 were filed the day AFTER
+    their work date and **41 of those after 09:00** - so the one morning
+    read misses them, and nothing ever looked at a closed date again.
+    Theepana's four cards for 2026-11-30 were filed at 10:07 on 12-01, 24
+    minutes after the run that judged that date, and would have stayed
+    invisible for good.
+
+    Only the EOD Summary block is taken from the extra passes. The other
+    tabs are a reading of ONE date and an older date's rows have no
+    business in them; `write_tab` leaves a tab alone when its block is
+    absent, so they are untouched.
+
+    Idempotent by `Card Key`, which carries the register's own row id, so
+    a card already on the tab is upserted and never appended twice. The
+    work date and submission timestamp come from the source, so an older
+    row keeps its own date and `classify_timeliness` marks a card filed
+    after that date's cutoff LATE on its own - lateness is derived, not
+    stamped on by this function.
+
+    Depth is configuration, not a constant here: `eod_sweep_back_days` in
+    the team's three-source config. The fallback of 1 is the requester's
+    instruction of 2026-12-01 ("the previous day and the day before
+    yesterday"), printed on every run so it is never silent.
+    """
+    if args.checkpoint != "1745":
+        return blocks
+    configured = cfg.get("eod_sweep_back_days")
+    days = int(configured) if configured is not None else 1
+    if days <= 0:
+        print("sweep-back        disabled (eod_sweep_back_days = 0)")
+        return blocks
+    print(f"sweep-back        {days} older work date(s)"
+          f"{'' if configured is not None else ' (requester default)'}")
+
+    #: The three EOD tabs, and only those. `EOD_PER_EMPLOYEE` is
+    #: deliberately NOT extended: `write_eod_to_1500_tab` merges one work
+    #: date's block and checks that every other date it already held is
+    #: unchanged, so handing it a second date would change that tab's
+    #: behaviour - out of scope, and the brief says leave it alone unless
+    #: compatibility demands it.
+    #:
+    #: BOTH together, never one of them: a card that arrives late is
+    #: aggregated into its employee's `EOD Summary` row and counted in
+    #: that date's KPI row. Sweeping the summary alone would leave the two
+    #: tabs describing different days.
+    #:
+    #: `EOD Card Detail` was swept here too until 2026-12-02, when the
+    #: requester had the tab removed and per-card rows retired. It is out
+    #: of `tsr.TABS`, so there is no tab to sweep.
+    swept = (tsr.EOD_SUMMARY.title, tsr.EOD_KPI.title)
+    rows = {t: list(blocks.get(t) or []) for t in swept}
+    date_cursor = collected["work_date"]
+    #: The link and label the row builders need. Carried over rather than
+    #: re-resolved, so an older date's rows cannot acquire a different
+    #: workbook, team name or cutoff authority from the date beside them.
+    carried = {k: collected.get(k) for k in
+               ("target_spreadsheet_id", "team_name", "cutoff_authority")}
+    for _ in range(days):
+        date_cursor = epd.previous_business_date(date_cursor)
+        try:
+            older = collect(cfg, args.checkpoint, work_date=date_cursor,
+                            force=True)
+        except Exception as exc:                            # noqa: BLE001
+            print(f"  sweep {date_cursor}  SKIPPED: "
+                  f"{type(exc).__name__}: {str(exc).strip()[:100]}")
+            continue
+        if older.get("fatal"):
+            #: A failed older read must never blank that date's rows. No
+            #: block is contributed, so the tab keeps what it has.
+            print(f"  sweep {date_cursor}  SOURCE UNAVAILABLE, kept as is")
+            continue
+        older.update(carried)
+        extra = build_blocks(older)
+        got = {t: list(extra.get(t) or []) for t in swept}
+        for t in swept:
+            rows[t] += got[t]
+        print(f"  sweep {date_cursor}  "
+              f"{len(got[tsr.EOD_SUMMARY.title])} employee row(s), "
+              f"{len(got[tsr.EOD_KPI.title])} KPI row(s)")
+
+    for t in swept:
+        if rows[t]:
+            blocks[t] = rows[t]
+    return blocks
+
+
+#: Key in `build_blocks`' result that is NOT a tab title: the
+#: per-employee EOD rows, kept for `write_eod_to_1500_tab`. Deliberately
+#: prefixed so it can never collide with a tab name, and `write_all`
+#: iterates `tsr.TABS` so it is never written anywhere.
+EOD_PER_EMPLOYEE = "_eod_per_employee"
+
+
 def build_blocks(collected: dict) -> dict:
     """The five tabs' rows, from one collection."""
     from collector import dm_expectation as dex
@@ -468,11 +742,23 @@ def build_blocks(collected: dict) -> dict:
             detected_at=detected, checkpoint=checkpoint)
 
         if checkpoint == "1745":
-            eod_summary.append(_eod_outcome(
-                work_date=work_date, employee=employee, identity=ident,
-                tasks=tasks, register=reg, health=health,
-                cutoff_at=collected["cutoff_at"],
-                queue_rows=mine_queue if q_ok else []))
+            #: The outcome AND the cards it was derived from. The tab is
+            #: one row per card now, but `write_eod_to_1500_tab` still
+            #: consumes the per-employee shape, so both are carried and
+            #: neither is recomputed from the other.
+            eod_summary.append((
+                _eod_outcome(
+                    work_date=work_date, employee=employee, identity=ident,
+                    tasks=tasks, register=reg, health=health,
+                    cutoff_at=collected["cutoff_at"],
+                    queue_rows=mine_queue if q_ok else []),
+                list(reg.tasks) if reg else [],
+                health.get(sr.PH_DAILY_REGISTER) == "OK",
+                #: The identity object and the allocation id, for the
+                #: employee-wise tab: it keys on the canonical staff id
+                #: and shows `NO ID` for a person who has none, neither
+                #: of which can be recovered from the outcome alone.
+                ident, alloc_id))
 
     history.merge(escalations)
 
@@ -482,11 +768,90 @@ def build_blocks(collected: dict) -> dict:
         tsr.DETAIL.title: detail,
         tsr.REGISTER.title: register_rows,
         tsr.ESCALATIONS.title: tsr.escalation_rows(history),
+        #: The TAB: exactly ONE row per employee per work date, every one
+        #: of their work cards aggregated into it.
         tsr.EOD_SUMMARY.title: (
+            _employee_rows(eod_summary, collected)
+            if checkpoint == "1745" else None),
+        #: `EOD Card Detail` used to be supplied here, one row per work
+        #: card. Retired 2026-12-02 at the requester's instruction: the
+        #: tab was deleted from all five workbooks and per-card rows are
+        #: no longer maintained. The spec is out of `tsr.TABS`, so adding
+        #: a block here would be refused as an unknown tab anyway.
+        #: `EOD Summary` keeps the aggregated counts; the per-card record
+        #: is gone.
+        #:
+        #: The §1 counters, summed from the employee rows above.
+        tsr.EOD_KPI.title: (
+            _kpi_rows(eod_summary, collected)
+            if checkpoint == "1745" else None),
+        #: NOT a tab. The per-employee shape, for `write_eod_to_1500_tab`,
+        #: which has its own 23-column layout and is out of scope here.
+        #: `write_all` ignores any key that is not a tab title.
+        EOD_PER_EMPLOYEE: (
             [tsr.eod_summary_row(o, validated_at=collected["run_at"],
-                                 basis=basis) for o in eod_summary]
+                                 basis=basis)
+             for o, _c, _k, _i, _a in eod_summary]
             if checkpoint == "1745" else None),
     }
+
+
+def _detail_link(collected: dict) -> str:
+    """A URL to the workbook this row was written to, or "".
+
+    It pointed at the `EOD Card Detail` tab's own gid until 2026-12-02,
+    when that tab was deleted at the requester's instruction. There is no
+    per-card tab to deep-link to any more, so the link names the workbook
+    and stops there - an anchor to a `#gid=` that no longer exists would
+    open a blank sheet and look like a fault.
+
+    Written as a plain URL, never a `=HYPERLINK(...)` formula: the writer
+    sends values with gspread's default RAW input option, so a formula
+    would land on the tab as literal text reading `=HYPERLINK(...`.
+    """
+    book_id = collected.get("target_spreadsheet_id") or ""
+    if not book_id:
+        return ""
+    return f"https://docs.google.com/spreadsheets/d/{book_id}/edit"
+
+
+def _employee_rows(eod_summary: list, collected: dict) -> list:
+    """One row per employee, in the order the identities were read."""
+    from collector import eod_employee_summary as ees
+
+    link = _detail_link(collected)
+    return [
+        ees.employee_summary_row(
+            o, cards, ident,
+            employee_name=employee_label(ident, alloc_id, ident.staff_id),
+            source_ok=ok, detail_link=link,
+            identity_detail=getattr(ident, "detail", ""))
+        for o, cards, ok, ident, alloc_id in eod_summary]
+
+
+def _kpi_rows(eod_summary: list, collected: dict) -> list:
+    """The one KPI row for this work date. A list, because the writer
+    takes a block of rows per tab and upserts it by key."""
+    from collector import eod_employee_summary as ees
+
+    rows = _employee_rows(eod_summary, collected)
+    if not rows:
+        return []
+    health = collected["health"]
+    reg_health = health.get(sr.PH_DAILY_REGISTER, "OK")
+    return [ees.kpi_row(
+        rows,
+        work_date=collected["work_date"],
+        team=collected.get("team_name") or f"team {TEAM_ID}",
+        cutoff_at=collected["cutoff_at"],
+        #: Where the cutoff came from, so nobody reads an ON TIME label
+        #: without knowing what it was measured against. Unchanged by
+        #: this redesign: no deadline is modified here.
+        cutoff_authority=collected.get("cutoff_authority")
+        or f"checkpoint {collected['checkpoint']}, "
+           f"collector.checkpoints (approved value)",
+        source_health=reg_health,
+        validated_at=collected["run_at"])]
 
 
 def _eod_outcome(*, work_date, employee, identity, tasks, register, health,
@@ -599,6 +964,53 @@ def _approved_23(work_date, collected, employee, ident, tasks, mw_ok,
 
 # ---------------------------------------------------------------------------
 
+def _target_workbook_id(cfg: dict) -> str | None:
+    """The workbook this team's report goes to, from configuration alone.
+
+    `staging_spreadsheet_id` wins, then the ACTIVE team's delivery file -
+    never a hard-coded team18 one. Returns None rather than raising: a
+    dry run has no business failing because a credential file is absent,
+    and the live path still refuses when it cannot resolve a target.
+    """
+    target = cfg.get("staging_spreadsheet_id")
+    if target:
+        return target
+    from collector import team_profile as tp
+    delivery = tp.get_profile(TEAM_KEY).delivery_file
+    if not delivery.exists():
+        return None
+    return json.loads(
+        delivery.read_text(encoding="utf-8")).get("spreadsheet_id")
+
+
+def _team_display_name() -> str:
+    from collector import team_profile as tp
+    try:
+        return tp.get_profile(TEAM_KEY).display_name
+    except Exception:                                   # noqa: BLE001
+        return f"team {TEAM_ID}"
+
+
+def _cutoff_authority(checkpoint: str) -> str:
+    """Where this checkpoint's cutoff comes from, in words.
+
+    Printed on the KPI tab so nobody reads an ON TIME label without
+    knowing what it was measured against. This redesign changes NO
+    deadline: the value is whatever `collector.checkpoints` already
+    approved for the checkpoint being run.
+    """
+    try:
+        c = checkpoints.settings(team=TEAM_KEY, reload=True)
+    except Exception as exc:                            # noqa: BLE001
+        return f"cutoff authority unreadable: {type(exc).__name__}"
+    if checkpoint == "1745":
+        return (f"checkpoint 1745 reconciliation cutoff - "
+                f"{c.reconciliation_detail}")
+    if checkpoint == "1500":
+        return f"EOD deadline - {c.dashboard_eod_detail}"
+    return f"assignment cutoff {c.assignment_cutoff_hhmm}"
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(
         description=__doc__,
@@ -622,7 +1034,22 @@ def main() -> int:
                          "the single 09:00 scheduler uses, and it needs no "
                          "--force because yesterday's cutoff has passed.")
     ap.add_argument("--out", type=Path, default=None)
+    ap.add_argument("--team", default=None,
+                    help="a collector.team_profile key: team18 (default), "
+                         "team19, team22 or team23. Each has its own config, "
+                         "roster, workbook, ledger and run-key prefix, so two "
+                         "teams cannot overwrite each other's rows. Omitted, "
+                         "this is Team 18 exactly as before.")
     args = ap.parse_args()
+
+    # Before anything reads a config, a roster or a workbook id.
+    try:
+        key = set_team(args.team)
+    except Exception as exc:                            # noqa: BLE001
+        print(f"blocked: {exc}")
+        return 2
+    print(f"team              {key}  (team_id {TEAM_ID}, "
+          f"{len(STAFF_IDS)} member(s))")
 
     if args.eod_previous_day:
         if args.date:
@@ -630,7 +1057,7 @@ def main() -> int:
                   "cannot be combined with --date. Drop one of them.")
             return 2
         today = datetime.now(checkpoints.settings(
-            team="team18", reload=True).tz).date().isoformat()
+            team=TEAM_KEY, reload=True).tz).date().isoformat()
         args.checkpoint = "1745"
         args.date = epd.previous_business_date(today)
         print(f"eod-previous-day  run date {today} -> EOD work date "
@@ -660,7 +1087,7 @@ def main() -> int:
         print(f"tabs              {', '.join(tsr.TAB_TITLES)}")
         print(f"schema version    {tsr.SCHEMA_VERSION}")
         try:
-            _c = checkpoints.settings(team="team18", reload=True)
+            _c = checkpoints.settings(team=TEAM_KEY, reload=True)
             _t = (_c.reconciliation_cutoff.strftime("%H:%M")
                   if _c.reconciliation_cutoff else "NOT CONFIGURED")
             print(f"1745 checkpoint   {_t} "
@@ -694,7 +1121,33 @@ def main() -> int:
             print(f"  {k:<26} {v}")
         return 4
 
+    #: Resolved BEFORE the rows are built, because `Details Link` is a
+    #: cell value and a cell value cannot be back-filled after a write.
+    collected["target_spreadsheet_id"] = _target_workbook_id(cfg) or ""
+    collected["team_name"] = _team_display_name()
+    collected["cutoff_authority"] = _cutoff_authority(args.checkpoint)
+
+    #: A live run opens the workbook HERE and reuses the handle for the
+    #: write, so the run authorises once.
+    #:
+    #: It used to read the `EOD Card Detail` tab's gid at this point so
+    #: `Details Link` could deep-link to it. That tab was deleted on
+    #: 2026-12-02 and the link now names the workbook, so there is no gid
+    #: to look up and no reason for this block to fail a run.
+    _book = None
+    if args.live:
+        try:
+            import google_credentials as gc_early
+            _book = gc_early.authorize().open_by_key(
+                collected["target_spreadsheet_id"])
+        except Exception as exc:                        # noqa: BLE001
+            print(f"note: the workbook could not be opened early "
+                  f"({type(exc).__name__}: {str(exc)[:90]}); it will be "
+                  f"opened again for the write.")
+            _book = None
+
     blocks = build_blocks(collected)
+    blocks = _sweep_back(cfg, args, collected, blocks)
 
     print(f"checkpoint        {args.checkpoint}")
     print(f"work date         {collected['work_date']}")
@@ -736,17 +1189,15 @@ def main() -> int:
     # The five tabs exist there as at 2026-11-25 and the writer still refuses
     # any workbook whose id is not the target it was given, and any tab whose
     # headers do not match `three_source_report.TABS` exactly.
-    target = cfg.get("staging_spreadsheet_id")
-    if not target:
-        delivery = Path.home() / ".eod_secrets" / "team18_delivery.json"
-        if delivery.exists():
-            target = json.loads(
-                delivery.read_text(encoding="utf-8")).get("spreadsheet_id")
+    # The ACTIVE team's delivery file, never a hard-coded team18 one:
+    # writing team 23's report into Utharsika's workbook is the exact
+    # cross-team accident this whole expansion has to not make.
+    target = collected.get("target_spreadsheet_id") or _target_workbook_id(cfg)
     if not target:
         raise SetupError(
             "no target workbook: neither staging_spreadsheet_id nor the "
             "team's spreadsheet_id is set in the credential files.")
-    book = gc.authorize().open_by_key(target)
+    book = _book if _book is not None else gc.authorize().open_by_key(target)
     writer = tsw.ThreeSourceWriter(book=book,
                                    expected_spreadsheet_id=target,
                                    dry_run=False)

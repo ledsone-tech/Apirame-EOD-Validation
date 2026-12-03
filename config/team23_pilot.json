@@ -1,0 +1,129 @@
+{
+  "_status": "OPERATIONAL CONFIGURATION for PH team 23 (Jasmini Team), created 2026-11-30 by expanding the Team 18 system. Scheduling is NOT enabled: no Windows task is registered for this team and `three_source_enabled` is false.",
+  "_provenance": {
+    "written_on": "2026-11-30",
+    "roster_source": "config/team23_mywork_sources.json, re-verified 2026-11-30 against staging_ai.ph_holder_staff_map and v_person_links with every My Work sheet opened to confirm its title.",
+    "rule": "Every value carries its own verification state. A value marked INHERITED_FROM_TEAM18_NOT_INDEPENDENTLY_VERIFIED has NOT been measured against this team's own evidence and must not be presented as a team-23 business rule."
+  },
+  "team_id": 23,
+  "team_key": "team23",
+  "team_name": "Jasmini Team",
+  "task_id_prefix": {
+    "_note": "The Task ID namespace this team's Central Task Queue would issue, read by collector.task_id_namespace and by nothing else. issuing MANUAL_ONLY deliberately: the issuer WRITES NO CELL - it reads, reports a malformed, duplicate or foreign id, and exits 3. No TMP-23- id has ever been issued, and nothing can publish one anyway because `publishers.entries` is empty for this team. The namespace exists so team 23 can never be handed Team 18's TMP-18- prefix by a default; there is no default prefix in this codebase, which is the fix that stopped BP-589157 being published under Team 18's namespace for another team's employee.",
+    "value": "TMP-23-",
+    "issuing": "MANUAL_ONLY",
+    "state": "APPROVED",
+    "approved_by": "Apirame, written instruction 2026-11-30 (requester of this expansion)",
+    "approved_at": "2026-11-30",
+    "management_signoff": "PENDING",
+    "_management_signoff_note": "Suman has NOT signed this off. Approving the NAMESPACE is not approving a publisher: `publishers.entries` is empty, so no row of this team's queue can reach the database."
+  },
+  "timezone": "Asia/Colombo",
+  "assignment_checkpoint": "09:00",
+  "eod_checkpoint": "15:00",
+  "_checkpoint_verification": {
+    "assignment_checkpoint": {
+      "state": "INHERITED_FROM_TEAM18_NOT_INDEPENDENTLY_VERIFIED",
+      "_note": "09:00 is Team 18's approved assignment cutoff. No team-23 arrival-time study was done, so this is a starting value, not a measured one. Team 18's own caveat applies: a task created after the cutoff is a LATE ARRIVAL, never an employee failure."
+    },
+    "eod_checkpoint": {
+      "state": "VERIFIED",
+      "authority": "MD-064",
+      "_note": "15:00 is a COMPANY rule, not a Team 18 setting: the MD-064 enforcing job raises URGENT posts across departments. It therefore transfers to this team on its own authority."
+    }
+  },
+  "reconciliation_checkpoint": {
+    "_note": "The assigned-task vs PH Dashboard EOD reconciliation. `time` (17:45) is the business SNAPSHOT CUTOFF; `run_at` (17:55) would be a scheduler trigger. NO TRIGGER IS REGISTERED for this team.",
+    "time": "17:45",
+    "run_at": "17:55",
+    "approved_by": "Apirame, written instruction 2026-11-30 (requester of this expansion)",
+    "approved_at": "2026-11-30",
+    "approval_role": "requester of this expansion, recorded as the authorising person at their own instruction",
+    "management_signoff": "PENDING",
+    "_management_signoff_note": "Suman has NOT signed this off. The authority above permits the team's EOD reconciliation to RUN and REPORT; it does not substitute for a management sign-off where policy requires one.",
+    "value_state": "INHERITED_FROM_TEAM18_NOT_INDEPENDENTLY_VERIFIED",
+    "_value_note": "17:45/17:55 are Team 18's approved values, carried over on the requester's instruction. No team-23 submission-time measurement was taken, so the cutoff is not independently justified. Measure it before treating a late filing as a breach.",
+    "_blos_note": "No BLOS API exists in this repository (CONTRACT.md 1.1); the approved repository file is the store. staging_ai.engine_config holds no key for 17:45."
+  },
+  "windows": {
+    "_note": "The reporting windows that used to be literals in the code. These are the APPROVED values and the defaults: changing one here changes Python, the Apps Script (via automation/generate_gs_checkpoint_config.py) and the SQL window placeholders together. `collector.checkpoints` is the only reader; it validates every value and refuses to load rather than fall back to a guess. See 09_Documentation/TEAM18_CHECKPOINT_CONFIG.md.",
+    "work_date_morning_cutoff": "12:00",
+    "task_history_lookback_days": 30,
+    "recent_engine_output_lookback_days": 7
+  },
+  "priority": {
+    "approved_by": null,
+    "approved_at": null,
+    "levels": [
+      {
+        "code": "P0",
+        "rank": 0,
+        "label": "Critical",
+        "requires_justification": true
+      },
+      {
+        "code": "P1",
+        "rank": 1,
+        "label": "High",
+        "requires_justification": false
+      },
+      {
+        "code": "P2",
+        "rank": 2,
+        "label": "Normal",
+        "requires_justification": false
+      },
+      {
+        "code": "P3",
+        "rank": 3,
+        "label": "Low",
+        "requires_justification": false
+      }
+    ]
+  },
+  "escalation": {
+    "send_enabled": false,
+    "approved_by": null,
+    "approved_at": null,
+    "tiers": [],
+    "_note": "Recipients are UNRESOLVED for this team. The engine records what it would send and never transmits."
+  },
+  "feed_health": {
+    "_note": "F-10. Thresholds govern when a feed is called unusable. stale_minutes is a development default and is not an approved operational SLA.",
+    "stale_minutes": 90,
+    "treat_loading_as_unavailable": true,
+    "approved_by": null,
+    "approved_at": null
+  },
+  "event_cutoff_rule": {
+    "_note": "F-02/F-11. Rule B ('at or before the cutoff') is the development candidate committed in 6d41b8a. Rule A would filter to the work date only and would drop carried-forward claims.",
+    "rule": "B",
+    "approved_by": null,
+    "approved_at": null
+  },
+  "roster": {
+    "_note": "The staff ids collector.task_queue.load_pilot_config needs to label a row and to judge whether publishing is safe. NO `label` keys: CLAUDE.md forbids committing staff names, so the loader falls back to `staff <id>` exactly as it does for Digital Marketing, and the real names live in the git-ignored config/team23_mywork_sources.json. Only the ids the id bridge RESOLVES are listed - 5 of this team's 6 live allocation members. Neethira Bens (ph_staff_user_id 273) is NOT here: there is no v_staff_directory row for that person at all, so no staff_id exists to map to. Recorded in that registry's `unresolved_members` and in 09_Documentation/IDENTITY_APPROVAL_REQUEST_2026-11-30.md, never silently dropped.",
+    "roster_verified_on": "2026-11-30",
+    "members": [
+      {"staff_id": 139, "mapping_basis": "ph_holder_staff_map NAME_EXACT on ph_staff_user_id=84", "mapping_confirmed": false},
+      {"staff_id": 96, "mapping_basis": "ph_holder_staff_map NAME_EXACT on ph_staff_user_id=77", "mapping_confirmed": false},
+      {"staff_id": 216, "mapping_basis": "ph_holder_staff_map NAME_EXACT on ph_staff_user_id=163 (NOTE: 163 as a staff_user_id is NOT staff_id 163)", "mapping_confirmed": false},
+      {"staff_id": 301, "mapping_basis": "ph_holder_staff_map NAME_EXACT on ph_staff_user_id=213", "mapping_confirmed": false},
+      {"staff_id": 79, "mapping_basis": "ph_holder_staff_map NAME_EXACT on ph_staff_user_id=71", "mapping_confirmed": false}
+    ]
+  },
+  "publishers": {
+    "_note": "Who may put a task on this team's Central Task Queue tab. An entry is AUTHORISED only when staff_id is set AND approved_by/approved_at are both set - collector.task_queue.Publisher.authorised. This committed file approves NOBODY; a standing approval lives only in the git-ignored overlay ~/.eod_secrets/team23_publishers.json on the one PC it was given on, and deleting that file withdraws it immediately.",
+    "entries": [
+      {
+        "label": "Jasmini",
+        "staff_id": 139,
+        "candidate_staff_id": null,
+        "resolution": "staff_id 139 is what the identity bridge RESOLVES for allocation 161 / ph_staff_user_id 84, mapping_state VERIFIED_3_SOURCES in config/team23_mywork_sources.json, and 139 is a member of this team's roster above. The two numeric values are never equated: 84 identifies her inside the PH Dashboard, 139 is canonical.",
+        "approved_by": null,
+        "approved_at": null,
+        "_management_signoff": "PENDING. Suman has NOT signed this off. The account owner authorised this publisher directly on 2026-12-01, having been told that CLAUDE.md records live task publishing as needing Suman's approval."
+      }
+    ]
+  }
+}

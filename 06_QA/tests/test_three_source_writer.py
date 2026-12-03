@@ -380,3 +380,381 @@ def test_an_uncoloured_tab_gets_no_requests():
     w = tsw.ThreeSourceWriter(book=_book(),
                               expected_spreadsheet_id=STAGING)
     assert w.colour_requests(tsr.QA_0900, [[""] * 25], sheet_id=7) == []
+
+
+# ---------------------------------------------------------------------------
+# Newest work date first (EOD Summary)
+# ---------------------------------------------------------------------------
+#
+# The lead opens `EOD Summary` to read YESTERDAY. Appended in arrival order
+# the tab put 2026-11-25 on row 2 and 2026-11-26 below it, so the day it
+# exists to report was the one you had to scroll for. Observed on the live
+# Team 18 workbook on 2026-11-27.
+
+#: The staff id column, by whichever name the live spec gives it. The tab
+#: became employee-wise on 2026-12-02 and renamed `Staff ID` to
+#: `Canonical Staff ID`; what these tests pin is the ORDERING, so they
+#: follow the spec rather than naming a column that can be renamed again.
+_STAFF_COL = ("Canonical Staff ID"
+              if "Canonical Staff ID" in tsr.EOD_SUMMARY.headers
+              else "Staff ID")
+
+
+def _eod_row(work_date: str, staff_id: int) -> list:
+    row = [""] * len(tsr.EOD_SUMMARY.headers)
+    row[tsr.EOD_SUMMARY.key_index] = f"{work_date}:{staff_id}"
+    row[tsr.EOD_SUMMARY.headers.index("Work Date")] = work_date
+    row[tsr.EOD_SUMMARY.headers.index(_STAFF_COL)] = str(staff_id)
+    return row
+
+
+def test_the_eod_summary_tab_is_ordered_newest_work_date_first():
+    assert tsr.EOD_SUMMARY.newest_first_column == "Work Date"
+    rows = [_eod_row("2026-11-25", 122), _eod_row("2026-11-25", 85),
+            _eod_row("2026-11-26", 122), _eod_row("2026-11-26", 85)]
+    merged, _, _ = tsw.merge_rows(
+        [], rows, tsr.EOD_SUMMARY.key_index,
+        sort_index=tsr.EOD_SUMMARY.newest_first_index)
+    dates = [r[tsr.EOD_SUMMARY.headers.index("Work Date")] for r in merged]
+    assert dates == ["2026-11-26", "2026-11-26",
+                     "2026-11-25", "2026-11-25"], dates
+
+
+def test_the_order_within_one_work_date_is_not_shuffled():
+    """A stable sort: the employee order a reader is used to holds."""
+    rows = [_eod_row("2026-11-26", 122), _eod_row("2026-11-26", 85),
+            _eod_row("2026-11-26", 325)]
+    merged, _, _ = tsw.merge_rows(
+        [], rows, tsr.EOD_SUMMARY.key_index,
+        sort_index=tsr.EOD_SUMMARY.newest_first_index)
+    ids = [r[tsr.EOD_SUMMARY.headers.index(_STAFF_COL)] for r in merged]
+    assert ids == ["122", "85", "325"], ids
+
+
+def test_a_row_with_no_work_date_sorts_last_not_first():
+    """An undated row must never displace the day the tab is opened for."""
+    rows = [_eod_row("", 9), _eod_row("2026-11-26", 122)]
+    merged, _, _ = tsw.merge_rows(
+        [], rows, tsr.EOD_SUMMARY.key_index,
+        sort_index=tsr.EOD_SUMMARY.newest_first_index)
+    assert merged[0][tsr.EOD_SUMMARY.headers.index("Work Date")] \
+        == "2026-11-26"
+
+
+def test_yesterday_leads_even_when_it_arrives_after_the_older_day():
+    """The real shape: 11-25 written first, 11-26 appended the next day."""
+    day1, _, _ = tsw.merge_rows(
+        [], [_eod_row("2026-11-25", 122)], tsr.EOD_SUMMARY.key_index,
+        sort_index=tsr.EOD_SUMMARY.newest_first_index)
+    both, appended, _ = tsw.merge_rows(
+        day1, [_eod_row("2026-11-26", 122)], tsr.EOD_SUMMARY.key_index,
+        sort_index=tsr.EOD_SUMMARY.newest_first_index)
+    assert appended == 1, "history is never cleared"
+    assert both[0][tsr.EOD_SUMMARY.headers.index("Work Date")] \
+        == "2026-11-26"
+
+
+def test_an_unordered_tab_keeps_arrival_order():
+    """Only tabs that ask for it are reordered. DETAIL must not move."""
+    assert tsr.DETAIL.newest_first_index is None
+    merged, _, _ = tsw.merge_rows(
+        [], [_detail_row("BP-2"), _detail_row("BP-1")], 0)
+    assert [r[0] for r in merged] == ["2026-11-23:BP-2", "2026-11-23:BP-1"]
+
+
+def test_a_reorder_alone_is_written_not_reported_unchanged():
+    """Otherwise the tab stays in the old order until a row changes."""
+    out_of_order = [_eod_row("2026-11-25", 122), _eod_row("2026-11-26", 122)]
+    book = _book(**{tsr.EOD_SUMMARY.title: FakeWs(
+        tsr.EOD_SUMMARY.headers, out_of_order)})
+    w = tsw.ThreeSourceWriter(book=book, expected_spreadsheet_id=STAGING,
+                              dry_run=False)
+    result = w.write_tab(tsr.EOD_SUMMARY, list(out_of_order))
+    assert result.state == tsw.WRITTEN, result.detail
+    assert (result.rows_appended, result.rows_updated) == (0, 0),         "no row changed: the write happened purely to fix the order"
+    written = book.worksheet(tsr.EOD_SUMMARY.title).rows
+    assert written[0][tsr.EOD_SUMMARY.headers.index("Work Date")]         == "2026-11-26"
+
+
+# -- date banding on EOD Summary -----------------------------------------
+#
+# The lead's question on a 27-column, append-only tab is "where does
+# yesterday end". These are unit tests on the request builder: it is a
+# pure function of the rows, so no sheet is needed to pin its behaviour.
+
+def _summary_rows(*pairs):
+    """Minimal EOD Summary rows: (row key, work date) per row."""
+    idx_key = tsr.EOD_SUMMARY.key_index
+    idx_day = tsr.EOD_SUMMARY.headers.index("Work Date")
+    rows = []
+    for key, day in pairs:
+        r = [""] * len(tsr.EOD_SUMMARY.headers)
+        r[idx_key], r[idx_day] = key, day
+        rows.append(r)
+    return rows
+
+
+def _ranges(reqs):
+    return [(r["repeatCell"]["range"]["startRowIndex"],
+             r["repeatCell"]["range"]["endRowIndex"]) for r in reqs]
+
+
+def _colours(reqs):
+    return [r["repeatCell"]["cell"]["userEnteredFormat"]["backgroundColor"]
+            for r in reqs]
+
+
+def test_one_band_per_date_not_per_row():
+    """Contiguous rows of a date become ONE request. The tab grows a row
+    per employee per day, so per-row requests would be hundreds of them
+    for a handful of blocks."""
+    rows = _summary_rows(("a", "2026-11-30"), ("b", "2026-11-30"),
+                         ("c", "2026-11-30"), ("d", "2026-11-27"),
+                         ("e", "2026-11-27"))
+    reqs = tsw.date_band_requests(tsr.EOD_SUMMARY, rows, 99)
+    assert len(reqs) == 2, _ranges(reqs)
+    # R_DATA is 1-based and the API is 0-based: the first block starts at
+    # R_DATA - 1 and the header row is never touched.
+    assert _ranges(reqs) == [(tsr.R_DATA - 1, tsr.R_DATA + 2),
+                             (tsr.R_DATA + 2, tsr.R_DATA + 4)]
+    assert all(r["repeatCell"]["range"]["sheetId"] == 99 for r in reqs)
+
+
+def test_adjacent_dates_never_share_a_colour():
+    """The whole point: a boundary a lead can see."""
+    rows = _summary_rows(*[(str(i), "2026-11-%02d" % (30 - i))
+                           for i in range(len(tsr.DATE_BAND_COLOURS))])
+    cols = _colours(tsw.date_band_requests(tsr.EOD_SUMMARY, rows, 1))
+    for a, b in zip(cols, cols[1:]):
+        assert a != b, cols
+
+
+def test_the_whole_row_is_tinted_not_one_cell():
+    rows = _summary_rows(("a", "2026-11-30"))
+    rng = tsw.date_band_requests(tsr.EOD_SUMMARY, rows, 1)[0]["repeatCell"]
+    assert rng["range"]["startColumnIndex"] == 0
+    assert rng["range"]["endColumnIndex"] == len(tsr.EOD_SUMMARY.headers)
+
+
+def test_a_date_keeps_its_colour_wherever_it_appears():
+    """Colour follows the DATE, not the block's position, so a date split
+    across two blocks reads as one date rather than two."""
+    rows = _summary_rows(("a", "2026-11-30"), ("b", "2026-11-27"),
+                         ("c", "2026-11-30"))
+    cols = _colours(tsw.date_band_requests(tsr.EOD_SUMMARY, rows, 1))
+    assert len(cols) == 3
+    assert cols[0] == cols[2] != cols[1]
+
+
+def test_a_row_with_no_date_is_left_alone():
+    """Tinting it would imply it belongs to a date it does not."""
+    rows = _summary_rows(("a", "2026-11-30"), ("b", ""), ("c", "2026-11-27"))
+    reqs = tsw.date_band_requests(tsr.EOD_SUMMARY, rows, 1)
+    assert _ranges(reqs) == [(tsr.R_DATA - 1, tsr.R_DATA),
+                             (tsr.R_DATA + 1, tsr.R_DATA + 2)]
+
+
+def test_only_a_date_banded_tab_is_banded():
+    """Three-Source Task Detail is not keyed by date and must be left to
+    its source colours."""
+    assert tsr.EOD_SUMMARY.date_banded
+    rows = _summary_rows(("a", "2026-11-30"))
+    for spec in tsr.TABS:
+        if not spec.date_banded:
+            assert tsw.date_band_requests(spec, rows, 1) == [], spec.title
+
+
+def test_no_sheet_id_means_no_request():
+    """A worksheet that cannot identify itself is not guessed at."""
+    rows = _summary_rows(("a", "2026-11-30"))
+    assert tsw.date_band_requests(tsr.EOD_SUMMARY, rows, None) == []
+
+
+# -- the SCHEDULED path actually applies the bands -----------------------
+#
+# The builder being correct proves nothing about the 09:00 job: what
+# matters is that write_tab issues the requests when it writes. The shared
+# FakeWs has no `id`, so banding is inert in every other test here - these
+# two give it one on purpose.
+
+class _BandWs(FakeWs):
+    id = 4242
+
+
+class _RecordingBook(FakeBook):
+    def __init__(self, *a, boom=False, **kw):
+        super().__init__(*a, **kw)
+        self.batches = []
+        self.boom = boom
+
+    def batch_update(self, body):
+        self.batches.append(body)
+        if self.boom:
+            raise RuntimeError("APIError: [500]: backend error")
+        return {}
+
+
+def _band_writer(on_tab=(), *, boom=False):
+    ws = _BandWs(tsr.EOD_SUMMARY.headers, on_tab)
+    book = _RecordingBook(STAGING, {tsr.EOD_SUMMARY.title: ws}, boom=boom)
+    return tsw.ThreeSourceWriter(book=book,
+                                 expected_spreadsheet_id=STAGING,
+                                 dry_run=False), book
+
+
+def test_a_live_write_applies_the_date_bands():
+    """What the scheduled 09:00 run does every morning: new rows land and
+    the bands are re-sent in the same write."""
+    w, book = _band_writer()
+    rows = _summary_rows(("2026-12-01:1", "2026-12-01"),
+                         ("2026-12-01:2", "2026-12-01"),
+                         ("2026-11-30:1", "2026-11-30"))
+    result = w.write_tab(tsr.EOD_SUMMARY, rows)
+    assert result.state == tsw.WRITTEN, result.detail
+    assert len(book.batches) == 1, "the bands were never sent"
+    reqs = book.batches[0]["requests"]
+    assert len(reqs) == 2, _ranges(reqs)
+    assert "2 date band(s)" in result.detail, result.detail
+
+
+def test_a_dry_run_sends_no_colour():
+    """A dry run must stay readable as 'nothing reached Google'."""
+    ws = _BandWs(tsr.EOD_SUMMARY.headers, [])
+    book = _RecordingBook(STAGING, {tsr.EOD_SUMMARY.title: ws})
+    w = tsw.ThreeSourceWriter(book=book, expected_spreadsheet_id=STAGING,
+                              dry_run=True)
+    w.write_tab(tsr.EOD_SUMMARY, _summary_rows(("a", "2026-12-01")))
+    assert book.batches == []
+
+
+def test_a_colour_failure_does_not_fail_the_write(monkeypatch):
+    """The values are written and read back before the colouring runs. A
+    tint is how the tab reads, not what it says, so losing it must not
+    turn a good write into a failed one - but it must be SAID."""
+    monkeypatch.setattr(tsw, "retry",
+                        lambda fn, **kw: fn())      # no backoff in a test
+    w, book = _band_writer(boom=True)
+    result = w.write_tab(tsr.EOD_SUMMARY,
+                         _summary_rows(("2026-12-01:1", "2026-12-01")))
+    assert result.state == tsw.WRITTEN, result.detail
+    assert result.read_back_ok
+    assert "DATE BANDING NOT APPLIED" in result.detail, result.detail
+    assert "RuntimeError" in result.detail, result.detail
+
+
+# -- date_bands: the shared core, used by the 15-00 tab too --------------
+
+def test_date_bands_honours_another_tabs_geometry():
+    """`15-00 EOD Validation` has its own width and its own first data
+    row and is not one of tsr.TABS. It shares the builder rather than
+    growing a second implementation of the same idea."""
+    rows = [["2026-12-01", "x"], ["2026-11-30", "y"]]
+    reqs = tsw.date_bands(rows, sheet_id=7, date_index=0, width=23,
+                          first_row=5)
+    rng = [r["repeatCell"]["range"] for r in reqs]
+    assert [(r["startRowIndex"], r["endRowIndex"]) for r in rng] == [
+        (4, 5), (5, 6)]
+    assert all(r["endColumnIndex"] == 23 for r in rng)
+    assert all(r["sheetId"] == 7 for r in rng)
+
+
+def test_reset_rows_clears_stale_tints_first():
+    """That writer PADS its range with blank rows to blank a longer
+    previous block. Without the reset those rows keep the tint of the
+    date that used to be there and read as an empty date block."""
+    rows = [["2026-12-01"], [""], [""]]
+    reqs = tsw.date_bands(rows, sheet_id=1, date_index=0, width=23,
+                          first_row=5, reset_rows=3)
+    first = reqs[0]["repeatCell"]
+    assert (first["range"]["startRowIndex"],
+            first["range"]["endRowIndex"]) == (4, 7), "reset covers the pad"
+    assert first["cell"]["userEnteredFormat"]["backgroundColor"] == {
+        "red": 1.0, "green": 1.0, "blue": 1.0}
+    # and the real date is tinted on top of the cleared range
+    assert len(reqs) == 2
+    assert (reqs[1]["repeatCell"]["range"]["startRowIndex"],
+            reqs[1]["repeatCell"]["range"]["endRowIndex"]) == (4, 5)
+
+
+def test_no_reset_is_requested_when_none_is_asked_for():
+    """EOD Summary is append-only and never pads, so its behaviour is
+    unchanged: the first request is a real band, not a wipe."""
+    reqs = tsw.date_bands([["2026-12-01"]], sheet_id=1, date_index=0,
+                          width=5, first_row=5)
+    assert len(reqs) == 1
+    assert reqs[0]["repeatCell"]["cell"]["userEnteredFormat"][
+        "backgroundColor"] != {"red": 1.0, "green": 1.0, "blue": 1.0}
+
+
+def test_both_tabs_use_the_same_palette():
+    """A different colour per tab for the same date would be worse than
+    no colour: the lead would read it as a difference in the data."""
+    rows = _summary_rows(("a", "2026-12-01"), ("b", "2026-11-30"))
+    summary = _colours(tsw.date_band_requests(tsr.EOD_SUMMARY, rows, 1))
+    fifteen = _colours(tsw.date_bands(
+        [["2026-12-01"], ["2026-11-30"]], sheet_id=1, date_index=0,
+        width=23, first_row=5))
+    assert summary == fifteen
+
+
+# -- the write path removes a superseded placeholder --------------------
+#
+# The `:NONE` placeholder belongs to the PER-CARD tab, and since
+# 2026-12-02 that tab is `EOD Card Detail`: `EOD Summary` is employee-wise
+# and an employee's key is the same whether they filed nothing or twenty,
+# so it has no placeholder to supersede. These tests follow the behaviour
+# to the spec that owns it; the assertions are unchanged.
+
+CARD_TAB = tsr.EOD_CARD_DETAIL
+
+
+def _card_rows(*keys):
+    rows = []
+    for k in keys:
+        r = [""] * len(CARD_TAB.headers)
+        r[0] = k
+        r[CARD_TAB.headers.index("Work Date")] = k.split(":")[0]
+        rows.append(r)
+    return rows
+
+
+def _card_writer(on_tab=()):
+    ws = _BandWs(CARD_TAB.headers, on_tab)
+    book = _RecordingBook(STAGING, {CARD_TAB.title: ws})
+    return tsw.ThreeSourceWriter(book=book,
+                                 expected_spreadsheet_id=STAGING,
+                                 dry_run=False), book, ws
+
+
+def test_a_write_removes_a_placeholder_a_card_has_superseded():
+    on_tab = _card_rows("2026-11-30:96:NONE")
+    w, book, _ws = _card_writer(on_tab)
+    result = w.write_tab(CARD_TAB, _card_rows("2026-11-30:96:5144"))
+    assert result.state == tsw.WRITTEN, result.detail
+    keys = [r[0] for r in book.tabs[CARD_TAB.title].rows]
+    assert keys == ["2026-11-30:96:5144"], keys
+    assert "1 superseded placeholder(s) removed" in result.detail
+
+
+def test_the_stranded_tail_is_cleared_when_the_block_shrinks():
+    """`ws.update` writes only the range it is given. Without clearing the
+    tail the removed row would still be sitting below the new block and
+    read as a duplicate - the exact contradiction being fixed."""
+    #: The tab already holds the contradiction - placeholder AND card -
+    #: so dropping the placeholder leaves fewer rows than were there.
+    on_tab = _card_rows("2026-11-30:96:NONE", "2026-11-30:96:5144",
+                        "2026-11-30:79:5135")
+    w, _book, ws = _card_writer(on_tab)
+    w.write_tab(CARD_TAB, _card_rows("2026-11-30:96:5144"))
+    assert ws.cleared, "a shrinking block cleared nothing"
+    assert len(ws.rows) == 2, [r[0] for r in ws.rows]
+
+
+def test_a_run_that_adds_nothing_still_does_the_cleanup():
+    """The cleanup is owed even when no row was added or changed. An
+    UNCHANGED return would leave both answers on the tab."""
+    on_tab = _card_rows("2026-11-30:96:NONE", "2026-11-30:96:5144")
+    w, _book, _ws = _card_writer(on_tab)
+    result = w.write_tab(CARD_TAB, _card_rows("2026-11-30:96:5144"))
+    assert result.state == tsw.WRITTEN, result.detail
+    assert "superseded placeholder" in result.detail

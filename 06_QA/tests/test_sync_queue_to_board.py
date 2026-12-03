@@ -54,6 +54,20 @@ def row(**over):
     return base
 
 
+#: A sentinel `source_ref` that drives `FakeBoard.behaviour`, in Team 18's
+#: REAL namespace.
+#:
+#: These were bare words - `HOLD-ME`, `NOPE`, `GUARD`, `WRONG` - and a bare
+#: word is now refused before submission: `publish_profile.assert_identity`
+#: will not send a task whose `source_ref` belongs to no configured team,
+#: because a reference nobody owns cannot be checked against any roster.
+#: The fixture rows this file builds are Team 18 rows, so their sentinels
+#: carry Team 18's prefix and the behaviour each test is about is reached
+#: exactly as before.
+def sentinel(word: str) -> str:
+    return f"TEAM18-QUEUE-{word}"
+
+
 # ===========================================================================
 # Nothing moves without an approved publisher
 # ===========================================================================
@@ -90,10 +104,25 @@ def test_a_short_detail_never_reaches_the_gate(approved):
 
 
 def test_an_assignee_outside_the_team_never_reaches_the_gate(approved):
+    """Still refused, now by the cross-team check that runs first.
+
+    `publish_profile.assert_identity` asks the same question earlier and
+    answers it with the team named, so the reason no longer spells the
+    gate's `ROUTING` rule. The gate's own rule is asserted below, on the
+    same row, so moving the refusal earlier cannot quietly retire it.
+    """
     results, _, board = run([row(staff_id=999)], cfg=approved)
     assert results[0].state == td.CREATED
-    assert "ROUTING" in results[0].reason
     assert board.submitted == []
+    assert [f["code"] for f in results[0].findings] == ["CROSS_TEAM_IDENTITY"]
+    assert "not on the 'team18' roster" in results[0].reason
+
+
+def test_the_gates_own_routing_rule_still_refuses_that_assignee(approved):
+    """The second line of defence, exercised directly."""
+    pf = td.preflight(dict(row(staff_id=999)), roster=approved.roster)
+    assert not pf.ok
+    assert "ROUTING" in pf.message()
 
 
 def test_a_missing_objective_never_reaches_the_gate(approved):
@@ -140,8 +169,8 @@ def test_write_back_never_depends_on_row_order(approved):
 
 def test_a_held_task_is_a_failure_and_is_marked_sync_failed(approved):
     results, queue, _ = run(
-        [row(source_ref="HOLD-ME")], cfg=approved,
-        behaviour={"HOLD-ME": "held"})
+        [row(source_ref=sentinel("HOLD-ME"))], cfg=approved,
+        behaviour={sentinel("HOLD-ME"): "held"})
     assert results[0].state == td.FAILED
     assert "never reach the employee" in results[0].reason
     assert queue.written[0]["sync_status"] == ti.SYNC_FAILED
@@ -149,30 +178,30 @@ def test_a_held_task_is_a_failure_and_is_marked_sync_failed(approved):
 
 def test_a_held_tasks_reference_is_still_recorded_not_lost(approved):
     results, queue, _ = run(
-        [row(source_ref="HOLD-ME")], cfg=approved,
-        behaviour={"HOLD-ME": "held"})
+        [row(source_ref=sentinel("HOLD-ME"))], cfg=approved,
+        behaviour={sentinel("HOLD-ME"): "held"})
     assert results[0].bp_ref
     assert queue.written[0]["bp_ref"] == results[0].bp_ref
 
 
 def test_a_refused_submission_writes_nothing_back(approved):
     results, queue, _ = run(
-        [row(source_ref="NOPE")], cfg=approved,
-        behaviour={"NOPE": "refused"})
+        [row(source_ref=sentinel("NOPE"))], cfg=approved,
+        behaviour={sentinel("NOPE"): "refused"})
     assert results[0].state == td.FAILED
     assert queue.written == []
 
 
 def test_a_guard_refusal_is_a_failure(approved):
-    results, _, _ = run([row(source_ref="GUARD")], cfg=approved,
-                        behaviour={"GUARD": "not_written"})
+    results, _, _ = run([row(source_ref=sentinel("GUARD"))], cfg=approved,
+                        behaviour={sentinel("GUARD"): "not_written"})
     assert results[0].state == td.FAILED
 
 
 def test_routing_to_the_wrong_employee_is_caught_after_submission(approved):
     results, queue, _ = run(
-        [row(source_ref="WRONG")], cfg=approved,
-        behaviour={"WRONG": "wrong_employee"})
+        [row(source_ref=sentinel("WRONG"))], cfg=approved,
+        behaviour={sentinel("WRONG"): "wrong_employee"})
     assert results[0].state == td.FAILED
     assert "wrong employee" in results[0].reason
     assert queue.written[0]["sync_status"] == ti.SYNC_FAILED

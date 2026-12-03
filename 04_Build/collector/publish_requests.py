@@ -59,6 +59,8 @@ import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
+from . import task_identity as ti
+
 # --- states -----------------------------------------------------------------
 PUBLISH_REQUESTED = "PUBLISH_REQUESTED"
 PROCESSING = "PROCESSING"
@@ -121,7 +123,14 @@ STALE_PROCESSING_MINUTES = 10
 #: is never retried - retrying a held task just holds it again.
 MAX_ATTEMPTS = 3
 
-_REQ_RE = re.compile(r"^(\d{4}-\d{2}-\d{2}):REQ:(TMP-\d+-\d+):(\d+)$")
+#: The task-id part is `task_identity`'s own shape, not a second spelling
+#: of it. Retyped as `TMP-\d+-\d+` it silently rejected every Digital
+#: Marketing id - `TMP-DM-0001` has letters where that pattern wants
+#: digits - so `parse_request_id` would have returned None for a request
+#: row it had just written, and the duplicate guard that keeps a second
+#: click from queueing a second publish would have guarded nothing.
+_REQ_RE = re.compile(r"^(\d{4}-\d{2}-\d{2}):REQ:("
+                     + ti.TEMP_REF_BODY + r"):(\d+)$", re.IGNORECASE)
 
 
 def request_id(work_date: str, temp_ref: str, seq: int = 1) -> str:

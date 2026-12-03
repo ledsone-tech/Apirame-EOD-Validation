@@ -65,6 +65,8 @@ from collector import task_delivery as td        # noqa: E402
 from collector import task_identity as ti        # noqa: E402
 from collector import queue_reconcile as qr      # noqa: E402
 from collector import task_queue as tq           # noqa: E402
+from collector import team_profile as _tp        # noqa: E402
+from collector import publish_profile as _pp     # noqa: E402
 
 
 class NotConfigured(RuntimeError):
@@ -135,7 +137,20 @@ class SheetChecker:
 class GoogleQueueReader(QueueReader):
     """The real reader. Refuses to construct without a credential."""
 
-    def __init__(self, spreadsheet_id: str | None, cred_file: str | None):
+    def __init__(self, spreadsheet_id: str | None, cred_file: str | None,
+                 *, pilot_path: str | Path | None = None,
+                 overlay_path: str | Path | None = None):
+        self.pilot_path = pilot_path
+        self.overlay_path = overlay_path
+        # Resolve the team NOW, not at the first `rows()` call. A reader
+        # pointed at a pilot config no team owns is unusable - it cannot
+        # say which namespace its rows publish under - and `NotConfigured`
+        # at construction is where the publisher already reports that kind
+        # of problem, with the reason attached.
+        try:
+            self.team_key = _tp.key_for_config(pilot_path)
+        except _tp.TeamProfileError as exc:
+            raise NotConfigured(str(exc)) from exc
         missing = []
         if not cred_file:
             missing.append("EOD_GSHEETS_CRED_FILE is not set")
@@ -301,7 +316,7 @@ class GoogleQueueReader(QueueReader):
         and the morning has to see both.
         """
         headers, data, first_row = self._grid()
-        roster = {name: sid for sid, name in self._roster().items()}
+        roster = self._assignee_index()
         out = []
         for offset, row in enumerate(data):
             temp_ref = self._cell(row, headers, self.COL_TASK_ID)
@@ -362,10 +377,19 @@ class GoogleQueueReader(QueueReader):
                 "objective_how": (
                     self._cell(row, headers, self.COL_OBJECTIVE_HOW)
                     or None),
-                "bot": "TEAM18_QUEUE",
+                # `person_board_post.owner_bot`. THIS TAB'S team, not a
+                # literal: as `"TEAM18_QUEUE"` it recorded a Digital
+                # Marketing task as having come from Utharsika's queue
+                # (BP-589157), because the literal does not care which
+                # workbook the reader was pointed at.
+                "bot": _pp.get_profile(self.team_key).bot,
                 # One definition of the idempotency key, shared with the
                 # morning reconciliation. If these drifted apart, the
                 # morning would not find the evening's work.
+                #
+                # `team=` for the same reason as `bot` above. Called without
+                # it this returned `TEAM18-QUEUE-<id>` for every team, and
+                # the prefix two teams must never share was shared.
                 #
                 # A MIRRORED row has no such key, and asking for one raises
                 # by design. `pending_only=False` reads the whole tab,
@@ -376,7 +400,8 @@ class GoogleQueueReader(QueueReader):
                 # skips it. Asking anyway is what crashed every 08:30 pass
                 # from 2026-11-20 to 2026-11-25.
                 "source_ref": (None if ti.is_imported_ref(temp_ref)
-                               else qr.source_ref_for(temp_ref)),
+                               else qr.source_ref_for(temp_ref,
+                                                      team=self.team_key)),
                 "sync_status": sync_status or ti.PENDING_SYNC,
                 # What the sheet holds now, for the reconciliation to
                 # compare against the database.
@@ -397,13 +422,144 @@ class GoogleQueueReader(QueueReader):
         except ValueError:
             return None
 
+    def _pilot(self):
+        """This reader's OWN team configuration.
+
+        `tq.load_pilot_config()` with no argument reads
+        `config/team18_pilot.json`. Called that way here it resolved every
+        assignee and publisher name against Team 18's roster, so a Digital
+        Marketing row came back with `staff_id = None` and the publish pass
+        refused it as "not a Team 18 member in the pilot config" - which
+        was true, and entirely beside the point.
+
+        `pilot_path` is None for Team 18, so its lookup is byte-identical
+        to what it was before this method existed.
+        """
+        if getattr(self, "_pilot_cache", None) is None:
+            path = getattr(self, "pilot_path", None)
+            overlay = getattr(self, "overlay_path", None)
+            self._pilot_cache = tq.load_pilot_config(
+                Path(path) if path else None,
+                overlay=Path(overlay) if overlay else None)
+        return self._pilot_cache
+
     def _roster(self) -> dict[int, str]:
+        """`{staff_id: name}` for mapping an `Assigned To` cell to a person.
+
+        The pilot config is the base, and for Digital Marketing that is
+        **not enough**: CLAUDE.md forbids committing staff names, so
+        `config/dm_pilot.json` carries placeholders - `staff 51`, not
+        `Dilaksi`. A sheet cell reading `Dilaksi` therefore matched
+        nothing, `staff_id` came back None, and the publish pass refused
+        the row as "not a Team 18 member in the pilot config".
+
+        So the team's own sources file is overlaid on top where it exists.
+        It is git-ignored, which is exactly why it may hold real names, and
+        it already carries all sixteen. Team 18's roster has real names in
+        the pilot config, so nothing is overlaid and its behaviour is
+        unchanged.
+        """
         if getattr(self, "_roster_cache", None) is None:
-            self._roster_cache = tq.load_pilot_config().roster
+            roster = dict(self._pilot().roster)
+            if getattr(self, "pilot_path", None):
+                # `self.team_key` rather than a second loop over the
+                # profiles: this method used to answer "which team am I?"
+                # for itself, and a reader whose rows carry one team's
+                # namespace must not resolve names against another's.
+                try:
+                    prof = _tp.get_profile(self.team_key)
+                    if prof.sources_file.is_file():
+                        raw = json.loads(
+                            prof.sources_file.read_text(encoding="utf-8"))
+                        for entry in raw.get("sources", []):
+                            sid, name = entry.get("staff_id"), entry.get(
+                                "employee")
+                            if sid is not None and str(name or "").strip():
+                                roster[int(sid)] = str(name).strip()
+                except (OSError, ValueError, KeyError, TypeError,
+                        _tp.TeamProfileError):
+                    # A names overlay that cannot be read leaves the
+                    # placeholder roster in place: the row is then refused
+                    # for an unmapped assignee, which is the safe
+                    # direction. It must never guess an id.
+                    pass
+            self._roster_cache = roster
         return self._roster_cache
 
+    def _assignee_index(self) -> dict[str, int]:
+        """`{the name as the QUEUE spells it: staff_id}`.
+
+        The roster name is canonical and always wins. A team's sheet can
+        legitimately offer a different spelling of the same person: Team
+        22's `Assigned To` dropdown offers `Illakiya`, while the staff
+        directory and the roster both say `Ilakkiya` (staff_id 198).
+        The lead picked a valid dropdown value, the name matched nothing,
+        and TMP-22-0001 was refused with no staff_id to deliver to.
+
+        This does NOT match names by similarity, which is the thing this
+        project must never do - `ph_holder_staff_map` links those two
+        spellings by `NAME_NEAR (Illakiya/Ilakkiya)` with `confirmed_at`
+        NULL, and an unconfirmed near-match is not a basis for a write.
+        An alias is an explicit, human-confirmed statement that one
+        spelling denotes one staff_id, recorded per person in the team's
+        git-ignored sources file (which is also where the real names
+        live, because CLAUDE.md forbids committing them).
+
+        Two things it cannot do, both asserted by the tests:
+
+        * **Invent a person.** An alias whose staff_id is not already on
+          the roster is ignored. Configuration may say how a known
+          person is spelled; it may never add one.
+        * **Shadow a real name.** A canonical roster name is never
+          replaced, so an alias can only ever add a way to find someone,
+          never redirect an existing name to somebody else.
+        """
+        index = {name: sid for sid, name in self._roster().items()}
+        known = set(self._roster())
+        for sid, names in self._queue_name_aliases().items():
+            if sid not in known:
+                continue
+            # `or ()` because the shape is guarded where the file is
+            # read, and this must not depend on that: a primed cache
+            # carrying None used to raise here, turning a bad alias
+            # entry into a traceback that took the whole publish pass
+            # down rather than skipping one name.
+            for name in (names or ()):
+                if str(name or "").strip():
+                    index.setdefault(str(name).strip(), sid)
+        return index
+
+    def _queue_name_aliases(self) -> dict[int, list[str]]:
+        """`{staff_id: [spellings the queue uses]}` from the sources file.
+
+        Unreadable or absent means no aliases, never a guess: the row is
+        then refused for an unresolvable assignee, which is the safe
+        direction and the behaviour before this existed.
+        """
+        if getattr(self, "_alias_cache", None) is None:
+            out: dict[int, list[str]] = {}
+            try:
+                prof = _tp.get_profile(self.team_key)
+                if prof.sources_file.is_file():
+                    raw = json.loads(
+                        prof.sources_file.read_text(encoding="utf-8"))
+                    for entry in raw.get("sources", []):
+                        sid = entry.get("staff_id")
+                        names = entry.get("queue_name_aliases") or []
+                        if sid is None or not isinstance(names, list):
+                            continue
+                        clean = [str(n).strip() for n in names
+                                 if str(n or "").strip()]
+                        if clean:
+                            out[int(sid)] = clean
+            except (OSError, ValueError, KeyError, TypeError,
+                    _tp.TeamProfileError):
+                out = {}
+            self._alias_cache = out
+        return self._alias_cache
+
     def _publisher_id(self, label: str) -> int | None:
-        for p in tq.load_pilot_config().publishers:
+        for p in self._pilot().publishers:
             if p.label == label:
                 return p.staff_id
         return None
@@ -605,10 +761,29 @@ class PostgresBoardWriter(BoardWriter):
         conn = self.connection()
         answers = []
         for label, sql in statements:
-            with conn.cursor() as cur:
-                cur.execute(sql, {"staff_id": sid})
-                row = cur.fetchone()
-            conn.commit()
+            try:
+                with conn.cursor() as cur:
+                    cur.execute(sql, {"staff_id": sid})
+                    row = cur.fetchone()
+                conn.commit()
+            except Exception as exc:                        # noqa: BLE001
+                # v2 is the build every employee needs, and this role is
+                # permitted to run it: a failure there is a real failure.
+                if label == "v2":
+                    raise
+                # v3 is not. Measured 2026-12-02 for staff 198:
+                # "permission denied for table mywork_feed_slot" -
+                # fn_job_person_sheet_feed_v3 is NOT SECURITY DEFINER, so
+                # it runs as this role and this role cannot write that
+                # table, while v2 (which is) succeeds. Raising here would
+                # report DELIVERY_FAILED for a task that is saved and
+                # whose v2 feed IS built, so the v3 build is reported as
+                # not built and the chain goes on.
+                conn.rollback()
+                answers.append(
+                    f"{label} NOT BUILT: {type(exc).__name__}: "
+                    f"{str(exc).strip().splitlines()[0][:120]}")
+                continue
             value = row[0] if isinstance(row, (list, tuple)) else row
             answers.append(f"{label}: {str(value).strip()}")
         return f"staff {sid} ({version}) " + "; ".join(answers)
@@ -961,6 +1136,24 @@ def sync_one(row: dict, *, cfg: tq.PilotConfig, board: BoardWriter,
                           f"not submitted: {auth.reason}",
                           findings=[{"code": "PUBLISHER_NOT_AUTHORISED"}])
 
+    # 1a. CROSS-TEAM IDENTITY. Before the gate, because this asks whether
+    # the task is ours to send at all, and before `dry_run` returns, so a
+    # dry run and a live run give the same verdict on the same row.
+    #
+    # BP-589157 is why it exists: a Digital Marketing row reached
+    # `person_board_post` with `source_ref = TEAM18-QUEUE-TMP-DM-0001` and
+    # `owner_bot = TEAM18_QUEUE`. Nothing here was wrong on its own - the
+    # publisher was approved, the fields were complete, the gate passed -
+    # because no check compared the namespace against the assignee.
+    try:
+        identity = _pp.assert_identity(source_ref=row.get("source_ref"),
+                                       bot=row.get("bot"), staff_id=staff_id)
+    except _pp.PublishProfileError as exc:
+        return SyncResult(temp_ref, staff_id, td.CREATED,
+                          f"not submitted, cross-team identity check: {exc}",
+                          findings=[{"code": "CROSS_TEAM_IDENTITY",
+                                     "detail": str(exc)}])
+
     # 2. the gate, before we touch it
     draft = {k: row.get(k) for k in
              ("staff_id", "text", "detail", "priority", "due_on",
@@ -989,18 +1182,30 @@ def sync_one(row: dict, *, cfg: tq.PilotConfig, board: BoardWriter,
     # *after* the insert - so a crash, a dropped connection or a failed
     # Google write in between left the row PENDING_SYNC and the next pass
     # submitted the task again.
-    try:
-        prior = td.existing_submission(
-            board.find_by_source_ref(sub.source_ref),
-            source_ref=sub.source_ref)
-    except NotImplementedError:
-        prior = td.existing_submission(
-            None, source_ref=sub.source_ref,
-            lookup_failed="this board writer cannot search by source_ref")
-    except Exception as exc:                                  # noqa: BLE001
-        prior = td.existing_submission(
-            None, source_ref=sub.source_ref,
-            lookup_failed=f"{type(exc).__name__}: {exc}")
+    #
+    # It asks for EVERY namespace this Task ID could already be under, not
+    # just the one we would stamp today. Correcting a prefix must not
+    # resubmit the task the old prefix already created: looking up only
+    # `DM-QUEUE-TMP-DM-0001` would find nothing, read NOT_SUBMITTED, and
+    # hand Dilaksi BP-589157's task a second time. The Task ID is already
+    # unique across teams, so a hit under a foreign prefix is this row's
+    # own earlier submission and nothing else.
+    refs = qr.sibling_source_refs(sub.source_ref)
+    found: list[dict] = []
+    failed: str | None = None
+    for ref in refs:
+        try:
+            found.extend(board.find_by_source_ref(ref))
+        except NotImplementedError:
+            failed = "this board writer cannot search by source_ref"
+            break
+        except Exception as exc:                              # noqa: BLE001
+            failed = f"{type(exc).__name__}: {exc}"
+            break
+    label = (sub.source_ref if len(refs) == 1
+             else f"{sub.source_ref} (or {', '.join(refs[1:])})")
+    prior = td.existing_submission(None if failed else found,
+                                   source_ref=label, lookup_failed=failed)
 
     if prior.state == td.ALREADY_DUPLICATED:
         return SyncResult(temp_ref, staff_id, td.FAILED, prior.reason,

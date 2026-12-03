@@ -176,7 +176,9 @@ def queue_requests(sheet_id: int) -> list[dict]:
                   "verticalAlignment,textFormat)"}})
 
     for i, col in enumerate(dq.COLUMNS):
-        note = col.help_text
+        # Through the resolver, not `col.help_text`: the Task ID note
+        # carries the approved namespace and must not be a literal.
+        note = dq.help_text_for(col.heading)
         if col.required:
             note = "REQUIRED. " + note
         reqs.append({"updateCells": {
@@ -555,6 +557,17 @@ def main() -> int:
     #: padding. Used only as a FLOOR, so a mis-estimate makes a column a
     #: little wide rather than unreadable.
     PX_PER_CHAR, CELL_PADDING = 8, 22
+    #: Eight lines of 10pt text. Enough to see what somebody
+    #: submitted without one 398-line cell owning the whole tab.
+    EVIDENCE_ROW_PX = 132
+
+    #: Columns read DOWN rather than across: a date, an id, a count,
+    #: a one-word state. Centred so the eye can run down them.
+    #: Prose is never centred.
+    CENTRED = frozenset({
+        "Work Date", "Staff ID", "EOD Submitted", "Submitted At",
+        "Activities Reported", "Evidence Check",
+    })
 
     def heading_floor(heading: str) -> int:
         """Enough for the heading's longest word to sit on one line.
@@ -590,8 +603,27 @@ def main() -> int:
         # activity descriptions joined, `Assigned Tasks` four BP
         # references; both sat at the 96-pixel count-column default and
         # showed about eight characters.
+        # The one evidence column holds the whole submission - up to
+        # 398 lines on a measured day - and is the column a lead
+        # actually reads, so it gets the most room on the tab.
+        if "all evidence submitted" in h:
+            return pick(520)
         if "evidence urls" in h:
             return pick(380)
+        # `24 item(s): 15 IDENTIFIER, 3 NOTE, 2 HEADING, 1 CAMPAIGN;
+        # 15 store identifier(s) found (found, NOT resolved)` wraps
+        # to three lines at this width and is readable at a glance.
+        if "evidence summary" in h:
+            return pick(300)
+        # `NO_EVIDENCE_SUBMITTED` is 21 characters and `SOURCE_
+        # UNAVAILABLE` 19; at the old default both bled over their
+        # neighbour.
+        if "evidence check" in h:
+            return pick(210)
+        # `2026-11-25T17:59:40+05:30` is 25 characters and was
+        # clipping its offset off at 198.
+        if "submitted at" in h:
+            return pick(215)
         if "reported work" in h:
             return pick(420)
         if any(k in h for k in ("reason", "detail", "description", "note",
@@ -717,11 +749,87 @@ def main() -> int:
 
         # The LIST columns wrap and their rows grow to fit; every other
         # column clips at a uniform 24 pixels. `Reported Work` holds the
-        # EOD's numbered task list and `Evidence URLs` every link
-        # attached - a clipped 24-pixel row shows line one of nine.
+        # EOD's numbered task list and `All Evidence Submitted` every
+        # piece of proof attached - a clipped 24-pixel row shows line
+        # one of nine.
+        # Columns holding a LIST or a SENTENCE. `Reason` and
+        # `Evidence Summary` are sentences and were clipping at
+        # their own width - `21 item(s): 15 IDENTIFIER, 3 NOTE...`
+        # stopped mid-word and the rest of the row was blank space
+        # that could have shown it. In a 132-pixel row there is
+        # room for three lines of each.
         wrap_cols = [i for i, h in enumerate(spec.headers)
-                     if h in ("Reported Work", "Evidence URLs")]
-        if wrap_cols:
+                     if h in ("Reported Work", "All Evidence Submitted",
+                              "Reason", "Evidence Summary")]
+        # ...but `All Evidence Submitted` can hold 398 lines, and
+        # letting a row grow to fit that produces one row three
+        # screens tall with fifteen 24-pixel rows after it. Nobody
+        # can scan that. So where the evidence column exists the
+        # rows are a UNIFORM height: every row shows the same first
+        # few lines, the tab scrolls evenly, and the full text is
+        # still in the cell for anyone who clicks it.
+        tall = "All Evidence Submitted" in spec.headers
+        if tall:
+            for i in wrap_cols:
+                looks.append({"repeatCell": {
+                    "range": {"sheetId": sid,
+                              "startRowIndex": spec.header_row,
+                              "endRowIndex": last,
+                              "startColumnIndex": i,
+                              "endColumnIndex": i + 1},
+                    "cell": {"userEnteredFormat": {
+                        "wrapStrategy": "WRAP",
+                        "verticalAlignment": "TOP"}},
+                    "fields": "userEnteredFormat(wrapStrategy,"
+                              "verticalAlignment)"}})
+            # Every other cell sits at the TOP too, so a one-word
+            # state does not float in the middle of a tall row,
+            # away from the line it describes.
+            looks.append({"repeatCell": {
+                "range": {**grid, "startRowIndex": dw.R_DATA - 1},
+                "cell": {"userEnteredFormat": {
+                    "verticalAlignment": "TOP"}},
+                "fields": "userEnteredFormat(verticalAlignment)"}})
+
+            # A date, an id, a count and a one-word state are read
+            # by eye DOWN the column, and ragged left edges of
+            # different-length states make that harder than it
+            # needs to be. Centre them; leave prose alone, because
+            # centred prose is worse than ragged prose.
+            for n, heading in enumerate(spec.headers):
+                if heading not in CENTRED:
+                    continue
+                looks.append({"repeatCell": {
+                    "range": {"sheetId": sid,
+                              "startRowIndex": dw.R_DATA - 1,
+                              "endRowIndex": last,
+                              "startColumnIndex": n,
+                              "endColumnIndex": n + 1},
+                    "cell": {"userEnteredFormat": {
+                        "horizontalAlignment": "CENTER"}},
+                    "fields":
+                        "userEnteredFormat(horizontalAlignment)"}})
+
+            # The person is what a lead looks for first.
+            if "Employee" in spec.headers:
+                n = spec.headers.index("Employee")
+                looks.append({"repeatCell": {
+                    "range": {"sheetId": sid,
+                              "startRowIndex": dw.R_DATA - 1,
+                              "endRowIndex": last,
+                              "startColumnIndex": n,
+                              "endColumnIndex": n + 1},
+                    "cell": {"userEnteredFormat": {
+                        "textFormat": {"bold": True,
+                                       "fontSize": 10}}},
+                    "fields": "userEnteredFormat(textFormat)"}})
+            looks.append({"updateDimensionProperties": {
+                "range": {"sheetId": sid, "dimension": "ROWS",
+                          "startIndex": spec.header_row,
+                          "endIndex": last},
+                "properties": {"pixelSize": EVIDENCE_ROW_PX},
+                "fields": "pixelSize"}})
+        elif wrap_cols:
             for i in wrap_cols:
                 looks.append({"repeatCell": {
                     "range": {"sheetId": sid,

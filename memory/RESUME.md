@@ -1,6 +1,6 @@
 # RESUME: read this first
 
-**Last updated:** 2026-11-20, about 10:00 (Asia/Colombo). Overwrite this file at every checkpoint. A fuller handoff for a new session:
+**Last updated:** 2026-12-02, about 17:05 (Asia/Colombo). Overwrite this file at every checkpoint. A fuller handoff for a new session:
 `memory/handoff-2026-11-11.md` (older but still valid for background).
 
 ## Update 2026-12-03 (latest) — DILAKSI PUBLISHES; THE CLICK IS NOW CHECKED
@@ -112,6 +112,272 @@ new `06_QA/tests/test_dm_writer_retry.py` (14 tests).
   `authorised_at`) or switch the role — do not edit `FORBIDDEN_USERS`.
 
 ## Update 2026-11-23 — DM WORKBOOK NOW MATCHES THE TEAM 18 WORKBOOK
+## Update 2026-12-02 — `EOD Card Detail` DELETED, cards retired
+
+`CONTRACT.md` **1.12.0 §1.14**. Suite **3123 passed**. Read §1.12 only
+together with §1.14: **the "nothing is lost" guarantee was deliberately
+reversed the same day.**
+
+- The user asked for `EOD Card Detail` and
+  `EOD Summary archive 2026-12-02` gone from **all five** workbooks and
+  for per-card rows to stop being maintained. They were told first that
+  the card tab was live and the only remaining copy, and chose it.
+  **9 tabs, 384 rows, deleted on purpose** (team18 40+40, team19 65+65,
+  team20 22, team22 24+24, team23 52+52).
+- **`ph_dashboard.public.daily_task` is untouched** and is the full
+  per-card record. Every deleted row was exported first to
+  `03_Data/retired_eod_tabs/` (git-ignored: staff names + work text) by
+  `automation/remove_retired_eod_tabs.py` — the only script here that
+  deletes a worksheet. It matches the two titles **exactly**, not by
+  pattern, so `EOD Summary archive 2026-12-01` survived untouched, and it
+  refuses to delete if the export fails.
+- **The switch: `EOD_CARD_DETAIL` is out of `tsr.TABS`**, so nothing
+  writes it and nothing recreates it. Spec kept, unused, in the new
+  `tsr.RETIRED_TABS`.
+- `06_QA/read_back_eod_summary.py` now **FAILS if a retired tab
+  reappears** (it used to read the tab as proof of preservation).
+- Dangling pointers fixed: sweep-back sweeps 2 tabs not 3;
+  `Details Link` names the workbook only; the `Work Summary` truncation
+  marker points at `daily_task`; `setup_eod_tabs_for_team.py` no longer
+  creates the tab, so the next team does not get it back.
+- `EOD Summary` itself is unchanged — 24 columns, all §1.12 refusals, and
+  rows per date still 5 / 6 / 4 / 3 / 6.
+
+## Update 2026-12-02 (latest) — RENUHA TEAM IS PH TEAM 20, REPORTING LIVE
+
+`CONTRACT.md` **1.11.0 §1.13**. Suite **3123 passed**. **FIVE teams** now:
+18, 19, **20**, 22, 23.
+
+- **4 of 4 identities resolve**, on `ph_staff_user_id` alone: Renuha
+  (alloc 154 → staff **114**, the lead, confirmed independently by
+  `sub_team_lead`), Shanthini (155 → **36**), Tharshana (156 → **144**),
+  Vaishnavi (157 → **324**). No unresolved member.
+  **Traps:** staff_id 144 is Tharshana but allocation id 144 is team 19's
+  lead; and `daily_task.employeeId` is the **allocation** id (154-157),
+  not the staffUserId.
+- **EOD reporting is live and PASSES**: 4 rows per work date, verdicts
+  REVIEW only, KPIs reconciling, 22 card rows. Checked against
+  independent SQL. All five teams pass together: 5/6/**4**/3/6 rows
+  per date. `06_QA/read_back_eod_summary.py --all-teams` picks team20 up
+  on its own.
+- **Joined the ONE 09:00 run** (`config/ph_morning_run.json`, order 5).
+  **No scheduler created or modified.** Five teams on one trigger is a
+  measured quota cost, recorded as `_fifth_team_cost`.
+- **THE BLOCKER (item 16): 3 of 4 members cannot be delivered to.**
+  Shanthini, Tharshana and Vaishnavi use the v3 one-screen My Work layout
+  and their sheets hold **no formula at all**, so `sheet_refresh` has
+  nothing to rewrite and **no v3 sheet writer exists in this repo**. Only
+  Renuha's own sheet (v2) is refreshable. PostgreSQL submit and the
+  Supabase v2+v3 rebuild would work for all four.
+  `engine_config.mywork_v3_staff_ids` says which feed BUILDS run, **not**
+  which layout a sheet uses — read the sheet.
+- **Publishing is OFF and stays off** (item 17): `publishers.entries`
+  empty, and `Team20_Publish_Request_Worker` deliberately **not**
+  installed — it would run doing nothing. Needs a dated approval; being
+  the lead is not one.
+- New: `automation/install_team20_secrets.py` (copies the shared PH
+  credentials file-to-file without reading or printing a value) and
+  `automation/setup_eod_tabs_for_team.py` (team-generic; sets the three
+  EOD tab headers on an EMPTY tab, refuses if it finds one data row).
+- Item 18: a worker starting at logon does not run while the PC is logged
+  off. True for all five teams; a hosting decision, not a code one.
+
+## Update 2026-12-02 (latest) — `EOD Summary` IS EMPLOYEE-WISE, ALL FOUR TEAMS
+
+One row per employee per work date, however many work cards they filed.
+`CONTRACT.md` **1.10.0 §1.12**. Suite **3102 passed**, 5 skipped.
+
+- **The tab was one row per work card** — 181 card rows across the four
+  workbooks. All 181 moved whole to a new live **`EOD Card Detail`** tab
+  and to a dated **`EOD Summary archive 2026-12-02`**, both verified cell
+  for cell BEFORE the live tab was cleared. New **`EOD Dashboard KPIs`**
+  tab, one row per work date, every counter summed from the summary rows
+  themselves. Migration:
+  `automation/migrate_eod_summary_to_employee_wise.py` (dry run default).
+- **Read back from Google, all four PASS**: rows per date equal the live
+  `ph_allocation_employee` membership — team18 5, team19 6, team22 3,
+  team23 6 — each employee once, KPIs reconciling.
+  Verifier: `06_QA/read_back_eod_summary.py --all-teams`.
+- **No deadline and no scheduler changed.** `Timeliness` relabels the
+  verdict the existing cutoff already produced; the new module holds no
+  time value. The one 09:00 job was re-verified against the new code
+  (B/A/A2 PASS, B's key already spent, snapshot not restamped).
+- **No separate 15:00 EOD job exists for any PH team.**
+  `Team18_EOD_Validation_1500` and `Team18_EOD_Reconciliation` are both
+  **Disabled**; the only enabled 15:00 job is `DM_EOD_Validation_1500` —
+  Digital Marketing, different repo (`~/dm-eod-d1`), a live dependency.
+  **Do not disable it.**
+- **`PASS`/`FAIL` stay unreachable** on `Validation Result`, `VERIFIED`
+  unreachable on `Evidence Verification` (nothing fetches a proof link),
+  and `Blocked` is 0 because `daily_task.status` has only `Done` and
+  `In Progress` and `blocker` is empty on all 4,960 rows.
+- **Defect found and fixed:** team 19's `EOD Summary` was right (6 rows)
+  but `config/team19_mywork_sources.json` lists 4 of 6 live members, so
+  Thuwaraga and Paul Roshan were reported as `staff 135` / `staff 134`.
+  `ph_allocation_employee.name` is now carried on `Identity.alloc_name`
+  as a **display-only** name fallback; resolution still goes through
+  `staffUserId` alone. **The registry still owes those two entries with
+  their My Work sheet ids** — open item 14.
+- **Open:** item 14 (team-19 registry), item 15 (`Assigned Task Count`
+  read 25 for Jasmini against 4 work cards — a question about the
+  existing count, untouched here).
+
+## Update 2026-12-02 (latest) — THE TEAM 23 PUBLISH WORKER WAS DOWN 09:56-13:31. KEEP-ALIVE TRIGGER ADDED
+
+Jasmini published TMP-23-0001 at **09:56:24**; the worker only started at
+**13:31:19** (at-logon trigger, nobody logged on) and submitted **BP-710253**
+at 13:31:59. `automation/install_publish_request_worker.ps1` now registers a
+second trigger - every **10 minutes**, indefinitely - and team23 was
+re-registered: logon + `PT10M`, state Running, heartbeat 14:06:41 idle.
+Then, on written instruction the same day, the worker was made to finish the
+job: `publish_feed` (the second whitelisted write, `CONTRACT.md` §3.1a),
+`collector/sheet_refresh.py` (rewrites the `r=` stamp in B4 and nothing else),
+and `deliver_now` (`TASK_SAVED → FEED_UPDATED → SHEET_REFRESH_PENDING →
+DELIVERED`). Commits **348d895** and **a044ebe**, pushed 14:27 SL. Suite
+**3076 passed**, 5 skipped. Pilot on staff 216 / BP-710253 **DELIVERED**, read
+back at row 34, employee cells intact.
+
+**Open:** teams 18/19/22/DM still have the single at-logon trigger (re-run
+`install_publish_request_worker.ps1 -Team <team> -Live`), and the two v3 pilot
+employees (198, 33) have written sheets with no IMPORTDATA, so the B4 step is
+correctly refused for them. Details: `memory/sessions/2026-12-02.md`.
+
+## Update 2026-12-01 — THE 09:00 EOD WAS LOST TO A 4-MINUTE DB OUTAGE. RE-RUN, AND RETRY ADDED
+
+Suite **2935 passed**, 5 skipped. Working tree has **uncommitted** changes to
+`automation/run_all_teams_0900.py` and `06_QA/tests/test_all_teams_0900.py`.
+No database row changed; one authorised live re-run.
+
+- **`ph_dashboard` was unreachable ~09:04-09:08.** Phase B passed for all four
+  teams; phase A returned **rc=4** for all four, each after a uniform 45.6s
+  (two connect timeouts). A2 correctly skipped. Four leads' `EOD Summary` and
+  `15-00 EOD Validation` tabs kept the 27 Nov block all morning.
+- **Re-ran the real scheduler action** `run_all_teams_0900.cmd` at 09:37:38 →
+  09:43:45, **rc=0, four teams PASS/PASS/PASS**. 11-30 is on both tabs
+  (`Collected At 2026-12-01T09:39:51+05:30`), 11-27 preserved, and the 09:00
+  snapshot was **not** restamped (B ~0.8s, original read times reported).
+- **Fix 1: a source outage is now retryable.** `worth_retrying(rc, out)`
+  retries rc=4 when `source_gate.is_transient` says the blocker is transient —
+  the collector's own classifier, so a rejected password is still reported at
+  once. Only the `ph_dashboard ... UNAVAILABLE: <detail>` line is classified,
+  never the whole stdout: the run's own banner contains `"role "`, which
+  `is_transient` reads as permanent.
+- **Fix 2: a failed phase now logs its own reason.** The child's stdout was
+  captured all along and dropped; the log said "a required source was
+  unavailable" four times without naming the source or the error. Non-PASS
+  phases now log their last 25 non-blank lines.
+- **Open, for a human:** every 11-30 row reads `EOD Activities 0` /
+  `EOD Submitted NO` and `PH Daily Register Validation` collected 0 rows for
+  that date. A control re-derivation of 11-27 reproduced its EOD column
+  exactly, and all five sources read OK, so this is the sources' true answer,
+  not a collection failure — but whether nobody submitted an EOD on Monday
+  30 Nov is a question for the leads. Details: `memory/sessions/2026-12-01.md`.
+
+## Update 2026-11-27 (latest) — A DM TASK WENT OUT AS TEAM 18. FIXED
+
+Branch `feature/team18-three-source-eod`, **committed and pushed**. Suite
+**2610 → 2648 passed**, 5 skipped. `CONTRACT.md` 1.5.0 §1.8. Nothing
+published to Google; **no database row changed** — every DB call read-only.
+
+- **The incident.** `TMP-DM-0001` for Dilaksi (staff 51) was published at
+  13:48:08 SL as **BP-589157** with `source_ref = TEAM18-QUEUE-TMP-DM-0001`,
+  `owner_bot = TEAM18_QUEUE`. The lead rejected it at **14:17:01**
+  (`REJECTED BY LEAD (staff 24): Reason OK`), so it is **closed** and
+  `PERSON_SHEET_FEED` will not render it again — row 14 still reads `SYNCED`.
+- **Root cause: `GoogleQueueReader.rows()`.** It stamped the literal
+  `"TEAM18_QUEUE"` and called `source_ref_for(temp_ref)` with no team,
+  although the reader knows its team from `pilot_path`. All three
+  `sync_one` call sites (17:45 publisher, publish-request worker, publish
+  API) take their row from it, so one fix covered all three.
+- **`publish_profile.DM` already held the right values.** So did
+  `dm_queue.source_ref_for` — which is **referenced only by tests**. The
+  correct DM builders were dead code on the submission path.
+- **Two more leaks found that the brief did not name.**
+  `queue_reconcile.reconcile` rebuilt the key with no team, so every DM row
+  came back `NEEDS_HUMAN` "no post carries this row's source_ref" about a
+  post the caller had already fetched; and
+  `import_assigned_tasks_to_queue.task_source` matched `TEAM18-QUEUE-` only,
+  reporting a human-published DM task to the DM lead as bot-assigned.
+- **New guard: `publish_profile.assert_identity`.** `source_ref` prefix names
+  the team, `owner_bot` must be that team's bot, assignee must be on that
+  team's roster — checked before `board.submit`, in dry run and live alike.
+  This is the check that would have refused BP-589157.
+- **Duplicate protection: `queue_reconcile.sibling_source_refs`.** The
+  lookup now follows the **task id**, so correcting the prefix cannot
+  resubmit what the old prefix already created. Verified live, read-only:
+  `DM-QUEUE-TMP-DM-0001` finds 0 rows, `TEAM18-QUEUE-TMP-DM-0001` finds
+  BP-589157 → recover, submit nothing.
+- **No defaults left.** `Submission.bot` has none; `team_profile.key_for_config`
+  raises on an unknown pilot path; a bot-less draft is a blocking
+  `OWNER_BOT` finding.
+- **Team 18 untouched and asserted** — prefix, bot, job names, `--status`
+  banner, and `source_ref_for` with no team argument all byte-identical.
+
+### Owed on this change
+
+1. **BP-589157 is NOT corrected.** Assessment and risks:
+   `09_Documentation/BP-589157_REMEDIATION.md`, `CONTRACT.md` §7 item 12.
+   Needs authorisation; the system is read-only against every DB by contract.
+2. **D1** (one binary rule, a number and a date, requester's own words) and
+   **D2** (developer's own words, no LLM) — not drafted, deliberately.
+3. **S3 breach, reported not hidden.** The commit carries BOTH this change
+   (~230 non-test code lines) and the previous session's Task ID namespace
+   work (~418), because they share four files and splitting them would
+   create a commit whose suite does not pass.
+
+## Update 2026-11-27 — DM TASK IDs ARE `TMP-DM-NNNN`, TYPED BY HAND
+
+Branch `feature/team18-three-source-eod`. Shipped in the same commit as the
+cross-team identity fix above. Suite **2572 → 2610 passed**, 5 skipped.
+Nothing published to Google; no database touched.
+
+- **`CONTRACT.md` §1.7 (new), contract version 1.4.0.** `dm.task_id_prefix` =
+  `TMP-DM-`, `issuing: MANUAL_ONLY`, **APPROVED by Apirame
+  2026-11-27T11:51:46+05:30**, `management_signoff` PENDING. The contract block
+  was written and approved **before** the code.
+- **`MANUAL_ONLY` means `issue_task_ids.py --team dm` writes no cell.** It
+  reads, validates and reports: `MISSING_BP_REF` (malformed),
+  `DUPLICATE_BP_REF`, `FOREIGN_TEAM_REF` (another team's id, new code),
+  `ID_MANUAL_REQUIRED` (new), exit 3. The chosen option is the **weaker** one -
+  a skipped sequence is a human error it reports, not one it prevents.
+- **The real defect, confirmed:** `TEAM_ID` came from `team18_pilot.json` and
+  `--team-id` was typed `int`, so the DM workbook could only ever have been
+  given `TMP-18-` ids. DM is a DEPARTMENT and has no team number. `--team <key>`
+  now, and **no default prefix exists** - an unapproved namespace raises.
+- **`DM-TSK-` was a dead namespace.** Declared in `dm_queue.py`,
+  `publish_profile.DM` and the generated `.gs`; `task_identity._TMP` matched
+  none of them; the generated DM validator carried **Team 18's** pattern,
+  because the substitution table rewrites `TMP-18-` and the pattern spells
+  `TMP-` without the `18`. Nothing had ever issued one, so nothing to migrate.
+- **Second real bug found and fixed:** `publish_requests._REQ_RE` retyped the id
+  shape as `TMP-\d+-\d+`, so a Request ID built around a DM id would not parse
+  back and the OPEN-state duplicate guard would have guarded nothing. Every
+  pattern now derives from `task_identity._TOKEN_BODY`.
+- **New:** `04_Build/collector/task_id_namespace.py` (the only reader of the
+  configured prefix/mode) and `06_QA/tests/test_task_id_namespace.py` (35 cases).
+- **Team 18 untouched:** `TMP-18-`, `AUTOMATIC`, `TEAM18-QUEUE-`, four jobs, all
+  production ids. Its `task_id_prefix` block is `state: INHERITED` - the value
+  the live pipeline already uses, so it carries no approval record and no date
+  was invented for it.
+- **DM `Task ID` column moved from the `AUTOMATIC` band to `YOU FILL IN`** and
+  its header note now says to type the next unused id, resolved from the
+  namespace rather than written in as a literal (D7).
+
+### Owed on this change, not done
+
+1. **D1** — one binary pass/fail rule with a number and a date, **in the
+   requesting user's own words** on the Developer Dashboard task. Not drafted:
+   a generated one is a false compliance record.
+2. **D2** — the developer's own words, no LLM.
+3. **S3** — ~418 non-test code lines over 19 files, against the 400 guideline.
+   Splits in two if needed: namespace + identity, then issuer + Apps Script.
+4. **Open decision** — whether to widen `QV_WRITABLE_HEADERS` so a malformed
+   manual id is highlighted in the cell it was typed in. Today the Apps Script
+   reports it in the dialog and sidebar only, because `qvAssertWritable_` keeps
+   the validator out of the `Task ID` column on purpose.
+5. Commit and push to `ledsone-tech` (D4) — not done, not asked for.
+
+## Update 2026-11-23 (latest) — DM WORKBOOK NOW MATCHES THE TEAM 18 WORKBOOK
 
 Commits `9e20051`, `99d2633`. Suites **1777 passed**, 5 skipped.
 

@@ -1,0 +1,87 @@
+{
+  "_what": "The EXACT publisher configuration for PH teams 19, 22 and 23 under the policy decided 2026-11-30: THE TEAM LEAD PUBLISHES TASKS FOR ANY MEMBER OF THEIR OWN TEAM. A member does not publish. Cross-team publishing is refused. Prepared, and AUTHORISING NOBODY.",
+
+  "_policy_note": "This is the EXISTING approved-publisher model, not a new one. task_queue.resolve_publisher is unchanged. What is new is collector/publisher_identity.py, a SECOND gate that checks the person who CLICKED is the approved publisher - because run_queue_publisher.publisher_check authorises the name in the editable `Publisher` cell, so without it any member could type the lead's name and publish as her.",
+
+  "_why_candidates_and_not_publishers": "Publisher.authorised requires a staff_id AND approved_by AND approved_at. Every entry below has staff_id: null and the number in candidate_staff_id, so pasting it in grants nothing and cannot grant anything by accident. resolve_publisher reports a candidate and refuses it: 'a name match does not authorise publishing' (B-07). Promoting one is two human edits - move the number to staff_id, and record the approval.",
+
+  "_no_emails_in_this_file": "The session-email registry is NOT here. CLAUDE.md line 24 forbids committing staff names, and a work email contains one. It belongs outside the repository alongside the other secrets, e.g. ~/.eod_secrets/team_publisher_identities.json, in the shape collector.publisher_identity.registry_from_rows consumes: [{email, staff_id, team_key, confirmed, basis}].",
+
+  "_identity_rules": {
+    "canonical": "staff_id. ph_staff_user_id identifies a person inside the PH Dashboard only, and the two numeric values are NEVER equated.",
+    "live_trap": "122 is BOTH the team 19 lead's STALE ph_staff_user_id AND a Team 18 member's staff_id. Following the wrong one crosses teams.",
+    "no_guessing": "No employee is identified by a fuzzy name match. An unconfirmed match is a candidate, never an identity.",
+    "confirmed_by_state": "EVERY row in staging_ai.ph_holder_staff_map has confirmed_by NULL, so NO mapping is management-confirmed today. That is why all three entries below are candidates."
+  },
+
+  "team19": {
+    "_lead_identity_is_contested_and_must_be_settled_first": "The live ph_allocation_employee says the lead is ph_staff_user_id 229, and ph_holder_staff_map has NO row for 229. But it DOES have a row for the stale ph_staff_user_id 122 naming her, mapping to staff_id 135 (NAME_EXACT, confirmed_by NULL). config/teams.json (captured 2026-11-09) is stale and records 122. So 135 is a plausible staff_id for the lead and is NOT confirmed, and the two ph_staff_user_ids must be reconciled before it is used.",
+    "_resolve_one_of_these": [
+      "Confirm that staff_id 135 is this lead, and create/confirm the ph_holder_staff_map row for the LIVE ph_staff_user_id 229.",
+      "If 135 is somebody else, establish the correct staff_id from an authoritative source.",
+      "Or appoint a different publisher from the members whose ids already resolve: 329, 138, 163 - still candidates, still needing confirmation."
+    ],
+    "entries": [
+      {
+        "label": "Team 19 lead",
+        "staff_id": null,
+        "candidate_staff_id": 135,
+        "resolution": "ph_holder_staff_map NAME_EXACT on the STALE ph_staff_user_id=122 -> staff_id=135; confirmed_by NULL. No row exists for the live ph_staff_user_id=229.",
+        "approved_by": null,
+        "approved_at": null,
+        "blocker": "identity contested (two ph_staff_user_ids, no confirmed row for the live one) and no management approval recorded"
+      }
+    ]
+  },
+
+  "team22": {
+    "entries": [
+      {
+        "label": "Team 22 lead",
+        "staff_id": null,
+        "candidate_staff_id": 110,
+        "resolution": "ph_holder_staff_map NAME_EXACT on ph_staff_user_id=88 -> staff_id=110; mapping_confirmed=false, confirmed_by NULL",
+        "approved_by": null,
+        "approved_at": null,
+        "blocker": "identity not confirmed (NAME_EXACT only) and no management approval recorded"
+      }
+    ]
+  },
+
+  "team23": {
+    "entries": [
+      {
+        "label": "Team 23 lead",
+        "staff_id": null,
+        "candidate_staff_id": 139,
+        "resolution": "ph_holder_staff_map NAME_EXACT on ph_staff_user_id=84 -> staff_id=139; mapping_confirmed=false, confirmed_by NULL",
+        "approved_by": null,
+        "approved_at": null,
+        "blocker": "identity not confirmed (NAME_EXACT only) and no management approval recorded"
+      }
+    ]
+  },
+
+  "_activation": {
+    "_order": "All five must hold before one row of these queues can reach fn_task_submit. They are independent: doing four changes nothing.",
+    "1_lead_identity": "A CONFIRMED ph_holder_staff_map row for each lead, so the number moves from candidate_staff_id to staff_id. THREE people, not eleven, because the lead publishes. Team 19's is contested - see above.",
+    "2_session_email_registry": "Each lead's work email linked to that confirmed staff_id, stored outside the repo. Without it publisher_identity.check refuses with EMAIL_NOT_IN_IDENTITY_REGISTRY, which is correct: an email is not an identity until something authoritative says whose it is.",
+    "3_publisher_approval": "A named person records approved_by and approved_at against the entry.",
+    "4_management_signoff": "task_id_prefix.management_signoff is PENDING in all three pilot configs. Suman has signed none of them off.",
+    "5_issuing_mode": "task_id_prefix.issuing is MANUAL_ONLY in all three. Automatic Task IDs need MANUAL_OR_AUTOMATIC, itself a policy change."
+  },
+
+  "_members_for_management_review": {
+    "_note": "Who would RECEIVE tasks. Delivery targets the assignee's own staff_id, so these need resolving for the task to land on the right My Work sheet - but none of them needs publisher rights under this policy. Every one is a candidate: confirmed_by is NULL throughout.",
+    "team19": {"resolved_candidates": [329, 138, 163], "unresolved": "3 of 6 live allocation members have no bridge row - the lead (ph_staff_user_id 229) and two others (123, 271). Named in the git-ignored config/team19_mywork_sources.json -> unresolved_members and in IDENTITY_APPROVAL_REQUEST_2026-11-30.md; never silently dropped"},
+    "team22": {"resolved_candidates": [110, 198, 33], "unresolved": "none recorded"},
+    "team23": {"resolved_candidates": [139, 96, 216, 301, 79], "unresolved": "one person (ph_staff_user_id 273) has no bridge row and is not in config/teams.json at all; they must read NO ID until an authoritative staff_id exists"}
+  },
+
+  "_what_is_already_built_and_tested": {
+    "publisher_identity": "collector/publisher_identity.py - the clicker must BE the approved publisher. Uses the session email Apps Script captures at click time, never the editable Publisher or Assigned To cell. 20 tests.",
+    "sequence_store": "collector/task_id_sequence.py, seeded to high_water 0 for all three from evidence. First ids TMP-19-0001 / TMP-22-0001 / TMP-23-0001.",
+    "publish_profile": "Registered for all three. Grants nothing; keeps each team's source_ref namespace distinct (TEAM19-QUEUE- etc).",
+    "apps_script": "Installed on all three workbooks, 5 files each, byte-identical. 'Publish Selected Task' appends a PUBLISH_REQUESTED row carrying Session.getActiveUser().getEmail()."
+  }
+}

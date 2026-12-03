@@ -22,11 +22,17 @@ function DM_CHECKPOINT_CONFIG_() {
     // Digital Marketing is a DEPARTMENT, not a PH allocation team
     teamId: null,
     teamKey: "dm",
-    // the Task ID namespace. TMP-18-nnnn is Team 18's; this is distinct
-    // on sight as well as in code, and `source_ref` carries the
-    // DM-QUEUE- prefix so the two can never collide in
+    // the Task ID namespace, from config/dm_pilot.json ->
+    // task_id_prefix, approved and recorded in CONTRACT.md 1.7.
+    // TMP-18-nnnn is Team 18's; the two differ in the team token, which
+    // is the one segment that identifies a queue, and `source_ref`
+    // carries the DM-QUEUE- prefix so they can never collide in
     // person_board_post.
-    taskIdPrefix: "DM-TSK-",
+    taskIdPrefix: "TMP-DM-",
+    // MANUAL_ONLY: every DM Task ID is typed by a human and no pass
+    // writes one. The validator says so rather than promising that an
+    // id will be issued later, which on this queue it never will be.
+    taskIdIssuing: "MANUAL_ONLY",
     sourceRefPrefix: "DM-QUEUE-",
     // IANA zone
     tz: "Asia/Colombo",

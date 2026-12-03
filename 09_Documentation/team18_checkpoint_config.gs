@@ -27,6 +27,10 @@ function TEAM18_CHECKPOINT_CONFIG_() {
   return {
     // PH team this workbook belongs to
     teamId: 18,
+    // the Task ID namespace; CONTRACT.md 1.7
+    taskIdPrefix: "TMP-18-",
+    // AUTOMATIC: issue_task_ids.py fills an empty Task ID cell
+    taskIdIssuing: "AUTOMATIC",
     // IANA zone; team18_sheet_setup.gs sets the spreadsheet to it
     tz: "Asia/Colombo",
     // the assignment checkpoint, 09:00

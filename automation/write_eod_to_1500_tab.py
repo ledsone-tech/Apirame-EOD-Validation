@@ -43,6 +43,7 @@ sys.path.insert(0, str(ROOT / "automation"))
 from collector import eod_previous_day as epd            # noqa: E402
 from collector import history_block as hb                # noqa: E402
 from collector import three_source_report as tsr         # noqa: E402
+from collector import three_source_writer as tsw         # noqa: E402
 
 import run_three_source_checkpoint as runner             # noqa: E402
 
@@ -164,20 +165,38 @@ def main(argv=None) -> int:
     ap.add_argument("--date", default=None,
                     help="EOD work date. Default: the previous working day.")
     ap.add_argument("--live", action="store_true")
+    ap.add_argument("--team", default=None,
+                    help="a collector.team_profile key: team18 (default), "
+                         "team19, team22 or team23. Selects the config, "
+                         "roster and destination workbook together.")
     args = ap.parse_args(argv)
 
     import google_credentials as gc
     from datetime import datetime
 
+    # `runner.set_team` binds the three-source side (config, roster,
+    # workbook) that `runner.collect` below reads. It must happen before
+    # load_config(), which reads the team's own credential file.
+    try:
+        team_key = runner.set_team(args.team)
+    except Exception as exc:                            # noqa: BLE001
+        print(f"blocked: {exc}")
+        return 2
+    print(f"team              {team_key}  (team_id {runner.TEAM_ID})")
+
     cfg = runner.load_config()
-    ccfg = runner.checkpoints.settings(team="team18", reload=True)
+    ccfg = runner.checkpoints.settings(team=team_key, reload=True)
     today = datetime.now(ccfg.tz).date().isoformat()
     work_date = args.date or epd.previous_business_date(today)
     print(f"EOD work date     {work_date}  (today {today})")
 
     collected = runner.collect(cfg, "1745", work_date=work_date)
     blocks = runner.build_blocks(collected)
-    summary = blocks.get(tsr.EOD_SUMMARY.title) or []
+    #: The PER-EMPLOYEE rows, not the EOD Summary tab's. Since 2026-12-01
+    #: that tab is one row per work card, which is not this tab's shape -
+    #: zipping card rows against EOD_SUMMARY_HEADERS would put a category
+    #: where a count belongs and read perfectly plausibly.
+    summary = blocks.get(runner.EOD_PER_EMPLOYEE) or []
     if not summary:
         print("the 17:45 collection produced no EOD Summary rows; "
               "nothing to write.")
@@ -193,11 +212,15 @@ def main(argv=None) -> int:
         runner, "_target_workbook") else None
     if not target:
         import json
+        from collector import team_profile as tp
+        # The ACTIVE team's delivery file. Hard-coding team18's here would
+        # write another team's EOD onto the Utharsika tab.
         target = cfg.get("staging_spreadsheet_id") or json.loads(
-            (Path.home() / ".eod_secrets" / "team18_delivery.json")
+            tp.get_profile(team_key).delivery_file
             .read_text(encoding="utf-8"))["spreadsheet_id"]
 
-    ws = gc.authorize().open_by_key(target).worksheet(TAB)
+    book = gc.authorize().open_by_key(target)
+    ws = book.worksheet(TAB)
 
     head = [h.strip() for h in ws.get_values(f"A{R_HEADER}:ZZ{R_HEADER}")[0]]
     if len(head) < N_COLS:
@@ -246,7 +269,35 @@ def main(argv=None) -> int:
     ok = read == after
     print("READ-BACK " + ("PASS" if ok else f"MISMATCH expected {after}"))
 
-    banner = (f"Yarl PH - Team 18 | {TAB} | EOD work date {work_date} | "
+    # One colour per work date, by the SAME builder EOD Summary uses, so
+    # the two tabs cannot drift apart. `body` carries this writer's blank
+    # padding rows, and reset_rows clears their old tint first: a blanked
+    # row that kept the colour of the date that used to be there would
+    # read as a date block with no rows in it.
+    #
+    # After the read-back and never able to fail the write: the values are
+    # on the tab and verified by this point, and a tint is how the tab
+    # reads, not what it says.
+    bands = tsw.date_bands(body, sheet_id=getattr(ws, "id", None),
+                           date_index=0, width=N_COLS, first_row=R_DATA,
+                           reset_rows=len(body))
+    if bands:
+        try:
+            book.batch_update({"requests": bands})
+            print(f"date bands        {len(bands) - 1} date(s) tinted")
+        except Exception as exc:                            # noqa: BLE001
+            print(f"date bands        NOT APPLIED: "
+                  f"{type(exc).__name__}: {str(exc).strip()[:120]}")
+
+    # `runner` here is run_three_source_checkpoint, which carries no team
+    # LABEL - only the key. Derive the display name from the profile so a
+    # report inside Jubista's workbook is not headed "Team 18".
+    from collector import team_profile as _tp
+    _p = _tp.get_profile(team_key)
+    team_label = ("Team 18" if _p.key == _tp.DEFAULT_TEAM_KEY
+                  else _p.display_name.split(" (PH team")[0])
+    banner = (f"Yarl PH - {team_label} | {TAB} | "
+              f"EOD work date {work_date} | "
               f"cutoff {collected['cutoff_at']} | validated "
               f"{collected['run_at']} | {collected['snapshot_basis']} | "
               f"the previous working day's EOD, assessed the next working "

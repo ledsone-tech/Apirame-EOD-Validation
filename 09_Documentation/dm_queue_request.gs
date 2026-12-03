@@ -180,6 +180,64 @@ function prqTz_() {
 
 
 /**
+ * The Task ID of the selected row, as `{ id: ..., row: ... }`. Reads only.
+ *
+ * THIS FILE OWNS IT. It used to call `pubSelectedTaskId_`, which is
+ * declared in dm_queue_publish.gs - a file the Digital Marketing
+ * project deliberately does not get, because the HTTPS API it calls is
+ * not deployed and should not be. The request/worker split exists to
+ * REPLACE that file, so depending on a helper inside it made the
+ * replacement incomplete in the one way nothing caught:
+ *
+ *   - `qvPublishClientPresent_` probes only prqWorkerCheck,
+ *     prqCheckSelected and prqRequestSelected, all of which the DM
+ *     project has, so the menu offered "Publish Selected Task";
+ *   - `qvCheckMenuWiring` probes the same three menu TARGETS, and they
+ *     all resolved;
+ *   - the dangling reference was one level down, inside those targets,
+ *     and only surfaced when a lead clicked the item and Apps Script
+ *     answered `pubSelectedTaskId_ is not defined`.
+ *
+ * A menu self-check that only looks at menu targets cannot see this. The
+ * fix is not a better probe but no cross-file call to see: this file now
+ * depends on the validator file alone, which it already needed.
+ */
+function prqSelectedTaskId_() {
+  var header = (typeof QV_TASK_ID_HEADER === 'string' && QV_TASK_ID_HEADER)
+    ? QV_TASK_ID_HEADER : 'Task ID';
+  var maxSearch = (typeof QV_MAX_HEADER_SEARCH === 'number'
+                   && QV_MAX_HEADER_SEARCH > 0) ? QV_MAX_HEADER_SEARCH : 12;
+
+  var sheet = SpreadsheetApp.getActiveSheet();
+  var row = sheet.getActiveRange().getRow();
+  var depth = Math.min(maxSearch, sheet.getLastRow());
+  if (depth < 1) {
+    throw new Error('This tab is empty.');
+  }
+  var headers = sheet.getRange(1, 1, depth, sheet.getLastColumn())
+    .getValues();
+
+  var headerRow = -1, col = -1;
+  for (var r = 0; r < headers.length; r++) {
+    for (var c = 0; c < headers[r].length; c++) {
+      if (String(headers[r][c]).trim() === header) {
+        headerRow = r + 1; col = c + 1; break;
+      }
+    }
+    if (col > 0) { break; }
+  }
+  if (col < 0) {
+    throw new Error('No "' + header + '" column found on this tab.');
+  }
+  if (row <= headerRow) {
+    throw new Error('Select a task row first (you are on the header).');
+  }
+  var id = String(sheet.getRange(row, col).getValue() || '').trim();
+  return { id: id, row: row };
+}
+
+
+/**
  * Queue a publish request for the selected row.
  *
  * Validates first using the validator file's own rules, refuses anything
@@ -197,7 +255,7 @@ function prqRequestSelected() {
       return;
     }
 
-    var sel = pubSelectedTaskId_();
+    var sel = prqSelectedTaskId_();
     if (!sel.id) {
       ui.alert('Publish Selected Task',
         'Row ' + sel.row + ' has no Task ID, so nothing could tie a\n' +
@@ -318,7 +376,7 @@ function prqRequestSelected() {
 function prqStatusSelected() {
   var ui = SpreadsheetApp.getUi();
   try {
-    var sel = pubSelectedTaskId_();
+    var sel = prqSelectedTaskId_();
     if (!sel.id) {
       ui.alert('Row ' + sel.row + ' has no Task ID.');
       return;
@@ -425,7 +483,7 @@ function prqCheckSelected() {
   var ui = SpreadsheetApp.getUi();
   try {
     var sheet = SpreadsheetApp.getActiveSheet();
-    var sel = pubSelectedTaskId_();
+    var sel = prqSelectedTaskId_();
     var lines = [];
 
     if (typeof qvValidateRow_ === 'function' && typeof qvGrid_ === 'function') {

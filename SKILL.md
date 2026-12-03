@@ -1,11 +1,11 @@
 ---
 name: yarl-ph-eod-validation
-version: 1.4.0
+version: 1.5.0
 description: Evidence-first development, operation, and QA handover for the Yarl PH EOD Validation System, its Central Task Queue, and the Digital Marketing EOD validation that extends it - starting with Utharsika Team (Team 18).
 owner: Yarl PH EOD Validation project (named code owner still to be confirmed)
 status: project-specific operating skill; claims are tagged VERIFIED or INHERITED, and INHERITED claims must be re-checked before they are relied on
 repository: ledsone-tech/Apirame-EOD-Validation
-updated: 2026-11-26
+updated: 2026-11-27
 ---
 
 # SKILL.md — Yarl PH EOD Validation System
@@ -34,6 +34,15 @@ tool that reads it, and why a DM Dashboard submission and a My Work EOD status a
 different facts that must never be folded into one (§7b). One D7 breach in that tool was
 found and fixed — the EOD deadline was a literal in Python — and the DM `blos_keys` list
 is now in `CONTRACT.md` §1.5.
+
+**What changed in 1.5.0.** Digital Marketing has an approved Task ID namespace,
+`TMP-DM-NNNN`, typed by a human (`CONTRACT.md` §1.7, approved by Apirame 2026-11-27,
+management sign-off PENDING). §9 carries the three lessons from it, and they generalise
+past this one value: a constant that three files disagree about is configuration that was
+never given a home; `x or default()` in a lookup is a fallback nobody asked for, here one
+that would have stamped Team 18 ids on DM rows; and retyping a pattern instead of
+importing it is how two opinions about one shape start. The retired `DM-TSK-` was never
+issued by any code path. Suite: **2,610 passed, 5 skipped**.
 
 **What changed in 1.4.0.** §7b now carries the DM database source mapping (field names
 read from live `information_schema` on 2026-11-26), the end-to-end pipeline with the nine
@@ -342,6 +351,23 @@ sheet up to `EOD_SHEET_REFRESH_ATTEMPTS` times. States:
 was read back from that employee's own Google Sheet** — nothing else earns it,
 and `SHEET_REFRESH_PENDING` is not a failure. Rules in `CONTRACT.md` §3.1a;
 logic in `collector/sheet_refresh.py`; it writes B4 and nothing else, ever.
+
+**Task ID issuing, teams 19/22/23 (added 2026-11-30).** The allocator was
+*the highest id on the tab*, so deleting the highest row reissued its
+number - measured: `TMP-19-0001` alone on the tab issued `TMP-19-0002`
+again. `collector.task_id_sequence` is now the authority for those three:
+a monotonic per-team high-water mark, allocation under an exclusive lock,
+and `observe()` raising the mark to a manually typed id so manual and
+automatic are ONE sequence. It refuses to allocate until seeded from the
+max in **both** the sheet and `staging_ai.person_board_post`. It is a
+local file, not a table: CLAUDE.md is read-only against every database.
+**Team 18 is absent from `STORE_TEAMS` and keeps its tab behaviour.**
+Dual mode `MANUAL_OR_AUTOMATIC` exists and **no team is in it**; all
+three are `MANUAL_ONLY` with `management_signoff: PENDING`, so nothing
+allocates. Publishing is wired and fail-closed - a `publish_profile`
+grants nothing, and `resolve_publisher` refuses every identity because
+`publishers.entries` is `[]`. See `CONTRACT.md` 1.9b and
+`09_Documentation/QA_TASK_ID_AND_PUBLISHING_2026-11-30.md`.
 
 **Two validation layers, and the Apps Script must not drift from them.**
 `collector.queue_validation.REQUIRED` is the single definition of "required field" (12
@@ -686,7 +712,7 @@ programs, not a report a human reads.
 | `Publish Requests` | 10 | a lead's click in the Apps Script | **nobody in Python writes it as a report** — `INPUT_TABS`. The Apps Script appends; `publish_request_worker.py` drains it | on a click, not a clock point | append by the Apps Script | its own rows | `Request ID` |
 | `DM Task vs EOD Validation Report` | 25 | the READABLE task-wise join: one row per assigned task, one per unmatched EOD activity, one summary per employee-day | `run_dm_task_report.py` (its own runner, so a PAST business date can be rebuilt) | on demand for any work date, not a clock point | **merge by work date** | accumulating (`HISTORY_TABS`) | the whole block for a work date is replaced; `Record Type` separates sections A/B/C |
 | `DM EOD Summary` | 27 | **Team 18's own `EOD Summary` columns**, imported from `three_source_report.EOD_SUMMARY_HEADERS` rather than retyped, so the two teams cannot drift. Header on **row 1** with **no banner** and frozen 1r/4c, matching the live Utharsika tab read on 2026-11-26. One row per employee per work date | `run_dm_task_report.py --tab both` | **17:55** | **append, deduped on `Summary Key` = `<work date>:<staff id>`** | append-only | deduped on **`Summary Key`**, so deduped on **`Summary Key`**, so a re-run of a date corrects those rows instead of adding a twin; verified live - a second run of 2026-11-25 reported `0 of 16 rows were new` |
-| `dm_dashboard` | 12 | One row per employee per work date: did they file an EOD, what did they report, and was proof attached. **Evidence Check** says `EVIDENCE_SUBMITTED` (green), `NO_EVIDENCE_SUBMITTED` or `SOURCE_UNAVAILABLE` - the team's own words. The technical Shopify verdict (`REFERENCE_RESOLVED` / `REFERENCE_UNRESOLVED`, ambiguity, bundle) is NOT discarded: it stays on every activity, in `Reason`, and in full on the audit report | `run_dm_task_report.py --tab dm_dashboard` | **17:55** | **merge by work date** | accumulating (`HISTORY_TABS`) | `EVIDENCE_SUBMITTED` means proof was attached. It is never ACTION_VERIFIED, COMPLETION_VERIFIED or a PASS, and a source we could not read reads `SOURCE_UNAVAILABLE`, never `NO_EVIDENCE_SUBMITTED` |
+| `dm_dashboard` | 11 | One row per employee per work date: did they file an EOD, what did they report, and **what proof did they submit**. **All Evidence Submitted** is the single evidence column and carries every line the employee wrote - links included - verbatim and in her order, each tagged `[LINK]` / `[IDENTIFIER]` / `[METRIC]` / `[CAMPAIGN]` / `[HEADING]` / `[NOTE]`; **Evidence Summary** counts them. There is deliberately no separate `Evidence URLs` column: a link is one KIND of proof, not a separate one, and two cells meant reading a person's evidence in two places. Before 2026-11-27 only URLs were carried, and measured on the live source **87% of submitted evidence lines hold no URL** - eight of the sixteen members submit none at all, so those people read as `NO_EVIDENCE_SUBMITTED` when they had in fact submitted Shopify product ids, Merchant Center ids, campaign names and measured figures. **Evidence Check** says `EVIDENCE_SUBMITTED` (green), `NO_EVIDENCE_SUBMITTED` or `SOURCE_UNAVAILABLE` - the team's own words. The technical Shopify verdict (`REFERENCE_RESOLVED` / `REFERENCE_UNRESOLVED`, ambiguity, bundle) is NOT discarded: it stays on every activity, in `Reason`, and in full on the audit report | `run_dm_task_report.py --tab dm_dashboard` | **17:55** | **merge by work date** | accumulating (`HISTORY_TABS`) | `EVIDENCE_SUBMITTED` means proof was attached - of any kind, not only a link. It is never ACTION_VERIFIED, COMPLETION_VERIFIED or a PASS. `[IDENTIFIER]` means digits shaped like a store id were FOUND in the line, never that the id was resolved or the work done. Where the evidence carries no link there is nothing for the link check to match on, and the match cell says `NOT_COMPARABLE` rather than `NO_EVIDENCE` - a limit of the comparison, not a finding about the employee. A source we could not read reads `SOURCE_UNAVAILABLE`, never `NO_EVIDENCE_SUBMITTED`. The header row is NOT written by the writer: changing the column list needs `automation/migrate_dm_dashboard_headers.py` run against the live workbook in the same change |
 
 **Source unavailable, on every tab.** A source that did not answer has no
 rows, and **no rows is not zero rows**. `collector.source_gate` holds the
@@ -847,6 +873,197 @@ fixed.** `collector.history_block` landed in `69829de` and the annex, dated
    `person_board_post.closed_at` was still NULL. The sheet render and the post row can
    disagree, so neither alone settles completion.
 
+## 7c. Running any team — one engine, five configurations
+
+There is **one** validation engine. A team is a *configuration*, never a copy
+of the code. If you find yourself duplicating a runner for a team, stop: the
+extension point is `collector.team_profile`.
+
+```bash
+# Team 18 (Utharsika) - the default. Every pre-expansion command line
+# keeps working untouched, because --team defaults to team18.
+python automation/run_three_source_checkpoint.py --eod-previous-day --live
+
+# Any other team: --team selects config, roster, workbook, ledger and
+# run-key prefix together. There is no way to mix two teams' state.
+python automation/run_three_source_checkpoint.py --status --team team22
+python automation/run_three_source_checkpoint.py --eod-previous-day --team team23
+python -m collector.team_profile          # every team and its files (run from 04_Build)
+python -m collector.task_id_namespace     # every team's namespace + approval state
+```
+
+Configured teams: `team18` (Utharsika), `dm` (Digital Marketing), `team19`
+(Thuwaraga), `team22` (Jubista), `team23` (Jasmini). **`team20` (Renuha) is
+deliberately absent** — the requester removed it from scope on 2026-11-30.
+
+**What `--team` binds, and why all of it at once.** `set_team()` rebinds
+`TEAM_KEY`, `CONFIG`, `TEAM_ID` and `STAFF_IDS` before any config, roster or
+workbook id is read. Binding them separately is how a run ends up reading one
+team's roster and writing another team's workbook. The roster comes from the
+team's own `config/team<N>_mywork_sources.json`; there is **no default
+roster** and no name fallback.
+
+`EOD_THREE_SOURCE_CONFIG` still overrides Team 18's credential file, and is
+**ignored for every other team** — one environment variable cannot be correct
+for five workbooks.
+
+Four things to know before running a non-Team-18 team:
+
+1. **`three_source_enabled` is `false`** for teams 19/22/23, so every run is a
+   dry run. Flipping it is an operational decision taken outside the
+   repository, and `CONTRACT.md` §1.9 is the record that must be updated with
+   it.
+2. **No scheduled job exists** for these teams. The job names in their
+   profiles are *declared* so an installer can name them; declaring is not
+   installing.
+3. **Four people are UNRESOLVED**, including Thuwaraga, the team-19 lead.
+   `identity_bridge` matches on `ph_staff_user_id` alone, and they have no
+   `ph_holder_staff_map` row. They are excluded from reports and listed in
+   each registry's `unresolved_members`. Do not "fix" this by matching on a
+   name — one EOD has already been attributed to the wrong person that way.
+4. **Do not read `config/teams.json` for these teams.** It was captured
+   2026-11-09 and holds stale `staff_user_id` values (Thuwaraga 122 vs the
+   live 229; Paul Roshan 49 vs 123 — and 122 is a Team 18 *staff_id*). Read
+   `ph_allocation_employee` in `ph_dashboard`, which is what the registries
+   were rebuilt from.
+
+Tests: `06_QA/tests/test_multi_team_expansion.py`. They are written against
+the leak, not the feature — distinct workbooks per team, distinct run keys,
+live writes off, unresolved members recorded rather than dropped, no team
+pointing at the Team 18 workbook, no operational runner hard-coding a
+workbook id.
+
+### All four tab-writing runners take `--team` (since 2026-11-30)
+
+```bash
+python automation/run_live_checkpoint.py   --checkpoint 0900 --team team19   # 6 tabs + archives
+python automation/write_eod_to_1500_tab.py --team team22                      # 15-00 EOD Validation
+python automation/build_sheet_links_tab.py --team team23 --no-probe           # <Team> Sheet Links
+python automation/refresh_central_queue.py --status --team team22             # Queue Archive
+```
+
+`run_live_checkpoint.set_team()` rebinds `CFG`, `SL` **and** `CHECKPOINTS`,
+not just the file paths: those three are derived from the config at *import*
+time, so rebinding paths alone would leave a new team running against Team
+18's cutoffs — a wrong answer rather than a failure.
+
+### Employee identity: `staff_id` is the key, a PH id is a reference
+
+**Never key an employee on `ph_staff_user_id`, and never compare the two
+numbers.** Verified 2026-11-30: **eight PH ids are also a different real
+person's `staff_id`** — `ph 122` is Thuwaraga but `staff_id 122` is
+**Abinayaa, in Team 18**. Conflating them misattributes eight people now.
+
+```python
+from collector import identity_bridge as ib
+ids      = ib.build(alloc_rows, map_rows)   # {alloc_employee_id: Identity}
+by_staff = ib.by_staff_id(ids)              # {staff_id: Identity} - RAISES on collision
+missing  = ib.unresolved(ids)               # never silently dropped
+ib.assert_no_naive_join(alloc_ids, staff_ids)   # shouts if someone equates them
+```
+
+Four rules, each with a test behind it:
+
+1. **Resolve, never guess.** `ph_staff_user_id` → `staff_id` through
+   `ph_holder_staff_map` **only**, joined on the PH id alone. No name
+   fallback, no `ILIKE`, no similarity. A near-name match already put one
+   EOD on the wrong person in this project.
+2. **`staff_id` is the row key** — `Staff ID`, and
+   `Summary Key = <date>:<staff_id>`. A PH id may appear as a *visible
+   reference* column; it is never the key.
+3. **Unresolved is a state, not an absence.** `staff_id is None` plus a
+   state like `UNRESOLVED_NO_STAFF_MAP_FOR_STAFF_USER_ID`. It reaches the
+   tab as `alloc <id>` / `NOT VERIFIED`, and each registry lists them in
+   `unresolved_members`. Do not drop them to make a count look complete.
+4. **Identity does not imply a team.** `Identity` carries no team field.
+   Membership comes from the team's own roster and from
+   `ph_allocation_employee`, never from the person's id.
+
+**A PH id can change without the employee changing.** PH moved Thuwaraga
+122 → 229 and Paul Roshan 49 → 123; their `staff_id` stayed 135 and 134.
+When that happens the fix is to **update the existing bridge row's
+`ph_staff_user_id`** — not to insert a new mapping, which would duplicate
+the employee. That update is the database owner's to make.
+
+Do **not** read `config/teams.json` for identity: it stores
+`staff_user_id`, and its values are stale (Thuwaraga recorded as 122).
+
+Tests: `06_QA/tests/test_staff_id_canonical.py` (19), mutation-verified.
+
+### The morning run: ONE scheduler, four teams (since 2026-11-30)
+
+`Team18_Daily_0900_Validation` — the **same** task, 09:00 Mon–Fri —
+now invokes `automation/run_all_teams_0900.cmd`, which processes team18,
+team19, team22 and team23.
+
+```bash
+python automation/run_all_teams_0900.py --status          # what it would do
+python automation/run_all_teams_0900.py                   # full dry run, all teams
+python automation/run_all_teams_0900.py --live            # what the scheduler runs
+python automation/run_all_teams_0900.py --live --only-team team22   # controlled test
+```
+
+Teams, order, pacing and the snapshot-first switch come from
+`config/ph_morning_run.json`. **Nothing about which teams run is written in
+the code** — a team cannot be added by editing a script.
+
+**Snapshot-first.** Phase 1 runs every team's **B**, then phase 2 runs
+every team's **A** and **A2**. B is the 09:00 assignment *snapshot* and is
+time-critical; A is a retrospective reading of a closed day and loses
+nothing by waiting. Measured 2026-11-30: B is 33–35 s, A+A2 ~29 s, so
+team-by-team would read the fourth team ~4.5 min late — snapshot-first gets
+all four inside **68 seconds**.
+
+**The 09:00 cutoff still cannot be met four times over, and the system
+says so.** Each team's read time comes from its **own run ledger**, not the
+orchestrator's clock, and a late reading labels itself `LATE VERIFICATION:
+read N min AFTER the 09:00 cutoff`. Never relabel a later read as 09:00.
+
+**Never put two teams in one minute, and never remove the pacing.** The
+Sheets quota is per minute per user (~60 reads) and one B makes ~50; three
+teams back to back raised `APIError 429`. Phases are paced 22 s apart with
+bounded backoff (20 s, 40 s, cap 180 s) on **429/5xx only** — a rejected
+password is never retried.
+
+**One team's failure does not stop the others.** The exit code is the
+**worst** outcome seen, so `Last Run Result` is never a false 0. `A2` is
+skipped when `A` fails.
+
+#### Restoring this on another machine
+
+Everything needed is in git **except** the credential and registry files,
+which are deliberately outside it. Per team you need:
+
+| Outside the repo | Holds |
+|---|---|
+| `~/.eod_secrets/<team>_delivery.json` | the DSN and that team's workbook id |
+| `~/.eod_secrets/<team>_three_source.json` | the `ph_dashboard` reader and `three_source_enabled` |
+| `~/.eod_secrets/gsheets_token.json` | the Google OAuth token (scope `auth/spreadsheets`) |
+| `config/<team>_mywork_sources.json` | the roster and My Work sheet ids (git-ignored) |
+
+Then register the task:
+
+```powershell
+# the multi-team job (what is installed now)
+#   action: automation\run_all_teams_0900.cmd   trigger: 09:00 Mon-Fri
+#   principal: Interactive / LeastPrivilege     MultipleInstances: IgnoreNew
+
+# ROLLBACK to the single-team job, which is kept unchanged:
+#   action: automation\run_daily_0900_validation.cmd
+# or re-import the pre-change export:
+#   ~/.eod_secrets/Team18_Daily_0900_Validation.backup_2026-11-30_premultiteam.xml
+```
+
+`automation/install_team_0900_validation_task.ps1` and
+`run_daily_0900_validation_team.cmd` remain for the **single-team** case.
+They are not used by the morning run and their approval gate still refuses
+all three new teams, because no `daily_0900_validation` block exists in
+their configs. That refusal is correct, not a bug.
+
+Tests: `06_QA/tests/test_all_teams_0900.py` (31), written against ordering,
+pacing, retry classification, isolation and exit-code honesty — and
+mutation-verified.
+
 ## 8. Repository navigation — corrected 2026-11-25
 
 | Purpose | Path | Status |
@@ -876,10 +1093,20 @@ Four facts v1.0.0 got wrong or left stale, all **VERIFIED (2026-11-25)**:
    **superseded**. The live workbook is the v2 id held as `spreadsheet_id` in
    `~/.eod_secrets/team18_delivery.json`, which is what the briefs, the real queue rows and
    every delivered task use.
-4. **Apps Script.** The `09_Documentation/team18_*.gs` path has never been installed and
-   **cannot be inspected from here**: the stored OAuth token carries one scope,
-   `auth/spreadsheets`, so there is no Apps Script or Drive API access. Never report a
-   trigger as installed or absent from API evidence.
+4. **Apps Script.** It **cannot be inspected from here**: the stored OAuth token carries
+   one scope, `auth/spreadsheets`, so there is no Apps Script API access, and there is no
+   `clasp`, no CDP endpoint and no browser automation. Never report a trigger as installed
+   or absent from API evidence.
+   **Corrected 2026-11-30:** earlier wording here and in `QA_AUDIT_2026-11-30_MULTI_TEAM.md`
+   §4 said the `team18_*.gs` path "has never been installed" and that Apps Script was
+   "NOT REQUIRED". That was wrong. A **container-bound** project on the Team 18 workbook
+   was opened by the owner and holds five files, one of them —
+   **`team18_manual_publish.gs`** — with no counterpart in this repository. A bound project
+   never appears in a Drive `mimeType = '...apps.script'` search, and 0 protected ranges
+   proves only that `setupTeam18Sheet` never ran, not that no project exists. The two
+   measurements were right; the conclusion drawn from them was not. See
+   `09_Documentation/APPS_SCRIPT_AUDIT_2026-11-30.md`. **The repository is not the source
+   of truth for the live Team 18 Apps Script project.**
 
 Safe commands from the repository root (check flag support first):
 
@@ -943,6 +1170,28 @@ Interactive / LeastPrivilege — S4U and Highest are not available.
 - Gate thresholds live in `staging_ai.engine_config`, not in this repository:
   `quality_min_why_chars` (80), `lead_review_mode` (PARALLEL), `lead_review_batch_max` (20),
   `two_objectives_gate` (HOLD). Read them live; do not hard-code them anywhere.
+- **A Task ID namespace is a `blos_keys` entry, and a team key is not a team number.**
+  `dm.task_id_prefix` = `TMP-DM-`, APPROVED by Apirame 2026-11-27, `MANUAL_ONLY`;
+  `CONTRACT.md` §1.7 is the record and `collector.task_id_namespace` is the only reader.
+  Three lessons worth carrying to the next team added:
+  - **A constant three files disagree about is configuration that was never given a
+    home.** `DM-TSK-` was declared in `dm_queue.py`, in `publish_profile.DM` and in the
+    generated `dm_checkpoint_config.gs`; `task_identity._TMP` matched none of them, and
+    the generated DM validator carried **Team 18's** pattern verbatim because the
+    substitution table rewrites `TMP-18-` and the pattern spells `TMP-` without the
+    `18`. Nothing failed, because no code path ever issued a DM id.
+  - **`x or default()` again.** `issue_task_ids.py` read its team from
+    `config/team18_pilot.json` and typed `--team-id` as `int`, so the DM workbook could
+    only have been given `TMP-18-` ids — DM is a DEPARTMENT and has no team number.
+    There is now **no default prefix at all**: an unapproved namespace raises. Same
+    lesson as the 2026-11-25 DSN incident, in a different module.
+  - **Retyping a shape is how two opinions start.** `publish_requests._REQ_RE` spelled
+    the id as `TMP-\d+-\d+`, which has digits where a DM id has letters, so a Request ID
+    it had just written would not parse back and the duplicate guard would have guarded
+    nothing. Every pattern is now built from `task_identity._TOKEN_BODY`.
+  `MANUAL_ONLY` is the weaker of the two options and was chosen deliberately: the issuer
+  writes no DM cell, so a skipped sequence is a human error it **reports** rather than
+  prevents. Its exit 3 is this repository's "a queue row is owed an action".
 - **Digital Marketing has its own `blos_keys` list: `CONTRACT.md` §1.5.** Every DM key
   carries its state, and PROPOSED is not a management rule. One breach was found and fixed
   on 2026-11-25: the DM EOD deadline was published as the literal `15:00 (VERIFIED, MD-064)`

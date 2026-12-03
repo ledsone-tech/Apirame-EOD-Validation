@@ -343,7 +343,15 @@ def test_tc15_the_summary_key_cannot_overwrite_a_0900_snapshot():
     """Different tabs, different key shapes. The 09:00 QA key carries its
     checkpoint; the EOD summary key carries only date and person."""
     assert tsr.QA_0900.key_column == "Snapshot Key"
-    assert tsr.EOD_SUMMARY.key_column == "Summary Key"
+    #: Since 2026-12-02 the EOD tab is one row per EMPLOYEE, so its key is
+    #: date and person again; the per-card key moved to `EOD Card Detail`
+    #: with the cards. The point of this test is unchanged: no two of the
+    #: three tabs can key onto each other.
+    assert tsr.EOD_SUMMARY.key_column == "Employee Key"
+    assert tsr.EOD_CARD_DETAIL.key_column == "Card Key"
+    assert len({tsr.QA_0900.key_column, tsr.EOD_SUMMARY.key_column,
+                tsr.EOD_CARD_DETAIL.key_column}) == 3
+    assert tsr.eod_card_key("2026-11-25", 356, 5131) != "2026-11-25:0900:356"
     assert tsr.eod_summary_key("2026-11-25", 356) != "2026-11-25:0900:356"
 
 
@@ -480,20 +488,59 @@ def test_tc16e_the_installer_refuses_a_second_0900_writer():
     assert "Team18_EOD_Reconciliation" in src
 
 
+def test_tc16e2_the_1755_job_may_coexist_but_not_in_the_same_minute():
+    """The owner reversed the retire-it instruction on 2026-11-26, so the
+    17:55 job being active is no longer a refusal. The hazard it was
+    guarding stays guarded: two writers in one minute against a per-minute
+    per-user quota."""
+    src = INSTALLER.read_text(encoding="utf-8")
+    assert "$eodAt -contains $block.run_at" in src,         "the same-minute check is the whole remaining gate"
+    assert "coexistence OK" in src
+    assert "fires in the same minute" in src
+
+
+def test_tc16e3_the_overwrite_between_the_two_jobs_is_stated_not_hidden():
+    """Both jobs assess the same work date and EOD Summary has no
+    checkpoint in its key, so the morning row replaces the evening one.
+    That is a choice, and a choice has to be written down."""
+    src = INSTALLER.read_text(encoding="utf-8")
+    assert "REPLACES" in src
+    cfg = json.loads(PILOT.read_text(encoding="utf-8"))
+    note = cfg["daily_0900_validation"]["_coexists_with"]
+    assert "REPLACES" in note and "Timeliness" in note
+    assert "_replaces" not in cfg["daily_0900_validation"],         "it no longer replaces the 17:55 job; the key would lie"
+
+
 def test_tc16f_activation_is_gated_on_a_recorded_approval():
     src = INSTALLER.read_text(encoding="utf-8")
     assert "approved_by" in src and "approved_at" in src
     assert "ACTIVATION BLOCKED" in src
 
 
-def test_tc16g_the_schedule_is_not_approved_and_so_not_active():
-    """Pins the honest state: built and tested, activation blocked. If
-    someone fills these in, this test should be updated deliberately."""
+def test_tc16g_the_schedule_now_carries_a_recorded_approval():
+    """Updated deliberately on 2026-11-26, as the previous version of this
+    test asked. It used to pin `approved_by == ""` because activation was
+    blocked; the account owner has since named Apirame as approver, so what
+    is pinned now is that the trail is REAL - a name and a parseable
+    timestamp, not a placeholder that would let the gate pass on nothing."""
+    from datetime import datetime
     cfg = json.loads(PILOT.read_text(encoding="utf-8"))
     block = cfg["daily_0900_validation"]
     assert block["run_at"] == "09:00"
-    assert block["approved_by"] == ""
-    assert block["approved_at"] == ""
+    assert block["approved_by"].strip(), "a blank approver is not approval"
+    assert block["approved_by"].lower() not in (
+        "tbd", "pending", "n/a", "none", "unknown", "someone")
+    stamp = datetime.fromisoformat(block["approved_at"])
+    assert stamp.tzinfo is not None, "an approval time without a zone is not a time"
+
+
+def test_tc16g2_approving_the_0900_job_did_not_grant_the_pending_signoff():
+    """Two different approvals. The 09:00 scheduling is recorded; Suman's
+    management sign-off on the 17:45/17:55 reconciliation is not, and one
+    must never be quietly read as the other."""
+    cfg = json.loads(PILOT.read_text(encoding="utf-8"))
+    assert cfg["reconciliation_checkpoint"]["management_signoff"] == "PENDING"
+    assert "PENDING" in cfg["daily_0900_validation"]["_approval_status"]
 
 
 def test_tc16h_the_privileged_role_exception_is_not_hidden():
@@ -587,7 +634,11 @@ def test_a_second_run_leaves_the_same_number_of_rules():
                                rows=500, n_rules=7, n_bands=1)
     adds = lambda rs: sum(1 for r in rs                    # noqa: E731
                           if "addConditionalFormatRule" in r)
-    assert adds(fresh) == adds(again) == 11
+    #: 13 since the 2026-12-02 employee-wise layout: 4 timeliness
+    #: + 3 submission + 3 evidence + 2 validation result + 1 missing
+    #: proof. Pinned deliberately, so adding a rule without meaning to
+    #: fails here.
+    assert adds(fresh) == adds(again) == 13
 
 
 def test_moving_is_skipped_when_it_is_already_in_place():
@@ -615,10 +666,45 @@ def test_the_header_uses_the_workbooks_own_palette():
 
 
 def test_the_meaningful_columns_are_coloured_by_value():
-    src = STYLER.read_text(encoding="utf-8")
-    for token in ("ON_TIME", "LATE", "NOT_SUBMITTED", "NOT_VERIFIABLE",
-                  "BLOCKED"):
-        assert token in src
+    """Every state the tab can show has a colour rule, and the rules are
+    built from the vocabulary module - not from strings retyped here.
+
+    Asserted on the generated REQUESTS, not on the source text. The old
+    version of this test searched the file for `"ON_TIME"` and passed on
+    a stale docstring for the layout that had just been replaced, so it
+    was green while four of the five columns it names were gone.
+    """
+    import importlib.util
+    from collector import eod_employee_summary as ees
+
+    spec = importlib.util.spec_from_file_location("styler", STYLER)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    reqs = mod.build_requests(sheet_id=1, index_now=4, want_index=4,
+                              rows=500, n_rules=0, n_bands=0)
+
+    col = {h: i for i, h in enumerate(tsr.EOD_SUMMARY.headers)}
+    coloured: dict = {}
+    for r in reqs:
+        rule = r.get("addConditionalFormatRule", {}).get("rule")
+        if not rule:
+            continue
+        c = rule["ranges"][0]["startColumnIndex"]
+        cond = rule["booleanRule"]["condition"]
+        coloured.setdefault(c, set()).add(
+            cond["values"][0]["userEnteredValue"])
+
+    assert coloured[col["Timeliness"]] == set(ees.TIMELINESS)
+    assert coloured[col["EOD Submission Status"]] == set(ees.SUBMISSION_STATES)
+    assert coloured[col["Evidence Verification"]] == set(ees.EVIDENCE_STATES)
+    #: REVIEW and NOT VERIFIED only. PASS and FAIL are unreachable, so
+    #: colouring them would promise a verdict this system cannot issue.
+    assert coloured[col["Validation Result"]] == {ees.REVIEW,
+                                                 ees.NOT_VERIFIED}
+    assert ees.PASS not in coloured[col["Validation Result"]]
+    assert ees.FAIL not in coloured[col["Validation Result"]]
+    #: A count column is coloured by number, never by listing its values.
+    assert coloured[col["Missing Proof Count"]] == {"0"}
 
 
 def test_every_width_names_a_real_column():
@@ -631,8 +717,10 @@ def test_every_width_names_a_real_column():
     assert set(mod.WIDTHS) == set(tsr.EOD_SUMMARY.headers), \
         "every column should get a deliberate width"
     widest = max(mod.WIDTHS, key=lambda k: mod.WIDTHS[k])
-    assert widest == "Match Result", (
-        "the verdict is what a reader reads first, so it gets the room")
+    assert widest == "Work Summary", (
+        "the employee's own answer to 'what did you do?' is what the tab "
+        "exists to show, so it gets the most room - every card they "
+        "filed, aggregated, since the 2026-12-02 layout")
 
 
 # --- matching on listing ids, which is what both systems carry -----------

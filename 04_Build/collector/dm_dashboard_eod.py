@@ -263,6 +263,239 @@ def parse_evidence(content: str) -> list[Evidence]:
 
 
 # --------------------------------------------------------------------------
+# ALL submitted evidence, not only the links
+# --------------------------------------------------------------------------
+#
+# `parse_evidence` above answers "which pages were linked". It is a URL
+# scanner, so everything an employee writes under `## Evidence` that is not
+# a URL is dropped. Measured over every report in `eod.daily_reports` on
+# 2026-11-26: 384 evidence lines carry a URL and 2,490 do not - 87% of all
+# submitted evidence was being discarded.
+#
+# That is not an even loss. Eight of the sixteen members submit NO URLs at
+# all - their evidence is Shopify product IDs, Merchant Center IDs, variant
+# IDs, campaign names and measured figures - so for those people the
+# pipeline recorded no evidence whatsoever and the tab said
+# NO_EVIDENCE_SUBMITTED. That is a statement about our parser presented as
+# a finding about a person, which is the one thing this project repeatedly
+# refuses to do.
+#
+# So: every non-blank line of the section is kept, exactly as written, in
+# the order written. The kind is a READING AID for sorting a long cell -
+# never a verdict. An IDENTIFIER line means digits that look like a store
+# identifier were found in it; it does NOT mean the identifier was checked,
+# resolved, or that the work was done. Resolution stays where it already
+# lives, in `collector.dm_evidence`.
+
+#: A line carrying at least one http(s) URL.
+EV_LINK = "LINK"
+#: A line carrying at least one store-identifier-shaped number (>= 8
+#: digits): Shopify product IDs, variant IDs, Merchant Center IDs.
+EV_IDENTIFIER = "IDENTIFIER"
+#: A line carrying money, a percentage or a named advertising ratio.
+EV_METRIC = "METRIC"
+#: A line naming an advertising campaign.
+EV_CAMPAIGN = "CAMPAIGN"
+#: A section label the employee wrote to group the lines beneath it.
+EV_HEADING = "HEADING"
+#: Everything else, kept verbatim rather than thrown away.
+EV_NOTE = "NOTE"
+
+EVIDENCE_KINDS = (EV_LINK, EV_IDENTIFIER, EV_METRIC, EV_CAMPAIGN,
+                  EV_HEADING, EV_NOTE)
+
+#: `## Evidence` to the next `##` heading, or to the end of the report.
+_RE_EV_SECTION = re.compile(r"^\s*#{1,6}\s*Evidence\b[^\n]*\n(.*?)"
+                            r"(?=^\s*#{1,6}\s+|\Z)",
+                            re.S | re.M | re.I)
+#: A store identifier: eight or more digits, not part of a longer word.
+_RE_STORE_ID = re.compile(r"(?<![\w-])(\d{8,})(?![\w-])")
+#: Money and percentages: a figure, not a word about figures.
+_RE_MONEY = re.compile(r"[£$€]\s?\d|\d\s?%")
+#: The ratios and counts the ads team writes by name. A line counts as
+#: a measurement only when one of these sits NEXT TO AN ACTUAL NUMBER.
+#: "Engagement without meaningful conversions." is a sentence about
+#: performance, not a measurement of it, and filing it as evidence
+#: would pad the cell with prose the activity columns already carry.
+_RE_METRIC_WORD = re.compile(
+    r"\b(?:ROAS|CTR|CPA|CPC|CPM|CVR|AOV|impressions?|conversions?|"
+    r"clicks?|sessions?|spend|revenue)\b", re.I)
+_RE_DIGIT = re.compile(r"\d")
+#: A Markdown table row. The EOD task table is written this way, and
+#: its rows ARE the activity list - already carried in full by the
+#: report's own activity columns. Copying them into the evidence cell
+#: would duplicate that column and make both unreadable.
+#:
+#: But a table row is NOT automatically the task table. Measured on
+#: the live source: twelve reports, mostly one member's, lay their
+#: evidence URLs out in a table, and skipping every table row lost 70
+#: links that `parse_evidence` had always found - a regression. So a
+#: table row is dropped only when it carries nothing checkable: no
+#: URL and no store identifier. A task row reading
+#: `| 6 | Corrected shipping from GBP 25 to GBP 30 | 0h 15m | C |`
+#: has neither and goes; a row holding a product link stays.
+_RE_TABLE_ROW = re.compile(r"^\s*\|")
+_RE_CAMPAIGN = re.compile(r"^\s*(?:campaign|asset\s+group|audience)\b\s*:",
+                          re.I)
+#: `Task 3 - ...`, `1. ...`, or a short line that ends in a colon.
+_RE_HEADING = re.compile(r"^\s*(?:task\s*\d+|day\s*\d+|\d+\s*[.)])\b", re.I)
+#: Leading list punctuation, including the escaped `\-` seen in the source.
+_RE_BULLET = re.compile(r"^\s*(?:\\?[-*\u2022]|\d+[.)])\s*")
+
+
+def evidence_section(content: str) -> str | None:
+    """The raw `## Evidence` section, or None when the report has none.
+
+    Six of the reports measured carry no such section at all. That is a
+    fact about the report and is reported as one - it is never the same
+    thing as a section that exists and is empty.
+    """
+    m = _RE_EV_SECTION.search(content or "")
+    return m.group(1) if m else None
+
+
+def classify_evidence_line(line: str) -> str:
+    """Which reading-aid bucket a line falls in. Never a verdict.
+
+    Order is deliberate. A Google Ads link carries a sixteen-digit
+    `productId`, so LINK must be decided before IDENTIFIER or every ads
+    URL would be filed as a product id. A line reading `Campaign data
+    (9-22 Nov): Cost GBP 287.85, ROAS 2.25` is a measurement and is filed
+    as METRIC, while `Campaign: PMax UK | ...` names one and is not.
+    """
+    text = (line or "").strip()
+    if not text:
+        return EV_NOTE
+    if _RE_URL.search(text):
+        return EV_LINK
+    if _RE_MONEY.search(text) or (_RE_METRIC_WORD.search(text)
+                                  and _RE_DIGIT.search(text)):
+        return EV_METRIC
+    if _RE_STORE_ID.search(text):
+        return EV_IDENTIFIER
+    if _RE_CAMPAIGN.search(text):
+        return EV_CAMPAIGN
+    if _RE_HEADING.search(text) or (len(text) <= 80 and text.endswith(":")):
+        return EV_HEADING
+    return EV_NOTE
+
+
+@dataclass(frozen=True)
+class EvidenceItem:
+    """One evidence-bearing line of the report, kept verbatim."""
+
+    #: 1-based position in the report, so the order she wrote them in
+    #: survives into the sheet and can be checked back against the report.
+    index: int
+    kind: str
+    #: Exactly as written, with only the list bullet removed.
+    text: str
+    #: The `## heading` this line sat under, lower-cased, or "" at the top
+    #: of the report. A reader needs to know whether an identifier came
+    #: from `## Evidence` or from `## What failed and why`.
+    section: str = ""
+    #: Store identifiers found in the line. Found, NOT resolved.
+    #: Scanned with the URLs blanked out first, so the sixteen-digit
+    #: `productId` inside a Google Ads link is not mistaken for a
+    #: Shopify product id the employee typed.
+    identifiers: tuple = ()
+    #: EVERY URL on the line. One line routinely carries several -
+    #: `**Evidence:** [A](url-a), [B](url-b)` is how three of the
+    #: measured reports write it, and keeping only the first lost
+    #: four links that `parse_evidence` had always found.
+    urls: tuple = ()
+    #: The first URL on the line, for callers that want just one.
+    url: str = ""
+    #: True when the employee herself filed this under `## Evidence`.
+    declared: bool = False
+
+    @property
+    def is_link(self) -> bool:
+        return self.kind == EV_LINK
+
+
+#: The kinds that count as evidence wherever in the report they appear.
+#: A line of reflective prose under `## Lessons learned` is commentary,
+#: not evidence, and is already carried by the activity columns.
+CHECKABLE_KINDS = (EV_LINK, EV_IDENTIFIER, EV_METRIC, EV_CAMPAIGN)
+
+_RE_HEADING_LINE = re.compile(r"^\s*#{1,6}\s*(.+?)\s*$")
+
+
+def parse_all_evidence(content: str) -> list[EvidenceItem]:
+    """EVERY evidence-bearing line of the report, in the order written.
+
+    Why this reads the WHOLE report and not the `## Evidence` section
+    ----------------------------------------------------------------
+    Measured over all 2,154 rows of `eod.daily_reports` on 2026-11-26:
+    only **69** carry a `## Evidence` section at all. 2,085 do not, and
+    526 of those carry URLs anyway. 5,100 distinct URLs live OUTSIDE any
+    such section, under the headings the team actually uses - `## Work
+    completed`, `## Task name`, `## What was tried`. Restricting to the
+    section would have thrown away more than it kept, and would have been
+    a regression against `parse_evidence`, which has always scanned the
+    whole report.
+
+    What counts as evidence, stated rather than implied
+    ---------------------------------------------------
+    * Every non-blank line inside a `## Evidence` section, because the
+      employee labelled it evidence. `declared=True` on those.
+    * Anywhere else: lines carrying a URL, a store identifier, a named
+      campaign/asset group/audience, or a measured figure - the things a
+      lead can go and check. Reflective prose is commentary, not
+      evidence, and the activity columns already carry it.
+
+    Nothing is deduplicated and nothing is truncated here. `parse_evidence`
+    deduplicates URLs because it answers "which distinct pages"; this
+    answers "what did the employee actually submit", and a repeated line
+    is part of the submission.
+
+    The kind is a READING AID, never a verdict. IDENTIFIER means digits
+    that look like a store identifier were found - not that anything was
+    resolved, checked, or done. Resolution lives in `collector.dm_evidence`.
+    """
+    out: list[EvidenceItem] = []
+    section = ""
+    in_evidence = False
+    for raw in (content or "").splitlines():
+        head = _RE_HEADING_LINE.match(raw)
+        if head:
+            section = head.group(1).strip().lower()
+            in_evidence = bool(re.match(r"evidence\b", section))
+            continue
+        if (not in_evidence and _RE_TABLE_ROW.match(raw)
+                and not _RE_URL.search(raw)
+                and not _RE_STORE_ID.search(raw)):
+            continue              # the activity table, not evidence
+        text = _RE_BULLET.sub("", raw).strip()
+        if not text:
+            continue
+        kind = classify_evidence_line(text)
+        if not in_evidence and kind not in CHECKABLE_KINDS:
+            continue
+        found = tuple(u.rstrip(".,;") for u in _RE_URL.findall(text))
+        bare = _RE_URL.sub(" ", text)
+        out.append(EvidenceItem(
+            index=len(out) + 1,
+            kind=kind,
+            text=text,
+            section=section,
+            identifiers=tuple(_RE_STORE_ID.findall(bare)),
+            urls=found,
+            url=found[0] if found else "",
+            declared=in_evidence))
+    return out
+
+
+def evidence_counts(items: list) -> dict:
+    """How many of each kind, for the sheet's own summary cell."""
+    out: dict = {}
+    for it in items:
+        out[it.kind] = out.get(it.kind, 0) + 1
+    return out
+
+
+# --------------------------------------------------------------------------
 # the report
 # --------------------------------------------------------------------------
 
@@ -292,6 +525,10 @@ class EodReport:
     reported_total_raw: str | None = None
     reported_total_minutes: int | None = None
     evidence: list[Evidence] = field(default_factory=list)
+    #: EVERY line of the `## Evidence` section, not only the links.
+    #: `evidence` is the deduplicated URL list the resolver consumes;
+    #: this is the whole submission as the employee wrote it.
+    evidence_items: list[EvidenceItem] = field(default_factory=list)
 
     @classmethod
     def from_row(cls, row: tuple, version_count: int) -> "EodReport":
@@ -306,6 +543,7 @@ class EodReport:
         rep.reported_total_raw, rep.reported_total_minutes = \
             parse_reported_total(content)
         rep.evidence = parse_evidence(content)
+        rep.evidence_items = parse_all_evidence(content)
         return rep
 
     # -- derived, all explicitly named as such ----------------------------

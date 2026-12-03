@@ -151,6 +151,43 @@ class WorkerConfig:
         """Config-side permission only. `--live` is still required."""
         return bool(self.enabled and self.approved_by)
 
+    def pilot(self) -> "tq.PilotConfig":
+        """This worker's OWN roster and publisher approvals.
+
+        One method, so the three places that need the pilot config cannot
+        disagree about which team's file to read. `run_pass` used
+        `tq.load_pilot_config()` with no path and handed the result to
+        `sync_all`, so a Digital Marketing submission was authorised
+        against **Team 18's** publishers: staff 24 is not among them, and
+        the refusal read "staff 24 is not one of the three permitted
+        publishers" - the fall-through message, counting Team 18's three.
+
+        `pilot_path` is None for Team 18, so its lookup is unchanged.
+        """
+        return tq.load_pilot_config(
+            path=Path(self.pilot_path) if self.pilot_path else None,
+            overlay=(Path(self.overlay_path) if self.overlay_path
+                     else None))
+
+    def mywork_sources_file(self) -> Path | None:
+        """This team's My Work sheet registry, or None for Team 18.
+
+        Derived from `pilot_path` rather than stored, so it cannot
+        disagree with `pilot()` about which team is running. An
+        unrecognised path returns None, which keeps the Team 18 default -
+        the restrictive direction, since a wrong registry means a missing
+        sheet and a refused submission, never a submission to the wrong
+        person.
+        """
+        if not self.pilot_path:
+            return None
+        from collector import team_profile as _tp
+        wanted = Path(self.pilot_path)
+        for prof in _tp.load_profiles().values():
+            if prof.config_file == wanted and prof.key != _tp.DEFAULT_TEAM_KEY:
+                return prof.sources_file
+        return None
+
     def blockers(self) -> list[str]:
         out = []
         if not self.spreadsheet_id:
@@ -167,10 +204,7 @@ class WorkerConfig:
             out.append("EOD_GSHEETS_CRED_FILE is not set, so the queue "
                        "cannot be read")
         pilot_path = Path(self.pilot_path) if self.pilot_path else None
-        pilot = tq.load_pilot_config(
-            path=pilot_path,
-            overlay=(Path(self.overlay_path) if self.overlay_path
-                     else None))
+        pilot = self.pilot()
         if not tq.authorised_publishers(pilot):
             named = pilot_path.name if pilot_path else "team18_pilot.json"
             out.append(f"no publisher is approved in config/{named}")
@@ -347,7 +381,7 @@ def run_pass(*, cfg: WorkerConfig, queue, board, sheets, live: bool,
         audit.write({"event": "queue_read", "pending_rows": len(rows),
                      "dry_run": not live})
 
-        pilot = tq.load_pilot_config()
+        pilot = cfg.pilot()
         res.results = sync.sync_all(rows, cfg=pilot, board=board,
                                     queue=queue, sheets=sheets,
                                     dry_run=not live, now=now)
@@ -409,7 +443,8 @@ def build_dependencies(cfg: WorkerConfig, *, live: bool, fixture: bool):
 
     try:
         queue = sync.GoogleQueueReader(
-            cfg.spreadsheet_id, os.environ.get("EOD_GSHEETS_CRED_FILE"))
+            cfg.spreadsheet_id, os.environ.get("EOD_GSHEETS_CRED_FILE"),
+            pilot_path=cfg.pilot_path, overlay_path=cfg.overlay_path)
     except sync.NotConfigured as exc:
         raise WorkerBlocked(f"the queue cannot be read: {exc}") from exc
 
@@ -423,7 +458,7 @@ def build_dependencies(cfg: WorkerConfig, *, live: bool, fixture: bool):
             + "; ".join(cfg.blockers()))
     board = sync.PostgresBoardWriter(cfg.dsn, approved_by=cfg.approved_by,
                                      enable_writes=True)
-    return queue, board, _MyWorkSheets(cfg.sources_path)
+    return queue, board, _MyWorkSheets(cfg.mywork_sources_file())
 
 
 class _RefusingBoard(sync.BoardWriter):
@@ -440,17 +475,25 @@ class _RefusingBoard(sync.BoardWriter):
 class _MyWorkSheets(sync.SheetChecker):
     """Reads an employee's own My Work sheet, read-only, to confirm delivery."""
 
-    def __init__(self, sources_path: str | Path | None = None):
-        """`sources_path` names THIS team's registry; None means Team 18.
+    def __init__(self, sources_file: Path | None = None):
+        """`sources_file` is the team's My Work registry.
 
-        A wrong registry here cannot write to the wrong person's sheet -
-        `source_for` only ever returns a row whose `staff_id` matches, so
-        an unknown id raises instead - but it does make delivery
-        unverifiable, which is why the team must be told, not assumed.
+        It defaulted to `team18_mywork_sources.json` unconditionally, so a
+        Digital Marketing submission looked for Dilaksi in Team 18's
+        registry, found nothing, and `sync_one` refused with "no My Work
+        sheet was read for this employee" - **before** submitting, which is
+        why no post was created and the `source_ref` was not spent. The
+        delivery check is a pre-flight, not an afterthought.
+
+        `None` keeps the Team 18 file, so its behaviour is unchanged.
+
+        Kept as `self.path`, not a local: test_no_argument_still_means_team_18
+        asserts the default registry through it, and a wrong registry must
+        stay visible to a caller rather than disappear into the constructor.
         """
         from collector import mywork_sheet as mw
         self._mw = mw
-        self.path = (Path(sources_path) if sources_path
+        self.path = (Path(sources_file) if sources_file
                      else ROOT / "config" / "team18_mywork_sources.json")
         self._sources = json.loads(
             self.path.read_text(encoding="utf-8"))["sources"]
@@ -541,7 +584,7 @@ def print_status(cfg: WorkerConfig) -> int:
     else:
         print("  no blockers: a --live pass would write to production")
     print()
-    pubs = tq.authorised_publishers(tq.load_pilot_config())
+    pubs = tq.authorised_publishers(cfg.pilot())
     print(f"  approved publishers: "
           f"{[p.label for p in pubs] or 'none'}")
     return 0 if not blockers else 3

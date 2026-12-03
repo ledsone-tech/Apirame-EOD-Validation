@@ -169,11 +169,57 @@ DM = TeamProfile(
     eod_task_name="DM_EOD_Validation_1500",
 )
 
+def _ph_team(tid: int, display: str) -> TeamProfile:
+    """A PH allocation team that reuses the Team 18 engine unchanged.
+
+    Added 2026-11-30 for teams 19, 22 and 23. Every path is derived from
+    the team id, so the isolation checks in `load_profiles()` cannot be
+    satisfied by accident: two teams would have to be given the same id to
+    collide, and the registry refuses that.
+
+    The scheduled-job names are DECLARED so an installer and a health
+    check can name them. **Declaring a job is not installing one** - no
+    Windows task exists for any of these teams, and `three_source_enabled`
+    is false in each team's credential file, so every run is a dry run.
+    """
+    return TeamProfile(
+        key="team%d" % tid,
+        display_name="%s (PH team %d)" % (display, tid),
+        source_scope="ph_dashboard.ph_allocation_team id %d" % tid,
+        config_file=CONFIG_DIR / ("team%d_pilot.json" % tid),
+        sources_file=CONFIG_DIR / ("team%d_mywork_sources.json" % tid),
+        ledger_file=DATA_DIR / ("team%d_live_runs.json" % tid),
+        run_key_prefix="TEAM%d" % tid,
+        delivery_file=SECRETS_DIR / ("team%d_delivery.json" % tid),
+        delivery_env="EOD_TEAM%d_DSN_FILE" % tid,
+        log_name="team%d_live_checkpoint.log" % tid,
+        assignment_task_name="Team%d_Assignment_QA_0900" % tid,
+        eod_task_name="Team%d_EOD_Validation_1500" % tid,
+    )
+
+
+#: Thuwaraga, Jubista and Jasmini, added 2026-11-30; Renuha added
+#: 2026-12-02 when the requester asked for the full integration, reversing
+#: the 2026-11-30 narrowing that had left team 20 out on purpose.
+#:
+#: `_ph_team` is the whole of what a PH team is here: give it the number
+#: and the name the SOURCE system uses and every path, run-key prefix and
+#: task name follows from it, already checked for collision by
+#: `load_profiles`. Nothing about team 20 needed inventing.
+#:
+#: Its name is `ph_allocation_team.name` for id 20, read 2026-12-02, not a
+#: label chosen here.
+TEAM19 = _ph_team(19, "Thuwaraga Team")
+TEAM20 = _ph_team(20, "Renuha Team")
+TEAM22 = _ph_team(22, "Jubista Team")
+TEAM23 = _ph_team(23, "Jasmini Team")
+
 #: The team a run uses when `--team` is not given. Team 18, so every
 #: existing command line keeps meaning exactly what it meant before.
 DEFAULT_TEAM_KEY = "team18"
 
-_PROFILES: tuple[TeamProfile, ...] = (TEAM18, DM)
+_PROFILES: tuple[TeamProfile, ...] = (TEAM18, DM, TEAM19, TEAM20, TEAM22,
+                                      TEAM23)
 
 
 def load_profiles() -> dict[str, TeamProfile]:
@@ -216,6 +262,38 @@ def get_profile(key: str | None = None) -> TeamProfile:
         raise TeamProfileError(
             f"unknown team {chosen!r}; configured: {sorted(profiles)}")
     return profiles[chosen]
+
+
+def key_for_config(path: str | Path | None) -> str:
+    """Which team a pilot-config path belongs to. ONE resolver, and it raises.
+
+    Three places were each answering this question with their own loop over
+    `load_profiles()` - `run_queue_publisher.team_key_for`,
+    `delivery_worker.WorkerConfig.mywork_sources_file` and
+    `sync_queue_to_board.GoogleQueueReader._roster` - and all three ended
+    the same way: an unrecognised path fell back to the default team, which
+    is Team 18. That is the fallback that published a Digital Marketing
+    task as `TEAM18-QUEUE-TMP-DM-0001` (BP-589157, 2026-11-27).
+
+    `None` IS Team 18, explicitly: `cfg.pilot_path` is None on every Team
+    18 call site because `team18_pilot.json` is the default file, so this
+    keeps those byte-identical. A path that names no configured team is a
+    different thing entirely - nobody can say whose namespace a submission
+    built from it belongs in - so it raises rather than guessing the team
+    whose namespace is already in production.
+    """
+    if path is None:
+        return DEFAULT_TEAM_KEY
+    wanted = Path(path)
+    for prof in load_profiles().values():
+        if prof.config_file == wanted:
+            return prof.key
+    raise TeamProfileError(
+        f"{wanted} is not any configured team's pilot config "
+        f"({', '.join(p.config_file.name for p in load_profiles().values())}); "
+        f"refusing to guess which team a run against it publishes for, "
+        f"because the only guess available is {DEFAULT_TEAM_KEY!r} and its "
+        f"namespace is live")
 
 
 def add_team_argument(parser: argparse.ArgumentParser) -> None:

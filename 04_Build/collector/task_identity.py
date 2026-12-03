@@ -18,6 +18,7 @@ It also provides the integrity checks the requirements ask for:
 
 * duplicate BP references in one collection,
 * tasks with no usable BP reference,
+* a task id that is well formed but belongs to another team's queue,
 * employee updates whose `item_id` points at a task that is not theirs, or at
   no task in scope at all,
 * a reordering guard: the same tasks in a different order must produce the
@@ -29,6 +30,7 @@ Nothing here writes to a source system.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 
 #: `person_board_event.item_id` is literally 'BP-' || post_id. Case is
@@ -40,12 +42,39 @@ _BP = re.compile(r"^\s*BP-(\d+)\s*$", re.IGNORECASE)
 #: has no database, so a BP reference cannot exist yet - only PostgreSQL can
 #: mint one. A temporary id is issued instead: team-scoped, zero-padded,
 #: never reused, and never derived from a row number.
-_TMP = re.compile(r"^\s*TMP-(\d+)-(\d{4,})\s*$", re.IGNORECASE)
+#:
+#: The team segment is a **token**, not a number. Team 18 is a PH allocation
+#: team and its token is `18`; Digital Marketing is a DEPARTMENT, has no row
+#: in `ph_dashboard.ph_allocation_team` and therefore no team number, so its
+#: token is the letters `DM` (`CONTRACT.md` §1.7). A numeric-only pattern
+#: forced the DM queue either to invent team 18 or to invent a second
+#: spelling of a task id, and it did both.
+#: The team segment's own alternation, named once. Everything below is
+#: built from it, so there is exactly one spelling of "what a team token
+#: looks like" - a second spelling is how three files came to disagree
+#: about `DM-TSK-` without anything failing.
+_TOKEN_BODY = r"[0-9]+|[A-Za-z][A-Za-z0-9]*"
+
+_TMP = re.compile(r"^\s*TMP-(" + _TOKEN_BODY + r")-(\d{4,})\s*$",
+                  re.IGNORECASE)
+
+#: A team token on its own.
+_TEAM_TOKEN = re.compile(r"^(" + _TOKEN_BODY + r")$")
+
+#: The same id shape with no anchors and no capture groups, for embedding
+#: in a composite key: `publish_requests` builds a Request ID around it.
+TEMP_REF_BODY = r"TMP-(?:" + _TOKEN_BODY + r")-\d{4,}"
 
 DUPLICATE_BP_REF = "DUPLICATE_BP_REF"
 MISSING_BP_REF = "MISSING_BP_REF"
 ORPHAN_UPDATE = "ORPHAN_UPDATE"
 FOREIGN_UPDATE = "FOREIGN_UPDATE"
+
+#: A well-formed temporary id belonging to a DIFFERENT team than the tab it
+#: was found on. Reported, never used and never overwritten: each tab is its
+#: own sequence, so `TMP-18-0004` on the DM queue names a Team 18 task and
+#: would quietly borrow its identity.
+FOREIGN_TEAM_REF = "FOREIGN_TEAM_REF"
 
 #: Sync lifecycle of a sheet-created task.
 PENDING_SYNC = "PENDING_SYNC"
@@ -90,24 +119,56 @@ def is_ref(ref: str | None) -> bool:
 # Temporary (Phase 1, sheet-issued) identities
 # ---------------------------------------------------------------------------
 
-def format_temp_ref(team_id: int, seq: int) -> str:
-    """The canonical temporary id, e.g. TMP-18-0001."""
-    if not isinstance(team_id, int) or isinstance(team_id, bool) \
-            or team_id <= 0:
-        raise TaskRefError(f"team id must be a positive int, got {team_id!r}")
+def team_token(team: int | str) -> str:
+    """The canonical team token of either kind of team identity.
+
+    An `int` is a PH allocation team number - what Team 18 has used since
+    the first temporary id, so `team_token(18) == '18'` and nothing about
+    `TMP-18-0001` changes. A `str` is a team key, for a roster that has no
+    team number to use.
+
+    Upper-cased, because the value usually arrives from a spreadsheet cell
+    and `TMP-dm-0001` and `TMP-DM-0001` must be one id rather than two. The
+    BP path has tolerated case and whitespace since the first version for
+    exactly that reason; what is never done is rewriting the cell to
+    canonicalise it.
+    """
+    if isinstance(team, bool):
+        raise TaskRefError(f"not a team identity: {team!r}")
+    if isinstance(team, int):
+        if team <= 0:
+            raise TaskRefError(f"team id must be positive, got {team}")
+        return str(team)
+    token = str(team or "").strip().upper()
+    if not _TEAM_TOKEN.match(token):
+        raise TaskRefError(
+            f"a team token is digits, or letters and digits starting with a "
+            f"letter; got {team!r}")
+    return token
+
+
+def format_temp_ref(team: int | str, seq: int) -> str:
+    """The canonical temporary id, e.g. TMP-18-0001 or TMP-DM-0001."""
+    token = team_token(team)
     if not isinstance(seq, int) or isinstance(seq, bool) or seq <= 0:
         raise TaskRefError(f"sequence must be a positive int, got {seq!r}")
-    return f"TMP-{team_id}-{seq:04d}"
+    return f"TMP-{token}-{seq:04d}"
 
 
-def parse_temp_ref(ref: str | None) -> tuple[int, int]:
-    """(team_id, sequence) from a temporary id."""
+def parse_temp_ref(ref: str | None) -> tuple[str, int]:
+    """(team token, sequence) from a temporary id.
+
+    The token is a **string** - `'18'` for Team 18, `'DM'` for Digital
+    Marketing - because a department has no team number to return as an
+    int. Every caller of this function is in this module, so widening it
+    costs nothing elsewhere.
+    """
     if ref is None:
         raise TaskRefError("no temporary reference")
     m = _TMP.match(str(ref))
     if not m:
         raise TaskRefError(f"not a temporary reference: {ref!r}")
-    return int(m.group(1)), int(m.group(2))
+    return m.group(1).upper(), int(m.group(2))
 
 
 def is_temp_ref(ref: str | None) -> bool:
@@ -137,22 +198,26 @@ def is_any_ref(ref: str | None) -> bool:
     return is_ref(ref) or is_temp_ref(ref)
 
 
-def next_temp_ref(team_id: int, existing: list[str] | set[str]) -> str:
+def next_temp_ref(team: int | str, existing: list[str] | set[str]) -> str:
     """The next unused temporary id for a team.
 
     Derived from the highest sequence already issued, never from how many
     rows there are - deleting a row must not let the next task reuse a
     retired id.
+
+    Only this team's own ids raise the sequence. Another team's id on the
+    tab is a `FOREIGN_TEAM_REF` finding, not a sequence to count past.
     """
     high = 0
+    want = team_token(team)
     for ref in existing or ():
         try:
-            tid, seq = parse_temp_ref(ref)
+            token, seq = parse_temp_ref(ref)
         except TaskRefError:
             continue
-        if tid == team_id:
+        if token == want:
             high = max(high, seq)
-    return format_temp_ref(team_id, high + 1)
+    return format_temp_ref(want, high + 1)
 
 
 #: Why a row was, or was not, given an id.
@@ -160,6 +225,13 @@ ID_KEPT = "ID_KEPT"
 ID_ISSUED = "ID_ISSUED"
 ID_SKIPPED_EMPTY = "ID_SKIPPED_EMPTY"
 ID_REFUSED_AMBIGUOUS = "ID_REFUSED_AMBIGUOUS"
+
+#: A content row with no Task ID on a tab whose team types its own ids.
+#: Reported so the row is visibly owed an id, and **no cell is written**:
+#: that is the whole difference between `issue=True` and `issue=False`, and
+#: it is a decision recorded in `CONTRACT.md` §1.7 rather than a mode a
+#: caller may pick to suit itself.
+ID_MANUAL_REQUIRED = "ID_MANUAL_REQUIRED"
 
 
 @dataclass(frozen=True)
@@ -184,21 +256,24 @@ class IdDecision:
                 "outcome": self.outcome, "detail": self.detail}
 
 
-def plan_id_issue(rows: list[dict], *, team_id: int,
+def plan_id_issue(rows: list[dict], *, team: int | str,
                   content_fields: tuple[str, ...] = (
-                      "assignee", "text", "detail", "title")) \
+                      "assignee", "text", "detail", "title"),
+                  issue: bool = True,
+                  allocator: "Callable[[], str] | None" = None) \
         -> tuple[list[IdDecision], list[IntegrityFinding]]:
     """Decide the Task ID of every queue row, without writing anything.
 
-    P1: a user must never type a Task ID, and an id already issued must
-    survive editing, sorting and retrying.
+    P1: an id already issued must survive editing, sorting and retrying.
 
-    The three rules this enforces:
+    The rules this enforces:
 
     1. **A row that already carries a usable id keeps it.** Nothing is
        rewritten, whatever order the rows arrive in, so sorting the tab or
        re-running this plan changes no existing id. That is what makes an
-       id permanent.
+       id permanent. This holds for an id a human typed exactly as it holds
+       for one this planner issued: the planner has no way to tell them
+       apart and must not acquire one.
     2. **A row with content and no id is issued the next unused id**, taken
        from the highest sequence already present on the tab - never from
        how many rows there are. A deleted row therefore retires its id
@@ -206,14 +281,48 @@ def plan_id_issue(rows: list[dict], *, team_id: int,
     3. **A blank row is left alone**, and a tab carrying the same id twice
        is refused outright: issuing into an ambiguous tab could attach a
        second task to a reference that already means another one.
+    4. **An id belonging to another team is reported, not used.** It does
+       not keep its row out of trouble and it does not raise this tab's
+       sequence; see `FOREIGN_TEAM_REF`.
+
+    `issue=False` turns off rule 2 only: the tab is read and judged exactly
+    as before, a content row with no id comes back `ID_MANUAL_REQUIRED`,
+    and **no decision has `writes` set**, so a caller cannot write a cell
+    even by ignoring the outcome. Digital Marketing runs this way by the
+    decision recorded in `CONTRACT.md` §1.7; Team 18 does not.
+
+    `team` is an int team number (Team 18) or a team key (`'dm'`).
 
     `rows` carries, per row, `row_hint` (the sheet row number), `temp_ref`
     (whatever is in the Task ID cell now) and the content fields.
     """
     findings: list[IntegrityFinding] = []
+    want = team_token(team)
 
     present = [str(r.get("temp_ref") or "").strip() for r in rows]
-    usable = [p for p in present if is_any_ref(p)]
+
+    # Another team's well-formed id. Checked before anything counts a
+    # reference as usable, so it can neither raise this tab's sequence nor
+    # be read as "this row already has an id and needs no attention".
+    foreign: set[int] = set()
+    for i, (r, raw) in enumerate(zip(rows, present)):
+        if not raw or not is_temp_ref(raw):
+            continue
+        token = parse_temp_ref(raw)[0]
+        if token == want:
+            continue
+        foreign.add(i)
+        findings.append(IntegrityFinding(
+            code=FOREIGN_TEAM_REF, bp_ref=normalise_ref(raw),
+            staff_id=r.get("staff_id"),
+            detail=f"row {r.get('row_hint')} has {raw!r} in the Task ID "
+                   f"column, which belongs to team {token} and not to "
+                   f"{want}; the two queues are separate sequences, so it "
+                   f"names another team's task and is left exactly as it "
+                   f"is"))
+
+    usable = [p for i, p in enumerate(present)
+              if is_any_ref(p) and i not in foreign]
     seen: dict[str, int] = {}
     for p in usable:
         key = normalise_ref(p)
@@ -227,6 +336,9 @@ def plan_id_issue(rows: list[dict], *, team_id: int,
 
     # Unreadable, non-empty Task ID cells: reported, never overwritten. A
     # human typed something there and it is not this tool's to discard.
+    # `TMP-DM-1`, `TMP-DM-00A1` and `DM-TSK-0001` all land here - a nearly
+    # right id is the dangerous kind, because it reads as an id to a human
+    # scanning the column while matching nothing in code.
     for r, raw in zip(rows, present):
         if raw and not is_any_ref(raw):
             findings.append(IntegrityFinding(
@@ -250,17 +362,42 @@ def plan_id_issue(rows: list[dict], *, team_id: int,
                 hint, None, ID_SKIPPED_EMPTY,
                 "the row is empty, so there is nothing to identify"))
             continue
+        if not issue:
+            decisions.append(IdDecision(
+                hint, None, ID_MANUAL_REQUIRED,
+                f"this queue's Task IDs are typed by a human; the row is "
+                f"owed a TMP-{want}-NNNN id and no cell is written"))
+            continue
         if duplicates:
             decisions.append(IdDecision(
                 hint, None, ID_REFUSED_AMBIGUOUS,
                 "the tab carries a duplicate Task ID; fix that first"))
             continue
-        ref = next_temp_ref(team_id, issued)
-        issued.add(ref)
-        decisions.append(IdDecision(
-            hint, ref, ID_ISSUED,
-            f"issued {ref}: the next sequence after the highest already on "
-            f"the tab"))
+        if allocator is None:
+            ref = next_temp_ref(want, issued)
+            why = (f"issued {ref}: the next sequence after the highest "
+                   f"already on the tab")
+        else:
+            ref = allocator()
+            if not is_temp_ref(ref) or parse_temp_ref(ref)[0] != want:
+                # An allocator that returned another team's id, or
+                # something that is not an id at all, must not reach a
+                # cell. Raising loses the number, which is correct: a
+                # reserved id that is never written is a gap, and a gap
+                # is safe where a wrong id is not.
+                raise TaskRefError(
+                    f"the allocator returned {ref!r}, which is not a "
+                    f"TMP-{want}-NNNN reference for this team; no cell is "
+                    f"written")
+            if normalise_ref(ref) in issued:
+                raise TaskRefError(
+                    f"the allocator returned {ref!r}, which is already on "
+                    f"this tab. The sequence mark is behind the sheet - "
+                    f"re-seed it before issuing anything")
+            why = (f"issued {ref}: allocated from this team's high-water "
+                   f"sequence store, which no deleted row can lower")
+        issued.add(normalise_ref(ref))
+        decisions.append(IdDecision(hint, ref, ID_ISSUED, why))
     return decisions, findings
 
 
@@ -269,8 +406,8 @@ def normalise_ref(ref: str | None) -> str:
     if is_ref(ref):
         return f"BP-{parse_ref(ref)}"
     if is_temp_ref(ref):
-        team_id, seq = parse_temp_ref(ref)
-        return format_temp_ref(team_id, seq)
+        token, seq = parse_temp_ref(ref)
+        return format_temp_ref(token, seq)
     raise TaskRefError(f"not a task reference: {ref!r}")
 
 

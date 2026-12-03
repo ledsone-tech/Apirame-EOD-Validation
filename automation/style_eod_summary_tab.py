@@ -14,18 +14,32 @@ Two jobs, both idempotent:
 
        header        #37474F on white, bold, wrapped    (as row 4 of the
                                                          live tabs)
-       frozen        row 1, and the four identity columns
-       banding       so a 24-column row is readable across
+       frozen        row 1, and the four identity columns through
+                     `Canonical Staff ID`
        filter        on the header row
-       widths        Reason wide, counts narrow
+       widths        `Work Summary` widest, counts narrow
 
    And the colours that carry meaning, as CONDITIONAL formats on the
-   values rather than static fills:
+   values rather than static fills. The vocabulary is
+   `collector.eod_employee_summary`'s, imported rather than retyped, so a
+   renamed state cannot leave a rule matching a string nothing emits:
 
-       Timeliness    ON_TIME green  LATE amber  NOT_SUBMITTED red
-                     NOT_VERIFIABLE grey
-       EOD Submitted NO red
-       Result        BLOCKED red
+       Timeliness             ON TIME green   LATE amber
+                              NOT SUBMITTED red   NOT VERIFIED grey
+       EOD Submission Status  SUBMITTED green  NOT SUBMITTED red
+                              NOT VERIFIED grey
+       Evidence Verification  VERIFIED green  PARTIAL amber
+                              NOT VERIFIED grey
+       Validation Result      REVIEW amber    NOT VERIFIED grey
+       Missing Proof Count    > 0 red
+
+   **No PASS rule and no FAIL rule.** Neither value can be produced - no
+   scoring policy is approved - and a green PASS cell would be the whole
+   prohibited thing arriving through the styling instead of the data.
+
+   Grey, never red, for every NOT VERIFIED: an unreadable source and an
+   unresolved identity are system states, and the brief is explicit that
+   a system error must not be presented as an employee failure.
 
    Conditional, not static, for the same reason `Escalation History` uses
    rules: a static fill has to be re-applied for every row the next run
@@ -56,6 +70,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "04_Build"))
 sys.path.insert(0, str(ROOT / "automation"))
 
+from collector import eod_employee_summary as ees      # noqa: E402
 from collector import three_source_report as tsr       # noqa: E402
 
 TAB = tsr.EOD_SUMMARY.title
@@ -69,23 +84,43 @@ AMBER = "#FFF8E1"
 RED = "#FFEBEE"
 GREY = "#ECEFF1"
 
-#: Per-column pixel widths. `Reason` carries a sentence and everything
-#: else is a count or a short token, so a uniform width wastes the one
-#: column that needs room.
+#: Per-column pixel widths for the EMPLOYEE-WISE layout (2026-12-02).
+#: `Work Summary` gets by far the most room: it is every work card that
+#: employee filed, aggregated, and the reason a manager opens the tab.
+#: The counts are narrow so a column of them scans as a column, and the
+#: identity columns are narrow because they are frozen and read at a
+#: glance. A column named here that the layout does not carry is skipped,
+#: so this map can hold both vocabularies without raising.
 WIDTHS = {
-    "Summary Key": 135, "Work Date": 95, "Employee": 115, "Staff ID": 75,
-    "Assigned Actionable": 95, "Delivered": 85, "EOD Activities": 95,
-    "EOD Submitted": 105, "Submitted At": 165, "EOD Cutoff At": 165,
-    "Timeliness": 130,
-    #: The verdict and the evidence behind it get the room.
-    "Assigned Tasks": 260, "EOD Listings Reported": 230,
-    "Assigned vs Reported": 180,
-    "Match State": 110, "Match Result": 560, "EOD Reported Work": 420,
-    "Claimed Done": 100, "Verified Done": 100, "Pending / Blocked": 110,
-    "Missing Proof": 100, "Excluded Not Employee Fault": 125,
-    "Source Health": 110, "Validated At": 165, "Snapshot Basis": 170,
-    "Result": 90, "Reason": 520,
+    "Employee Key": 150, "Work Date": 95,
+    "Employee Name": 130, "Canonical Staff ID": 95,
+    "EOD Submission Status": 140, "Submitted At (Asia/Colombo)": 170,
+    "Timeliness": 115,
+    "Assigned Task Count": 85, "EOD Work Card Count": 90,
+    "Claimed Done": 80, "In Progress": 80, "Blocked": 70,
+    "System Closed / Excluded": 95,
+    "Work Categories": 170, "Accounts / Marketplaces": 200,
+    "Total Reported Hours": 90,
+    "Task IDs / SKU / Listing References": 240,
+    #: The point of the redesign.
+    "Work Summary": 520,
+    "Proof Provided Count": 90, "Missing Proof Count": 90,
+    "Evidence Verification": 120, "Validation Result": 115,
+    "Exact Validation Reason": 340, "Details Link": 220,
 }
+
+#: Columns whose text is long enough to need wrapping rather than clipping.
+WRAPPED = ("Work Summary", "Task IDs / SKU / Listing References",
+           "Accounts / Marketplaces", "Work Categories",
+           "Exact Validation Reason", "Details Link")
+
+#: Short, countable or coded columns, centred so a column of them scans.
+CENTRED = ("Canonical Staff ID", "EOD Submission Status", "Timeliness",
+           "Assigned Task Count", "EOD Work Card Count", "Claimed Done",
+           "In Progress", "Blocked", "System Closed / Excluded",
+           "Total Reported Hours", "Proof Provided Count",
+           "Missing Proof Count", "Evidence Verification",
+           "Validation Result")
 
 
 def rgb(hex_colour: str) -> dict:
@@ -94,14 +129,19 @@ def rgb(hex_colour: str) -> dict:
             "blue": int(h[4:6], 16) / 255}
 
 
-def _target() -> str:
-    cfg = json.loads((Path.home() / ".eod_secrets" / "team18_three_source.json")
-                     .read_text(encoding="utf-8"))
-    tid = cfg.get("staging_spreadsheet_id")
+def _target(team_key: str = "team18") -> str:
+    """That TEAM's workbook. Defaulting to team18 for every team is how
+    one lead's tab gets styled four times and three are left raw."""
+    from collector import team_profile as tp
+    prof = tp.get_profile(team_key)
+    cfg_file = Path.home() / ".eod_secrets" / f"{prof.key}_three_source.json"
+    tid = None
+    if cfg_file.is_file():
+        tid = json.loads(cfg_file.read_text(encoding="utf-8")
+                         ).get("staging_spreadsheet_id")
     if not tid:
-        tid = json.loads((Path.home() / ".eod_secrets"
-                          / "team18_delivery.json")
-                         .read_text(encoding="utf-8"))["spreadsheet_id"]
+        tid = json.loads(prof.delivery_file.read_text(encoding="utf-8")
+                         )["spreadsheet_id"]
     return tid
 
 
@@ -115,6 +155,25 @@ def text_rule(sheet_id: int, col: int, value: str, bg: str,
         "booleanRule": {
             "condition": {"type": "TEXT_EQ",
                           "values": [{"userEnteredValue": value}]},
+            "format": {"backgroundColor": rgb(bg)}}},
+        "index": 0}}
+
+
+def number_gt_rule(sheet_id: int, col: int, limit: int, bg: str,
+                   rows: int) -> dict:
+    """Colour one column's cell when its NUMBER exceeds `limit`.
+
+    A count column cannot be coloured by text equality: `Missing Proof
+    Count` is 0, 1, 2 or 4, and listing every value a team might ever
+    reach is how a rule silently stops matching.
+    """
+    return {"addConditionalFormatRule": {"rule": {
+        "ranges": [{"sheetId": sheet_id, "startRowIndex": 1,
+                    "endRowIndex": rows,
+                    "startColumnIndex": col, "endColumnIndex": col + 1}],
+        "booleanRule": {
+            "condition": {"type": "NUMBER_GREATER",
+                          "values": [{"userEnteredValue": str(limit)}]},
             "format": {"backgroundColor": rgb(bg)}}},
         "index": 0}}
 
@@ -170,8 +229,7 @@ def build_requests(sheet_id: int, index_now: int, want_index: int,
         "cell": {"userEnteredFormat": {"verticalAlignment": "TOP",
                                        "wrapStrategy": "CLIP"}},
         "fields": "userEnteredFormat(verticalAlignment,wrapStrategy)"}})
-    for name in ("Assigned Tasks", "EOD Listings Reported",
-                 "Match Result", "EOD Reported Work", "Reason"):
+    for name in WRAPPED:
         reqs.append({"repeatCell": {
             "range": {"sheetId": sheet_id, "startRowIndex": 1,
                       "endRowIndex": rows,
@@ -181,11 +239,7 @@ def build_requests(sheet_id: int, index_now: int, want_index: int,
             "fields": "userEnteredFormat.wrapStrategy"}})
 
     # -- centre the counts; a right-ragged column of integers is hard to scan
-    for name in ("Staff ID", "Assigned Actionable", "Delivered",
-                 "EOD Activities", "EOD Submitted", "Timeliness",
-                 "Match State", "Claimed Done",
-                 "Verified Done", "Pending / Blocked", "Missing Proof",
-                 "Excluded Not Employee Fault", "Result"):
+    for name in CENTRED:
         reqs.append({"repeatCell": {
             "range": {"sheetId": sheet_id, "startRowIndex": 1,
                       "endRowIndex": rows, "startColumnIndex": col[name],
@@ -202,31 +256,48 @@ def build_requests(sheet_id: int, index_now: int, want_index: int,
                       "startIndex": col[name], "endIndex": col[name] + 1},
             "properties": {"pixelSize": px}, "fields": "pixelSize"}})
 
-    # -- banding. Existing bands are deleted by the caller, which is the
-    #    only place that knows their ids.
-    reqs.append({"addBanding": {"bandedRange": {
-        "range": {"sheetId": sheet_id, "startRowIndex": 0,
-                  "endRowIndex": rows, "startColumnIndex": 0,
-                  "endColumnIndex": ncols},
-        "rowProperties": {
-            "headerColor": rgb(HEADER_BG),
-            "firstBandColor": rgb("#FFFFFF"),
-            "secondBandColor": rgb("#F7F9FA")}}}})
+    # -- NO alternating banding. A banded range OVERRIDES the cell
+    #    background, so the approved date banding - one colour per work
+    #    date, the thing a lead navigates this tab by - would simply be
+    #    invisible underneath it. Existing bands are still deleted by the
+    #    caller. One row-colour system, and it is the date one.
 
     # -- the colours that carry meaning
-    for value, colour in (("ON_TIME", GREEN), ("LATE", AMBER),
-                          ("NOT_SUBMITTED", RED),
-                          ("NOT_VERIFIABLE", GREY)):
+    #: `Timeliness`. GREY for NOT VERIFIED, never red: "we could not tell"
+    #: is not a failure and must not be dressed as one.
+    for value, colour in ((ees.ON_TIME, GREEN), (ees.LATE, AMBER),
+                          (ees.NOT_SUBMITTED, RED),
+                          (ees.NOT_VERIFIED, GREY)):
         reqs.append(text_rule(sheet_id, col["Timeliness"], value, colour,
                               rows))
-    reqs.append(text_rule(sheet_id, col["EOD Submitted"], "NO", RED, rows))
-    reqs.append(text_rule(sheet_id, col["Result"], "BLOCKED", RED, rows))
-    for value, colour in (("COVERED", GREEN), ("PARTIAL", AMBER),
-                          ("NOT_REPORTED", RED),
-                          ("NO_LISTING_IDS", GREY)):
-        reqs.append(text_rule(sheet_id, col["Match State"], value, colour,
-                              rows))
-    reqs.append(text_rule(sheet_id, col["Source Health"], "OK", GREEN, rows))
+    #: Submission. Same rule, same reason: a register that did not answer
+    #: and an unresolved identity are both NOT VERIFIED, and both grey.
+    for value, colour in ((ees.SUBMITTED, GREEN),
+                          (ees.NOT_SUBMITTED, RED),
+                          (ees.NOT_VERIFIED, GREY)):
+        reqs.append(text_rule(sheet_id, col["EOD Submission Status"], value,
+                              colour, rows))
+    #: Evidence. PARTIAL is amber - a proof link was filed and nobody has
+    #: opened it - and a VERIFIED rule exists even though nothing can
+    #: return VERIFIED today, so the colour is ready the day an inspector
+    #: is built rather than being a second change to remember.
+    for value, colour in ((ees.VERIFIED, GREEN), (ees.PARTIAL, AMBER),
+                          (ees.NOT_VERIFIED, GREY)):
+        reqs.append(text_rule(sheet_id, col["Evidence Verification"], value,
+                              colour, rows))
+    #: The outcome. REVIEW is amber (a human owes this row a look) and NOT
+    #: VERIFIED grey. **There is no PASS rule and no FAIL rule**, because
+    #: no scoring policy is approved - a green PASS cell would be the
+    #: whole prohibited thing arriving through the styling.
+    reqs.append(text_rule(sheet_id, col["Validation Result"], ees.REVIEW,
+                          AMBER, rows))
+    reqs.append(text_rule(sheet_id, col["Validation Result"],
+                          ees.NOT_VERIFIED, GREY, rows))
+    #: A missing proof is RED on this tab, not amber: the brief asks for
+    #: red on confirmed missing proof, and the count is already an
+    #: aggregate - a non-zero value means at least one card has no link.
+    reqs.append(number_gt_rule(sheet_id, col["Missing Proof Count"], 0,
+                               RED, rows))
 
     # -- filter on the header row
     reqs.append({"setBasicFilter": {"filter": {"range": {
@@ -238,11 +309,12 @@ def build_requests(sheet_id: int, index_now: int, want_index: int,
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--live", action="store_true")
+    ap.add_argument("--team", default="team18")
     args = ap.parse_args(argv)
 
     import google_credentials as gc
 
-    sh = gc.authorize().open_by_key(_target())
+    sh = gc.authorize().open_by_key(_target(args.team))
     meta = sh.fetch_sheet_metadata()
 
     sheets = {s["properties"]["title"]: s for s in meta["sheets"]}
@@ -272,6 +344,11 @@ def main(argv=None) -> int:
     reqs += build_requests(sheet_id, index_now, want_index, rows,
                            n_rules, len(bands))
     print(f"  requests                  : {len(reqs)}")
+    #: Counted from what is about to be SENT, not written as a literal.
+    #: The old `== 12` had to be found and edited every time a rule was
+    #: added, and a stale number turns a good style run into a MISMATCH.
+    want_rules = sum(1 for r in reqs if "addConditionalFormatRule" in r)
+    print(f"  conditional rules to add  : {want_rules}")
 
     if not args.live:
         print("DRY RUN: nothing was sent to Google.")
@@ -296,8 +373,8 @@ def main(argv=None) -> int:
     ok = (after["properties"]["index"] == want_index
           and gp.get("frozenRowCount") == 1
           and gp.get("frozenColumnCount") == 4
-          and len(after.get("conditionalFormats", [])) == 11
-          and len(after.get("bandedRanges", [])) == 1
+          and len(after.get("conditionalFormats", [])) == want_rules
+          and len(after.get("bandedRanges", [])) == 0
           and "basicFilter" in after)
     print("\nSTYLE READ-BACK " + ("PASS" if ok else "MISMATCH"))
     return 0 if ok else 1

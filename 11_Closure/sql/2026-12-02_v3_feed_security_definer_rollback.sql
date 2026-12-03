@@ -1,0 +1,83 @@
+-- =====================================================================
+-- ROLLBACK for 2026-12-02_v3_feed_security_definer.sql
+--
+--   target   staging_ai.fn_job_person_sheet_feed_v3(integer, boolean)
+--   server   178.18.248.100:5435  database order_management_copy
+--   owner    mcp_dbhub
+--
+-- Run as the function's owner (`mcp_dbhub`) or a superuser.
+--
+-- *** RUN on 2026-12-02. The database is in its post-rollback state. ***
+--
+-- Option A was applied, failed a live rebuild with `user mapping not
+-- found for user "mcp_dbhub", server "supabase_discord"`, and was rolled
+-- back with this file about fourteen minutes later. Verified afterwards:
+-- prosecdef = false, proowner = mcp_dbhub, proacl and proconfig all
+-- unchanged, and the three v3 feeds/sheets still reading 3/3, 8/8 and
+-- 8/8 with unchanged fingerprints.
+--
+-- SO ROLLING BACK IS NOT A LOSS HERE - IT IS THE WORKING STATE. Option A
+-- alone made the live push fail for every caller while the five-minute
+-- job still reported OK, because the wrapper swallows the error. Do not
+-- "restore" Option A without Option C (the missing dblink user mapping);
+-- see the migration file.
+--
+-- ROLLING BACK IS SAFE AND LOSES NOTHING. It returns the v3 feed rebuild
+-- to V3_FEED_NOT_BUILT for the publishing role, which is the state the
+-- system ran in before the migration and which is NOT an outage:
+--
+--   * PostgreSQL submission through `fn_task_submit` is unaffected.
+--   * The v2 feed and the v2 sheet refresh are unaffected.
+--   * `PERSON_SHEET_FEED` keeps rebuilding BOTH feeds every 5 minutes as
+--     it always has - and, unlike under Option A, its v3 push actually
+--     reaches Supabase, because it is not forced to run as `mcp_dbhub`.
+--
+-- What is lost is only the IMMEDIATE v3 rebuild on demand, so those three
+-- members stay on the 5-minute job. The worker reports that honestly as
+-- FEED_PUBLISHED / SHEET_PENDING rather than DELIVERED.
+--
+-- The earlier version of this note said the external writer ran on a
+-- "~30-minute cadence". That was wrong: 30 minutes belongs to a
+-- different Apps Script that only repairs an A4 formula. The feed
+-- builder is the 5-minute `PERSON_SHEET_FEED`.
+--
+-- No data is written, deleted or migrated by either direction of this
+-- change. It alters one flag, and optionally one EXECUTE grant.
+-- =====================================================================
+
+-- ---------------------------------------------------------------------
+-- 1. undo Option A - back to SECURITY INVOKER
+-- ---------------------------------------------------------------------
+ALTER FUNCTION staging_ai.fn_job_person_sheet_feed_v3(integer, boolean)
+    SECURITY INVOKER;
+
+-- ---------------------------------------------------------------------
+-- 2. undo Option A2 - ONLY if the hardening was applied
+-- ---------------------------------------------------------------------
+-- Restores the grant exactly as it was found on 2026-12-02, whose acl
+-- read `=X/mcp_dbhub | mcp_dbhub=X/mcp_dbhub | sync_ro=X/mcp_dbhub` -
+-- that is, PUBLIC and sync_ro both held EXECUTE.
+--
+-- Leave these commented if Option A2 was never applied; running them
+-- would then WIDEN access rather than restore it, which is the opposite
+-- of a rollback.
+--
+-- GRANT EXECUTE ON FUNCTION
+--     staging_ai.fn_job_person_sheet_feed_v3(integer, boolean) TO PUBLIC;
+-- GRANT EXECUTE ON FUNCTION
+--     staging_ai.fn_job_person_sheet_feed_v3(integer, boolean) TO sync_ro;
+
+-- ---------------------------------------------------------------------
+-- 3. confirm the rollback
+-- ---------------------------------------------------------------------
+--      SELECT p.prosecdef,                       -- must be false again
+--             p.proconfig,                       -- still search_path pinned
+--             pg_get_userbyid(p.proowner)        -- still mcp_dbhub
+--        FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+--       WHERE n.nspname = 'staging_ai'
+--         AND p.proname = 'fn_job_person_sheet_feed_v3';
+--
+-- And confirm the state the system falls back to is being reported
+-- honestly rather than as a delivery:
+--
+--      python 06_QA/verify_v3_delivery.py --team team20 --inventory

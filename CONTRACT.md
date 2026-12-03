@@ -1,12 +1,119 @@
 # CONTRACT.md — Yarl PH EOD Validation System
 
-Version 1.2.0 · 2026-11-26 · repository `ledsone-tech/Apirame-EOD-Validation`
+Version 1.15.0 · 2026-12-02 · repository `ledsone-tech/Apirame-EOD-Validation`
+
+> **1.14.0** adds §1.16 and **corrects two statements in §1.15**. v3
+> delivery is **not broken**: `PERSON_SHEET_FEED` rebuilds both feeds
+> **every 5 minutes** and already dispatches to v3, so the pipeline is
+> eventually consistent rather than blocked — the "30 minutes" was a
+> different Apps Script that only repairs an A4 formula. And a v3 sheet
+> **is** verifiable: `B3` still holds the employee's feed URL, so
+> `06_QA/verify_v3_delivery.py` reads feed and sheet and reports
+> `DELIVERED` / `FEED_PUBLISHED` / `MISROUTED` on evidence, without
+> writing. The SECURITY DEFINER migration is prepared with a rollback
+> and **not applied**; it would buy immediacy, not correctness.
+>
+> **1.15.0** adds §1.17: that migration WAS then applied on the
+> database owner's recorded approval, **failed a live rebuild**, and was
+> rolled back the same session. SECURITY DEFINER forces the definer
+> `mcp_dbhub`, which has no `dblink` user mapping on `supabase_discord`,
+> so the push - the half a dry run never reaches - broke for every
+> caller. Worse, `PERSON_SHEET_FEED` kept reporting `OK` throughout,
+> because its wrapper swallows the error. Nothing from it is in force.
+
+> **1.13.0** adds §1.15: **Renuha Team publishing is ARMED.** All three
+> gates are open on the account owner's instruction, and
+> `Team20_Publish_Request_Worker` runs `--live` and windowless. Three
+> things are explicitly NOT claimed: no **named** management sign-off
+> exists for any team (open item 20), **no task has been published** for
+> team 20 so its end-to-end chain is unverified (21), and the v3 feed
+> rebuild is `V3_FEED_NOT_BUILT` because `fn_job_person_sheet_feed_v3` is
+> not SECURITY DEFINER and `ops_admin` has no rights on
+> `mywork_feed_slot` (22). Open item 19 records a worker defect found and
+> fixed here: `0xC000013A` from a visible console window.
+
+> **1.12.0** adds §1.14: **`EOD Card Detail` is retired** and was deleted
+> from all five workbooks with `EOD Summary archive 2026-12-02`, 9 tabs
+> and 384 rows, at the requester's instruction and after they were told it
+> was the only remaining copy. **This reverses §1.12's "nothing is lost"
+> guarantee on purpose**, so §1.12 must be read with this section.
+> `ph_dashboard.public.daily_task` is untouched and remains the full
+> per-card record; every deleted row was also exported locally first. The
+> read-back now FAILS if a retired tab reappears.
+
+> **1.11.0** adds §1.13: **Renuha Team is PH team 20**, reporting
+> integrated into the existing pipeline — one registry line, a
+> configuration and a verification, no second engine. All 4 members
+> resolve on `staffUserId` alone and the team has no unresolved member.
+> It records the finding that **3 of its 4 members use the v3 one-screen
+> My Work layout, whose sheets hold no formula at all**, so immediate
+> Google Sheet delivery reaches one member of four and the blocker is
+> reported rather than claimed (item 16). Team 20 joined the **one**
+> approved 09:00 run — no scheduler was created or modified — and
+> publishing stays off with an empty `publishers.entries` and no publish
+> worker. Five teams on one trigger is recorded as a measured quota cost.
+
+> **1.10.0** adds §1.12: `EOD Summary` is **employee-wise** — exactly one
+> row per verified team member per work date, for all four PH teams. It
+> approves no new business value, moves **no deadline** and changes **no
+> scheduler**: `Timeliness` relabels the verdict the existing cutoff
+> already produced. It records that the per-card layout moved whole to
+> `EOD Card Detail` with 181 of 181 rows verified cell for cell before
+> anything was cleared, that `PASS`/`FAIL` and `VERIFIED` evidence stay
+> unreachable, that `Blocked` is 0 because the source has no such state,
+> and that no separate 15:00 EOD job exists for any PH team. It also
+> records a defect it surfaced: team 19's source registry is behind the
+> live allocation by two members.
+
+> **1.9.0** adds §1.11: `staff_id` is the canonical employee key,
+> **verified against the schema before being relied on**, and now enforced
+> by 19 mutation-verified tests. It approves no new business value and
+> changes no production identity record. It records the eight live cases
+> where a PH id is also a different person's `staff_id`, and the three
+> places still keying on a PH id — two of them reported rather than
+> changed, with the reason.
+
+> **1.8.0** records the **one 09:00 scheduler for four teams** (§1.9,
+> registered AND executed with `LAST TASK RESULT 0`) and the **BLOS
+> finding** (§1.10). It approves the four-team scope and moves **no**
+> approved time: 09:00 is the minute `daily_0900_validation` already
+> carried. It also corrects §1.1 — BLOS *does* exist company-wide, but has
+> no configuration endpoint, so **D7 is recorded as UNMET rather than
+> satisfied from a committed file**.
+
+> **1.7.0** adds §1.9, PH teams 19, 22 and 23 as **templates with a verified
+> dry run and nothing live**. It approves three Task ID namespaces and the
+> authority to RUN each team's reconciliation; it moves no Team 18 value,
+> registers no scheduled job, and enables no live write. Team 20 is
+> explicitly out of scope. It also records the identity gap that blocks four
+> people, and that `config/teams.json` is stale for these teams.
+
+> **1.6.0** records that `Team18_Daily_0900_Validation` is now **registered
+> and executed** (§5.4), and that `Team18_Assignment_QA_0900` was retired into
+> it (§5.3). It approves **no new value** and moves no approved time: the
+> trigger minute is the already-approved `daily_0900_validation.run_at`
+> (09:00, Apirame, 2026-11-26). It is a status correction — the previous text
+> said "Registered? No / Executed? No", which is no longer true of the
+> machine.
 
 > **On the version number.** Two different 1.1.0s were published in parallel:
 > the Team 18 one of 2026-11-25 (the 17:45 cutoff / 17:55 trigger split) and
 > the Digital Marketing one of 2026-11-26 (the DM sources and output
-> contract). This file is the merge of both, so it is **1.2.0**; neither
-> 1.1.0 describes what is in the repository now.
+> contract). 1.2.0 was the merge of both, published on each side
+> independently and so colliding in its turn. **1.3.0** is that merge plus
+> the two-scheduler decision of 2026-11-26 (§5.4). No earlier number
+> describes what is in the repository now.
+>
+> **1.4.0** adds §1.7, the Digital Marketing Task ID namespace
+> (`dm.task_id_prefix` = `TMP-DM-`, `MANUAL_ONLY`), approved by Apirame on
+> 2026-11-27. It is a new `blos_keys` entry and a new value in force, so it
+> takes a minor version; nothing in 1.3.0 is withdrawn or changed by it, and
+> no Team 18 value moves.
+>
+> **1.5.0** adds §1.8, publishing identity per team. It approves no new
+> value — it **removes** four hard-coded ones and records the rule that
+> replaces them, after post 589157 was written under Team 18's namespace for
+> a Digital Marketing employee. No Team 18 value moves.
 
 The approved values, the approval records, and the gates that enforce them.
 `SKILL.md` says how to work on this system; this file says what has been
@@ -165,6 +272,7 @@ approval.
 | `dm.mywork.sources_file` | `config/dm_mywork_sources.json`, **15 of the 16 roster** | operational, verified live 2026-12-03 | Which My Work sheet belongs to which staff id, for the post-publish hard refresh. Per team: `_MyWorkSheets` read Team 18's registry whatever team it served, and no DM employee is in that file, so immediate delivery was impossible for all sixteen while appearing configured. **Staff 24 (the lead) has no row**, so a task assigned to him still waits for the scheduled feed. The file is git-ignored — it holds live spreadsheet ids | `delivery_worker.WorkerConfig.sources_path`; `team_profile.TeamProfile.sources_file`; `test_dm_immediate_delivery.py` |
 | `dm.mywork.feed_version` | **v2 for all 16** | observed, `engine_config.mywork_v3_staff_ids` 2026-12-03 | Why DM is not blocked by the v3 gap. `fn_job_person_sheet_feed_v2` is **SECURITY DEFINER** owned by `dbhub_mcp`, so `ops_admin` may call it without the underlying table grants; `..._v3` is **not**, and `ops_admin` lacks privileges on four `mcp_dbhub` tables it needs. Move a DM employee to v3 and their immediate delivery stops | `sync_queue_to_board.PostgresBoardWriter.feed_version`; `test_dm_immediate_delivery.py::test_no_dm_employee_is_on_the_v3_layout` |
 | `dm.task_classification.*` | two creators | PROPOSED | classification is by `created_by`, a **source field**, never by task wording; anything unnamed is WORK and is counted | `collector.dm_sources` |
+| `dm.task_id_prefix` | **`TMP-DM-`**, `MANUAL_ONLY` | **APPROVED** | **Apirame**, `2026-11-27T11:51:46+05:30`, on the request "Option B: department-based Task IDs". `management_signoff` held PENDING. Replaces the never-issued `DM-TSK-`. §1.7 is the whole record, including why a namespace is a `blos_keys` entry here when the 23 column headings are deliberately not | `collector.task_id_namespace` (the only reader); `publish_profile.DM.task_id_prefix`; `issue_task_ids.py --team dm`; refused while `state` is PROPOSED or either approval field is blank |
 
 **Deliberately not `blos_keys`**, so the list is not padded with things that
 only look like settings: `connect_timeout`, the `submission_times` sample
@@ -243,6 +351,1398 @@ state and authority from that file's own `_checkpoint_verification`, and the
 banner is handed the payload's own cell so one tab cannot carry two deadlines.
 Five tests cover it, including a source scan that fails on any
 `"HH:MM"` literal on an executable line of the runner.
+
+---
+
+### 1.7 Digital Marketing Task ID namespace — `TMP-DM-NNNN`. APPROVED
+
+**Status: APPROVED by Apirame at `2026-11-27T11:51:46+05:30`**, on the request
+of the same day ("Option B: department-based Task IDs").
+`management_signoff` is held **PENDING** — an operational approval is not a
+management sign-off and neither is written as the other. Suman has not signed
+this off.
+
+This block was written and put up for approval **before the code**, so the
+approval was given against a stated rule rather than against a diff. Two things
+below were decided at approval and are recorded as decisions, not proposals:
+the issuing mode (`MANUAL_ONLY`) and the replacement of `DM-TSK-`.
+
+#### The key
+
+| | |
+|---|---|
+| `blos_keys` key | `dm.task_id_prefix` |
+| Type | object: `value` (string prefix), `issuing` (`AUTOMATIC` \| `MANUAL_ONLY`), `state` (`INHERITED` \| `APPROVED` \| `PROPOSED`), `approved_by`, `approved_at`, `management_signoff` |
+| Value | **`TMP-DM-`**, giving `TMP-DM-0001`, `TMP-DM-0002`, … (four digits, zero-padded, as Team 18's `TMP-18-0001`) |
+| Allowed values | any `TMP-<TOKEN>-` where `<TOKEN>` is digits, or letters and digits starting with a letter. Never a token another team already holds, and never a prefix of another team's — `task_id_namespace.assert_isolated()` refuses both |
+| Owner | **Apirame** |
+| Effective date | **2026-11-27** |
+| Store | `config/dm_pilot.json` → `task_id_prefix`, read by `collector.task_id_namespace` and by nothing else. Not BLOS: there is no BLOS API in this repository (§1.1, §1.5) |
+| Failure fallback | **none, by design.** An unapproved or malformed namespace raises; `issue_task_ids.py --team dm` exits 2 and `publish_profile.DM.task_id_prefix` refuses. It must never fall back to `TMP-18-`, which is the exact failure this change exists to prevent |
+| Replaces | `DM-TSK-` |
+| Team 18's counterpart | `TMP-18-` / `AUTOMATIC`, `state: INHERITED` in `config/team18_pilot.json`. INHERITED and not APPROVED because it is the value the live pipeline **already** uses — `TMP-18-0007` became `BP-337896` — so it carries no approval record to quote, and a date invented for it would be a backdated one |
+
+#### Why `DM-TSK-` is being replaced rather than kept
+
+`DM-TSK-` is declared in three places (`dm_queue.TASK_ID_PREFIX`,
+`publish_profile.DM.task_id_prefix`, the generated
+`09_Documentation/dm_checkpoint_config.gs`) and **no code path has ever issued
+one.** Verified 2026-11-27 by reading every writer:
+
+- `automation/issue_task_ids.py` takes `TEAM_ID` from
+  `task_queue.load_pilot_config()` — which with no argument reads
+  `config/team18_pilot.json` — and `--team-id` is typed `int`. The only id it
+  can format is `task_identity.format_temp_ref(<int>, n)` = `TMP-<int>-NNNN`.
+  **Pointed at the DM workbook today it would stamp Team 18 ids on DM rows**;
+  `config/dm_pilot.json` has `team_id: null`, so the only other outcome is a
+  crash. That is the defect item 3 of the request names.
+- `task_identity._TMP` is `^\s*TMP-(\d+)-(\d{4,})\s*$`. It matches neither
+  `DM-TSK-0001` nor `TMP-DM-0001`, so `is_temp_ref` rejects both and
+  `is_any_ref` reports them `MISSING_BP_REF`.
+- The DM Apps Script validator carries the **Team 18** `taskIdPattern` verbatim:
+  `generate_dm_apps_script.py`'s substitution table rewrites `TMP-18-` → `DM-TSK-`,
+  and the pattern string contains `TMP-` without the `18`, so no substitution
+  occurs. DM's own declared prefix is therefore invalid to DM's own validator.
+
+So no live id, no sheet cell and no `person_board_post.source_ref` has to be
+migrated. The DM live queue tab holds `BOT-BP-<id>` mirror rows only, which
+this change does not touch (see below). One namespace shape for both teams,
+differing only in the team key, also removes the three-way disagreement above
+instead of adding a fourth spelling to it.
+
+#### Why a namespace is a `blos_keys` entry here when column headings are not
+
+§1.5 names "a published naming contract" among the things **deliberately not**
+`blos_keys`, and the 23 column headings are the worked example. The distinction
+being drawn, so that this entry is not read as the padding SKILL.md §9 forbids:
+
+- a column heading is **layout** — one spelling, shared by every team, changed
+  only by changing the published output contract;
+- a Task ID prefix is **per-team configuration whose value was chosen by the
+  requester**, out of named alternatives, and it is load-bearing in
+  `person_board_post.source_ref`. Changing it must not require a code change,
+  and an unapproved value must not be usable. That is what a `blos_keys` entry
+  buys, and it is why the literal moves out of `dm_queue.py` into
+  `config/dm_pilot.json`.
+
+#### The conflict this change creates, and how it was decided
+
+`automation/issue_task_ids.py` implements P1 and its header said it plainly: "A
+lead types a task into the queue. They must **not** type its Task ID." The
+request asked for **manual** `TMP-DM-NNNN` ids. These are not the same rule, and
+the second weakens the first: a hand-typed id can be a duplicate, can skip a
+sequence, and carries no record of when it was issued.
+
+Two options were put up. **`MANUAL_ONLY` was chosen** at approval, on
+2026-11-27: *the issuer never writes a Digital Marketing cell.* The alternative —
+accept a manual id but still fill an empty cell automatically — was declined.
+
+So, in force for Digital Marketing:
+
+1. A row whose Task ID cell is empty is **not** filled in by anything. It comes
+   back `ID_MANUAL_REQUIRED`, is named in the run output, and the run exits
+   **3** — this repository's "a queue row is owed an action". **The lead types
+   the next unused id.** The `Task ID` column therefore moved from the
+   `AUTOMATIC` band to `YOU FILL IN`, and its header note now says to type one:
+   a grey "Generated. Do not type here" over the one cell she must type in would
+   be the sheet lying about itself.
+2. A row carrying a **well-formed** `TMP-DM-NNNN` unique on the tab is **kept,
+   never rewritten** — already `ID_KEPT` behaviour, and it holds identically for
+   a hand-typed id, because the planner cannot tell the two apart and must not
+   acquire a way to.
+3. A Task ID that is **malformed** (`TMP-DM-1`, `TMP-DM-00A1`, `DM-TSK-0001`) is
+   **reported `MISSING_BP_REF` and left exactly as typed.** Never overwritten,
+   never normalised in place: a cell a human typed is not the tool's to discard.
+   Case and surrounding whitespace are *tolerated on the way in* — `tmp-dm-0001`
+   off a spreadsheet cell is the same id as `TMP-DM-0001`, as the BP path has
+   always treated a cell — so those are not malformed. What never happens is
+   writing the canonical spelling back.
+4. A Task ID **duplicated** on the tab is reported `DUPLICATE_BP_REF`, including
+   when the two rows spell it differently. On an `AUTOMATIC` queue it also
+   blocks issuing for the whole tab, because issuing into an ambiguous tab could
+   attach a second task to a reference that already means another one.
+5. A `TMP-18-NNNN` on the DM tab, or a `TMP-DM-NNNN` on the Team 18 tab, is
+   `FOREIGN_TEAM_REF`: reported, never used, never overwritten, and it does
+   **not** advance the other tab's sequence. The two queues are separate
+   sequences.
+
+**What this costs, stated plainly.** `MANUAL_ONLY` is the weaker option. On a
+manual queue a skipped sequence, a reused id or a missing id is a human error
+this system **reports** rather than prevents, and the report is only read when
+somebody runs the pass or opens the validator. That is the accepted trade.
+
+**One consequence not implemented, and it is a real gap.** The Apps Script
+validator writes cell backgrounds and notes in the twelve mandatory columns
+only; `qvAssertWritable_` throws on anything else, which is what has kept it
+away from `Task ID`, `BP Ref` and `Sync Status`. So a malformed manual id is
+reported in the dialog and the sidebar (`qvTaskIdNote_`) but the offending cell
+is **not highlighted where it was typed.** Widening that guard is a change to a
+deliberate protection and was not made as part of this request. Decide it
+separately.
+
+#### What this change does NOT touch
+
+| | |
+|---|---|
+| Team 18 | `TMP-18-NNNN`, `TEAM18-QUEUE-`, the four registered jobs, and every production task id are unchanged. Enforced by `test_publish_profile.py` and `test_cross_team_isolation.py`, which fail on drift |
+| `BOT-BP-*` mirror rows | unchanged. `task_identity.IMPORTED_PREFIX` keeps rejecting them, which is one of the three guards that stop a read-only mirror becoming a second task. They raise `MISSING_BP_REF` on every issuer run **by design** (SKILL.md §11) |
+| `BP Ref (Phase 2)` | stays **empty** until `fn_task_submit` returns a real `post_id`. No Task ID change ever writes it, and a BP Ref is never derived from a Task ID |
+| Publishing | still authorises nobody for DM. `config/dm_pilot.json` approves no publisher and `task_queue.resolve_publisher` refuses. A Task ID namespace is not a permission to publish |
+| `source_ref` | still `DM-QUEUE-<Task ID>`, so a DM submission would become `DM-QUEUE-TMP-DM-0001`. The `DM-QUEUE-` / `TEAM18-QUEUE-` split is what keeps the two teams apart in `person_board_post`, and it is unchanged |
+
+#### The gate: withdrawal is a data change, not a code change
+
+`config/dm_pilot.json` carries:
+
+```
+"task_id_prefix": {
+  "value": "TMP-DM-",
+  "issuing": "MANUAL_ONLY",
+  "state": "APPROVED",
+  "approved_by": "Apirame",
+  "approved_at": "2026-11-27T11:51:46+05:30",
+  "management_signoff": "PENDING"
+}
+```
+
+`collector.task_id_namespace` refuses — raises, never defaults — when `state` is
+`PROPOSED`, when `state` is `APPROVED` and either approval field is blank, when
+`issuing` is not one of the two modes, or when `value` is not a `TMP-<token>-`
+that `task_identity` can read back. **Clearing `approved_by` or `approved_at`
+withdraws the approval with no code change**, and then
+`issue_task_ids.py --team dm` exits 2 with one line, `publish_profile.DM`
+refuses, and both generators refuse to emit an Apps Script config. Same shape
+§1 uses for the 17:45 cutoff.
+
+Which issuing mode a team is in comes from that team's **configuration file, not
+the command line**, so a run cannot opt into writing cells on a queue whose
+owner decided they would be typed by hand.
+
+#### Implemented by
+
+| | |
+|---|---|
+| The namespace, and the only reader of it | `04_Build/collector/task_id_namespace.py` (new) |
+| The id shape | `task_identity._TMP`, generalised from `TMP-(\d+)-` to a team **token**: digits, or letters and digits starting with a letter. One pattern reads both teams, built once from `_TOKEN_BODY`, so a cross-team id is a finding rather than an unreadable cell |
+| Issuing, and the refusal to write | `automation/issue_task_ids.py` — `--team <key>`, two guards on the write path |
+| The prefix, no longer a literal | `publish_profile.PublishProfile.task_id_prefix` (a property), `dm_queue.task_id_prefix()`, `dm_queue.help_text_for()` |
+| The Request ID shape | `publish_requests._REQ_RE`, now built from `task_identity.TEMP_REF_BODY` |
+| Apps Script | `taskIdPattern` regenerated in both validators; `taskIdPrefix` / `taskIdIssuing` added to both generated checkpoint configs; `qvTaskIdNote_` judges the cell and reports without writing it |
+| Tests | `06_QA/tests/test_task_id_namespace.py` (35 cases) plus the three that pinned the old literals. Suite **2610 passed, 5 skipped** on 2026-11-27 |
+
+#### Still owed — the Developer Standard records, which are NOT drafted here
+
+| | What is missing |
+|---|---|
+| **D1 pass/fail rule** | **ONE** binary pass/fail rule carrying **a number and a date**, written by the **requesting user** in their own words on the Developer Dashboard task — plus objective, validation point, benefit, what success looks like, named requester and named sign-off person. A list of acceptance items is not one binary rule, and a rule drafted by the developer or by an LLM is a false compliance record, so none is offered here. The facts it must name are in this sub-section |
+| **D2** | to be written by the developer in their own words, with **no LLM**, naming the existing tool being extended (`automation/issue_task_ids.py`), the code tool, its `CONTRACT.md` and its `SKILL.md` |
+| `management_signoff` | PENDING. Suman has not signed this off |
+| S3 | this change is **~418 non-test code lines across 19 files**, against S3's 400-line guideline. Over by a margin, and it splits cleanly in two if that matters: the namespace module plus the identity generalisation, then the issuer plus the Apps Script |
+| Open decision | whether to widen `QV_WRITABLE_HEADERS` so a malformed manual id is highlighted in the cell it was typed in (see above). Not done |
+
+---
+
+### 1.8 Publishing identity is per team, and there is no default — ENFORCED
+
+**Incident, 2026-11-27.** Digital Marketing task `TMP-DM-0001` was published
+for Dilaksi (staff 51) at 13:48:08 SL and saved as **post 589157** with:
+
+| Field | Recorded | Should have been |
+|---|---|---|
+| `source_ref` | `TEAM18-QUEUE-TMP-DM-0001` | `DM-QUEUE-TMP-DM-0001` |
+| `owner_bot` | `TEAM18_QUEUE` | `DM_QUEUE` |
+| `created_by` | `TEAM18_QUEUE via fn_task_submit` | `DM_QUEUE via fn_task_submit` |
+
+Verified read-only against `order_management_copy.staging_ai.person_board_post`
+on 2026-11-27 at 14:33 SL. The post was closed at 14:17:01 SL,
+`REJECTED BY LEAD (staff 24): Reason OK`.
+
+**No new value is approved by this section.** `publish_profile.DM` already
+held `DM-QUEUE-` and `DM_QUEUE`, and `publish_profile.TEAM18` already held
+`TEAM18-QUEUE-` and `TEAM18_QUEUE`. What is recorded here is the **removal**
+of three hard-coded business values and the rule that replaces them.
+
+#### The rule in force
+
+1. **A task's publishing identity is three facts, and they must agree.** The
+   `source_ref` prefix names the team; `owner_bot` must be that team's bot;
+   the assignee must be on that team's roster. `publish_profile.assert_identity`
+   checks all three **before** `board.submit`, in a dry run and a live run
+   alike. Any disagreement is a refusal, never a submission.
+2. **There is no default bot and no default prefix.** `task_delivery.Submission`
+   has no `bot` default; a draft without one is a blocking `OWNER_BOT`
+   finding. `team_profile.key_for_config` raises on a pilot path no team owns.
+   A pilot path of `None` is Team 18 **explicitly**, because
+   `config/team18_pilot.json` is the default file.
+3. **The duplicate check follows the task id, not the prefix.** Before every
+   submission the lookup asks for the row's own `source_ref` **and** the same
+   trailing id under every other configured namespace
+   (`queue_reconcile.sibling_source_refs`). Correcting a prefix must not
+   resubmit the task the old prefix already created.
+
+#### Removed hard-coded business values (D7)
+
+| Was | Where | Now |
+|---|---|---|
+| `"TEAM18_QUEUE"` | `sync_queue_to_board.GoogleQueueReader.rows()` | `publish_profile.get_profile(self.team_key).bot` |
+| `"TEAM18_QUEUE"` | `task_delivery.Submission.bot` default, and `preflight`'s `or "TEAM18_QUEUE"` | no default; absent is a blocking finding |
+| `qr.source_ref_for(temp_ref)` with no team | `GoogleQueueReader.rows()`, `queue_reconcile.reconcile` | `team=` is passed in both |
+| `"DM-QUEUE-"` | `dm_queue.QUEUE_REF_PREFIX`, spelled a second time | read from `publish_profile.DM` |
+| `"TEAM18-QUEUE-"` | `import_assigned_tasks_to_queue.task_source` | every configured team's prefix |
+
+#### Team 18 is untouched, and that is asserted
+
+`TEAM18-QUEUE-`, `TEAM18_QUEUE`, the two job names
+`Team18_Central_Queue_Publisher_1745` / `_0830`, the `--status` banner and
+`source_ref_for` called with **no** team argument all return exactly what they
+returned before. `06_QA/tests/test_cross_team_publish_identity.py` tests 3,
+3a, 3b and 9d fail if any of that drifts.
+
+#### Enforced by
+
+`04_Build/collector/publish_profile.py` (`assert_identity`,
+`profile_for_source_ref`), `04_Build/collector/team_profile.py`
+(`key_for_config`), `04_Build/collector/queue_reconcile.py`
+(`sibling_source_refs`, `reconcile(team=…)`),
+`04_Build/collector/task_delivery.py`, `automation/sync_queue_to_board.py`,
+`automation/run_queue_publisher.py`,
+`automation/import_assigned_tasks_to_queue.py`. Tests:
+`06_QA/tests/test_cross_team_publish_identity.py` (36 cases).
+
+#### Still owed — the Developer Standard records, which are NOT drafted here
+
+| | What is missing |
+|---|---|
+| **D1 pass/fail rule** | **ONE** binary pass/fail rule with **a number and a date**, in the **requesting user's** own words on the Developer Dashboard task. The facts it must name: every new DM submission carries `owner_bot = DM_QUEUE` and `source_ref = DM-QUEUE-<Task ID>`; zero posts in the `TEAM18-QUEUE-` namespace carry a `TMP-DM-` id after this date; zero duplicate posts for `TMP-DM-0001`. A drafted rule would be a false compliance record, so none is offered |
+| **D2** | the developer's own words, **no LLM**, naming the existing tool extended (`automation/run_queue_publisher.py` + `automation/sync_queue_to_board.py`), the code tool, its `CONTRACT.md` and its `SKILL.md` |
+| `management_signoff` | PENDING |
+| **BP-589157 remediation** | §7 holds it as an open item. **Not authorised, not performed** |
+
+---
+
+### 1.9 PH teams 19, 22 and 23 — TEMPLATES ONLY, dry-run verified
+
+Added 2026-11-30 on Apirame's written instruction. **Team 20 (Renuha) was
+in the original brief and then taken out of scope by the requester the same
+day; it has no profile, no config and no workbook pointer, and
+`test_renuha_team20_is_absent_because_the_requester_excluded_it` fails if one
+is added.** An empty Renuha workbook exists in Drive from the earlier pass
+and is **not** wired to anything.
+
+| | Thuwaraga | Jubista | Jasmini |
+|---|---|---|---|
+| PH team | 19 | 22 | 23 |
+| profile key | `team19` | `team22` | `team23` |
+| run-key prefix | `TEAM19` | `TEAM22` | `TEAM23` |
+| live allocation members | 6 | 3 | 6 |
+| **identities the bridge resolves** | **3 of 6** | **3 of 3** | **5 of 6** |
+| live writes | **false** | **false** | **false** |
+| scheduled job | **none registered** | **none registered** | **none registered** |
+
+**What was delivered is a template plus a green dry run — not an operational
+validation.** Each workbook is a native Drive copy of the Utharsika master
+with all 22 `Archive <tab> <date>` tabs deleted and all 17 data regions
+cleared, audited to zero Team 18 names and zero `BP-` references. A copied
+spreadsheet is not evidence that anything validates.
+
+`three_source_enabled` is **false** in every new team's credential file, so
+every run is a dry run until a human flips it.
+`test_live_writes_are_off_for_every_new_team` fails if one is flipped without
+that record being updated.
+
+#### The `blos_keys` for the new teams
+
+| `blos_keys` | Value | State | Basis |
+|---|---|---|---|
+| `team19/22/23.eod_checkpoint` | `15:00` | **VERIFIED** | **MD-064**, a company rule, not a Team 18 setting — it transfers on its own authority |
+| `team19/22/23.assignment_checkpoint` | `09:00` | **INHERITED_FROM_TEAM18_NOT_INDEPENDENTLY_VERIFIED** | no arrival-time study was done for any of these teams. A starting value, not a measured one |
+| `team19/22/23.reconciliation_checkpoint.time` | `17:45` | APPROVED by Apirame 2026-11-30; **value state INHERITED** | the approval is to RUN; the 17:45 figure itself is Team 18's and is **not** justified by any team-19/22/23 submission-time measurement. Measure it before treating a late filing as a breach |
+| `team19/22/23.reconciliation_checkpoint.run_at` | `17:55` | recorded, **no trigger registered** | declaring a job is not installing one |
+| `team19/22/23.task_id_prefix` | `TMP-19-` / `TMP-22-` / `TMP-23-` | **APPROVED**, `MANUAL_ONLY` | Apirame, 2026-11-30. `MANUAL_ONLY` writes no cell. Exists so no team can be handed Team 18's `TMP-18-` by a default — the BP-589157 failure |
+| `team19/22/23.publishers` | **empty** | **none approved** | no row of these teams' queues can reach the database |
+
+`management_signoff` is **PENDING** on every one of these. The requester's
+instruction authorises the work; it is not a management sign-off where policy
+requires one.
+
+#### Completed 2026-11-30 (second pass): all 17 tabs, and a scheduler installer
+
+The audit's blocker 1 is **closed in code**. Four runners were hard-bound to
+Team 18 and are now `--team` aware, which takes the new teams from **7 of 17
+operational tabs to 17 of 17**:
+
+| Runner | Unblocks |
+|---|---|
+| `run_live_checkpoint.py` | 09-00 Assignment QA, Today's Assignments, Employee Task Updates, Escalation History, Daily Archive Index, Late Arrival Reconciliation, **archive creation** |
+| `write_eod_to_1500_tab.py` | 15-00 EOD Validation |
+| `build_sheet_links_tab.py` | `<Team>` Sheet Links |
+| `refresh_central_queue.py` | Queue Archive, Central Task Queue refresh |
+
+Team 18 remains the default in every one of them, and its run-key shape
+(`<date>:<checkpoint>:T18`) is unchanged and asserted — 15 `Daily Archive
+Index` rows already carry it.
+
+**Three defects were fixed in `refresh_central_queue.py` alone**, all of
+which would have misrouted a new team: the master workbook id was a
+**literal in committed source** (against `CLAUDE.md`), `staff_names()` read
+the stale `config/teams.json`, and the SQL excluded
+`source_ref NOT ILIKE 'TEAM18-QUEUE-%'` — a filter that **inverted** for
+every team but one, so team 23's refresh would have excluded Team 18's
+publications and re-imported its own.
+
+**An operational constraint was measured, not assumed.** Three teams run
+back to back raised `APIError 429`: the Sheets quota is **per minute per
+user** (~60 reads) and one checkpoint makes ~50. **Teams must not share a
+trigger minute.** `automation/run_daily_0900_validation_team.cmd` runs one
+team's B→A→A2 sequence, and
+`automation/install_team_0900_validation_task.ps1` refuses to register two
+teams in one minute. Free minutes measured on this host: **09:05, 09:10,
+09:15** (09:00 is Team 18's).
+
+**No new scheduled job is registered.** The installer's approval gate
+refuses all three teams, because **no `daily_0900_validation` block exists
+in any new team's config** — no morning schedule has been approved for
+them. That refusal is the correct state, and it is the single remaining
+step before activation.
+
+#### One 09:00 scheduler for four teams — REGISTERED and EXECUTED
+
+Changed 2026-11-30 (second instruction the same day): the requester asked
+for the **existing** `Team18_Daily_0900_Validation` to process all four
+teams rather than three more jobs being registered. The staggered
+09:05/09:10/09:15 design was prepared earlier that day and **never
+registered**; `install_team_0900_validation_task.ps1` stays in the tree for
+the single-team case and is not used by this run.
+
+| | |
+|---|---|
+| Task | `Team18_Daily_0900_Validation` — **the same task, not a new one** |
+| Trigger | **09:00 Asia/Colombo, Mon–Fri — UNCHANGED** |
+| Action | `automation/run_all_teams_0900.cmd` → `run_all_teams_0900.py --live` |
+| Was | `automation/run_daily_0900_validation.cmd` — **kept unchanged as the rollback target** |
+| Pre-change export | `~/.eod_secrets/Team18_Daily_0900_Validation.backup_2026-11-30_premultiteam.xml`, taken **before** the change |
+| Principal / settings | Interactive / LeastPrivilege, `IgnoreNew`, `StartWhenAvailable`, 2 retries 10 min apart, 1-hour limit — all **carried over verbatim** |
+| Teams | `team18`, `team19`, `team22`, `team23`, in that order, from `config/ph_morning_run.json` |
+| **Registered?** | **Yes — 2026-11-30.** Exactly **one** enabled task triggers at 09:00; the three staggered per-team jobs are confirmed **not registered** |
+| **Executed?** | **Yes — `LAST TASK RESULT 0`**, started through Task Scheduler. All four teams PASS. Log `%LOCALAPPDATA%\ph_all_teams_0900.log`, summary `…_summary.log` |
+
+**Team 18 is unchanged by the switch:** 39 tabs, and all 8 work dates
+(2026-11-17 → 11-27) still on `15-00 EOD Validation`, verified by read-back
+after the scheduled run.
+
+##### Snapshot-first, and the limitation it does not remove
+
+A single 09:00 trigger **cannot** read four teams' sources at 09:00:00.
+Measured 2026-11-30: one team's B→A→A2 is **61–65 s**, of which **B — the
+assignment snapshot — is 33–35 s**. Team-by-team would read the fourth
+team's sources about **4.5 minutes** after the cutoff.
+
+So phase 1 runs **every team's B**, then phase 2 runs every team's A and
+A2. A is a *retrospective* reading of a closed previous working day and
+loses nothing by waiting; B cannot be moved without changing what it
+means. Measured result: **all four snapshots inside 68 seconds**.
+
+**The drift is reduced, not eliminated, and nothing relabels a later read
+as a 09:00 snapshot.** Each team's real read time is taken from its **own
+run ledger**, not from the orchestrator's clock, and a late reading already
+labels itself `LATE VERIFICATION: read N min AFTER the 09:00 cutoff`. Tasks
+created between 09:00 and a later team's read land on `Late Arrival
+Reconciliation`, never folded into the snapshot.
+
+##### Quota pacing, retries and failure isolation
+
+The Sheets quota is counted **per minute per user** (~60 reads) and one B
+makes ~50. Three teams back to back raised `APIError 429`. So phases are
+paced **22 s** apart (`pacing.min_seconds_between_team_phases`), with
+**bounded** exponential backoff — 20 s, 40 s, cap 180 s, 3 attempts — on
+**429 and 5xx only**. A rejected password is never retried.
+
+**One team's failure does not stop the others.** Every phase result is
+captured and the run continues; the process exit code is the **worst**
+outcome seen, so `Last Run Result` is never a false `0` and never the
+reason a later team was skipped. `A2` is skipped when `A` fails, because a
+block built from a failed read would be a confident wrong row.
+
+##### `ph_morning_run.json` is NOT BLOS compliance
+
+| `blos_keys` | Value | State | Basis |
+|---|---|---|---|
+| `ph.morning_run.run_at` | `09:00` | **APPROVED (unchanged)** | the same minute `daily_0900_validation` already carried (Apirame, 2026-11-26). Extending the run's **scope** from one team to four does not move the approved time |
+| `ph.morning_run.teams` | 18, 19, 22, 23 | **APPROVED**, `management_signoff` PENDING | Apirame, written instruction 2026-11-30 |
+| `ph.morning_run.pacing.*` | 22 s / 3 / 20 s / 180 s | **OPERATIONAL**, not a business rule | measured Sheets behaviour, not a management value |
+
+**`_blos_state` is `NOT_BLOS_BACKED`, deliberately.** BLOS was inspected on
+2026-11-30 — see §1.10. It is a real, live service, but its entire API is
+three **listing-price** endpoints with **no configuration or key-value
+endpoint**, so a business value cannot be retrieved from it at all. D7 is
+**UNMET** for this value and is recorded as unmet. `staging_ai.engine_config`
+(652 real company keys) is **not** presented as a substitute: using it would
+need an approved exception that does not exist.
+
+#### The identity gap, which is the real blocker
+
+`collector.identity_bridge` resolves on `ph_staff_user_id` **alone** — no name
+fallback — so a person with no `staging_ai.ph_holder_staff_map` row is reported
+UNRESOLVED and excluded from every report. Five people are in that state:
+
+| Team | Person | `staff_user_id` | Why |
+|---|---|---|---|
+| 19 | **Thuwaraga (the lead)** | 229 | no bridge row |
+| 19 | Paul Roshan | 123 | no bridge row |
+| 19 | Mathumathy | 271 | no bridge row |
+| 23 | Neethira Bens | 273 | no bridge row; not in `config/teams.json` at all |
+
+**`config/teams.json` is stale and must not be used for these teams.**
+Captured 2026-11-09, it records Thuwaraga's `staff_user_id` as 122 when the
+live allocation says 229, and Paul Roshan's as 49 when it says 123 — and 122
+is a Team 18 **staff_id**, so following it crosses teams. The registries were
+rebuilt from `ph_allocation_employee` instead. Each
+`config/team<N>_mywork_sources.json` states its own gap in
+`unresolved_members`, and
+`test_unresolved_members_are_recorded_not_dropped` fails if a team is made to
+look fully covered.
+
+Every bridge row in this database still has `confirmed_by NULL`, so **no
+mapping here is management-confirmed**; `mapping_confirmed` is `false` on
+every row and a test enforces it.
+
+#### 1.9a Their Apps Script — SOURCE GENERATED, NOTHING DEPLOYED
+
+Added 2026-11-30. `automation/generate_team_apps_script.py` derives four
+`.gs` files per team from the Team 18 source by a declared substitution
+table, the same pattern as `generate_dm_apps_script.py`. Twelve files
+exist in `09_Documentation/`: `team<N>_checkpoint_config.gs`,
+`team<N>_queue_validation.gs`, `team<N>_queue_request.gs`,
+`team<N>_queue_validation_menu.gs`.
+
+**Not deployed. No trigger installed. No OAuth scope authorised.** The
+installation runbook is `09_Documentation/TEAM_APPS_SCRIPT_INSTALL.md`;
+the audit is `09_Documentation/APPS_SCRIPT_AUDIT_2026-11-30.md`.
+
+Four rules this must not break, each held by a test in
+`06_QA/tests/test_team_apps_script.py`:
+
+- **The 09:00 and 15:00 checkpoints are NOT ported.** `team18_0900_checkpoint.gs`
+  and `team18_1500_eod.gs` are the only files carrying
+  `ScriptApp.newTrigger`, and the live checkpoint is the Python engine. An
+  Apps Script copy would be a second scheduled run against the same run
+  key. `team18_queue_publish.gs` and `team18_sheet_setup.gs` are not
+  ported either; the generator prints the reason for each.
+- **No generated file can reach another workbook.** `SpreadsheetApp.getActive()`
+  only; no `openById`, no spreadsheet id, no credential. `openById` appears
+  in exactly one candidate file, and that file is not ported.
+- **The config accessor is team-tokenised** — `TEAM19_CHECKPOINT_CONFIG_`
+  and so on. All three teams' validators declare the same 70 globals,
+  which is correct for separate bound projects and fatal in one; a
+  cross-pasted file leaves its accessor undefined and the Task ID prefix
+  blank rather than resolving another team's settings.
+- **Publishing stays shut, and fails closed.** `collector.publish_profile`
+  holds `team18` and `dm` only and **refuses** an unknown team —
+  `get_profile("team19")` raises `PublishProfileError`, with no Team 18
+  fallback. With `publishers.entries` empty in all three pilot configs, a
+  request row these scripts append cannot become a submission. Registering
+  a profile is a separate, authorised act.
+
+**One staff name is committed and propagates.** `team18_queue_validation.gs`
+names Team 18's lead in its header, against the CLAUDE.md rule; the DM
+generator's substitution table does not reach it, so
+`dm_queue_validation.gs` carries it too. Substituted for a role word for
+teams 19/22/23 and held by a test. **Open for DM** — one line in
+`generate_dm_apps_script.py`.
+
+#### 1.9b Task ID issuing and publishing readiness — BUILT, NOT ACTIVATED
+
+Added 2026-11-30.
+
+**The defect that prompted it**, measured on the real engine:
+
+```
+existing TMP-19-0001, TMP-19-0002  ->  plan_id_issue gives 0003   correct
+existing TMP-19-0001               ->  plan_id_issue gives 0002   REUSED
+```
+
+`plan_id_issue` took the next id from the highest on the **tab**. A tab is
+a view, and a view that loses a row loses the fact that the number was
+used. `collector.task_id_sequence` is the fact that survives the row: a
+per-team high-water mark that only ever increases.
+
+| Property | How |
+|---|---|
+| never reused | the mark is monotonic; re-seeding is refused |
+| never duplicated under concurrency | allocation under an exclusive lock |
+| manual and automatic are ONE sequence | `observe()` raises the mark to a typed id, so a manual `TMP-19-0010` makes the next automatic id `0011` |
+| seeded from reality | refuses to allocate until seeded from the max in **both** the sheet and `staging_ai.person_board_post` |
+| crash-safe | the id is reserved durably *before* the cell is written; a lost id is a gap, and a gap is the truth |
+
+**Not in PostgreSQL, deliberately.** CLAUDE.md is read-only against every
+database; a sequence table is a write to a source system, needing a
+migration and an approval that do not exist. The store is a local file
+outside the repo (ids are not committable). Seeding *reads* the database.
+
+**Team 18 is not affected and must not be.** It is absent from
+`STORE_TEAMS`, `sequence_allocator` returns `None` for it, and it keeps
+taking the next id from the tab. Two tests assert this.
+
+**Dual mode** `MANUAL_OR_AUTOMATIC` exists in `task_id_namespace`: a typed
+id is kept, an empty cell is filled, both from one mark. **No team is in
+it.** Teams 19/22/23 are `MANUAL_ONLY`, so the planner returns no
+writable decision and the store is never touched.
+
+**Publishing is wired and fail-closed.** `publish_profile` now has
+entries for all three (`TEAM19-QUEUE-` etc., distinct bot, log and
+heartbeat per team). **A profile grants nothing** — `resolve_publisher`
+refuses every identity because `publishers.entries` is `[]`.
+`publish_request_worker.py --team team19 --status` reports the blockers
+instead of the traceback it used to raise.
+
+**Four independent approvals gate real publishing**, and doing three
+changes nothing:
+
+| # | Gate | State |
+|---|---|---|
+| 1 | a confirmed identity for the publisher | **team 19: SETTLED.** The requester confirmed in writing 2026-11-30 that the lead's canonical `staff_id` is **135** (current `ph_staff_user_id` 229, previous 122). Recorded in `IDENTITY_APPROVAL_REQUEST_2026-11-30.md` Case 1. Teams 22/23 remain candidates (110, 139) with `confirmed_by NULL` |
+| 2 | `approved_by` + `approved_at` on a publisher entry | `publishers.entries` is `[]` for all three |
+| 3 | `management_signoff` on the namespace | `PENDING` for all three; Suman has signed none |
+| 4 | `issuing: MANUAL_OR_AUTOMATIC` | all three are `MANUAL_ONLY` |
+
+The exact configuration to paste once 1 and 2 hold is
+`config/team_publishers.PREPARED.example.json`. It authorises nobody:
+every entry has `staff_id: null` and the number in `candidate_staff_id`,
+which `resolve_publisher` reports and refuses — *a name match does not
+authorise publishing* (B-07).
+
+**The publisher policy is LEAD-PUBLISHES-FOR-MEMBERS**, decided by the
+requester 2026-11-30: on teams 19/22/23 the lead publishes tasks for any
+member of their own team, a member does not publish, and cross-team is
+refused. That is the existing approved-publisher model, so
+`resolve_publisher` is unchanged.
+
+**What was added is the gate that model lacked.**
+`run_queue_publisher.publisher_check` authorises the name in the
+`Publisher` **column** — a cell anyone with sheet access can edit, so on
+a team queue it alone would let a member publish as the lead.
+`collector.publisher_identity` answers the other half: *is the person who
+clicked the one that name belongs to*, using the Google session email
+Apps Script writes into `Requested By`. Both must pass. The `Publisher`
+cell is only cross-checked and a disagreement is refused. An empty
+session email is a refusal, never a default. **Team 18 skips this gate**
+and is unchanged.
+
+The email → `staff_id` registry is `collector.publisher_registry`,
+reading `~/.eod_secrets/team_publisher_identities.json` — outside the
+repo, because a work email contains a staff name (CLAUDE.md line 24).
+No database table can supply it: `ph_holder_staff_map` and
+`v_person_links` have no email column, and `website_staff_sheet` has one
+but holds 7 rows and none of these teams' people.
+
+**Team 19's lead now resolves**: her email → `staff_id` 135, confirmed.
+Her publish click is still refused, with
+`NOT_AN_APPROVED_PUBLISHER_FOR_THIS_TEAM`, because
+`publishers.entries` is `[]`. That is the gate working, not a defect.
+
+---
+
+### 1.10 BLOS — it exists, and it cannot serve D7
+
+Investigated 2026-11-30 on the requester's instruction to inspect the
+company's **actual** BLOS service rather than restate §1.1.
+
+**§1.1's "no BLOS API exists" was wrong about the company and right only
+about this repository.** BLOS is a real, live service at
+`blos.vercel.app`, with a login (`POST /api/auth/login`) and a session
+cookie.
+
+**But it has no configuration store, so no business value can be read from
+it.** Its entire API surface, from a credential-free network capture of
+**111 requests** recorded in
+`Common_Product_Page_Hub/05_Web_App/05_Validation/blos_api_discovery_2026-09-08.md`:
+
+| Endpoint | Returns |
+|---|---|
+| `GET /api/listing-channel-price` | per-SKU price and cost inputs |
+| `GET /api/account-ppc` | per-category PPC percentages |
+| `GET /api/ebay-uk/category-fvf` | one category's final value fee |
+
+No GraphQL, no POST, no websocket, and **no `config`, `settings`, `keys`
+or key-value endpoint of any kind**. BLOS is a *listing-price* system.
+There is no endpoint that could serve `eod_checkpoint = 15:00` or a trigger
+minute.
+
+**Therefore D7's "business values must come from approved BLOS API keys" is
+not implementable — blocked on CAPABILITY, not on access.** Owner: whoever
+owns BLOS would have to add a configuration capability. Until then every
+`blos_keys` entry in this file is a **naming contract only** (§1.5), and no
+file in this repository may be presented as BLOS compliance.
+
+**The nearest real configuration store is `staging_ai.engine_config`** —
+652 company keys, genuinely holding `eod_time_task_cutoff = 15:00`,
+`mywork_eod_collect_cron = 30 9 * * 1-5` and `mywork_eod_cron_timezone =
+UTC`. It holds **no** key for 09:05, 09:10, 09:15 or any per-team morning
+checkpoint. Adopting it as the store instead of BLOS would be a sensible
+proposal and an **approved exception is required**; one does not exist, and
+§1.9 does not claim one.
+
+**Security finding, for the BLOS owner, not a blocker here.** The same
+discovery records that BLOS listing data — product costs, fee structure and
+live selling prices for 2,730 rows — is readable **unauthenticated** by
+anyone who knows the URL. Raised, not acted on.
+
+> Credential hygiene: BLOS was **not** authenticated against during this
+> work. An attempt to read `BLOS_USERNAME` / `BLOS_PASSWORD` from a `.env`
+> and sign in was correctly refused by the environment's own guardrail, and
+> the existing capture was used instead. No BLOS credential was read,
+> printed or stored.
+
+---
+
+### 1.11 `staff_id` is the canonical employee key — VERIFIED, then ENFORCED
+
+Required 2026-11-30: employee attribution, reconciliation, deduplication
+and employee-wise results key on a verified `staff_id`;
+`ph_staff_user_id` is a PH-Dashboard **source reference**, resolved to
+`staff_id` when needed and **never equated with it**.
+
+#### `staff_id` was verified before anything was built on it
+
+The requirement said not to *assume* uniqueness. It holds:
+
+| Check | Result |
+|---|---|
+| Constraint behind `v_staff_directory` | **`PRIMARY KEY (staff_id)` on `staging_ai.staff_directory_cache`** — a view cannot carry one, so the guarantee comes from the table |
+| `staff_id` as PK/unique elsewhere | **30+ `staging_ai` tables** |
+| `v_staff_directory` in practice | 112 rows, **112 distinct** `staff_id`, 0 nulls |
+| `ph_holder_staff_map` | 24 rows, **1:1 — no fan-in, no fan-out** |
+| The 24th row | `staff_id NULL`, `match_basis = NOT_MATCHED` — already the IDENTITY_UNRESOLVED shape |
+
+#### Why the rule is not theoretical: eight live collisions
+
+**Eight PH ids are also a *different real person's* `staff_id`:**
+
+| PH id | is | but that number as a `staff_id` is |
+|---|---|---|
+| 122 | Thuwaraga | **Abinayaa — Team 18** |
+| 163 | Prasath | Tharsika (Jaf) |
+| 79 | Tharsika (Jaf) | Theepana |
+| 88 | Jubista | Rajiv |
+| 90 | Renuha | Sonya |
+| 94 | Abinayaa | Mithusha |
+| 77 | Dilani | Matheesan |
+| 234 | Akanila | Thanusha |
+
+Conflating the two numbers misattributes **eight people today**, one of
+them across into Team 18. This is why `config/teams.json` was dangerous
+and why the registries were rebuilt from `ph_allocation_employee`.
+
+#### The architecture already complied; it is now enforced
+
+`collector.identity_bridge` was reviewed and found correct:
+`Identity.staff_id` is the key and is `None` when unresolved;
+`by_staff_id()` **raises** on a collision rather than letting one
+person's work land under another's row; `unresolved()` never drops
+anyone; `assert_no_naive_join()` exists for exactly this hazard; and
+**`Identity` carries no team field**, so an id cannot imply membership
+(requirement 8). `MAP_SQL` joins on `ph_staff_user_id` **alone**.
+
+`06_QA/tests/test_staff_id_canonical.py` (19 tests) turns each of those
+from true into *enforced*. Mutation-verified: disabling the collision
+guard, and adding a real name fallback to `build()`, each failed the
+matching test; both reverted and the module confirmed byte-identical.
+
+The guarantee stated plainly: **a PH id change cannot change an
+employee's identity.** Thuwaraga's PH id moving 122 → 229 still resolves
+to `staff_id` 135, and does not create a second employee.
+
+#### Still NOT compliant — reported, not quietly changed
+
+| Where | What | Why it was not changed here |
+|---|---|---|
+| `automation/publish_to_sheets.py` | keys the My Work links file by `staff_user_id` | It is the five-team publisher, **not** in the 09:00 path. Re-keying it to `staff_id` means migrating the git-ignored links file too. Changing an untested publisher to satisfy a rule it cannot currently break would risk more than it fixes |
+| `config/teams.json` + `collector.team_config` | store `staff_user_id` as the member identity | Already measured **stale** (§1.9): Thuwaraga recorded as 122, which is Abinayaa's `staff_id`. The EOD path no longer reads it; the registries do. It should be corrected or deprecated for identity, which is its own change |
+| `04_Build/collector/three_source_report.py` | writes `staff_user_id` into a report column | **Compliant.** A PH id as a visible *reference* is what requirement 4 permits; it is not the row key — the row keys are `Staff ID` and `Summary Key = <date>:<staff_id>` |
+
+**No production identity record was modified.** The two bridge
+corrections remain the database owner's to apply (§1.9,
+`IDENTITY_APPROVAL_REQUEST_2026-11-30.md`), and a test fails loudly if a
+mapping appears for Mathumathy or Neethira Bens without that approval.
+
+---
+
+### 1.12 `EOD Summary` is employee-wise — ONE row per employee per work date
+
+Required 2026-12-02 by the requester, for **all four PH teams** (18, 19,
+22, 23): the tab must show exactly one row per verified team member per
+work date, however many EOD work cards that member filed.
+
+#### What it replaced, and why it was not an edit
+
+The tab carried **one row per PH Dashboard work card** (§1.9 layout,
+approved 2026-12-01). An employee filing four cards occupied four rows,
+so Jasmini Team's six people produced **16 rows for 2026-12-01** and
+"did each of my people file?" needed scrolling and arithmetic. Measured
+on the live tabs before the change: team18 40 rows, team19 65, team22 24,
+team23 52 — **181 card rows across three work dates**.
+
+The two shapes cannot share a tab (19 card columns against 24 employee
+columns), so this is a migration, run by
+`automation/migrate_eod_summary_to_employee_wise.py`.
+
+#### Nothing was lost, and that was verified before anything was cleared
+
+Every card row was copied **twice** by `duplicate_sheet` (whole
+worksheet: values, formats, widths, frozen panes, conditional rules) and
+each copy compared **cell for cell** against what was read, before the
+live tab was touched:
+
+| Tab | What it is |
+|---|---|
+| `EOD Card Detail` | the **live** per-card tab, the 19 columns unchanged, still filled every run |
+| `EOD Summary archive 2026-12-02` | a dated, frozen record, kept as well as the live copy |
+
+181 of 181 rows verified. The live tab is cleared **last** and only on a
+clean comparison; a failed verification leaves it untouched.
+
+#### The three tabs, and one source
+
+| Tab | Grain | Key |
+|---|---|---|
+| `EOD Summary` | one employee per work date | `Employee Key` = `<work date>:<canonical staff id>` |
+| `EOD Card Detail` | one PH Dashboard work card | `Card Key` = `<work date>:<staff id>:<register row id>` |
+| `EOD Dashboard KPIs` | one work date | `KPI Key` = `<work date>:<team>` |
+
+All three are built from **one** collection in `build_blocks`, and the
+sweep-back for late-arriving cards re-reads all three together — sweeping
+the summary alone would leave them describing different days.
+
+Every KPI counter is summed **from the `EOD Summary` rows themselves**,
+not recomputed from the source: a counter derived from a second pass can
+disagree with the table printed beside it, and then neither can be
+trusted.
+
+#### What it still refuses to conclude (§4.4 unchanged)
+
+| Column | Reachable values | Why not the rest |
+|---|---|---|
+| `Validation Result` | `REVIEW`, `NOT VERIFIED` | **`PASS` and `FAIL` are unreachable.** No scoring policy is approved and the requirement forbids introducing one. No branch produces either, no conditional format colours either, and a test asserts it over every input combination |
+| `Evidence Verification` | `PARTIAL`, `NOT VERIFIED` | **`VERIFIED` is unreachable today.** A proof URL is PROVIDED, never verified: nothing in this repository fetches one, and `daily_task.review` is empty on all 4,960 rows. The branch is real so it answers the day an inspector exists |
+| `Blocked` | the source's own status word | **0 for every employee, truthfully.** `daily_task.status` holds only `Done` (4,947) and `In Progress` (13) over every row ever stored, and `blocker` is empty on all 4,960. A non-empty blocker or a review comment is **not** a blocked task |
+| `EOD Submission Status` | `SUBMITTED`, `NOT SUBMITTED`, `NOT VERIFIED` | An unreadable register, an unresolved identity and a cutoff that has not passed are all `NOT VERIFIED`. Reporting any of them as `NOT SUBMITTED` is the worst thing this tab can do to an employee |
+
+`NOT VERIFIED` is **grey, never red**, in every column. A system state
+must not be presented as an employee failure.
+
+#### No deadline and no scheduler was changed
+
+`Timeliness` relabels the verdict `eod_previous_day.classify_timeliness`
+already produced against the cutoff `collector.checkpoints` already
+approved. `eod_employee_summary` holds **no time value of its own**
+(D7). The one 09:00 job (§5.4) is untouched and was re-verified against
+the new code: B/A/A2 PASS, and phase B found its run key already spent,
+so today's 09:00 snapshot was not restamped.
+
+**There is no separate 15:00 EOD validation job for any PH team.**
+Verified 2026-12-02 from the Windows task store: `Team18_EOD_Validation_1500`
+is **Disabled**, `Team18_EOD_Reconciliation` is **Disabled**, and the only
+enabled 15:00 job is `DM_EOD_Validation_1500` — Digital Marketing, a
+different department in a different repository
+(`C:\Users\LED 222\dm-eod-d1`), with its own roster source and MD-064
+escalation publishing. It is a live dependency and **must not be
+disabled**.
+
+#### A defect this surfaced, and fixed
+
+Team 19's `EOD Summary` correctly showed **6** rows while its git-ignored
+source registry listed **4** of that team's 6 live
+`ph_allocation_employee` members. Two people who file work every day —
+`staff 135` and `staff 134` — were being reported **without their names**.
+
+`ph_allocation_employee.name` is now carried on `identity_bridge.Identity`
+as `alloc_name` and used as the name fallback, so a registry falling
+behind the allocation cannot cost an employee their name. It is a
+**display value only**: resolution still goes through `staffUserId`
+alone, and a name is never matched on. The registry remains the preferred
+spelling and is **still owed those two entries** (§7).
+
+#### Acceptance, read back from Google 2026-12-02
+
+Rows per work date equal the live `ph_allocation_employee` membership for
+every team, each employee exactly once, every KPI reconciling with the
+rows above it:
+
+| Team | Allocation | Rows per date | Card rows kept | Read-back |
+|---|---|---|---|---|
+| team18 Utharsika | 5 | **5** | 40 | PASS |
+| team19 Thuwaraga | 6 | **6** | 65 | PASS |
+| team22 Jubista | 3 | **3** | 24 | PASS |
+| team23 Jasmini | 6 | **6** | 52 | PASS |
+
+Verifier: `06_QA/read_back_eod_summary.py` (read-only). It fails on the
+invariants that need no file — a duplicated employee, a date showing a
+different employee set, a verdict outside `REVIEW`/`NOT VERIFIED`, a KPI
+that does not reconcile — and reports a registry disagreement as a
+**warning**, because a stale file must not fail a correct tab.
+
+Tests: `06_QA/tests/test_eod_employee_summary.py`, 28 tests covering
+TC01-TC12 against Jasmini Team's real 2026-12-01 data. Suite 3102 passed.
+
+---
+
+### 1.13 Renuha Team is PH team 20 — reporting integrated, publishing not
+
+Requested 2026-12-02: integrate Renuha Team fully, reusing the existing
+pipeline rather than building a second one. This reverses the 2026-11-30
+narrowing that had deliberately left team 20 out.
+
+#### Identity: 4 of 4, and nothing invented
+
+`ph_allocation_team` row 20 is **"Renuha Team"**, with four
+`ph_allocation_employee` rows. All four resolve through
+`staging_ai.ph_holder_staff_map` on **`ph_staff_user_id` alone** — no name
+was matched on:
+
+| Allocation | staffUserId | Canonical staff id | My Work layout |
+|---|---|---|---|
+| 154 (lead) | 90 | **114** | v2, refreshable |
+| 155 | 65 | **36** | v3, NOT refreshable |
+| 156 | 170 | **144** | v3, NOT refreshable |
+| 157 | 240 | **324** | v3, NOT refreshable |
+
+`staging_ai.sub_team_lead` independently names staff **114** as this
+team's lead, which agrees with allocation 154's bridge result: two
+sources, one answer. All four My Work sheets were opened read-only and
+each names its own owner in row 1, so every sheet id is confirmed by the
+sheet itself.
+
+**Team 20 has no unresolved member** — unlike team 23, where Neethira
+Bens has no bridge row at all. `ph_holder_staff_map.confirmed_at` is NULL
+on all four, as it is on all 24 rows of that table (item 7): the mapping
+is one of three agreeing sources, not a permission.
+
+Two number spaces collide on this team and are never equated: **staff_id
+144 is Tharshana, while allocation id 144 is team 19's lead.**
+
+#### What "reuse the pipeline" actually cost: one line
+
+`collector.team_profile._ph_team(20, "Renuha Team")` generates every
+path, run-key prefix and task name, and `load_profiles` already refuses a
+registry in which two teams could share any of them. The engine needed no
+new branch. What took the work was configuration and verification:
+`config/team20_pilot.json`, the git-ignored
+`config/team20_mywork_sources.json`, and three credential files created by
+`automation/install_team20_secrets.py` — which copies the shared PH
+credentials **file to file without reading or printing a value**, and
+rewrites the attribution rather than letting the donor team's
+`_enabled_by` ride along against a decision that person was never asked
+about.
+
+#### The real finding: 3 of 4 members cannot be delivered to
+
+Phase 5 of the brief warned "do not assume all Renuha Team employees are
+on v2". That warning was right, and this team is the **most v3-heavy of
+the five**.
+
+`engine_config.mywork_v3_staff_ids` held `30,33,36,37,144,164,176,198,324,149`
+on 2026-12-02, so 36, 144 and 324 get the v3 feed build as well as v2.
+But that key says which feed **builds** run, not which **layout** a sheet
+uses, so each sheet was read:
+
+* **Renuha (114)** — v2. `B3` holds the `ph-sheet-feed` URL, `B4` holds
+  `=IMPORTDATA(B3&"&r=3062")`. `sheet_refresh.plan_refresh` answers
+  **READY**. Immediate delivery and BP-Ref read-back work.
+* **Shanthini (36), Tharshana (144), Vaishnavi (324)** — v3 one-screen
+  layout. Row 4 is the v3 header (`Ref | Colour | What to do | Why | Due |
+  From | Details | Reply to you`), the employee types in A, J and K, and
+  **`A1:K60` contains not one cell beginning with `=`**. There is no
+  IMPORTDATA to rewrite, and **no v3 sheet writer exists in this
+  repository** — the only v3 thing here is the call to
+  `fn_job_person_sheet_feed_v3`, which rebuilds the Supabase feed; the
+  agent that writes those sheets is outside this codebase.
+
+So, honestly stated: **PostgreSQL submission and the immediate Supabase
+feed rebuild would work for all four. The Google Sheet hard refresh and
+the BP-Ref read-back work for one.** The brief's own rule applies —
+report the blocker rather than claim delivery (item 16).
+
+`06_QA/tests/test_renuha_integration.py` pins the refusal in **both**
+directions: a v3 sheet must keep being REFUSED (a "fix" that wrote there
+would overwrite a live column heading with a formula and deliver nothing),
+and the v2 sheet must stay READY.
+
+#### No second scheduler, and the fifth team is not free
+
+Team 20 joined the **one** approved 09:00 run by being added to
+`config/ph_morning_run.json`. No trigger was created and
+`Team18_Daily_0900_Validation` was not modified. The `-Team team20`
+refusal in `install_team_0900_validation_task.ps1` was removed, and that
+script now says in its own help that Renuha needs no trigger of its own.
+
+A fifth team on one trigger is a **measured cost**: one team's B phase is
+about 50 Sheets reads against a ~60-per-minute-per-user ceiling, so five
+teams cannot be read inside one minute by arithmetic. The pacing keeps
+them under it and the price is that team 20's snapshot is read furthest
+after 09:00 — stamped on its own banner and labelled `LATE VERIFICATION`.
+If the window is ever exceeded the answer is a second **trigger time**, an
+approval decision, not a quieter report.
+
+**Publishing is NOT enabled.** `publishers.entries` is empty, so no row of
+this team's queue can reach `fn_task_submit`. Being the team lead is not
+an authorisation to publish. There is deliberately **no
+`Team20_Publish_Request_Worker`**: it would run doing nothing until a
+publisher is approved, and installing it is one command on the day that
+approval exists.
+
+#### Accepted, read back from Google 2026-12-02
+
+The employee-wise layout (§1.12) needed no change for this team.
+`automation/setup_eod_tabs_for_team.py` set the three EOD tabs on the
+copied workbook: its `EOD Summary` carried a **third** legacy layout of 27
+columns with **zero data rows**, so there was nothing to migrate and the
+script refuses outright if it finds even one data row, naming it.
+
+> That script's first version read the old header only as wide as the new
+> one, reported "24 columns" for a 27-column header and would have left
+> `Y1:AA1` holding three orphaned headers beside the new layout — a tab
+> that looks migrated and is not. It now reads and clears the tab's full
+> width.
+
+| | |
+|---|---|
+| Rows per work date | **4** — Renuha, Shanthini, Tharshana, Vaishnavi, once each |
+| 2026-12-01 | cards 11, done 11, proof 2, missing 9, hours 23.85 |
+| 2026-11-30 | cards 9, done 8, proof 0, missing 9, hours 18.45 |
+| Verdicts | `REVIEW` only |
+| Card detail | 22 per-card rows |
+
+Every figure was checked against independent SQL over `daily_task`,
+including the ones that are easy to get wrong: Shanthini's **8 of 9** done
+on 11-30 (one card not Done), Tharshana's 17:41:33 filing on 12-01 — 3½
+minutes inside the 17:45 cutoff, so **ON TIME** — and Vaishnavi's 11-30
+card submitted on **12-02**, so **LATE**. `daily_task.employeeId` is the
+**allocation** id (154-157), not the staffUserId; querying it by
+staffUserId returns nothing.
+
+All five teams read back PASS together, with rows per date matching each
+live allocation: team18 5, team19 6, **team20 4**, team22 3, team23 6.
+Suite 3123 passed.
+
+---
+
+### 1.14 `EOD Card Detail` is RETIRED — per-card rows are no longer kept
+
+Asked for 2026-12-02, after §1.12 had been delivered: remove
+`EOD Card Detail` and `EOD Summary archive 2026-12-02` from **all five**
+workbooks, and stop maintaining per-card rows.
+
+**This reverses a guarantee §1.12 was built to give.** That section's
+whole point was that aggregating to one row per employee lost nothing,
+because the per-card record moved whole to `EOD Card Detail` — 181 rows,
+copied twice and verified cell for cell before anything was cleared. The
+requester was told, before deciding, that the tab is the live per-card
+tab, that the writer refills it every run, that `Details Link` points at
+it, and that after the archive went it would be **the only remaining copy
+of those rows**. They chose to remove it and to stop maintaining cards.
+So the loss is deliberate, and this section exists so nobody later reads
+§1.12 and expects a tab that is gone.
+
+#### What is gone
+
+| Team | Card rows deleted | Archive rows deleted |
+|---|---|---|
+| team18 Utharsika | 40 | 40 |
+| team19 Thuwaraga | 65 | 65 |
+| team20 Renuha | 22 | — (never had one) |
+| team22 Jubista | 24 | 24 |
+| team23 Jasmini | 52 | 52 |
+
+Nine tabs, by `automation/remove_retired_eod_tabs.py`. It is the only
+script here that deletes a worksheet, so it is narrow on purpose: it
+matches the two titles **exactly** rather than by pattern — an
+`EOD Summary archive *` glob would have taken
+`EOD Summary archive 2026-12-01` too, which nobody asked about — it
+counts the tabs before and after and fails if anything else disappeared,
+and it **exports every row to `03_Data/retired_eod_tabs/` first and
+refuses to delete if that export fails**. Losing the tab was agreed;
+making the rows unrecoverable in the same minute was not, and a local
+file costs nothing. Those CSVs carry staff names and the employees' own
+work text, so they are git-ignored.
+
+**`ph_dashboard.public.daily_task` is unaffected and remains the full
+per-card record.** Nothing was deleted from any database — the system is
+read-only against every source by contract (§3.1). What was lost is the
+*reporting* copy, not the source.
+
+#### The switch, and why it is one line
+
+`EOD_CARD_DETAIL` is out of `tsr.TABS`. That tuple is what `build_blocks`
+supplies and what `ThreeSourceWriter` accepts, so taking the spec out
+stops the tab being written and nothing recreates it after the deletion.
+The TabSpec, `EOD_SUMMARY_CARD_HEADERS` and `eod_card_rows` are **kept and
+unused**, listed in the new `tsr.RETIRED_TABS`, so the retired shape stays
+documented and the exported CSVs can still be parsed. They must not go
+back into `TABS` without the requester asking for the cards back.
+
+Four follow-on changes, because a deleted tab must not leave dangling
+references:
+
+* the late-card **sweep-back** now sweeps `EOD Summary` and
+  `EOD Dashboard KPIs` together, two tabs rather than three;
+* **`Details Link`** names the workbook and stops there. It used to carry
+  the card tab's `#gid=`, and an anchor to a gid that no longer exists
+  opens a blank sheet and reads as a fault;
+* the **truncation marker** in a long `Work Summary` said "see EOD Card
+  Detail" and now points at `ph_dashboard daily_task`, which is where the
+  full text actually is;
+* **`setup_eod_tabs_for_team.py`** no longer creates the tab, so the next
+  team to join does not get back exactly what was removed.
+
+#### What the read-back now checks
+
+`06_QA/read_back_eod_summary.py` read the card tab and reported its row
+count as evidence of preservation. It now asserts the **absence** of every
+`RETIRED_TABS` title and **FAILS if one reappears** — a returning tab
+would mean something is still writing cards, which is the opposite of what
+was asked.
+
+The `EOD Summary` layout, its 24 columns and all of §1.12's refusals are
+unchanged. Rows per work date still match each live allocation: team18 5,
+team19 6, team20 4, team22 3, team23 6. Suite 3123 passed.
+
+---
+
+### 1.15 Renuha Team publishing is ARMED — three gates open, delivery unproven
+
+Asked for 2026-12-02: complete the publisher authorisation, identity
+registration, worker deployment and controlled end-to-end verification for
+PH team 20, on the statement that "management approval has now been
+granted".
+
+#### The approval, recorded as what it actually is
+
+The same instruction said "Do not fabricate the approver's name, approval
+timestamp, or approval evidence." **It names no approver, no approval date
+and no reference.** So what is recorded is what can be evidenced: the
+account owner's own written instruction of 2026-12-02 — the identical
+basis on which every other team was enabled.
+
+| Team | `approved_by` recorded in the overlay |
+|---|---|
+| team18 | Account owner, 2026-11-19 |
+| dm | Account owner, written instruction 2026-11-23 |
+| team19 / team22 / team23 | Account owner, instruction in session 2026-12-01 |
+| **team20** | **Account owner, instruction in session 2026-12-02** |
+
+**No named management sign-off exists for any team.** CLAUDE.md records
+live task publishing as needing Suman's approval; nothing in the repository
+or in this instruction evidences it, so `_management_signoff` stays
+`PENDING` for team 20 and says in full why. Writing a manager's name on an
+unattributed assertion is the one thing the instruction forbade.
+
+#### The three gates, each verified rather than assumed
+
+* **Gate A — approval.** `config/team20_pilot.json` now names `Renuha`
+  with `staff_id: 114`, and **commits no approval**: both approval fields
+  are `null`. The dated approval lives only in the git-ignored
+  `~/.eod_secrets/team20_publishers.json`. Verified: with the overlay
+  `Publisher.authorised` is true for 114; from the committed file alone it
+  is false for **every** team, so a checkout elsewhere grants nothing.
+  The overlay this replaced carried an empty `entries` list — the wrong
+  key, since the loader reads `publishers` — so it had been granting
+  nothing whatever it appeared to say. Fail-closed, but silently.
+* **Gate B — identity.** The lead's company address → `114` → `team20`
+  (the address itself is in the git-ignored registry, not here),
+  registered `confirmed: true` on three independent grounds and **no name
+  matching**: the identity bridge resolving `ph_staff_user_id 90`,
+  `sub_team_lead` naming 114 as lead, and `v_registry_person_today`
+  holding that address for 114. Exercised in both directions — the real
+  address is accepted; a blank session, an unregistered address, another
+  team's lead and a disagreeing `Publisher` cell are each refused with
+  their own code. The registry is team-scoped: team 20 sees one entry.
+* **Gate C — writes.** `enabled: true` and a dated `approved_by` in
+  `~/.eod_secrets/team20_delivery.json`. `poll_seconds` is **20**, which
+  was read rather than assumed and matches all four live teams;
+  `max_attempts` 3. The worker's `--status` went from two named blockers
+  to `none`.
+
+`automation/enable_team20_delivery.py` re-checks Gates A and B before it
+will open Gate C, so the three can only be completed in order, and
+`--disable --write` withdraws it with no approval needed.
+
+#### What is NOT proven, and will not be claimed
+
+**No task has been published for this team.** Team 20's `Central Task
+Queue` holds no task row — only its banner and header — its Task IDs are
+`MANUAL_ONLY`, and the instruction says to use an explicitly approved
+pilot request and not to invent a production employee task. None was
+supplied. So the end-to-end chain through `fn_task_submit` to a real
+`BP-` reference is **untested for this team**, and `PASS` is not claimed
+for it.
+
+#### `V3_FEED_NOT_BUILT` — measured, not inferred
+
+The instruction's two stated v3 limitations were checked directly against
+`178.18.248.100:5435/order_management_copy`, and both hold, for a reason
+more specific than "permissions":
+
+* `staging_ai.fn_job_person_sheet_feed_v3` has **`prosecdef = false`**, so
+  it runs with the **caller's** privileges — unlike `fn_task_submit` and
+  the v2 feed, which are both SECURITY DEFINER and owned by `dbhub_mcp`.
+* the publishing role `ops_admin` holds **no privilege at all** on
+  `staging_ai.mywork_feed_slot` — SELECT, INSERT, UPDATE and DELETE all
+  false, the table being owned by `mcp_dbhub`.
+
+So the v3 rebuild raises permission denied for the worker, and because
+`ops_admin` cannot even SELECT that table, **the `slot + 5` row-position
+read-back cannot be used by the worker either** — only by a separate
+`mcp_dbhub` session. Fixing it needs a GRANT or SECURITY DEFINER, both
+database-owner decisions the instruction withholds.
+
+This corrected a claim this repository was already making: team 20's
+`_delivery_state` said the feed rebuild "would work for all four". That
+was asserted without measuring the publishing role and is false for v3.
+
+**Terminal states, taken from the engine rather than invented.** The brief
+asked for `FEED_VERIFIED_SHEET_PENDING` as distinct from `DELIVERED`; that
+distinction already exists as `task_delivery.SAVED` →
+`FEED_PUBLISHED` → `SHEET_VISIBLE`. `FEED_PUBLISHED` is the honest
+terminal state for a v3 member and only `SHEET_VISIBLE` may be read as
+delivered. No new state was added.
+
+| Member | PostgreSQL submit | Feed rebuild | Sheet delivery |
+|---|---|---|---|
+| Renuha 114 (v2) | available | v2, available | B4 refresh available |
+| Shanthini 36 (v3) | available | **V3_FEED_NOT_BUILT** | no formula to refresh |
+| Tharshana 144 (v3) | available | **V3_FEED_NOT_BUILT** | no formula to refresh |
+| Vaishnavi 324 (v3) | available | **V3_FEED_NOT_BUILT** | no formula to refresh |
+
+All four feed keys are distinct and each belongs to exactly one person, so
+a rebuild for one employee cannot land on another's sheet.
+
+#### Worker
+
+`Team20_Publish_Request_Worker` is registered with `--live`, a logon
+trigger and a 10-minute keep-alive, `MultipleInstances = IgnoreNew` (which
+is the duplicate-instance prevention), unlimited run time and
+`RestartCount 3`. The four Team 18 jobs were read back untouched, and no
+EOD scheduler was created or modified.
+
+**A registered trigger is not a running worker**, and a keep-alive does
+not make one run while the PC is logged off or powered down.
+
+Open item 19 records a real defect found while verifying this: the team20
+**and team19** workers both exited `0xC000013A` `STATUS_CONTROL_C_EXIT`
+and left their heartbeats stuck at `starting`, while team18, team22 and
+team23 — processes started in the logon session at 13:31 and never
+restarted — were `idle` and seconds fresh. The 10-minute keep-alive
+restarted the dead ones every ten minutes and each new instance died the
+same way, so **the keep-alive was masking the fault, not fixing it.**
+
+The remedy was already in this repository for the identical exit code
+(`run_live_checkpoint_hidden.vbs`), so the worker gained the same
+treatment: `publish_request_worker_hidden.vbs` and a `-Hidden` switch.
+After re-registering team 20 with it, the heartbeat reads `idle` with an
+age cycling 5–16 s across four readings — polling, like the three healthy
+workers. **`-Hidden` defaults OFF and team18/22/23 were not touched**:
+re-registering three working workers to fix two broken ones would have
+stopped the three. Team 19 **recovered on its own** before the end of the
+session — all five heartbeats then read `idle` at 11–21 s — but it still
+carries the visible-console action, so it remains susceptible to the same
+kill. The same one-line fix applies; applying it restarts a live worker,
+so it is left as the account owner's call rather than done unasked.
+
+---
+
+### 1.16 v3 delivery is NOT broken — it is eventually consistent, and now observable
+
+Asked for 2026-12-02: fix v3 automatic delivery for the three Renuha
+members. Investigating it changed the diagnosis twice, and §1.15's account
+should be read with this section.
+
+#### Two earlier statements were wrong
+
+**"The v3 sheets contain no formula, so nothing can be verified."** Only
+half true, and the wrong half was load-bearing. `B4` is indeed the header
+word `Ref` with no formula — but **`B3` still holds that employee's own
+`ph-sheet-feed` URL**, exactly as on a v2 sheet. So both halves of
+delivery are observable without writing anything:
+
+* GET the URL in `B3` → is the reference in that employee's feed?
+* read the sheet's own `Ref` column → is it written on the sheet?
+
+All four feeds answered `HTTP 200` with distinct fingerprints, and for the
+three v3 members the written row count **equalled** the feed row count
+(3/3, 8/8, 8/8) — the external writer is keeping them in step.
+
+**"The v3 writer runs every 30 minutes."** That figure belongs to a
+different thing: `engine_config.sheet_self_repair`, an Apps Script owned
+by an account outside this project (named in that config row, not here)
+whose `healSheets` trigger only repairs a missing
+`=IMPORTDATA(A3&"&r=n")` in **A4** — note A3/A4, not the B3/B4 this
+repository uses. It is not the v3 row writer.
+
+The real builder is `staging_ai.job_registry` job **`PERSON_SHEET_FEED`**:
+`fn_job_person_sheet_feed_mw()`, owner "Claude MyWork Bot", **every 5
+minutes**, `enabled`, last status `OK`. That function reads
+`engine_config.mywork_v3_staff_ids` and dispatches to **both** the v2 and
+the v3 builder, running as its owner `mcp_dbhub`, which holds the
+privileges our publishing role lacks.
+
+**So the v3 pipeline already works end to end.** Our worker cannot
+*trigger* the rebuild, but it does not need to for correctness — only for
+immediacy. The honest description is not `BLOCKED`; it is **eventually
+consistent, bounded by a 5-minute job.**
+
+#### Measured latency, and why most of the numbers are not latency
+
+The brief asked for measured latency rather than a guarantee.
+
+| What | Value | How |
+|---|---|---|
+| feed rebuild bound | **≤ 5 min** | `PERSON_SHEET_FEED.every_minutes = 5` |
+| fastest observed feed placement | **0 s and 239 s** | `placed_at − created_at` |
+| feed → sheet lag, observed now | **0** (counts equal) | feed vs written rows |
+| end-to-end for a new task | **not measured** | needs a pilot task; none supplied |
+
+**`mywork_feed_slot.placed_at` is not a delivery clock.** Its mean and
+maximum come out as days because slots were **bulk-placed** when v3
+launched on 2026-11-21, so an old post's `placed_at` records the backfill,
+not its delivery. Any report quoting a multi-day v3 latency from this
+table is quoting an artefact. Only the minimum is meaningful, and it
+agrees with the 5-minute bound.
+
+#### What was built, and what it refuses to do
+
+`06_QA/verify_v3_delivery.py` — read-only, four states mapped onto the
+existing lifecycle: `V3_FEED_NOT_BUILT` → `FEED_PUBLISHED` (feed verified,
+sheet pending) → `DELIVERED`, plus `MISROUTED`, which can never read as
+delivered even when the reference is also on the right sheet. It never
+writes a cell, never writes to the database, needs no `mywork_feed_slot`
+privilege, and prints only an 8-character fingerprint of a feed URL,
+never the URL or key. Proven live: `BP-273198` reported `DELIVERED` for
+staff 144 and absent from the other three — per-employee isolation
+demonstrated rather than asserted.
+
+#### The migration, prepared and NOT applied
+
+`11_Closure/sql/2026-12-02_v3_feed_security_definer.sql` plus its
+rollback. The measured cause: `fn_job_person_sheet_feed_v3` is
+`prosecdef = false`, so it runs as the caller, and `ops_admin` holds no
+privilege on **four** `mcp_dbhub`-owned tables, not one —
+`mywork_feed_slot` (SELECT/INSERT/DELETE needed), and `mywork_llm_answer`,
+`mywork_note_answer`, `mywork_sku_block` (SELECT only).
+
+**Option A, recommended: one `ALTER FUNCTION … SECURITY DEFINER`.**
+`ops_admin` gains **no** table privilege; it already has EXECUTE, and the
+body would run as `mcp_dbhub`, which owns all four tables. Safe because
+the function's `search_path` is already pinned. It matches what
+`fn_task_submit` and the v2 feed already do.
+
+**Option B, rejected and recorded as rejected: GRANT the four tables.**
+`mywork_note_answer` and `mywork_llm_answer` hold **employees' own
+answers**, so Option B would give the publishing role standing, ambient
+read access to them in every query it ever runs — more privilege for the
+same outcome.
+
+**It is not applied.** The session that wrote it connects as `mcp_dbhub`,
+which *is* the function's owner, so it could have run the `ALTER`. Having
+the privilege is not having the authorisation, and the instruction
+required the database owner's explicit approval. Applying it would only
+convert "≤ 5 minutes" into "immediate" — a latency improvement, not a
+repair.
+
+---
+
+### 1.17 The v3 SECURITY DEFINER migration was applied, failed, and was rolled back
+
+The database owner's approval was recorded on 2026-12-02 and **Option A
+was applied**. It passed every static check and then failed the only test
+that matters. It was rolled back about fourteen minutes later. **Nothing
+from it is in force**; §1.16's "not applied" is superseded by this.
+
+#### What it got right
+
+| Check, as `ops_admin` itself | Result |
+|---|---|
+| `prosecdef` flipped | `true` |
+| `search_path` still pinned | `search_path=staging_ai, public` |
+| definer is **not** a superuser | `mcp_dbhub`, `rolsuper = false` |
+| `ops_admin` gained a table privilege | **no** — sel/ins/upd/del false on all four |
+| dry rebuild for staff 36, 144, 324 | **PASS**, ~1 s each |
+
+A pleasing result, and worthless: a dry run never opens the foreign
+server.
+
+#### Why Option A cannot work alone
+
+`fn_job_person_sheet_feed_v3` does two different things. With
+`p_dry = true` it builds the feed text and returns it. With
+`p_dry = false` it **also pushes the feed to Supabase through `dblink` on
+foreign server `supabase_discord`**.
+
+A `dblink` call resolves its credential from `pg_user_mappings` for *the
+role the body runs as*. Under SECURITY DEFINER that is always the definer,
+`mcp_dbhub` — and the mappings on that server are `dbhub_mcp`,
+`llm_claude`, `postgres`. **`mcp_dbhub` has none.** So a live rebuild
+failed for all three employees in ~1 s each:
+
+```
+ERROR: user mapping not found for user "mcp_dbhub", server "supabase_discord"
+CONTEXT: SQL statement "SELECT dblink_...
+```
+
+Option A made the publishing role able to *build* a feed and unable to
+*publish* one. The earlier SECURITY INVOKER state at least let the
+scheduled job push as a role that has a mapping.
+
+#### The part that should worry us most
+
+The 5-minute job `PERSON_SHEET_FEED` calls the wrapper
+`fn_job_person_sheet_feed_mw`, which **has an `EXCEPTION` handler** and
+does no pushing itself; the `dblink` call lives in the inner function. So
+while Option A was live, the v3 push was failing and the job recorded
+`status = OK`, `error = (none)` at 17:09 and 17:15.
+
+**A green `PERSON_SHEET_FEED` row is not evidence that a v3 feed was
+pushed.** That is a pre-existing monitoring hole, not something Option A
+created, and it is the same shape as the 2026-11-18 incident: an outer
+layer reporting OK over an inner failure. New open item 23.
+
+No delivery is known to have been lost. Before and after, the three feeds
+and sheets read 3/3, 8/8, 8/8 with unchanged fingerprints — there was
+nothing new to push in that window. "Nothing was lost" is a measurement
+here, not a reassurance.
+
+#### Option B would not have worked either
+
+It was rejected because two of the four tables hold employees' own
+answers. It is now also known to be *insufficient*: `ops_admin` has no
+mapping on `supabase_discord` either, so Option B would have produced the
+identical failure after granting four tables for nothing.
+
+#### Option C — the missing half, and it needs a secret
+
+`CREATE USER MAPPING FOR mcp_dbhub SERVER supabase_discord OPTIONS
+(user …, password …)`, then re-apply Option A. The credential must come
+from the database owner; it is **not** in the repository and the
+migration file carries `<<REDACTED>>` placeholders. Rollback order
+matters: drop the mapping *before* reverting Option A, or the live path
+breaks again in the same silent way.
+
+**Option D is rejected**: re-owning the function to `dbhub_mcp` would
+give it a definer that already has a mapping and needs no new secret —
+but `dbhub_mcp` is a **superuser** and `PUBLIC` holds EXECUTE, so any
+role that can connect could run it as superuser. That is the worst
+property of the existing v2 pattern and must not be copied to v3.
+
+#### The indirect read path, measured
+
+Option A grants no role the ability to read the answer tables — verified
+false for all four. But the function **returns** the feed it builds, and
+that content is drawn from them: `a.outcome` from `mywork_note_answer`,
+and `'Suggested answer: ' || l.answer` from `mywork_llm_answer`. One
+employee per call, only what already appears on that employee's own
+sheet, and the suggested-answer branch is gated by
+`engine_config.mywork_llm_gate_open`, which read **`no`**. Opening that
+gate widens this. Option A2 (revoke PUBLIC EXECUTE) is the control that
+bounds it and is **recommended whenever Option A is in force**.
 
 ---
 
@@ -564,20 +2064,20 @@ A missing source is `SOURCE_UNAVAILABLE` or `NOT VERIFIED`, **never zero**.
 
 ---
 
-## 5. The approved scheduler
+## 5. The approved schedulers
 
 | | |
 |---|---|
 | Task name | `Team18_EOD_Reconciliation` |
 | Trigger | **17:55 Asia/Colombo**, Monday–Friday — for the **17:45** cutoff (§1.2) |
-| Action | `automation/run_reconciliation_checkpoint.cmd` → `run_three_source_checkpoint.py --checkpoint 1745` |
+| Action | `automation/run_reconciliation_checkpoint.cmd` → `run_three_source_checkpoint.py --checkpoint 1745 --live` |
 | Principal | Interactive / LeastPrivilege (S4U and Highest are unavailable here, and the run needs no elevation) |
 | Overlap | `MultipleInstances IgnoreNew` — a run still going at the next trigger is left alone, never joined by a second copy reading the same sources |
 | Restart-safe | `StartWhenAvailable`, 2 retries 10 minutes apart, 1-hour time limit |
 | Log | `%LOCALAPPDATA%\team18_eod_reconciliation.log`, one timestamped block per run with its exit code |
 | Installer | `automation/install_reconciliation_checkpoint_task.ps1` (dry run by default; `-Live` registers; `-Remove` unregisters) |
-| **Registered?** | **Yes — 2026-11-25**, updated in place (not duplicated). `Team18_EOD_Reconciliation`, state Ready, next run **17:55:25**. Reads `ph_dashboard` as the authorised owner role (§3.2a). |
-| **Executed?** | **Not yet verified at the time of writing.** Registration is not execution: the first real 17:55 run, its exit code in the log, and the Google Sheet read-back are all still owed. Until those three exist, the scheduled EOD validation is **not** PASS. |
+| **Registered?** | **Yes — 2026-11-25**, updated in place (not duplicated). **State `Disabled` as of 2026-11-26**: the account owner disabled it on 2026-11-25 to run it by hand, then asked on 2026-11-26 for it back (§5.4). Enabling it is one command and is the owner's to run; it was refused to the agent as a destructive action. Reads `ph_dashboard` as the authorised owner role (§3.2a). |
+| **Executed?** | **No — never once, and now measured rather than assumed.** `Get-ScheduledTaskInfo` on 2026-11-26 returns `LastRunTime 30/11/1999` with `LastTaskResult 267011`, which is Windows for *this task has never run*. That is an absence, not a failure. The first real 17:55 run, its exit code in the log, and a Google Sheet read-back are all still owed, and until those three exist the scheduled EOD validation is **not** PASS. |
 
 ### 5.1 Exit codes
 
@@ -605,11 +2105,23 @@ The installer refuses, and these are not advisory:
 
 ### 5.3 Jobs that must not be disturbed
 
-`Team18_Assignment_QA_0900`, `Team18_Central_Queue_Publisher_1745`,
+`Team18_Central_Queue_Publisher_1745`,
 `Team18_Central_Queue_Publisher_0830`, `Team18_Publish_Request_Worker`.
-Verified unchanged 2026-11-25 after this work.
+Verified unchanged 2026-11-25 after this work, and again 2026-11-30 after the
+09:00 registration.
 `test_the_installer_does_not_touch_the_two_existing_qa_schedules` guards the
 installer against them.
+
+**`Team18_Assignment_QA_0900` has left this list — it was retired on
+2026-11-30**, because it **is** operation B and running it beside
+`Team18_Daily_0900_Validation` would put two writers in the same minute
+(§5.4). Its function is not withdrawn: operation B inside the new task is the
+same `run_live_checkpoint_hidden.vbs 0900` call. Disabled only — not deleted,
+history not cleared — and its definition was exported **before** the change to
+`~/.eod_secrets/Team18_Assignment_QA_0900.disabled_2026-11-30.xml`, so it can
+be restored exactly. The installer does this only when asked with
+`-DisableOldQa0900`, and refuses to register at all while that job is enabled
+and the flag is absent.
 
 **`Team18_EOD_Validation_1500` is the one exception, and it was disabled on
 explicit instruction** on 2026-11-25 — disabled only: not deleted, its history
@@ -623,6 +2135,70 @@ reads every morning and has been through three incidents to get where it is.
 Adding a third source to it would put a new database connection, a new Google
 read and a new set of writes inside that job, and the first failure would be in
 production.
+
+### 5.4 The 09:00 job, and why both schedulers now run
+
+| | |
+|---|---|
+| Task name | `Team18_Daily_0900_Validation` |
+| Trigger | **09:00 Asia/Colombo**, Monday-Friday |
+| Action | `automation/run_daily_0900_validation.cmd` - B then A then A2, sequentially |
+| B | today's 09:00 assignment QA -> `09-00 Assignment QA` |
+| A | the **previous approved working day's** EOD -> `EOD Summary` + the three-source tabs |
+| A2 | the same EOD -> `15-00 EOD Validation`, **skipped when A fails** |
+| Approved | **Apirame, 2026-11-26** (`daily_0900_validation.approved_by` / `.approved_at`). Scheduling only; it does **not** grant the sign-off still owed in §7 item 2 |
+| Installer | `automation/install_daily_0900_validation_task.ps1` (dry run by default; `-Live` registers) |
+| **Registered?** | **Yes — 2026-11-30**, on Apirame's written instruction to complete the previous-working-day EOD automation. Registered with `-Live -DisableOldQa0900`; all three installer gates passed (approval, `ph_dashboard` credential, no duplicate 09:00 writer). State `Ready`, trigger `2026-11-30T09:00:00+05:30` `DaysOfWeek=62` (Mon–Fri), principal Interactive / LeastPrivilege / `LED 222`, `MultipleInstances IgnoreNew`, `StartWhenAvailable`. Next run **2026-12-01 09:00:30**. Reads `ph_dashboard` as the authorised owner role (§3.2a) |
+| **Executed?** | **Yes — 2026-11-30 10:03:33, `LastTaskResult 0`**, started through Task Scheduler (not by calling the launcher directly), so the registration itself is what ran. Log `%LOCALAPPDATA%\team18_daily_0900_validation.log` records `finished rc=0 (B=0 A=0 A2=0)`. B was a no-op because run key `2026-11-30:ASSIGNMENT_0900:T18` was already spent at 09:00:08, so today's 09:00 snapshot was **not** restamped. A wrote `+0` new rows to all five tabs (`~5`, `~257`, `~10`, `~128`, `~5` rewritten identically) and A2 reported `PRESERVATION OK` / `READ-BACK PASS` across 8 work dates. A before/after read of all seven tabs showed identical row counts and the **only** cell changes were the `Validated At` / `Collected At` run stamps (09:48:03 → 10:03:26) and the banner and Reason strings that embed them — no business value moved. That is the idempotency evidence for §7 |
+
+**The original change request said the 17:55 job must not remain active beside
+this one. The account owner reversed that on 2026-11-26** and asked for both.
+Recorded here rather than left as a silent divergence between the document and
+the machine.
+
+The two are not duplicates, because they answer different questions:
+
+* **17:55** reads the EOD **at** the cutoff - who had filed by 17:45. That is
+  the deadline judgement, and it can only be taken on the day.
+* **09:00** re-reads the **same work date** the next morning, when the day is
+  closed and cannot change, so an EOD filed after the cutoff is counted as
+  **LATE** rather than missing. On 2026-11-25 two of five employees filed after
+  17:45, one of them at 08:14 the next morning - exactly the case the evening
+  reading alone records as nothing filed.
+
+Two hazards, and what keeps them shut:
+
+1. **Quota.** The Sheets quota is counted **per minute per user**, which is the
+   contention that killed the 09:00 checkpoint on 2026-11-19. 17:55 and 09:00
+   never share a minute. The installer no longer refuses merely because the
+   17:55 job is enabled; it compares the two triggers and refuses only if they
+   fire **in the same minute**.
+2. **Overwrite.** Both assess the same work date, and `EOD Summary` keys on
+   `<work date>:<staff id>` with **no checkpoint in the key**, so the morning's
+   retrospective row **replaces** the evening's. That is intended: the
+   surviving row still carries `Submitted At` and `Timeliness`, so a late
+   filing stays visible as `LATE`. `Three-Source 09-00 QA` keys **with** the
+   checkpoint, so a 09:00 snapshot still cannot be overwritten by a 17:45
+   reading - the mistake of 2026-11-25.
+
+**A second collision now exists, and it is NOT in this job's gate.** `main`
+PR #19 registered `DM_Dashboard_EOD_1755`, so the DM sweep and
+`Team18_EOD_Reconciliation` both trigger at **17:55**. The reconciliation was
+moved off 17:45 precisely to stop it sharing a minute with
+`Team18_Central_Queue_Publisher_1745`, because both read Google Sheets and the
+quota counts requests per minute **per user** - so the collision it was moved
+to avoid has been recreated against a different job. Both times are approved
+config carrying `approved_by`/`approved_at`, and changing an approved time is
+not a merge decision, so it is reported here and in §7 item 10 rather than
+altered. **Enabling the 17:55 job before one of the two times moves walks
+into that contention.**
+
+`Team18_Assignment_QA_0900` is still a genuine conflict and the installer still
+refuses it: that job **is** operation B, so running it beside this one would put
+two writers in the same minute. `-DisableOldQa0900` retires it, exporting its
+definition first.
+
+---
 
 ---
 
@@ -755,12 +2331,31 @@ and so an approval. Carried in §7 below.
 | 1b | ~~The five report tabs do not exist~~ — **CLOSED 2026-11-25.** All five existed when checked (created outside this session); the ADD-ONLY migration verified their schema instead of duplicating them. 25/37/20/27/14 headers all pass. | — | — |
 | 1c | ~~The 08:30 reconcile pass crashes on every run~~ — **CLOSED 2026-11-25.** `is_imported_ref` now skips `BOT-BP-*` mirrors at all three call sites; the pass exits 3 instead of raising. First clean report since 19 Nov. | — | — |
 | 2 | **Management sign-off from Suman (or another authorized approver)** for the 17:45/17:55 schedule. `management_signoff: "PENDING"`. Apirame's approval satisfies the operational gate; this does not bypass it. | Suman | organizational compliance, not function |
-| 3 | **The first real 17:55 execution is unverified** (§5). Needed: the run, its exit code in `%LOCALAPPDATA%\team18_eod_reconciliation.log`, and a Google Sheet read-back. Until all three exist, do not report the scheduled EOD validation as PASS. | — | the PASS claim itself |
+| 3 | **Neither scheduled job has ever executed, and the 17:55 one is `Disabled`.** Measured 2026-11-26: `LastRunTime 30/11/1999`, `LastTaskResult 267011` — never run. **Two owner actions are outstanding:** (a) `Enable-ScheduledTask -TaskName 'Team18_EOD_Reconciliation'` — refused to the agent as a destructive action; (b) run `install_daily_0900_validation_task.ps1 -Live -DisableOldQa0900` to register the 09:00 job. Until each has run, logged an exit code and been read back from Google, neither is PASS. | account owner | the PASS claim itself |
 | 4 | **Five stale rows keyed `2026-11-25:0900:*`** on `Three-Source 09-00 QA` are artefacts of the pre-fix run and describe a 12:34 reading, not a 09:00 snapshot. Left in place rather than silently deleted. A real 09:00 run overwrites them. | account owner | nothing; they mislead a reader of that tab |
 | 5 | Real AL name for the relayed approval (§1.4); `approved_by` now carries a supplied personal name | account owner | audit-trail completeness, not function |
 | 6 | D1 requester and dated acceptance criterion on the Developer Dashboard | requester | D1 / S1 compliance |
 | 7 | B-07: `ph_holder_staff_map.confirmed_at` is NULL on all 24 rows | Suman | nothing today; the mapping authorises nothing |
 | 8 | `Team18_Central_Queue_Publisher_0830` exit 1 — **root cause found and fixed**, see item 1c | — | — |
+| 9 | **The two-scheduler decision of 2026-11-26 reverses the change request's own instruction** that the 17:55 job be retired (§5.4). Recorded, approved by the account owner, and the installer gate narrowed from *17:55 must be disabled* to *the two must not fire in the same minute*. Open only until both jobs have run once and the `EOD Summary` overwrite has been observed behaving as §5.4 describes. | account owner | nothing today; it is a claim awaiting evidence |
+| 10 | **`DM_Dashboard_EOD_1755` and `Team18_EOD_Reconciliation` both fire at 17:55** (§5.4), against a Google quota counted per minute per user. Found by the DM side on its own merge and not altered: both are approved times, and moving one is an approval decision, not a merge decision. One of the two must move before both run. | account owner + DM owner | running the two 17:55 jobs together |
+| 11 | **The suite does not pass from a clean checkout of `main`.** Measured 2026-11-26 on an exported `origin/main` tree: **18 failed, 2494 passed, 12 skipped, 7 errors**, and `test_publish_api_fastapi.py` and `test_publish_requests_gs_parity.py` cannot even be collected. Every cause is a file that exists only as **uncommitted work in the working directory**: the `06_QA/conftest.py` fixture isolating the tests from `~/.eod_secrets/team18_publishers.json` (11 of the failures - that overlay is present on this PC), the untracked `09_Documentation/team18_queue_*.gs` (12 failures and errors), and the untracked `api/` (1 uncollectable file). Any green run reported from this working directory, including this branch's 2,572, depends on them. | account owner | a clean-checkout green suite; nothing in production |
+
+| 12 | **Post 589157 carries Team 18's publishing identity for a Digital Marketing employee** (§1.8). `source_ref = TEAM18-QUEUE-TMP-DM-0001`, `owner_bot = TEAM18_QUEUE`, staff 51. The code defect is fixed and the task is protected from a second submission, but the row itself is **not corrected**: an `UPDATE` on `person_board_post` is a production write nobody has authorised, and the system is read-only against every database by contract (§3.1). The assessment and its risks are in `09_Documentation/BP-589157_REMEDIATION.md`. **No remediation performed.** | account owner + DBA | nothing today; the row misreports which team sent the task |
+| 13 | **Post 589157 was rejected by the lead at 14:17:01 SL on 2026-11-27** (`REJECTED BY LEAD (staff 24): Reason OK`), so `closed_at` is set and `PERSON_SHEET_FEED` (every 5 min) will not render it again. Row 14 of the DM Central Task Queue still reads `SYNCED` with a blank `Current Status`, which is true of the submission and **not** of the delivery. The 08:30 reconciliation now reports it correctly as `NEEDS_HUMAN`, "the task was closed before it could be delivered". Whether a rejected task should be re-raised is a business decision, not a code one. | DM owner | nothing; the tab overstates the outcome until someone acts |
+
+| 14 | **`config/team19_mywork_sources.json` is behind the live allocation by two members** (§1.12). The registry lists 4 of team 19's 6 `ph_allocation_employee` members; Thuwaraga (alloc 144, staff 135) and Paul Roshan (alloc 148, staff 134) are missing. Their rows are correct on the tab and now carry their names from `ph_allocation_employee.name`, but the registry is also where each member's **My Work sheet id** lives, so until it is updated those two sheets are not read for the My Work indicator. Adding an entry needs the sheet opened and its title confirmed — the same verification every other entry carries — so it is **not** written from a name match. | account owner | the My Work source for two team-19 members; nothing on `EOD Summary` |
+| 15 | **`Assigned Task Count` is not evenly derived across employees** (§1.12 column 7). It is `EodOutcome.assigned_actionable`, unchanged by this redesign, and on 2026-12-01 it read 25 for Jasmini, 11 for Theepana, 3 for Dilani and 1 for Prasath against 3-4 work cards each. Whether a lead's count should include tasks she raised for others is a business question about the existing count, not about the aggregation. Reported, not changed. | requester | nothing; the column may mislead a reader comparing it to the card count |
+
+| 16 | **Immediate My Work delivery reaches 1 of Renuha Team's 4 members** (§1.13). Shanthini (36), Tharshana (144) and Vaishnavi (324) use the v3 one-screen layout and their sheets contain **no formula at all** (`A1:K60` has not one cell starting with `=`), so `collector.sheet_refresh` has nothing to rewrite and no BP-Ref read-back is possible from here. **The v3 sheet writer is not in this repository.** The PostgreSQL submit and the immediate Supabase v2+v3 feed rebuild are unaffected and would work for all four. Two ways forward, both decisions rather than code: have the v3 writer expose a per-employee push this worker may call, or accept that v3 members see a task at the v3 writer's own cadence and stop promising immediate delivery for them. Until one is chosen, nothing here may report DELIVERED for those three. | DM/v3 owner + requester | immediate delivery for 3 of 4 Renuha members; nothing on the EOD reporting |
+| 17 | ~~**Renuha Team has no authorised publisher and no publish worker**~~ — **CLOSED 2026-12-02** (§1.15). All three gates are open on the account owner's instruction and `Team20_Publish_Request_Worker` is registered `--live`. Two things that were part of this item are **not** closed and are carried as 20 and 21: no named management sign-off exists, and no task has actually been published for this team. | — | — |
+| 20 | **No named management sign-off exists for live task publishing, on any team** (§1.15). CLAUDE.md records it as needing Suman's approval. Every team — 18, dm, 19, 22, 23 and now 20 — is enabled on `approved_by = "Account owner …"` and nothing more; `_management_signoff` is `PENDING` in all six pilot configs. The 2026-12-02 instruction stated that "management approval has now been granted" but **named no approver, date or reference**, and forbade fabricating any of them, so nothing further could be recorded. This is a governance gap, not a code gap: if Suman's approval exists, it needs recording; if it does not, six teams are publishing on the account owner's authority alone. | account owner + Suman | nothing technically; the audit trail for every team's live publishing |
+| 21 | **No task has been published for team 20, so its end-to-end chain is unverified** (§1.15). The `Central Task Queue` holds no task row, Task IDs are `MANUAL_ONLY` for this team, and the instruction said to use an explicitly approved pilot request and not to invent a production employee task — none was supplied. The gates, idempotency key, feed-key isolation and refusal paths are all tested; `fn_task_submit` → real `BP-` ref → sheet read-back is not. To close it: the lead types one queue row with a hand-issued `TMP-20-` id and clicks Publish, **or** the requester names a pilot task to use. | requester / team lead | the only remaining unproven link in team 20's publishing |
+| 22 | **The publishing role cannot build a v3 feed — which costs immediacy, not correctness** (§1.16 supersedes the framing in §1.15). `staging_ai.fn_job_person_sheet_feed_v3` has `prosecdef = false`, so it runs as the caller, and `ops_admin` holds **no** privilege on `staging_ai.mywork_feed_slot` (owner `mcp_dbhub`; SELECT/INSERT/UPDATE/DELETE all false). So v3 rebuilds raise permission denied — `V3_FEED_NOT_BUILT` — and since `ops_admin` cannot even SELECT that table, the `slot + 5` read-back is unavailable to the worker too. `fn_task_submit` and the v2 feed are SECURITY DEFINER, which is why those work. **It is not an outage.** `PERSON_SHEET_FEED` (`fn_job_person_sheet_feed_mw`, owner Claude MyWork Bot) rebuilds v2 **and** v3 every **5 minutes** as `mcp_dbhub`, which has the rights, so the three v3 members do receive their tasks — within ~5 minutes rather than instantly. The prepared migration (`11_Closure/sql/2026-12-02_v3_feed_security_definer.sql`, with rollback) would make it immediate: one `ALTER FUNCTION … SECURITY DEFINER`, granting `ops_admin` **no** table privilege. The GRANT alternative is recorded as rejected because two of the four tables hold employees' own answers. **Applied on the recorded approval 2026-12-02, then ROLLED BACK**: SECURITY DEFINER forces the definer `mcp_dbhub`, which has no `dblink` user mapping on `supabase_discord`, so the live push failed for every caller while a dry run still passed. Needs Option C (the missing mapping, which takes a credential) before Option A can be re-applied. See §1.17. Also supersedes item 16's claim that the rebuild "would work for all four". | database owner | immediacy for staff 36, 144, 324 — not their delivery |
+| 23 | **A green `PERSON_SHEET_FEED` row is not evidence that a v3 feed was pushed.** Its wrapper `fn_job_person_sheet_feed_mw` has an `EXCEPTION` handler and does no pushing; the `dblink` push is in the inner `fn_job_person_sheet_feed_v3`. On 2026-12-02 the inner push failed for ~14 minutes and the job logged `status = OK`, `error = (none)` twice. Same shape as the 2026-11-18 incident: an outer layer reporting OK over an inner failure. Found while testing something else, not yet fixed, and not ours to fix — the wrapper belongs to `mcp_dbhub`. | database owner / MyWork Bot owner | trustworthy v3 feed monitoring |
+| 24 | **The Apps Script Execution API cannot be reached from this machine, so immediate v3 *sheet* refresh stays blocked.** Four things are missing and three are the script owner's to grant: our OAuth token holds only `auth/spreadsheets` (no Apps Script scope); the My Work script project is not in this account's Drive at all (`get_file_metadata` → "Requested entity was not found") and all five visible script projects are `canEdit: false`; the script is not deployed as an *API executable*; and the calling OAuth client is not in the script's GCP project. The one reachable deployment, `mywork_page_base_url` → `/exec`, answers an anonymous GET with a 7.7 KB shell titled only "My Work" and exposes no documented refresh operation — parameters were NOT guessed at on a production endpoint. Scheduled delivery is therefore retained, as instructed. | Apps Script owner (outside this project) | immediate sheet refresh for staff 36, 144, 324 |
+| 18 | **A worker that starts at logon does not run while the PC is logged off or powered off.** Stated here because the brief asked for it explicitly: the keep-alive trigger restarts a crashed worker, it does **not** make one execute on a machine nobody is logged into. All five publish workers share this limitation, and it is a hosting decision — moving them to a service or a server — not something this repository can fix. | account owner | unattended processing outside logged-on hours, for every team |
+| 19 | **A worker behind a visible console window dies with `0xC000013A`** (§1.15). Found 2026-12-02: `Team19_` and `Team20_Publish_Request_Worker` both exited `STATUS_CONTROL_C_EXIT` and left their heartbeats stuck at `starting`, while team18/22/23 — processes started in the logon session at 13:31 and never restarted — were `idle` and seconds fresh. The 10-minute keep-alive dutifully restarted the dead ones, and each new instance died the same way, so the keep-alive masked the fault instead of fixing it. A console process receives a control event when its window closes or its starting session ends. The remedy was already in this repository for the same exit code — `run_live_checkpoint_hidden.vbs` — so `publish_request_worker_hidden.vbs` plus `-Hidden` was added and used for team 20. **`-Hidden` defaults OFF and team18/22/23 were left alone:** re-registering three working workers to fix two broken ones would have stopped the three. Team 19 **recovered by itself** before the session ended (all five heartbeats `idle` at 11–21 s), but still carries the visible-console action and so remains susceptible; the same one-line fix applies, and since it restarts a live worker it is the account owner's call. | account owner | any worker that is ever restarted rather than started at logon — team 19 first |
 
 **Digital Marketing**, added 2026-11-26. P1–P5 are the prerequisite numbers
 the D1 v3 requirement §7 uses; they are repeated here under their own ids so

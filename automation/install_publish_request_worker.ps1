@@ -53,18 +53,26 @@
 #>
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(
+    # Which team's worker. One scheduled task per team, each running the
+    # SAME publish_request_worker.py with its own --team: the profile
+    # supplies that team's spreadsheet, DSN, overlay, log, heartbeat and
+    # source_ref prefix, so the teams cannot read each other's requests.
+    # team20 (Renuha) added 2026-12-02, when the account owner authorised
+    # that team's publishing and its publish profile was declared. A key
+    # absent from this set is refused by name rather than registering a
+    # task that would die on `unknown team`.
+    [ValidateSet('team18', 'team19', 'team20', 'team22', 'team23', 'dm')]
+    [string]$Team = 'team18',
     [switch]$Remove,
     # Pass this ONLY once the standing publisher authorisation is recorded:
     # confirmed_at for staff 136 in ph_holder_staff_map, and approved_by +
     # enabled in ~/.eod_secrets/team18_delivery.json. The worker refuses
     # --live without the latter and will tell you so.
     [switch]$Live,
-    # Which team's worker. The task name, the --team argument, the log
-    # and the heartbeat all follow it, so two teams can never be
-    # registered as one task or write each other's log. team18 remains
-    # the default, so every existing command line keeps its meaning.
-    [ValidateSet('team18', 'dm')]
-    [string]$Team = 'team18',
+    # Run the worker with no console window, via
+    # publish_request_worker_hidden.vbs. Default OFF so the three workers
+    # already running are not disturbed; see the comment at the action.
+    [switch]$Hidden,
     # Deliberately NOT one default for every team. The Sheets read quota
     # counts REQUESTS PER MINUTE PER USER across every automation on this
     # PC, and on 2026-12-02 four workers polling at 20s held it at its
@@ -82,10 +90,12 @@ if ($IntervalSeconds -le 0) {
     $IntervalSeconds = if ($Team -eq 'team18') { 20 } else { 60 }
 }
 
-$TaskName = switch ($Team) {
-    'team18' { 'Team18_Publish_Request_Worker' }
-    'dm'     { 'DM_Publish_Request_Worker' }
+$TeamTitle = switch ($Team) {
+    'dm'    { 'DM' }
+    default { $Team.Substring(0, 1).ToUpper() + $Team.Substring(1) }
 }
+$TaskName = "${TeamTitle}_Publish_Request_Worker"
+
 $Existing = switch ($Team) {
     'team18' { @(
         'Team18_Assignment_QA_0900',
@@ -98,7 +108,9 @@ $Existing = switch ($Team) {
         'DM_EOD_Validation_1500',
         'DM_Dashboard_EOD_1755'
     ) }
+    default  { @() }
 }
+$Existing = @($Existing)
 
 $here = $PSScriptRoot
 $runner = Join-Path $here 'publish_request_worker.py'
@@ -149,9 +161,47 @@ if ($Live) {
     Write-Host ''
 }
 
-$action = New-ScheduledTaskAction -Execute $python.Source `
+# WINDOWLESS (2 Dec 2026): without -Hidden the worker runs behind a visible
+# console, and a console process dies with 0xC000013A (STATUS_CONTROL_C_EXIT)
+# when that window is closed or the starting session ends. That is exactly
+# how the team19 and team20 workers died on 2 Dec: both left their heartbeats
+# stuck at `starting`, while team18/22/23 - whose processes were started in
+# the logon session and never restarted - stayed `idle` and fresh. The
+# keep-alive below then restarted the dead ones every ten minutes, and each
+# new instance died the same way.
+#
+# DEFAULT OFF on purpose. team18, team22 and team23 are running right now
+# with the visible-console action; re-registering them to gain a flag they
+# do not need would stop three working workers to fix two that are not.
+# Pass -Hidden for the team being repaired.
+if ($Hidden) {
+    $vbs = Join-Path $here 'publish_request_worker_hidden.vbs'
+    if (-not (Test-Path $vbs)) {
+        throw "-Hidden needs $vbs, which is missing."
+    }
+    $exe = 'C:\Windows\System32\cscript.exe'
+    $argLine = "//nologo `"$vbs`" --team $Team --interval $IntervalSeconds"
+    if ($Live) { $argLine += ' --live' }
+    Write-Host 'HIDDEN: the worker will run with no console window, so it'
+    Write-Host '        cannot be killed by closing one (0xC000013A).'
+    Write-Host ''
+} else {
+    $exe = $python.Source
+}
+
+$action = New-ScheduledTaskAction -Execute $exe `
     -Argument $argLine -WorkingDirectory (Split-Path $here -Parent)
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+# KEEP-ALIVE (2 Dec 2026): the at-logon trigger on its own left the worker
+# down from 09:56 to 13:31 on 2 Dec 2026 - nobody was logged on - so request
+# 2026-12-02:REQ:TMP-23-0001:1 sat on the Publish Requests tab for 3.5 hours
+# and BP-710253 only reached PostgreSQL at 13:31:50. This second trigger
+# starts the worker every 10 minutes while the session is up; MultipleInstances
+# IgnoreNew makes a start while it is already running a no-op, so nothing is
+# submitted twice. It cannot cover a logged-off PC: the principal is
+# Interactive by design, and that is unchanged here.
+$keepAlive = New-ScheduledTaskTrigger -Once -At (Get-Date).Date.AddMinutes(2) -RepetitionInterval (New-TimeSpan -Minutes 10) -RepetitionDuration (New-TimeSpan -Days 3650)
+$triggers = @($trigger, $keepAlive)
 $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME `
     -LogonType Interactive -RunLevel Limited
 # No ExecutionTimeLimit: this is a long-running poll, not a checkpoint.
@@ -162,7 +212,11 @@ $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries `
     -ExecutionTimeLimit ([TimeSpan]::Zero) `
     -RestartInterval (New-TimeSpan -Minutes 5) -RestartCount 3
 
-$who = if ($Team -eq 'team18') { 'Team 18' } else { 'Digital Marketing' }
+$who = switch ($Team) {
+    'team18' { 'Team 18' }
+    'dm'     { 'Digital Marketing' }
+    default  { $TeamTitle }
+}
 $desc = if ($Live) {
     "Yarl PH $who - polls the Publish Requests tab and submits approved tasks. LIVE."
 } else {
@@ -171,9 +225,9 @@ $desc = if ($Live) {
 
 if ($PSCmdlet.ShouldProcess($TaskName, 'Register at logon')) {
     Register-ScheduledTask -TaskName $TaskName -Action $action `
-        -Trigger $trigger -Principal $principal -Settings $settings `
+        -Trigger $triggers -Principal $principal -Settings $settings `
         -Description $desc -Force | Out-Null
-    Write-Host "registered $TaskName (at logon, interval ${IntervalSeconds}s)"
+    Write-Host "registered $TaskName (at logon + every 10 min keep-alive, interval ${IntervalSeconds}s)"
 }
 
 Write-Host ''
@@ -206,9 +260,8 @@ foreach ($name in $Existing) {
 
 Write-Host ''
 Write-Host 'HEALTH CHECKS'
-$stem = if ($Team -eq 'team18') { 'team18' } else { 'dm' }
-Write-Host "  log        $env:LOCALAPPDATA\${stem}_publish_worker.log"
-Write-Host "  heartbeat  $env:USERPROFILE\.eod_secrets\${stem}_publish_worker_heartbeat.json"
+Write-Host "  log        $env:LOCALAPPDATA\${Team}_publish_worker.log"
+Write-Host "  heartbeat  $env:USERPROFILE\.eod_secrets\${Team}_publish_worker_heartbeat.json"
 Write-Host "  on the tab cell $(& { 'L1' }) of 'Publish Requests' - what the"
 Write-Host "             sheet's 'Test API Connection' menu item reads"
 Write-Host ''

@@ -62,10 +62,74 @@ CRED_ENV = "EOD_GSHEETS_CRED_FILE"
 TOKEN_ENV = "EOD_GSHEETS_TOKEN_FILE"
 
 #: Least-privilege scope: read and write spreadsheets we can already open.
+#:
+#: **Do not widen this list.** It is what the stored production token was
+#: granted, and `_oauth_credentials` refuses to open a browser on an
+#: automated run - so a token that no longer covers these scopes makes the
+#: 09:00 and 15:00 scheduled jobs fail with `CredentialError` until a human
+#: re-consents. Apps Script access is additive and lives below, in its own
+#: scope list with its own token file, so the two cannot interfere.
 SCOPES = ["https://www.googleapis.com/auth/spreadsheets"]
+
+#: READ-ONLY Apps Script scopes, for inspecting a script project.
+#:
+#: Added 2026-11-30, after the account owner turned on the Google Apps
+#: Script API, to lift the access blocker recorded in
+#: `09_Documentation/APPS_SCRIPT_AUDIT_2026-11-30.md`.
+#:
+#: Every one is read-only. There is deliberately no `script.projects`
+#: (write) scope: this path reads a project and must not be able to change
+#: one, install a trigger or create a deployment.
+#:
+#: * `script.projects.readonly`    - the project's files and their source
+#: * `script.processes`            - EXECUTION HISTORY. The point of the
+#:   exercise: whether a function has ever actually run, and whether it ran
+#:   from a trigger, a menu or the editor. There is no read-only variant of
+#:   this scope; it grants listing processes, not starting one.
+#: * `script.deployments.readonly` - any web app or API executable
+APPS_SCRIPT_SCOPES = [
+    "https://www.googleapis.com/auth/script.projects.readonly",
+    "https://www.googleapis.com/auth/script.processes",
+    "https://www.googleapis.com/auth/script.deployments.readonly",
+]
+
+#: The inspection credential: the spreadsheet scope PLUS the three above.
+#:
+#: The spreadsheet scope is kept so this one token can also resolve a
+#: workbook while auditing. The production `SCOPES` list is **not** changed
+#: and the production token file is **not** touched, which is what keeps the
+#: scheduled jobs working through the re-consent.
+AUDIT_SCOPES = SCOPES + APPS_SCRIPT_SCOPES
+
+#: The WRITE scope, for creating a bound project and putting files in it.
+#:
+#: Kept apart from `AUDIT_SCOPES` and in its own token because it is the
+#: only credential in this repository that can change an Apps Script
+#: project - including Team 18's. `install_team_apps_script.py` is the
+#: only intended caller, and it refuses `team18` outright and checks a
+#: project's `parentId` against the team's own workbook before writing.
+#:
+#: `script.projects` supersedes `script.projects.readonly` (it grants
+#: read as well), so the readonly entry is dropped rather than listed
+#: twice. `script.deployments` is NOT here: installation creates no
+#: deployment, and nothing installed is reachable over HTTP.
+INSTALL_SCOPES = SCOPES + [
+    "https://www.googleapis.com/auth/script.projects",
+    "https://www.googleapis.com/auth/script.processes",
+]
 
 SECRETS_DIR = Path.home() / ".eod_secrets"
 DEFAULT_TOKEN_FILE = SECRETS_DIR / "gsheets_token.json"
+
+#: A SEPARATE token for the wider scopes. Two files, so authorising the
+#: audit path can never invalidate the token the 09:00 job authorises with.
+DEFAULT_AUDIT_TOKEN_FILE = SECRETS_DIR / "apps_script_audit_token.json"
+AUDIT_TOKEN_ENV = "EOD_APPS_SCRIPT_TOKEN_FILE"
+
+#: A THIRD token, for the write scope. Three files, so neither reading a
+#: project nor installing one can invalidate the token the 09:00 job uses.
+DEFAULT_INSTALL_TOKEN_FILE = SECRETS_DIR / "apps_script_install_token.json"
+INSTALL_TOKEN_ENV = "EOD_APPS_SCRIPT_INSTALL_TOKEN_FILE"
 
 SERVICE_ACCOUNT = "service_account"
 OAUTH_CLIENT = "oauth_client"
@@ -159,6 +223,95 @@ def token_path(explicit: str | Path | None = None) -> Path:
     return Path(raw).expanduser() if raw else DEFAULT_TOKEN_FILE
 
 
+def audit_token_path(explicit: str | Path | None = None) -> Path:
+    """Where the wider Apps Script token lives - never the production one."""
+    raw = explicit or os.environ.get(AUDIT_TOKEN_ENV)
+    return Path(raw).expanduser() if raw else DEFAULT_AUDIT_TOKEN_FILE
+
+
+def apps_script_credentials(cred_file: str | Path | None = None,
+                            token_file: str | Path | None = None,
+                            *,
+                            allow_browser: bool = False,
+                            flow_runner: Callable[
+                                [Path, list[str]], Any] | None = None):
+    """RAW credentials carrying `AUDIT_SCOPES`, for the Apps Script API.
+
+    Raw, not a gspread client: the Apps Script API is not a spreadsheet
+    API, and the caller drives it with an `AuthorizedSession`.
+
+    A SERVICE ACCOUNT cannot be used here and is refused rather than
+    silently failing later. A bound script project belongs to the person
+    who owns the spreadsheet; a service account is a different principal
+    with no access to it, and `script.projects.getContent` would answer
+    404 - which reads exactly like "no such project" and is the one wrong
+    conclusion this whole exercise exists to avoid.
+    """
+    path = credential_path(cred_file)
+    kind = classify(load_payload(path))
+
+    if kind == SERVICE_ACCOUNT:
+        raise CredentialError(
+            f"{path} is a service-account key. The Apps Script API cannot "
+            f"read a container-bound project with one: the project belongs "
+            f"to the spreadsheet's owner, and a service account is a "
+            f"different principal that would get 404 (indistinguishable "
+            f"from 'no project'). Point "
+            f"{CRED_ENV} at the OAuth client_secret_*.json instead.")
+
+    if kind != OAUTH_CLIENT:
+        raise CredentialError(
+            f"{path} is not an OAuth client config; expected an "
+            f"\"installed\"/\"web\" block.")
+
+    return _oauth_credentials(path, audit_token_path(token_file),
+                              allow_browser, flow_runner,
+                              scopes=AUDIT_SCOPES)
+
+
+def install_token_path(explicit: str | Path | None = None) -> Path:
+    """Where the WRITE-scoped Apps Script token lives."""
+    raw = explicit or os.environ.get(INSTALL_TOKEN_ENV)
+    return Path(raw).expanduser() if raw else DEFAULT_INSTALL_TOKEN_FILE
+
+
+def apps_script_install_credentials(
+        cred_file: str | Path | None = None,
+        token_file: str | Path | None = None,
+        *,
+        allow_browser: bool = False,
+        flow_runner: Callable[[Path, list[str]], Any] | None = None):
+    """RAW credentials carrying `INSTALL_SCOPES` - these can WRITE.
+
+    The only credential here that can change an Apps Script project. Its
+    caller is responsible for deciding WHICH project, and
+    `install_team_apps_script.py` refuses Team 18 and verifies a
+    project's `parentId` before writing to it.
+
+    A service account is refused for the same reason as in
+    `apps_script_credentials`: a bound project belongs to the
+    spreadsheet's owner, and a service account would get 404.
+    """
+    path = credential_path(cred_file)
+    kind = classify(load_payload(path))
+
+    if kind == SERVICE_ACCOUNT:
+        raise CredentialError(
+            f"{path} is a service-account key. A container-bound Apps "
+            f"Script project belongs to the spreadsheet's owner, so a "
+            f"service account cannot create or write one. Point "
+            f"{CRED_ENV} at the OAuth client_secret_*.json instead.")
+
+    if kind != OAUTH_CLIENT:
+        raise CredentialError(
+            f"{path} is not an OAuth client config; expected an "
+            f"\"installed\"/\"web\" block.")
+
+    return _oauth_credentials(path, install_token_path(token_file),
+                              allow_browser, flow_runner,
+                              scopes=INSTALL_SCOPES)
+
+
 def _store_token(creds: Any, dest: Path) -> None:
     """Write the refresh token outside the repo, readable only by this user."""
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -174,15 +327,22 @@ def _store_token(creds: Any, dest: Path) -> None:
 # ---------------------------------------------------------------------------
 
 def _oauth_credentials(cred_file: Path, tok_file: Path, allow_browser: bool,
-                       flow_runner: Callable[[Path, list[str]], Any] | None):
-    """Stored token -> refresh -> (only if allowed) browser consent."""
+                       flow_runner: Callable[[Path, list[str]], Any] | None,
+                       scopes: list[str] | None = None):
+    """Stored token -> refresh -> (only if allowed) browser consent.
+
+    `scopes` defaults to `SCOPES`, so every existing caller behaves exactly
+    as it did before the Apps Script scopes were added.
+    """
     from google.auth.transport.requests import Request
     from google.oauth2.credentials import Credentials
+
+    want = scopes if scopes is not None else SCOPES
 
     creds = None
     if tok_file.exists():
         try:
-            creds = Credentials.from_authorized_user_file(str(tok_file), SCOPES)
+            creds = Credentials.from_authorized_user_file(str(tok_file), want)
         except ValueError:
             creds = None                    # malformed or wrong scopes: re-consent
 
@@ -202,7 +362,7 @@ def _oauth_credentials(cred_file: Path, tok_file: Path, allow_browser: bool,
             f"Automated runs never open a browser.")
 
     runner = flow_runner or _run_installed_app_flow
-    creds = runner(cred_file, SCOPES)
+    creds = runner(cred_file, want)
     _store_token(creds, tok_file)
     return creds
 

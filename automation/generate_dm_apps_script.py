@@ -69,6 +69,7 @@ sys.path.insert(0, str(ROOT / "04_Build"))
 
 from collector import checkpoints                      # noqa: E402
 from collector import dm_queue as dq                   # noqa: E402
+from collector import task_id_namespace as tin         # noqa: E402
 from collector import team_profile as tp               # noqa: E402
 
 #: `team18_<stem>.gs` -> `dm_<stem>.gs`. Config is generated, not derived.
@@ -110,7 +111,13 @@ SUBSTITUTIONS: tuple[tuple[str, str], ...] = (
     # person_board_post - and the two prefixes existing separately is the
     # whole reason a DM task and a Team 18 task cannot collide there.
     ("TEAM18-QUEUE-", "DM-QUEUE-"),
-    ("TMP-18-", "DM-TSK-"),
+    # The Task ID namespace. Only the TEAM TOKEN differs, so
+    # `QV_RULES.taskIdPattern` - which spells `TMP-` without a team and
+    # matches both - is deliberately NOT substituted: one pattern, and a
+    # mismatch becomes a FOREIGN_TEAM_REF finding rather than an
+    # unreadable cell. The pair below must stay equal to the two approved
+    # namespaces; `test_task_id_namespace.py` fails if it drifts.
+    ("TMP-18-", "TMP-DM-"),
     # Longest filename first: `..._validation_menu.gs` would otherwise
     # never match, because `..._validation` is a prefix of it and the
     # bare form below would eat it.
@@ -169,11 +176,17 @@ function DM_CHECKPOINT_CONFIG_() {{
     // Digital Marketing is a DEPARTMENT, not a PH allocation team
     teamId: null,
     teamKey: "dm",
-    // the Task ID namespace. TMP-18-nnnn is Team 18's; this is distinct
-    // on sight as well as in code, and `source_ref` carries the
-    // DM-QUEUE- prefix so the two can never collide in
+    // the Task ID namespace, from config/dm_pilot.json ->
+    // task_id_prefix, approved and recorded in CONTRACT.md 1.7.
+    // TMP-18-nnnn is Team 18's; the two differ in the team token, which
+    // is the one segment that identifies a queue, and `source_ref`
+    // carries the DM-QUEUE- prefix so they can never collide in
     // person_board_post.
     taskIdPrefix: "{task_prefix}",
+    // MANUAL_ONLY: every DM Task ID is typed by a human and no pass
+    // writes one. The validator says so rather than promising that an
+    // id will be issued later, which on this queue it never will be.
+    taskIdIssuing: "{task_issuing}",
     sourceRefPrefix: "{ref_prefix}",
     // IANA zone
     tz: "{tz}",
@@ -194,8 +207,10 @@ function DM_CHECKPOINT_CONFIG_() {{
 def render_config() -> str:
     profile = tp.get_profile("dm")
     cfg = checkpoints.settings(team="dm", reload=True)
+    ns = tin.namespace("dm", reload=True)
     return CONFIG_HEADER.format(
-        task_prefix=dq.TASK_ID_PREFIX,
+        task_prefix=ns.prefix,
+        task_issuing=ns.issuing,
         ref_prefix=dq.QUEUE_REF_PREFIX,
         tz=cfg.timezone_name,
         cutoff=cfg.assignment_cutoff_hhmm,
@@ -247,7 +262,10 @@ DM_PUBLISH_HELPERS = '\n/**\n * Is dm_queue_publish.gs in this script project?\n
 #: if Team 18's menu changes shape, this must be looked at.
 DM_ADDITIONS: dict[str, tuple[tuple[str, str], ...]] = {
     "queue_validation": (
-        ("function qvAddMenu(ui) {\n  var target = ui || SpreadsheetApp.getUi();\n  target.createMenu('Task Queue')\n    .addItem('Validate Selected Task', 'qvValidateSelected')\n    .addItem('Validate All Pending Tasks', 'qvValidateAllPending')\n    .addSeparator()\n    .addItem('Clear Validation Highlights', 'qvClearHighlights')\n    .addSeparator()\n    .addItem('About this validation', 'qvAbout')\n    .addToUi();\n}\n", DM_MENU),
+        # The menu addition that lived here is gone: Team 18's own
+        # queue_validation now builds the publish-client menu itself,
+        # so DM_MENU is already present verbatim in the ported body and
+        # re-applying it would fail on an anchor that no longer exists.
         ("    .addToUi();\n}\n", "    .addToUi();\n}\n" + DM_PUBLISH_HELPERS),
     ),
 }

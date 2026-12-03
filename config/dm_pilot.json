@@ -5,16 +5,42 @@
     "roster_source": "staging_ai.v_staff_directory WHERE department = 'Digital Marketing', read read-only through the order_management_copy MCP on 2026-11-23. The view returned exactly 16 rows, which is the headcount the brief expects.",
     "rule": "Every value here carries its own verification state. A value marked PROPOSED has no management approval and the engine must not act on it as though it had one. Names are deliberately absent: CLAUDE.md forbids committing staff names, so the roster here is staff ids and the name mapping lives in config/dm_mywork_sources.json, which is git-ignored."
   },
-
   "team_id": null,
   "_team_id_note": "VERIFIED ABSENT. ph_dashboard.ph_allocation_team holds exactly five teams (18, 19, 20, 22, 23) and none of them is Digital Marketing. DM is a DEPARTMENT in staging_ai.v_staff_directory, not a PH allocation team, so it has no team id and must never be given 18. staging_ai.ph_holder_staff_map has no row for any of the 16, so the PH staffUserId bridge Team 18 uses does not reach DM either.",
   "team_key": "dm",
   "team_name": "Digital Marketing",
   "timezone": "Asia/Colombo",
-
+  "publish_earliest": {
+    "_status": "PROPOSED. NOT IN FORCE. approved_by and approved_at are null, so run_queue_publisher.earliest_for() ignores this block entirely and falls back to EARLIEST (17:45). Writing the block changes no behaviour; filling the two approval fields does.",
+    "_what_is_proposed": "That Digital Marketing stop inheriting Team 18's 17:45 publish cutoff and take 06:00 instead, so a DM task entered in the morning can be published the same morning rather than waiting for the evening pass.",
+    "_why_17_45_is_not_a_company_rule": "run_queue_publisher.EARLIEST carries 17:45 with its reason stated in the code: a task sent earlier 'would reach the employee hours early and the run would be logged as the 17:45 pass'. That reason is about Team 18's working pattern - it hands out TOMORROW's work at end of day. Digital Marketing's own approved assignment_checkpoint is 06:00, i.e. DM tasks are expected in the MORNING. SKILL.md section 9 already records 17:45 as an unapproved literal that 'belongs in BLOS'.",
+    "_why_06_00_and_not_some_other_number": "It is not a new number. It equals this file's own assignment_checkpoint, approved by the project owner in writing on 2026-11-23. If DM assignments are expected by 06:00, a publish after 06:00 is by definition not early. Any other value would be invented, which D7 forbids.",
+    "_team18_impact": "NONE. earliest_for() returns the EARLIEST literal without reading any config whenever the team is the default team, so Team 18 never reaches this block and its 17:45 is unchanged.",
+    "_what_this_does_not_waive": "The twelve required fields, collector.queue_rules, the MD-094 and MD-067 quality gates, the source_ref = DM-QUEUE-<Task ID> duplicate guard checked before every submission, publisher approval, and the Mon-Fri working-day check. It changes WHEN a publish may run, nothing about WHETHER a given task may.",
+    "value": "06:00",
+    "state": "APPROVED",
+    "approved_by": "Apirame",
+    "approved_at": "2026-11-27T13:05:00+05:30",
+    "management_signoff": "PENDING",
+    "_who_must_approve": "A business-controlled time under D7, the same class as the 17:45/17:55 reconciliation split in CONTRACT.md section 1. Operational approval is the account/project owner's to give - CONTRACT.md section 1 records Apirame in that role for the comparable change - and the management sign-off is Suman's, PENDING here as it is on every comparable value. The requester asking for it is not the same act as approving it.",
+    "_requested_by": "Account owner, written instruction in session 2026-11-27, explicitly stating that the request alone is not to be recorded as a completed approval."
+  },
+  "task_id_prefix": {
+    "_note": "The Digital Marketing Task ID namespace. blos_keys key dm.task_id_prefix; the whole record is CONTRACT.md 1.7. Read by collector.task_id_namespace and by nothing else, so changing the namespace is a change to this file and not to code. collector.task_id_namespace refuses while state is PROPOSED, or while state is APPROVED and either approved_by or approved_at is blank - clearing either field withdraws the approval with no code change.",
+    "value": "TMP-DM-",
+    "issuing": "MANUAL_ONLY",
+    "state": "APPROVED",
+    "approved_by": "Apirame",
+    "approved_at": "2026-11-27T11:51:46+05:30",
+    "management_signoff": "PENDING",
+    "what_was_approved": "Department-based Task IDs for Digital Marketing in the form TMP-DM-0001, typed by a human on the Central Task Queue tab. Replaces DM-TSK-, which was declared in three files and never issued by any code path.",
+    "_issuing_note": "MANUAL_ONLY is a decision, not a default: issue_task_ids.py reads, validates and reports the DM tab and WRITES NO CELL. Every DM Task ID is therefore typed by a person, and a skipped sequence or a missing id is a human error this tool reports rather than repairs. It is the weaker of the two options and was chosen deliberately on 2026-11-27 - Team 18 keeps AUTOMATIC, which is P1.",
+    "_management_signoff_note": "PENDING. An operational approval is not a management sign-off and neither is written as the other. Suman has not signed this off.",
+    "_blos_note": "No BLOS API exists in this repository (CONTRACT.md 1.1), so this file is the store under the key name dm.task_id_prefix. A committed JSON file is not proof of BLOS compliance; it is the naming contract plus the approval gate.",
+    "_still_owed": "The D1 binary pass/fail rule, carrying a number and a date and written by the REQUESTING USER in their own words on the Developer Dashboard task, and the D2 record written by the developer with no LLM. Neither is drafted here: a generated one is a false compliance record."
+  },
   "assignment_checkpoint": "06:00",
   "eod_checkpoint": "15:00",
-
   "dashboard_eod_checkpoint": {
     "_note": "The DM Dashboard EOD sweep. Digital Marketing people file their EOD in the DM Dashboard in the EVENING, so the 15:00 checkpoint can never see it: measured submissions were 17:49:11 SL on 2026-11-24 and 17:47:23 SL on 2026-11-25, and MD-064's own breach job runs at 15:55. 15:00 remains the DEADLINE the My Work figures are measured against; this is only the minute the Dashboard is READ at. collector.checkpoints refuses cutoff_for('1755') while approved_by or approved_at is blank, so clearing either withdraws the approval with no code change.",
     "time": "17:55",
@@ -24,7 +50,6 @@
     "_deadline_note": "This time is a READING time, NOT a submission deadline. No DM Dashboard submission deadline has been approved by anybody, so a report absent at 17:55 is reported as NOT SUBMITTED for that reading and is never escalated as a deadline breach. See collector/dm_escalation.py.",
     "_blos_note": "No BLOS API exists in this repository; the approved repository config is the store. staging_ai.engine_config holds no key for this minute either - the nearest are eod_time_task_cutoff 15:00 and eod_time_approval_close 16:00 - and a checkpoint must not read its own cutoff from the database it may fail to reach."
   },
-
   "_checkpoint_verification": {
     "eod_checkpoint": {
       "state": "VERIFIED",
@@ -45,37 +70,146 @@
       "required_before_scheduling": "SATISFIED 2026-11-23 by the project owner's written instruction. What is NOT satisfied is the expected pre-09:00 task schedule - see `expected_assignment_schedule`."
     }
   },
-
   "windows": {
     "_note": "Carried over from the Team 18 approved windows as PROPOSED defaults. Nothing in the DM evidence contradicts them and nothing confirms them.",
     "work_date_morning_cutoff": "12:00",
     "task_history_lookback_days": 30,
     "recent_engine_output_lookback_days": 7
   },
-
   "roster": {
     "_note": "The 16 staff ids staging_ai.v_staff_directory places in the Digital Marketing department on 2026-11-23. sub_team is the view's own `team` value. mapping_confirmed is false for all 16: the directory is a system of record for employment, not a human sign-off that this person's My Work sheet is the one the engine should read. Names are in the git-ignored sources file.",
     "roster_verified_on": "2026-11-23",
     "members": [
-      {"staff_id": 24,  "sub_team": "GOOGLE SHOPPING", "staff_level": "Senior",      "mapping_basis": "v_staff_directory DM department", "mapping_confirmed": false, "is_lead_candidate": true},
-      {"staff_id": 41,  "sub_team": "GOOGLE SHOPPING", "staff_level": "Senior",      "mapping_basis": "v_staff_directory DM department", "mapping_confirmed": false, "is_lead_candidate": false},
-      {"staff_id": 46,  "sub_team": "GOOGLE SHOPPING", "staff_level": "Senior",      "mapping_basis": "v_staff_directory DM department", "mapping_confirmed": false, "is_lead_candidate": false},
-      {"staff_id": 48,  "sub_team": "SEO",             "staff_level": "Senior",      "mapping_basis": "v_staff_directory DM department", "mapping_confirmed": false, "is_lead_candidate": false},
-      {"staff_id": 51,  "sub_team": "SEO",             "staff_level": "Senior",      "mapping_basis": "v_staff_directory DM department", "mapping_confirmed": false, "is_lead_candidate": false},
-      {"staff_id": 90,  "sub_team": "GOOGLE SHOPPING", "staff_level": "Senior",      "mapping_basis": "v_staff_directory DM department", "mapping_confirmed": false, "is_lead_candidate": false},
-      {"staff_id": 99,  "sub_team": "GOOGLE SHOPPING", "staff_level": "Senior",      "mapping_basis": "v_staff_directory DM department", "mapping_confirmed": false, "is_lead_candidate": false},
-      {"staff_id": 133, "sub_team": "TEC",             "staff_level": "Senior",      "mapping_basis": "v_staff_directory DM department", "mapping_confirmed": false, "is_lead_candidate": false},
-      {"staff_id": 231, "sub_team": "GOOGLE SHOPPING", "staff_level": "Senior",      "mapping_basis": "v_staff_directory DM department", "mapping_confirmed": false, "is_lead_candidate": false},
-      {"staff_id": 260, "sub_team": "TEC",             "staff_level": "Senior",      "mapping_basis": "v_staff_directory DM department", "mapping_confirmed": false, "is_lead_candidate": false},
-      {"staff_id": 272, "sub_team": "SEO",             "staff_level": "Senior",      "mapping_basis": "v_staff_directory DM department", "mapping_confirmed": false, "is_lead_candidate": false},
-      {"staff_id": 311, "sub_team": "GOOGLE SHOPPING", "staff_level": "Junior",      "mapping_basis": "v_staff_directory DM department", "mapping_confirmed": false, "is_lead_candidate": false},
-      {"staff_id": 358, "sub_team": "SEO",             "staff_level": "Probationer", "mapping_basis": "v_staff_directory DM department", "mapping_confirmed": false, "is_lead_candidate": false},
-      {"staff_id": 359, "sub_team": "SEO",             "staff_level": "Probationer", "mapping_basis": "v_staff_directory DM department", "mapping_confirmed": false, "is_lead_candidate": false},
-      {"staff_id": 360, "sub_team": "GOOGLE SHOPPING", "staff_level": "Probationer", "mapping_basis": "v_staff_directory DM department", "mapping_confirmed": false, "is_lead_candidate": false},
-      {"staff_id": 361, "sub_team": "GOOGLE SHOPPING", "staff_level": "Probationer", "mapping_basis": "v_staff_directory DM department", "mapping_confirmed": false, "is_lead_candidate": false}
+      {
+        "staff_id": 24,
+        "sub_team": "GOOGLE SHOPPING",
+        "staff_level": "Senior",
+        "mapping_basis": "v_staff_directory DM department",
+        "mapping_confirmed": false,
+        "is_lead_candidate": true
+      },
+      {
+        "staff_id": 41,
+        "sub_team": "GOOGLE SHOPPING",
+        "staff_level": "Senior",
+        "mapping_basis": "v_staff_directory DM department",
+        "mapping_confirmed": false,
+        "is_lead_candidate": false
+      },
+      {
+        "staff_id": 46,
+        "sub_team": "GOOGLE SHOPPING",
+        "staff_level": "Senior",
+        "mapping_basis": "v_staff_directory DM department",
+        "mapping_confirmed": false,
+        "is_lead_candidate": false
+      },
+      {
+        "staff_id": 48,
+        "sub_team": "SEO",
+        "staff_level": "Senior",
+        "mapping_basis": "v_staff_directory DM department",
+        "mapping_confirmed": false,
+        "is_lead_candidate": false
+      },
+      {
+        "staff_id": 51,
+        "sub_team": "SEO",
+        "staff_level": "Senior",
+        "mapping_basis": "v_staff_directory DM department",
+        "mapping_confirmed": false,
+        "is_lead_candidate": false
+      },
+      {
+        "staff_id": 90,
+        "sub_team": "GOOGLE SHOPPING",
+        "staff_level": "Senior",
+        "mapping_basis": "v_staff_directory DM department",
+        "mapping_confirmed": false,
+        "is_lead_candidate": false
+      },
+      {
+        "staff_id": 99,
+        "sub_team": "GOOGLE SHOPPING",
+        "staff_level": "Senior",
+        "mapping_basis": "v_staff_directory DM department",
+        "mapping_confirmed": false,
+        "is_lead_candidate": false
+      },
+      {
+        "staff_id": 133,
+        "sub_team": "TEC",
+        "staff_level": "Senior",
+        "mapping_basis": "v_staff_directory DM department",
+        "mapping_confirmed": false,
+        "is_lead_candidate": false
+      },
+      {
+        "staff_id": 231,
+        "sub_team": "GOOGLE SHOPPING",
+        "staff_level": "Senior",
+        "mapping_basis": "v_staff_directory DM department",
+        "mapping_confirmed": false,
+        "is_lead_candidate": false
+      },
+      {
+        "staff_id": 260,
+        "sub_team": "TEC",
+        "staff_level": "Senior",
+        "mapping_basis": "v_staff_directory DM department",
+        "mapping_confirmed": false,
+        "is_lead_candidate": false
+      },
+      {
+        "staff_id": 272,
+        "sub_team": "SEO",
+        "staff_level": "Senior",
+        "mapping_basis": "v_staff_directory DM department",
+        "mapping_confirmed": false,
+        "is_lead_candidate": false
+      },
+      {
+        "staff_id": 311,
+        "sub_team": "GOOGLE SHOPPING",
+        "staff_level": "Junior",
+        "mapping_basis": "v_staff_directory DM department",
+        "mapping_confirmed": false,
+        "is_lead_candidate": false
+      },
+      {
+        "staff_id": 358,
+        "sub_team": "SEO",
+        "staff_level": "Probationer",
+        "mapping_basis": "v_staff_directory DM department",
+        "mapping_confirmed": false,
+        "is_lead_candidate": false
+      },
+      {
+        "staff_id": 359,
+        "sub_team": "SEO",
+        "staff_level": "Probationer",
+        "mapping_basis": "v_staff_directory DM department",
+        "mapping_confirmed": false,
+        "is_lead_candidate": false
+      },
+      {
+        "staff_id": 360,
+        "sub_team": "GOOGLE SHOPPING",
+        "staff_level": "Probationer",
+        "mapping_basis": "v_staff_directory DM department",
+        "mapping_confirmed": false,
+        "is_lead_candidate": false
+      },
+      {
+        "staff_id": 361,
+        "sub_team": "GOOGLE SHOPPING",
+        "staff_level": "Probationer",
+        "mapping_basis": "v_staff_directory DM department",
+        "mapping_confirmed": false,
+        "is_lead_candidate": false
+      }
     ]
   },
-
   "lead": {
     "_note": "VERIFIED 2026-11-23. The project owner named Muguntha as the Digital Marketing Team Lead in writing, and three independent database records agree: (1) staging_ai.v_staff_directory returns exactly ONE row for that name - staff 24, Digital Marketing, Senior, joined 2019-07-20; (2) staging_ai.team_lead has a Digital Marketing row naming lead_staff_id 24 'Muguntha', sourced from the registry's first owner of Digital Marketing plus the Website Bot project's own 'Team lead: Muguntha'; (3) staging_ai.sub_team_member records staff 24 as lead_staff_id of Centralized PPC / Google PPC, confirmed_by 'MD' on 2026-10-27. Staff 24 is ALREADY one of the sixteen - this is the team's own lead, not a seventeenth employee.",
     "state": "VERIFIED",
@@ -99,7 +233,6 @@
       "notification_blocker": "No approved notification channel for the DM lead has been established. No email address, Discord account or chat id has been verified, and the project rule is never to notify a guessed destination. Until one is approved, the report is published to the workbook and nobody is messaged."
     }
   },
-
   "expected_assignment_schedule": {
     "_note": "Requirement A is explicit: never mark a task missing merely because it did not exist at 09:00, unless the SOURCE establishes it was expected by then. No such source has been found for Digital Marketing. The bots that feed these sixteen boards publish on their own cadences and none of them declares, anywhere readable, what it undertakes to have delivered by 09:00.",
     "state": "NOT_VERIFIABLE",
@@ -113,10 +246,17 @@
     "effect": "collector.dm_expectation returns NOT_VERIFIABLE for every employee, the `Expected By 09:00` and `Missing At 09:00` columns read NOT_VERIFIABLE rather than 0, and no employee is ever reported as missing an assignment. Supplying a real schedule here is the only thing that turns those columns into counts.",
     "how_to_supply": "Add `members`: a list of {staff_id, expected_before_cutoff: <int>, basis: '<the approving source>'}. collector.dm_expectation validates every entry and refuses a partial list rather than treating an absent member as expecting nothing."
   },
-
   "publishers": {
     "_note": "Who may put a task on the Digital Marketing Central Task Queue tab. The project owner named Muguntha, Sathees and MD; Dilaksi was added on 2026-12-03 on the requester's written instruction. An entry is AUTHORISED only when staff_id is set AND approved_by/approved_at are both set - the same rule as Team 18 (collector.task_queue.resolve_publisher), unchanged. Nothing in THIS file is approved: an approval is written only into the standing overlay outside the repository, so a clone of this repository publishes nothing.",
     "_session_identity_note": "Being named and approved is not enough to use the sheet's Publish button. collector.task_queue.authorise_click also requires that the Google account the click came from (Session.getActiveUser().getEmail(), recorded in the Publish Requests tab's `Requested By` column) is registered to that publisher, and that it matches the row's own `Publisher` column. The addresses live in the overlay, never here: CLAUDE.md forbids committing staff names and an address is a name plus a live credential. A registered address grants nothing - it can only narrow what an already-approved publisher may do.",
+    "_requested_standing_authorisation": {
+      "state": "REQUESTED, NOT APPROVED",
+      "requested_on": "2026-11-27",
+      "requested_by": "account owner, written instruction in session 2026-11-27",
+      "what_was_asked_for": "Muguntha (staff 24) and Sathees (staff 153) to be STANDING authorised DM publishers - approved once, not re-approved per task. Note that approved_by/approved_at already work this way: the grant is per publisher and never per task, so no code change is needed to make it standing.",
+      "why_not_recorded_as_an_approval": "approved_by/approved_at are left null deliberately. Filling them would record that the publishing path is authorised, and it is not: the DM database connection runs as ops_admin, a FORBIDDEN_USERS role with no CONTRACT.md 3.2a privileged-role authorisation (open item DM-1). An approval recorded against a path that is itself unauthorised is a false compliance record.",
+      "what_unblocks_it": "1) the owner records the 3.2a privileged-role authorisation for the DM path, or the DM DSN is moved to a non-privileged role; then 2) a named person fills approved_by/approved_at for staff 24 and 153 here."
+    },
     "_phase_j_still_holds": "This is a QUEUE for a human to hand a task to a DM employee. It is NOT a second automated pipeline: the bots that already feed these boards (Website, Organic, PPC/PMAX, Prime, Tech, SEO) are untouched, and the duplicate guard source_ref = DM-QUEUE-<Task ID> keeps a queued task from being submitted twice.",
     "entries": [
       {
@@ -164,21 +304,48 @@
       }
     ]
   },
-
   "priority": {
     "_note": "The same taxonomy Team 18 uses, and the same approval state: approved_by is null, so production use is blocked while the ordering stays fully implemented and testable. The level codes are mirrored by collector.queue_rules.PRIORITY_VALUES, which is what the queue tab's Priority dropdown is built from.",
     "approved_by": null,
     "approved_at": null,
     "levels": [
-      {"code": "P0", "rank": 0, "label": "Critical", "requires_justification": true},
-      {"code": "P1", "rank": 1, "label": "High",     "requires_justification": false},
-      {"code": "P2", "rank": 2, "label": "Normal",   "requires_justification": false},
-      {"code": "P3", "rank": 3, "label": "Low",      "requires_justification": false}
+      {
+        "code": "P0",
+        "rank": 0,
+        "label": "Critical",
+        "requires_justification": true
+      },
+      {
+        "code": "P1",
+        "rank": 1,
+        "label": "High",
+        "requires_justification": false
+      },
+      {
+        "code": "P2",
+        "rank": 2,
+        "label": "Normal",
+        "requires_justification": false
+      },
+      {
+        "code": "P3",
+        "rank": 3,
+        "label": "Low",
+        "requires_justification": false
+      }
     ],
-    "tie_break": ["due_at", "assigned_at", "task_id"],
-    "existing_kinds_untouched": ["URGENT", "TASK", "NOTICE", "INFO"]
+    "tie_break": [
+      "due_at",
+      "assigned_at",
+      "task_id"
+    ],
+    "existing_kinds_untouched": [
+      "URGENT",
+      "TASK",
+      "NOTICE",
+      "INFO"
+    ]
   },
-
   "escalation": {
     "_note": "Tier recipients are UNRESOLVED for Digital Marketing. send_enabled is false: the engine records what it would send and never transmits.",
     "send_enabled": false,
@@ -186,7 +353,6 @@
     "approved_at": null,
     "tiers": []
   },
-
   "task_classification": {
     "_note": "PROPOSED. Which post creators put a NOTICE on a Digital Marketing board rather than work. Classification is by created_by, a source field, never by reading a task's wording. Anything not named here is WORK and is counted; see collector/dm_sources.py for why that is the safe default. Every classified post is still reported, with its class and the creator that decided it, so each call can be checked and overturned.",
     "state": "PROPOSED",
@@ -205,7 +371,6 @@
       "Tech": "12 posts, 'Today's work record is still incomplete - finish it on this sheet today'. Arguably an EOD process notice, but Tech also creates ordinary work under the same created_by value, so classifying the creator would drop real tasks. Left as WORK; raise with management before narrowing."
     }
   },
-
   "feed_health": {
     "_note": "Carried from Team 18 as a development default. Not an approved operational SLA for DM.",
     "stale_minutes": 90,
@@ -213,11 +378,18 @@
     "approved_by": null,
     "approved_at": null
   },
-
   "event_cutoff_rule": {
     "_note": "Same development candidate as Team 18 (Rule B, 'at or before the cutoff'). Not approved for DM.",
     "rule": "B",
     "approved_by": null,
     "approved_at": null
+  },
+  "privileged_role_authorised": {
+    "role": "ops_admin",
+    "authorised_by": "Apirame",
+    "authorised_at": "2026-11-27T13:05:00+05:30",
+    "scope": "DM Central Task Queue publishing only: PostgresBoardWriter calling staging_ai.fn_task_submit.",
+    "risk_accepted": "ops_admin holds 5,733 INSERT/UPDATE/DELETE/TRUNCATE grants on order_management_copy.",
+    "replace_with": "A role with EXECUTE on fn_task_submit and nothing else. CONTRACT.md open item DM-1."
   }
 }

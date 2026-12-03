@@ -50,12 +50,43 @@ TAB = "Team 18 Sheet Links"
 SOURCES = ROOT / "config" / "team18_mywork_sources.json"
 SHEET_URL = "https://docs.google.com/spreadsheets/d/{id}/edit"
 
+#: The active team. Team 18 until `set_team` says otherwise.
+TEAM_KEY = "team18"
+TEAM_LABEL = "Team 18"
+
+
+def set_team(key: str | None):
+    """Point this module at one team's registry and its own links tab.
+
+    The tab NAME is per team, because the workbook copies were renamed
+    `<Team> Sheet Links` - writing "Team 18 Sheet Links" into Jasmini's
+    book would both create a stray tab and label another team's links
+    with Team 18's name.
+    """
+    global TEAM_KEY, TEAM_LABEL, TAB, SOURCES
+    from collector import team_profile as tp
+
+    profile = tp.get_profile(key)
+    TEAM_KEY = profile.key
+    if profile.key == tp.DEFAULT_TEAM_KEY:
+        TEAM_LABEL, TAB = "Team 18", "Team 18 Sheet Links"
+    else:
+        reg = json.loads(profile.sources_file.read_text(encoding="utf-8"))
+        # the display name without the "(PH team NN)" suffix
+        TEAM_LABEL = profile.display_name.split(" (PH team")[0]
+        TAB = "%s Sheet Links" % TEAM_LABEL
+        _ = reg          # read to fail early if the registry is unreadable
+    SOURCES = profile.sources_file
+    if not SOURCES.is_file():
+        raise RuntimeError(
+            f"{profile.display_name}: registry not found: {SOURCES}")
+    return TEAM_KEY
+
 HEADERS = ["Employee Name", "Staff ID", "Team", "My Work Sheet Link",
            "Access / Verification Status", "Last Verified At"]
 
-BANNER = ("Yarl PH - Team 18 | {tab} | reference tab, not a report | "
-          "links from config/team18_mywork_sources.json | checked "
-          "{when}")
+BANNER = ("Yarl PH - {team} | {tab} | reference tab, not a report | "
+          "links from {registry} | checked {when}")
 
 NOTE = ("The status column reports ONE thing: whether the automation's own "
         "Google identity could open the file and find a task table. That is "
@@ -139,10 +170,22 @@ def main(argv=None) -> int:
     ap.add_argument("--no-probe", action="store_true",
                     help="do not open the employee sheets; status reads "
                          "NOT CHECKED")
+    ap.add_argument("--team", default=None,
+                    help="a collector.team_profile key: team18 (default), "
+                         "team19, team22 or team23.")
     args = ap.parse_args(argv)
 
     import google_credentials as gc
     import run_live_checkpoint as runner
+
+    try:
+        key = set_team(args.team)
+        # the destination workbook comes from the SAME team
+        runner.set_team(args.team)
+    except Exception as exc:                            # noqa: BLE001
+        print(f"blocked: {exc}")
+        return 2
+    print(f"team     : {key}")
 
     sources = load_sources()
     sheet_id = runner.operational_sheet_id(args.sheet_id)
@@ -179,7 +222,8 @@ def main(argv=None) -> int:
         return 0
 
     width = len(HEADERS)
-    payload = [[BANNER.format(tab=TAB,
+    payload = [[BANNER.format(tab=TAB, team=TEAM_LABEL,
+                              registry="config/" + SOURCES.name,
                               when=now.isoformat(timespec="seconds"))]
                + [""] * (width - 1),
                [NOTE] + [""] * (width - 1),
