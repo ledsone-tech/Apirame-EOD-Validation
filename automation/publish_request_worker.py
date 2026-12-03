@@ -709,7 +709,8 @@ def main(argv=None) -> int:
             args.config or (None if args.team == pp.DEFAULT_TEAM_KEY
                             else str(PROFILE.team.delivery_file)),
             pilot_path=str(PROFILE.config_file),
-            overlay_path=str(PROFILE.overlay_path))
+            overlay_path=str(PROFILE.overlay_path),
+            sources_path=str(PROFILE.team.sources_file))
     except dw.WorkerBlocked as exc:
         print(f"blocked: {exc}")
         return MISUSE

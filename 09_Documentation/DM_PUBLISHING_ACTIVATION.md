@@ -9,6 +9,7 @@
 | Heartbeat on the sheet | `Publish Requests!L1`, stamped `LIVE` |
 | Publisher dropdown | Muguntha, Dilaksi, Sathees, BOT — synced to the live tab 2026-12-03 |
 | DM tasks submitted to `fn_task_submit` | **one**, `TMP-DM-0001` → `BP-589157`, 2026-11-27 13:48:08 |
+| Immediate sheet delivery | **LIVE and measured: 12.6s**, `DELIVERED` on the first read — §10. Covers **15 of the 16** roster; staff 24 has no registry row |
 | **Outstanding** | the four `.gs` files in §2 — **nobody has confirmed they are installed**, and the `Publish Requests` tab has never received a row, which is what an installed button would produce |
 
 > **The header of this file used to read "NOT ACTIVE".** It was written
@@ -273,9 +274,10 @@ repository can do.
    test with would be a production task nobody asked for.
 5. **Confirm delivery** with the §5 query on
    `source_ref = 'DM-QUEUE-<her Task ID>'`. `first_shown_at` non-null
-   is the proof. Expect **minutes, not seconds**: the one measured DM
-   delivery, `BP-589157` to staff 51, took **10m53s** from
-   `fn_task_submit` to appearing on her My Work sheet.
+   is the proof. Expect the worker's own log to say `delivery DELIVERED`
+   within about **15 seconds** of the submission — see §10. The
+   `10m53s` this step used to quote was the old path, before the
+   publisher rebuilt the feed itself.
 6. ~~**Only then** consider a scheduled DM worker~~ — registered
    2026-12-03 as `DM_Publish_Request_Worker`: at logon, `--team dm
    --interval 60 --live`, windowless host, `MultipleInstances
@@ -287,10 +289,18 @@ The Sheets read quota counts **requests per minute per user** across
 every automation on this PC, not per script. On 2026-12-02 four publish
 workers polling at `--interval 20` held it at its ceiling all day and
 **three DM checkpoint runs died on a 429 before touching a tab**. A
-fifth 20s worker would make that worse and buy nothing: the
-database-to-sheet render takes minutes on its own, so a poll interval
-below a minute is invisible beside it. The installer's default is now
+fifth 20s worker would make that worse. The installer's default is now
 per team — 20s for Team 18, which is unchanged, and 60s for DM.
+
+**The second half of that reasoning has expired, and the value has not.**
+It went on: "the database-to-sheet render takes minutes on its own, so a
+poll interval below a minute is invisible beside it." Since §10 that
+render is **12.6s**, so the 60s poll is now the single largest delay in
+the chain — up to 60s of a roughly 75s worst case. It stays at 60
+anyway, because the quota ceiling that cost three checkpoint runs has
+not moved, and trading a measured outage for 45 saved seconds is an
+operator's decision, not a developer's. Lower it by re-running the
+installer with `-IntervalSeconds`; nothing in the code pins it.
 
 ---
 
@@ -397,3 +407,115 @@ alter sharing — and a production access change on a workbook four people
 rely on is the owner's decision, not an automation's. The owner should
 set the link role to **Viewer** (or remove link sharing) in the Drive UI
 and keep the named writers.
+
+---
+
+## 10. Immediate delivery: the sheet refreshes itself — LIVE 2026-12-03
+
+A published task used to wait on two things no publisher controlled:
+`PERSON_SHEET_FEED` rebuilds each person **round-robin, 20 of 114 v2
+sheets every 5 minutes**, and Google refreshes an `IMPORTDATA` result on
+its own schedule. Measured on the live table the same morning, the spread
+between the oldest and newest `built_at` was **35.0 minutes**, and the job
+only runs **06:00-19:00 SL** — so a task published at 19:30 reached its
+employee the next morning.
+
+The worker now finishes the job itself, after `fn_task_submit` has
+returned a real `post_id`:
+
+```
+TASK_SAVED -> FEED_UPDATED -> SHEET_REFRESH_PENDING -> DELIVERED
+                                            \-> DELIVERY_FAILED
+```
+
+`DELIVERED` means **the BP reference was read back from that employee's
+own Google Sheet.** Nothing else earns it, and `SHEET_REFRESH_PENDING`
+is not a failure — it is a sheet Google has not re-fetched yet.
+
+### 10.1 What was reused, and what was actually broken
+
+The capability was **not written here**. `collector/sheet_refresh.py`,
+`PostgresBoardWriter.publish_feed` and `deliver_now` were built for Team
+18 on 2026-12-02 and are taken as they are. What was wrong was one line
+of wiring:
+
+> `_MyWorkSheets` read `config/team18_mywork_sources.json` whatever team
+> it was serving.
+
+**No DM employee is in that file.** So `source_for` returned `None` for
+all sixteen and the refresh could only ever answer *"staff N is not in
+this team's My Work registry"*. It failed closed — nothing was written to
+a sheet it could not identify — but immediate delivery was impossible for
+Digital Marketing while every other part of it looked configured. The
+registry is now `WorkerConfig.sources_path`, taken from
+`TeamProfile.sources_file`, which was already correct per team. This is
+the third instance of the same cross-team leak, after `pilot_path` and
+`print_status`.
+
+### 10.2 Measured, on a real task, with no task created
+
+Pilot: **staff 51, `BP-589157`** — "Optimise Wire Connectors Collection
+Page", a genuine open DM task. The submission path was **not entered**:
+no `fn_task_submit`, no `send_permit` spend, no `source_ref` consumed, no
+Task ID spent. Only the delivery half ran.
+
+| | |
+|---|---|
+| feed version | `v2` |
+| feed build | `v2: 1 person boards pushed` (that one employee) |
+| B4 stamp | `r` 76054 -> 20261203092802 |
+| read-back | `BP-589157` at **row 34**, on the **first** read |
+| state | **`DELIVERED`** |
+| **elapsed** | **12.6 s** |
+
+Her own work was untouched, confirmed by re-reading the sheet after:
+**39** refs, **39** column-A updates, **8** proof links, and
+`BP-589157`'s own update still reading `BLOCKED`. `write_refresh_cell`
+refuses any address but `B4`, and that is asserted twice — in
+`plan_refresh` and again in the method that touches the live sheet.
+
+### 10.3 End-to-end, honestly
+
+| Stage | Time |
+|---|---|
+| Publish click -> worker claims the request | **≤ 60 s** (the poll; see §6.1) |
+| gates + `fn_task_submit` | seconds |
+| feed rebuild + B4 refresh + read-back | **12.6 s measured** |
+| **total, worst case** | **about 75 s** |
+
+Not zero, and not guaranteed: a Google 429 inside the read-back window
+costs up to another 62s of hardened retry, and `SHEET_REFRESH_PENDING`
+remains a legitimate outcome that the scheduled feed then finishes. The
+**06:00-19:00 window no longer applies** — the publisher calls the feed
+function directly, so an evening publish is delivered in the evening.
+
+### 10.4 Who this works for
+
+**15 of the 16 DM roster.** Verified live and read-only on 2026-12-03:
+for every one of the fifteen, B3 carries a `ph-sheet-feed` URL whose key
+**fingerprint matches that employee's own `feed_key` in
+`staging_ai.ph_sheet_link`**, and B4 carries the approved
+`=IMPORTDATA(B3&"&r=<stamp>")` shape. All fifteen planned `READY`.
+
+* **Staff 24, the DM lead, has no row in the registry.** He has a
+  `feed_key`, so his feed rebuilds; only the sheet lookup is missing, so a
+  task assigned to *him* still waits for the scheduled feed. Adding his
+  sheet id is a one-line registry entry and is **not done here** — the
+  file holds live spreadsheet ids, is git-ignored, and nobody has supplied
+  that id.
+* **Every DM employee is `v2`**, so the known v3 permission gap does not
+  touch this team. `fn_job_person_sheet_feed_v2` is **SECURITY DEFINER**
+  owned by `dbhub_mcp`, so `ops_admin` may call it with none of the
+  underlying table grants; `..._v3` is **not** security-definer and
+  `ops_admin` lacks privileges on four `mcp_dbhub` tables it needs. If a
+  DM employee is ever moved to v3, `test_no_dm_employee_is_on_the_v3_layout`
+  fails — which is the warning that their immediate delivery has stopped.
+
+### 10.5 What is still not proved
+
+Everything above is the **delivery half**. The one thing still unproved
+end-to-end is the **Publish click itself**, for the reasons in §6: the
+four `.gs` files have never been confirmed installed in the DM workbook,
+and only Dilaksi can produce a genuine `Requested By` row carrying her
+own address. Nobody else can run that for her without forging the
+authorisation event the gate exists to check.
