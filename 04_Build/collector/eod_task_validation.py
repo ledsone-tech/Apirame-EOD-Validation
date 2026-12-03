@@ -5,20 +5,37 @@ One verdict per assigned task, for the single new
 Reporting only: nothing here writes to a database, reopens a task, or
 touches an employee's My Work entry.
 
-THE FINDING THAT SHAPES THIS MODULE
------------------------------------
+THE FINDING THAT SHAPES THIS MODULE - AND ITS CORRECTION
+--------------------------------------------------------
 `ph_dashboard.public.daily_task` - the Daily Task Register, which *is*
-the employee's EOD submission - **has no BP Ref column**, and on
-2026-12-03 a search of every free-text field it does have
-(`description`, `outcome`, `proof`, `ids`, `outsideIds`, `blocker`)
-found **no occurrence of any** of BP-479516, BP-710252, BP-710256 or
-BP-710257.
+the employee's EOD submission - **has no BP Ref column**. That part
+stands: there is nowhere structured to put one.
 
-So "exact BP Ref match" cannot be performed against this source. It is
-not that the refs disagree; the register has nowhere to put one and
-employees do not type them. Any rule requiring a BP Ref in the EOD would
-therefore return the same answer for every task ever assigned, which is
-not a validation.
+What I first concluded from it does NOT stand. At about 08:50 on
+2026-12-03 a search of every free-text field the register does have
+(`description`, `outcome`, `proof`, `ids`, `outsideIds`, `blocker`)
+found no occurrence of BP-479516, BP-710252, BP-710256 or BP-710257, and
+I reported that employees do not type refs and that `MATCH` was
+therefore unreachable.
+
+**At 09:05:55 the same morning one employee edited her cards and typed
+them.** `daily_task` rows 5535 and 5537 (work date 2026-12-02) carry
+`Task ID: TMP-22-0003 Ref: BP-710252` and
+`Task ID: TMP-22-0005 Ref: BP-710257` in `description`, with
+`updated_at = 2026-12-03 04:35:55+01` - 09:05:55 Asia/Colombo, matching
+the "last edited 09:05" the PH Dashboard shows. Row 5323 carries
+BP-627621 for 2026-12-01.
+
+So the search was right at the time and the conclusion drawn from it was
+not: **employees DO type refs when they are in the task text they were
+given**, and `MATCH` is reachable and has been reached. Both of those
+rows now read `MATCH - BP Ref and work description aligned` on the live
+team 22 sheet.
+
+The lesson kept here is narrower than the one I first drew: a register
+that carries no ref does not prove that no ref will ever be typed, so
+the BP-ref route must stay the primary one and must not be replaced by a
+looser key just because a single sample came back empty.
 
 Rather than quietly substitute a looser key and call the result MATCH,
 this module:

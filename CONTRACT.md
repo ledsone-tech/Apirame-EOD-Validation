@@ -1,6 +1,6 @@
 # CONTRACT.md — Yarl PH EOD Validation System
 
-Version 1.19.0 · 2026-12-03 · repository `ledsone-tech/Apirame-EOD-Validation`
+Version 1.21.0 · 2026-12-03 · repository `ledsone-tech/Apirame-EOD-Validation`
 
 > **1.14.0** adds §1.16 and **corrects two statements in §1.15**. v3
 > delivery is **not broken**: `PERSON_SHEET_FEED` rebuilds both feeds
@@ -1882,6 +1882,74 @@ would have been the duplicate run and quota contention the instruction
 warns against.
 
 ---
+
+### 1.21 MATCH is reachable, and my "no employee types a BP ref" was wrong
+
+Added 2026-12-03, after the requester pointed at one employee's own
+Daily Task Register page and said she had submitted her EOD for the
+assigned tasks and given all the IDs.
+
+#### The correction
+
+§1.18 recorded that `daily_task` has no BP Ref column and that a search
+of every free-text field found none of BP-479516, BP-710252, BP-710256
+or BP-710257 - and I concluded that employees do not type refs, so
+`MATCH` was unreachable.
+
+The first half stands. The conclusion does not. That search ran at about
+**08:50**; at **09:05:55** the same morning the employee edited her
+cards and typed them. `daily_task` 5535 and 5537 (work date 2026-12-02)
+carry `Task ID: TMP-22-0003 Ref: BP-710252` and `TMP-22-0005
+Ref: BP-710257` in `description`, `updated_at 04:35:55+01` =
+09:05:55 Asia/Colombo, which matches the "last edited 09:05" the
+dashboard shows. So the sample was empty, not the behaviour.
+
+**Both rows now read `MATCH - BP Ref and work description aligned` on
+the live team 22 `Three-Source Task Detail`**, written and read back
+2026-12-03. The BP-ref route stays the only route to `MATCH`, and the
+item-ID substitute key (item 25) stays unapproved and unused.
+
+#### What her sheet now says, and what it does not
+
+She was right that she submitted and that it should show. Measured:
+
+| | |
+|---|---|
+| EOD Submission Status | **SUBMITTED** |
+| Submitted At | 2026-12-03 08:53:39, **LATE** (908 min past the 17:45 cutoff, next calendar day) |
+| Work cards / hours | 6 cards, 7.0 h, **65 listing IDs** |
+| Assigned Task Count | 9 |
+| Claimed Done / In Progress | 5 / 1 |
+| Proof provided / missing | 4 / 2 |
+| Evidence Verification | **PARTIAL** |
+
+Of her three genuinely assigned tasks due 2026-12-02:
+
+* `BP-710252` - closed on the board with an `amazon.co.uk/dp/...` note,
+  ref typed in her EOD -> **MATCH**
+* `BP-710257` - closed with an image proof note, ref typed -> **MATCH**
+* `BP-710256` ("Analyse Return Orders and Prepare PH Bot Report",
+  TMP-22-0004) - **`closed_at IS NULL`, no close note, and no reference
+  in any of her six cards** -> stays `REVIEW`
+
+So "100%" is supported for two of the three and **not** for the third,
+and the honest answer is the measurement, not the round number. Nothing
+was changed to make it read better.
+
+#### A finding about the EOD Summary's own design
+
+`EOD_SUMMARY_EMPLOYEE_HEADERS` says the assigned-versus-reported verdict
+is "Decided on LISTING IDS, which both sides genuinely carry -
+`daily_task.ids` and the queue row's Instructions".
+
+For team 22 the assigned side carries none. Measured across all seven of
+her queue rows, `Instructions`, `Deliverable`, `Acceptance Criteria` and
+`Task Title` together name **0 item IDs**, while her EOD lists 65. Her
+board posts name none either (`person_board_post.text || detail`, 0
+matches for all three tasks due 12-02). So for this team the documented
+ID-based comparison cannot run at all, and the BP ref is the only key
+that exists. That is why open item 26 matters more than it looked: it is
+not a refinement, it is the difference between a verdict and a shrug.
 
 ### 1.20 A queue row belongs to ONE person, resolved by name
 
