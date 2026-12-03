@@ -54,11 +54,13 @@ def test_every_generated_file_matches_the_generator():
         f"automation/generate_team_apps_script.py --write")
 
 
-def test_the_three_expanded_teams_are_covered():
-    """Team 20 is in config/teams.json but has no pilot config and no
-    workbook, so it is deliberately absent rather than half-supported.
-    If a workbook is created for it, add it to TEAMS."""
-    assert KEYS == ("team19", "team22", "team23")
+def test_every_team_with_a_workbook_is_covered():
+    """Team 20 was deliberately absent while it had no pilot config and
+    no workbook. It has had both since 2026-12-02, and being absent cost
+    it the lead's half of the publish chain: its `Publish Requests` tab
+    has never held a row, because nothing on that workbook can append
+    one. A team with a pilot config belongs here."""
+    assert KEYS == ("team19", "team20", "team22", "team23")
     for key in KEYS:
         assert (gen.ROOT / "config" / f"{key}_pilot.json").is_file()
 

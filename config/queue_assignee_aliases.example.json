@@ -1,0 +1,25 @@
+{
+  "_status": "TEMPLATE. Copy to config/queue_assignee_aliases.json, which is git-ignored because it carries staff names. Read by collector.queue_assignee.load_aliases and by nothing else. The names below are invented.",
+  "_what_this_is": "A declared spelling for one person, for the Central Task Queue's `Assigned To` column. That column holds a name typed by a lead and no id, so a name is the only key a queue row has. collector.queue_assignee matches it EXACTLY against the team's verified roster after normalising case, whitespace and exotic spaces. Anything the normaliser cannot bridge - an abbreviation, a surname-first form, a different transliteration - must be declared HERE by a human, or the row stays UNRESOLVED and is reported, never guessed at.",
+  "_why_keyed_to_staff_id": "Each alias points at a staff_id, never at another name. A name-to-name alias could chain, loop, or end up pointing at two people; a staff_id cannot. collector.queue_assignee also refuses an alias whose staff_id is not on that team's roster, and reports it as a configuration error rather than obeying it.",
+  "_what_needs_no_alias": "Do NOT declare a spelling that differs only by letter case, by leading, trailing or repeated whitespace, by a non-breaking or zero-width space, or by Unicode composition. normalise() already treats those as the same person. An alias for one of those is harmless but misleading, because it suggests the difference mattered.",
+  "_what_must_never_be_declared": "An alias is a statement that two spellings are ONE person, so it must come from someone who knows that to be true - the team lead or the requester - and not from a resemblance. Two members of different teams in the live roster already have normalised names where one is a strict substring of the other, so 'it looks close' is exactly the reasoning that would swap two real people. There is deliberately no fuzzy matching anywhere in this path; this file is the only way to bridge a spelling, and every entry should be traceable to a person who confirmed it.",
+  "_how_to_add_one": "Run the dry-run reporter, which lists every unresolved `Assigned To` spelling per team with the roster it was compared against: python 06_QA/report_queue_assignees.py . Take the staff_id from the team's own config/<team>_mywork_sources.json, confirm with the lead that the two spellings are the same person, then add the entry with a `_source` line saying who confirmed it and when.",
+  "teams": {
+    "team18": {
+      "_note": "Invented example. The roster spelling is on the right of the comment; the key is what a lead actually types in the queue tab.",
+      "aliases": {
+        "A. Example": 9001,
+        "EXAMPLE SURNAME FIRSTNAME": 9002
+      },
+      "_source": {
+        "A. Example": "example only - replace. Who confirmed it, and when.",
+        "EXAMPLE SURNAME FIRSTNAME": "example only - replace."
+      }
+    },
+    "team19": { "aliases": {} },
+    "team20": { "aliases": {} },
+    "team22": { "aliases": {} },
+    "team23": { "aliases": {} }
+  }
+}

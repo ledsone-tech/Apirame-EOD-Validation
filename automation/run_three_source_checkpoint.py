@@ -63,6 +63,7 @@ from collector import checkpoints                      # noqa: E402
 from collector import eod_previous_day as epd        # noqa: E402
 from collector import escalation_source as es          # noqa: E402
 from collector import evidence as ev                   # noqa: E402
+from collector import eod_task_validation as etv      # noqa: E402
 from collector import identity_bridge as ib            # noqa: E402
 from collector import live_team18 as live              # noqa: E402
 from collector import ph_daily_register as phdr        # noqa: E402
@@ -135,6 +136,7 @@ def set_team(key: str | None) -> str:
             f"least one `sources[].staff_id`; got team_id={TEAM_ID!r} and "
             f"{len(STAFF_IDS)} staff id(s).")
     _load_staff_names(reg)
+    _load_queue_resolver(reg)
     return TEAM_KEY
 
 
@@ -150,6 +152,15 @@ def set_team(key: str | None) -> str:
 #: a name, which is how one EOD was resolved to the wrong person.
 STAFF_NAMES: dict = {}
 ALLOC_NAMES: dict = {}
+
+#: Resolves a Central Task Queue `Assigned To` NAME to one member of THIS
+#: team. Built per team by `set_team`, from the same verified registry as
+#: STAFF_IDS, because the queue tab carries a name and no id at all - so
+#: for a queue row a name is not a shortcut, it is the only key there is.
+#: Exact match on a normalised string plus declared aliases; never fuzzy,
+#: never a fallback to the employee being processed.
+QUEUE_RESOLVER = None
+ALIAS_FILE = Path(__file__).resolve().parents[1] / "config"     / "queue_assignee_aliases.json"
 
 
 def _load_staff_names(registry: dict) -> None:
@@ -387,9 +398,30 @@ def collect(cfg: dict, checkpoint: str, *, work_date: str | None = None,
     queue_rows = None
     try:
         import run_live_checkpoint as rlc
+        # `rlc.set_team` FIRST, and that is the whole fix for a
+        # measured bug: `operational_sheet_id()` reads
+        # `run_live_checkpoint`'s OWN module global `DELIVERY`, which this
+        # module's `set_team` never touches - it rebinds TEAM_KEY, CONFIG,
+        # TEAM_ID and STAFF_IDS and nothing in `rlc`. So every team read
+        # TEAM 18's queue tab, and teams 19, 20, 22 and 23 reconciled
+        # their own people against team 18's assignments. Proven by
+        # calling set_team(t) then operational_sheet_id() for each team
+        # and comparing with that team's own delivery id: four of five
+        # returned team 18's workbook. `rlc.set_team` rebinds DELIVERY
+        # among everything else, so one call puts each team on its own
+        # queue - and the guard below refuses to read anyway if it did
+        # not, because a wrong queue is a silent wrong answer.
+        rlc.set_team(TEAM_KEY)
         sid = rlc.operational_sheet_id()
+        own = _own_spreadsheet_id()
+        if own and sid != own:
+            raise SetupError(
+                f"{TEAM_KEY}: the queue would be read from "
+                f"...{sid[-8:]} but this team's own workbook is "
+                f"...{own[-8:]}. Refusing - reading another team's queue "
+                f"is how one task was attributed to five people.")
         book = gc.authorize().open_by_key(sid)
-        queue_rows = _read_queue(book)
+        queue_rows = _resolve_assignees(_read_queue(book), out)
         out["health"][sr.CENTRAL_TASK_QUEUE] = "OK"
     except Exception as exc:                            # noqa: BLE001
         out["health"][sr.CENTRAL_TASK_QUEUE] = \
@@ -446,6 +478,69 @@ def _read_queue(book) -> list:
                     "deliverable": cell(i_deliv),
                     "acceptance_criteria": cell(i_accept)})
     return out
+
+
+def _load_queue_resolver(registry: dict) -> None:
+    """Build this team's name resolver from its own verified registry."""
+    global QUEUE_RESOLVER
+    from collector import queue_assignee as qa
+    QUEUE_RESOLVER = qa.build(registry, TEAM_KEY, ALIAS_FILE)
+
+
+def _own_spreadsheet_id() -> str:
+    """This team's OWN workbook id, for the queue-source guard."""
+    from collector import team_profile as tp
+    try:
+        return json.loads(
+            tp.get_profile(TEAM_KEY).delivery_file.read_text(
+                encoding="utf-8")).get("spreadsheet_id") or ""
+    except Exception:                                   # noqa: BLE001
+        #: The guard is a safety net, not a new source of failure: if the
+        #: delivery file cannot be read the caller's own error handling
+        #: already covers it.
+        return ""
+
+
+def _resolve_assignees(rows: list, out: dict) -> list:
+    """Attach the resolved staff id to each queue row. Never guesses.
+
+    The row keeps its `assigned_to` text and gains `staff_id`,
+    `assignee_state` and `assignee_note`. A row whose name does not
+    resolve to exactly one member of THIS team gets `staff_id = None`:
+    it is kept and reported, never dropped and never handed to whichever
+    employee happens to be processed next. That default was the defect -
+    `reconcile` did `staff_id=row.get("staff_id", staff_id)`, and because
+    the queue has no staff id column it fired on every row.
+    """
+    resolver = QUEUE_RESOLVER
+    unresolved = []
+    if resolver is None:
+        #: No roster means nothing can be attributed. Returning the rows
+        #: unresolved is correct: the reconciliation will show them as
+        #: belonging to nobody rather than to everybody.
+        for row in rows:
+            row["staff_id"] = None
+            row["assignee_state"] = "UNRESOLVED_NO_ROSTER_LOADED"
+            row["assignee_note"] = "set_team did not build a resolver"
+            unresolved.append(row)
+        out["queue_unresolved"] = unresolved
+        return rows
+
+    for row in rows:
+        found = resolver.verify_against_roster(
+            resolver.resolve(row.get("assigned_to")), row.get("staff_id"))
+        row["staff_id"] = found.staff_id
+        row["assignee_state"] = found.state
+        row["assignee_note"] = found.note()
+        if not found.is_resolved:
+            unresolved.append(row)
+
+    out["queue_unresolved"] = unresolved
+    if resolver.duplicate_names:
+        out["queue_duplicate_names"] = sorted(resolver.duplicate_names)
+    if resolver.bad_aliases:
+        out["queue_bad_aliases"] = dict(resolver.bad_aliases)
+    return rows
 
 
 def _require_ph_dsn(cfg: dict) -> str:
@@ -653,6 +748,32 @@ def _sweep_back(cfg: dict, args, collected: dict, blocks: dict) -> dict:
 EOD_PER_EMPLOYEE = "_eod_per_employee"
 
 
+def eod_window_open(work_date: str, checkpoint: str) -> bool:
+    """Is it still too early to call a missing EOD a non-submission?
+
+    These employees file the *next* morning: on 2026-12-02 Ilakkiya's
+    cards for 2026-12-01 arrived at 04:40, and at 08:43 on 2026-12-03 her
+    cards for 2026-12-02 had still not arrived. So the window for a work
+    date closes at the **next working day's 09:00 checkpoint**; anything
+    earlier reports REVIEW rather than accusing somebody of not
+    submitting.
+
+    The 15:00 run of the work date itself is always inside the window,
+    because the day is not over yet.
+    """
+    from datetime import date as _date, datetime as _dt
+    try:
+        wd = _date.fromisoformat(str(work_date)[:10])
+    except (ValueError, TypeError):
+        #: An unparseable work date is not evidence of anything.
+        return True
+    if checkpoint != "0900":
+        return True
+    #: Only a run on a day AFTER the work date can see a complete
+    #: register for it; the 09:00 run of a later day closes the window.
+    return _dt.now().date() <= wd
+
+
 def build_blocks(collected: dict) -> dict:
     """The five tabs' rows, from one collection."""
     from collector import dm_expectation as dex
@@ -672,6 +793,9 @@ def build_blocks(collected: dict) -> dict:
         by_staff_posts.setdefault(p.get("staff_id"), []).append(p)
 
     qa0900, qa1500, detail, register_rows = [], [], [], []
+    #: Evidence behind the one new validation column. It goes to
+    #: the existing log, NOT into extra sheet columns.
+    eod_validation_log: list = []
     eod_summary: list = []
     history = es.History.from_rows([])
     escalations: list = []
@@ -687,8 +811,25 @@ def build_blocks(collected: dict) -> dict:
         board = []
         for p in by_staff_posts.get(sid, []):
             board.append({**p, "bp_ref": f"BP-{p['post_id']}"})
+        #: The queue row's OWN resolved staff id, and nothing else.
+        #: This used to test only that `assigned_to` was non-empty -
+        #: never that it was THIS employee - so every member of the team
+        #: received every queue row and one BP reference was claimed by
+        #: five people. `_resolve_assignees` has already matched the
+        #: typed name against this team's verified roster; a row it could
+        #: not resolve carries `staff_id = None` and so matches nobody
+        #: here, which is the intended outcome: it is reported as
+        #: unresolved rather than given to whoever is next.
+        #: `sid` is None for a member the identity bridge could not
+        #: resolve - two teams have one, listed in the registry's
+        #: `unresolved_members`. They receive NO queue rows, which is
+        #: right: a queue row resolves to a staff id and they have none.
+        #: Comparing the two Nones would hand them every unattributed
+        #: row instead.
         mine_queue = [q for q in (queue_rows or [])
-                      if q.get("assigned_to", "").strip()]
+                      if sid is not None
+                      and q.get("staff_id") is not None
+                      and int(q["staff_id"]) == int(sid)]
 
         tasks = sr.reconcile(board_tasks=board if mw_ok else None,
                              queue_rows=mine_queue if q_ok else None,
@@ -710,10 +851,60 @@ def build_blocks(collected: dict) -> dict:
             expected=expected, missing=missing, health=health,
             basis=basis, checkpoint=checkpoint))
 
+        #: The one new column, added 2026-12-03. Compare each assigned
+        #: task with this employee's own EOD cards. The register's health
+        #: is passed through so an unanswered source reports SOURCE ERROR
+        #: and never "the employee did not submit".
+        cards = [etv.EodCard(
+            row_id=r.register_row_id, staff_id=r.staff_id,
+            work_date=r.work_date, description=r.description,
+            outcome=r.outcome, status=r.status, account=r.account,
+            category=r.category,
+            item_ids=tuple(str(p) for p in (r.product_ids or ())),
+            has_proof=bool((r.proof or "").strip()),
+        ) for r in (reg.tasks if reg else [])]
+        reg_health = (reg.health if reg else phdr.HEALTH_OK)
+        window_open = eod_window_open(work_date, checkpoint)
+
         for t in tasks:
+            verdict = etv.classify(
+                etv.AssignedTask(
+                    bp_ref=t.bp_ref or "", staff_id=t.staff_id,
+                    work_date=work_date, queue_task_id=t.queue_task_id,
+                    title=t.description or "",
+                    #: `detail` is deliberately EMPTY here. The item IDs
+                    #: an assignment names live in
+                    #: `person_board_post.detail`, which the My Work feed
+                    #: does not carry and this checkpoint does not read -
+                    #: the feed's "Details" is a link, not the text. That
+                    #: costs nothing today, because the item-ID key is
+                    #: NOT APPROVED and reports REVIEW either way; it
+                    #: only changes REVIEW's wording. Plumbing `detail`
+                    #: through is the prerequisite for approving that
+                    #: key, and is a separate change.
+                    detail="",
+                    status=t.status or "", close_note=t.note or ""),
+                cards, register_health=reg_health,
+                window_open=window_open)
+            eod_validation_log.append({
+                **etv.log_record(
+                    etv.AssignedTask(
+                        bp_ref=t.bp_ref or "", staff_id=t.staff_id,
+                        work_date=work_date, queue_task_id=t.queue_task_id),
+                    verdict),
+                #: Carried so `reconciliation_counts` can count ASSIGNED
+                #: work only. `tasks` also holds the employee's OWN
+                #: register cards (`SELF_REPORTED`), and counting those
+                #: in a column called "Assigned Task Reconciliation"
+                #: inflated the denominator with work nobody assigned -
+                #: 21 instead of 14 for one employee, which makes a
+                #: person's REVIEW count look worse than it is.
+                "source_type": t.source_type,
+            })
             detail.append(tsr.detail_row(
                 task=t, work_date=work_date, employee=employee,
-                source_health=health.get(sr.MY_WORK, "OK")))
+                source_health=health.get(sr.MY_WORK, "OK"),
+                eod_validation=verdict.cell))
 
         if reg:
             for t in reg.tasks:
@@ -771,7 +962,8 @@ def build_blocks(collected: dict) -> dict:
         #: The TAB: exactly ONE row per employee per work date, every one
         #: of their work cards aggregated into it.
         tsr.EOD_SUMMARY.title: (
-            _employee_rows(eod_summary, collected)
+            _employee_rows(eod_summary, collected,
+                           reconciliation_counts(eod_validation_log))
             if checkpoint == "1745" else None),
         #: `EOD Card Detail` used to be supplied here, one row per work
         #: card. Retired 2026-12-02 at the requester's instruction: the
@@ -815,18 +1007,50 @@ def _detail_link(collected: dict) -> str:
     return f"https://docs.google.com/spreadsheets/d/{book_id}/edit"
 
 
-def _employee_rows(eod_summary: list, collected: dict) -> list:
+def reconciliation_counts(validation_log: list) -> dict:
+    """`(staff_id, work_date) -> {status: n}`, from the column U log.
+
+    Keyed on the work date as well as the person, because a 1745 run also
+    SWEEPS earlier dates into `EOD Summary`; keyed on the staff id alone,
+    a swept row would have borrowed the current date's counts and quietly
+    reported the wrong day's reconciliation.
+    """
+    out: dict = {}
+    for rec in (validation_log or []):
+        #: ASSIGNED only. The column names assigned tasks, and the log
+        #: also carries the employee's own SELF_REPORTED register cards.
+        if rec.get("source_type") != sr.ASSIGNED:
+            continue
+        sid = rec.get("staff_id")
+        if sid is None:
+            #: A task whose assignee could not be resolved belongs to
+            #: nobody, so it is counted for nobody. It is already
+            #: reported in `out["queue_unresolved"]`.
+            continue
+        key = (sid, rec.get("work_date"))
+        out.setdefault(key, {})
+        status = rec.get("status")
+        out[key][status] = out[key].get(status, 0) + 1
+    return out
+
+
+def _employee_rows(eod_summary: list, collected: dict,
+                   recon: dict | None = None) -> list:
     """One row per employee, in the order the identities were read."""
     from collector import eod_employee_summary as ees
 
     link = _detail_link(collected)
-    return [
-        ees.employee_summary_row(
+    recon = recon or {}
+    rows = []
+    for o, cards, ok, ident, alloc_id in eod_summary:
+        key = (ident.staff_id, getattr(o, "work_date", None))
+        rows.append(ees.employee_summary_row(
             o, cards, ident,
             employee_name=employee_label(ident, alloc_id, ident.staff_id),
             source_ok=ok, detail_link=link,
-            identity_detail=getattr(ident, "detail", ""))
-        for o, cards, ok, ident, alloc_id in eod_summary]
+            identity_detail=getattr(ident, "detail", ""),
+            reconciliation_counts=recon.get(key)))
+    return rows
 
 
 def _kpi_rows(eod_summary: list, collected: dict) -> list:
