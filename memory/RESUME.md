@@ -3,7 +3,115 @@
 **Last updated:** 2026-11-20, about 10:00 (Asia/Colombo). Overwrite this file at every checkpoint. A fuller handoff for a new session:
 `memory/handoff-2026-11-11.md` (older but still valid for background).
 
-## Update 2026-11-23 (latest) — DM WORKBOOK NOW MATCHES THE TEAM 18 WORKBOOK
+## Update 2026-12-03 (latest) — DILAKSI PUBLISHES; THE CLICK IS NOW CHECKED
+
+Pushed to `ledsone-tech/Apirame-EOD-Validation`,
+branch `feature/dm-eod-dilaksi-pilot`: `776fc28` (the 429 retry work below)
+and `b05253c` (this). Suite **2652 passed**, same 14 pre-existing failures
+and 2 collection errors, **zero regressions** (diffed against a baseline run
+with the changes reverted).
+
+- **Dilaksi (staff 51) is an approved DM publisher**, with Muguntha.
+  Identity joined on `staff_id`, never the name — `v_staff_directory` 51 and
+  `management_aios.staff_dashboard_records` 51 agree on name, `DWL 046`,
+  designation and joined date 2022-11-29; `registry.staff_contacts`
+  corroborates; the requested address is the one that table holds for id 51,
+  on exactly one row; and Drive shows that address already holds **writer**
+  on the DM workbook. `registry.staff_contacts.company_email` is **NULL** for
+  her — recorded, not glossed. **No management sign-off beyond the
+  requester** (she is not the lead; 24 is); the overlay records that in a
+  `management_signoff` field.
+- `config/dm_pilot.json` names four and approves **none**. The grant is in
+  `~/.eod_secrets/dm_publishers.json`, which may now fill `approved_by`,
+  `approved_at` **and `session_emails`** — nothing else. Deleting the file
+  withdraws publishing; deleting one entry withdraws one person.
+- **THE REAL FIX: the worker authorised the queue row's `Publisher` CELL and
+  only logged the address of whoever clicked.** The workbook is
+  `anyoneWithLink: writer`, so anybody could type an approved publisher's
+  name in that cell and send work under their authority.
+  `task_queue.authorise_click` now refuses blank / unregistered /
+  unapproved / no-Publisher-named / **mismatched** clicks, and runs **before
+  `_promote_if_ready`**, the first sheet write. It can only refuse:
+  `Publisher.authorised` ignores addresses, and `resolve_publisher` is
+  untouched so the 17:45 / 08:30 passes still work without one.
+- **`DM_Publish_Request_Worker` registered, running, LIVE**, `--interval 60`
+  (not 20 — see the quota note below), windowless host (a closed console
+  killed `DM_Dashboard_EOD_1755` with 0xC000013A on 12-01). Heartbeat on the
+  sheet at `Publish Requests!L1`. Installer now takes `-Team`.
+- Publisher dropdown synced on the live tab: Muguntha, **Dilaksi**, Sathees,
+  BOT. `sync_dm_workbook.py --apply`, structure only, no data row written.
+
+**NEXT STEP — only Dilaksi can take it.** The four `.gs` files
+(`DM_PUBLISHING_ACTIVATION.md` §2) have never been confirmed installed and
+`Publish Requests` has never held a row. Nothing here can install a bound
+Apps Script project (token is `spreadsheets` scope) or tell whether one is
+there. She must sign in, add one genuine task, pick **Dilaksi** as Publisher
+and click Publish. Do **not** write a `Requested By` row for her: that forges
+the authorisation event the gate exists to check.
+
+**TWO OPEN ITEMS, written up and deliberately not repaired:**
+
+1. **`TMP-DM-0001` → `BP-589157` was published under `TEAM18-QUEUE-`**, with
+   `owner_bot = TEAM18_QUEUE`, on 2026-11-27 — somebody omitted `--team dm`.
+   It delivered (gate `SENT`, on staff 51's sheet at 13:59:01, **10m53s**
+   after submit; `closed_at` NULL, so open). But the **DM duplicate guard
+   looks for `DM-QUEUE-TMP-DM-0001`, which no post carries**, so
+   **republishing that Task ID would create a second live task.** The DM
+   reconciler already said so on 11-27 at 14:52:43. Repair is the
+   `person_board_post` owner's call. `DM_PUBLISHING_ACTIVATION.md` §8.
+2. **The DM workbook is `anyoneWithLink: writer`.** A link-holder cannot
+   publish (blank session identity → refused) but can still edit queue rows
+   and report tabs. Needs the owner in the Drive UI; this project's token has
+   no Drive scope. §9.
+
+Still open from 12-02: `team19/22/23_delivery.json` `poll_seconds: 20`;
+no stdout logging on the three DM tasks; the `ops_admin` password I exposed
+on 12-02 **still needs rotating**.
+
+## Update 2026-12-02 — THE 429 WAS NOT THE DEFECT, THE RETRY WAS
+
+Suites **2631 passed** (14 unrelated failures + 2 collection errors, all
+pre-existing: publisher approvals, the node `.gs` suites, fastapi — none
+reference `dm_writer`). Working tree: `dm_writer.py`, both DM runners, and
+new `06_QA/tests/test_dm_writer_retry.py` (14 tests).
+
+- **Root cause of a whole lost day: four publish-request workers poll Sheets
+  every 20 seconds, for ever, and a failed pass polls again instead of
+  backing off.** They keep the per-user read quota pinned, so every DM
+  checkpoint meets 429 whenever it runs. `team18_delivery.json` uses
+  `poll_seconds: 900`; **team19/22/23 were registered at 20** — still unfixed,
+  needs a config decision. Stopping the four worker tasks clears the quota in
+  about a minute; they relaunch on their own 10-minute trigger.
+- **`dm_writer.retry` could not clear a per-minute quota.** 3 attempts, waits
+  of 2s and 4s, gave up after **6 seconds**; the quota resets on a
+  **60-second** boundary. Now 6 attempts / 2,4,8,16,32 = **62s**, plus
+  `Retry-After` support capped at 64s. Team 18's `run_live_checkpoint.retry`
+  already had this; DM was the weaker copy. **Copy the hardened one, do not
+  write a third.**
+- **`open_by_key` was outside `retry` in both DM runners.** It fetches
+  workbook metadata, so it spends read quota and 429s like a tab read — it
+  killed the 09:00 recovery before a single tab was touched. Wrapped in both;
+  a structural test now fails if either calls it unprotected.
+- **The three DM scheduled tasks redirect nothing**, so the 06:00 crash left
+  no log at all and was only attributable via Task Scheduler event 201
+  (`2147942401` = exit 1). Still unfixed. Team 18's `.cmd`-with-log pattern is
+  the fix.
+- Recovered: **2026-12-01 `dm_dashboard` + `DM EOD Summary`** (the 17:55 job
+  was killed on 12-01, rc `0xC000013A`) via
+  `run_dm_task_report.py --date 2026-12-01 --tab both --live` — the any-date
+  runner, 16 rows per tab, no run key spent, 11-27/11-30 preserved. The 17:55
+  checkpoint **cannot** do this: `work_date = now.date()`, no back-date path.
+- Recovered: **2026-12-02 09:00 assignment checkpoint** at 17:03, labelled
+  `MANUAL RUN ... RETROSPECTIVE: collected 663 min after the 06:00 cutoff`.
+  16 QA rows, 21 today's assignments, archive row appended, ledger `OK`.
+- **Still open:** the `staging_ai` reader is `ops_admin`, which
+  `ph_reader.FORBIDDEN_USERS` names and `config/dm_pilot.json` does not
+  authorise. `common` exists on the same host as a non-forbidden candidate but
+  nothing records it as approved. Use
+  `ph_dashboard_privileged_role_authorised` (role + `authorised_by` +
+  `authorised_at`) or switch the role — do not edit `FORBIDDEN_USERS`.
+
+## Update 2026-11-23 — DM WORKBOOK NOW MATCHES THE TEAM 18 WORKBOOK
 
 Commits `9e20051`, `99d2633`. Suites **1777 passed**, 5 skipped.
 
