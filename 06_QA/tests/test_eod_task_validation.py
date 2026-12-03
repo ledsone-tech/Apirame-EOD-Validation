@@ -478,3 +478,76 @@ def test_an_unreadable_work_date_keeps_the_window_open():
     w = _window()
     for bad in ("not-a-date", "", None, "2026-13-45"):
         assert w(bad, "0900") is True, bad
+
+
+# ---------------------------------------------------------------------------
+# the header-adding script: one cell, and it refuses anything unexpected
+# ---------------------------------------------------------------------------
+
+def _adder():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "add_eod_validation_column",
+        ROOT / "automation" / "add_eod_validation_column.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_the_adder_targets_column_21_as_u1():
+    a = _adder()
+    assert a.a1_column(1) == "A"
+    assert a.a1_column(20) == "T"
+    assert a.a1_column(21) == "U"
+    assert a.a1_column(26) == "Z"
+    assert a.a1_column(27) == "AA"
+
+
+def test_the_adder_knows_the_twenty_it_must_not_disturb():
+    """Spelled out in the script rather than sliced from the spec, so a
+    future reordering of the spec cannot make the check vacuous."""
+    a = _adder()
+    assert len(a.EXPECTED_20) == 20
+    assert a.EXPECTED_20 == tuple(tsr.DETAIL_HEADERS[:20])
+    assert a.NEW == tsr.DETAIL_HEADERS[-1]
+    assert a.NEW not in a.EXPECTED_20
+
+
+def test_the_adder_covers_all_five_teams_and_only_the_detail_tab():
+    a = _adder()
+    assert set(a.TEAMS) == {"team18", "team19", "team20", "team22",
+                            "team23"}
+    src = (ROOT / "automation"
+           / "add_eod_validation_column.py").read_text(encoding="utf-8")
+    #: it must name exactly one tab, the assigned-task report
+    assert "tsr.DETAIL.title" in src
+    for other in ("REGISTER", "QA_0900", "QA_1500", "EOD_SUMMARY",
+                  "EOD_KPI", "ESCALATIONS"):
+        assert f"tsr.{other}" not in src, other
+
+
+def test_the_adder_writes_one_cell_and_clears_nothing():
+    src = (ROOT / "automation"
+           / "add_eod_validation_column.py").read_text(encoding="utf-8")
+    assert src.count("update_acell(") == 1
+    for forbidden in ("batch_clear", "clear(", "delete_rows",
+                      "delete_columns", "del_worksheet", "resize(",
+                      "update('", 'update("'):
+        assert forbidden not in src, forbidden
+    #: widening adds an empty column; it must not be a resize that could
+    #: shrink the grid
+    assert "add_cols(" in src
+
+
+def test_the_adder_reads_back_what_it_wrote():
+    src = (ROOT / "automation"
+           / "add_eod_validation_column.py").read_text(encoding="utf-8")
+    assert "acell(cell).value" in src
+    assert "read back" in src
+
+
+def test_the_adder_needs_live_and_is_idempotent():
+    src = (ROOT / "automation"
+           / "add_eod_validation_column.py").read_text(encoding="utf-8")
+    assert '"--live"' in src
+    assert "already" in src
