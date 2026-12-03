@@ -502,31 +502,46 @@ def test_the_summary_gained_exactly_one_column_at_the_right_hand_end():
         "Exact Validation Reason", "Details Link")
 
 
-def test_the_cell_is_a_count_and_shows_zero_rather_than_silence():
+def test_the_cell_is_two_way_match_or_not_match():
     from collector import eod_employee_summary as ees
     from collector import eod_task_validation as etv
 
     got = ees.task_reconciliation({etv.MATCH: 2, etv.REVIEW: 13})
-    assert got == "MATCH 2 / MISMATCH 0 / REVIEW 13 of 15"
-    #: MISMATCH 0 is printed on purpose - it is the reassurance a lead
-    #: opens the tab for, and a missing word is not
-    assert "MISMATCH 0" in got
-    #: no ratio, no percentage, anywhere
+    assert got == "MATCH 2 / NOT MATCH 13"
+    #: the two numbers account for every assigned task, so a lead never
+    #: has to work out what the remainder was
+    assert 2 + 13 == 15
+    #: no ratio, no percentage, no third word
     assert "%" not in got
-    assert "/15" not in got.replace(" of 15", "")
+    assert etv.REVIEW not in got
+    assert etv.MISMATCH not in got
 
 
-def test_a_rarer_status_appears_only_when_it_occurs():
+def test_everything_not_matched_counts_as_NOT_MATCH_including_review():
+    """REVIEW folds into NOT MATCH - requested, and its cost is noted."""
     from collector import eod_employee_summary as ees
     from collector import eod_task_validation as etv
 
-    plain = ees.task_reconciliation({etv.REVIEW: 3})
-    assert plain == "MATCH 0 / MISMATCH 0 / REVIEW 3 of 3"
-    assert etv.NOT_SUBMITTED not in plain
-    assert etv.SOURCE_ERROR not in plain
-    withns = ees.task_reconciliation({etv.NOT_SUBMITTED: 1, etv.REVIEW: 2})
-    assert etv.NOT_SUBMITTED in withns
-    assert withns.endswith("of 3")
+    assert ees.task_reconciliation(
+        {etv.MATCH: 1, etv.MISMATCH: 1, etv.REVIEW: 3}) == (
+            "MATCH 1 / NOT MATCH 4")
+    #: a status this module has never seen still lands on the NOT MATCH
+    #: side rather than vanishing from the total
+    assert ees.task_reconciliation(
+        {etv.MATCH: 1, "SOMETHING NEW": 2}) == "MATCH 1 / NOT MATCH 2"
+
+
+def test_only_MATCH_is_a_positive_finding():
+    from collector import eod_employee_summary as ees
+    from collector import eod_task_validation as etv
+
+    #: nobody matched: the cell says so without implying no work was done
+    assert ees.task_reconciliation({etv.REVIEW: 17}) == (
+        "MATCH 0 / NOT MATCH 17")
+    #: and the docstring must keep saying what NOT MATCH does not mean,
+    #: because that is the misreading this column can cause
+    doc = ees.task_reconciliation.__doc__
+    assert "never" in doc.lower() and "did no work" in doc.lower()
 
 
 def test_no_assigned_tasks_is_NOT_VERIFIABLE_not_a_zero_score():

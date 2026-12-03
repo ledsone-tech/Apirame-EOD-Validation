@@ -345,29 +345,38 @@ def employee_key(work_date: str, identity) -> str:
 
 
 def task_reconciliation(counts: dict | None) -> str:
-    """The `Assigned Task Reconciliation` cell: a count, not a score.
+    """The `Assigned Task Reconciliation` cell: matched, or not matched.
 
     `counts` maps an `eod_task_validation` status to how many of this
     employee's assigned tasks hold it for this work date. The cell reads
-    `MATCH 2 / MISMATCH 0 / REVIEW 12 of 14`.
+    `MATCH 2 / NOT MATCH 13`, and the two numbers sum to the assigned
+    tasks counted.
 
-    MATCH, MISMATCH and REVIEW are printed even at zero, because
-    "MISMATCH 0" is the reassurance a lead opens the tab for and a
-    missing word is not. The rest appear only when they occur.
+    Requested in this plain two-way form on 2026-12-03: "match aa match
+    illayaa endu poda". The earlier cell printed MATCH, MISMATCH and
+    REVIEW side by side, and that was not readable on a lead's tab.
 
-    Nothing here becomes a ratio or a percentage: two of fourteen
-    assigned tasks matching says nothing about the other twelve, and
-    `Validation Result` is the field that speaks to quality - on its own
-    three inputs, which do not include this one.
+    WHAT `NOT MATCH` DOES AND DOES NOT SAY. Only `MATCH` is a positive
+    finding: the employee typed that task's BP Ref into their EOD.
+    Everything else counts as NOT MATCH, INCLUDING `REVIEW`, which means
+    only that the task could not be auto-verified - no item IDs in the
+    assignment, so nothing to compare. So NOT MATCH means "not confirmed
+    here", NEVER "did no work" and never "did it wrong". The per-task
+    reason stays on `Three-Source Task Detail` column U, which keeps the
+    full MATCH / MISMATCH / REVIEW / NOT SUBMITTED vocabulary - this
+    column is the two-way summary of it, not a replacement for it.
+
+    Nothing here becomes a ratio or a percentage, and no total is scored:
+    2 of 15 says nothing about the quality of the other 13, and
+    `Validation Result` remains the field that speaks to quality, on its
+    own three inputs, which do not include this one.
     """
     from collector import eod_task_validation as etv
 
     if not counts:
         return epd.NOT_VERIFIABLE
-    always = (etv.MATCH, etv.MISMATCH, etv.REVIEW)
-    parts = [f"{name} {counts.get(name, 0)}" for name in etv.STATUSES
-             if counts.get(name) or name in always]
-    return f"{' / '.join(parts)} of {sum(counts.values())}"
+    matched = counts.get(etv.MATCH, 0)
+    return f"{etv.MATCH} {matched} / NOT MATCH {sum(counts.values()) - matched}"
 
 
 def employee_summary_row(outcome, cards, identity, *,
