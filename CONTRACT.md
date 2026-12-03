@@ -1,6 +1,6 @@
 # CONTRACT.md — Yarl PH EOD Validation System
 
-Version 1.15.0 · 2026-12-02 · repository `ledsone-tech/Apirame-EOD-Validation`
+Version 1.16.0 · 2026-12-03 · repository `ledsone-tech/Apirame-EOD-Validation`
 
 > **1.14.0** adds §1.16 and **corrects two statements in §1.15**. v3
 > delivery is **not broken**: `PERSON_SHEET_FEED` rebuilds both feeds
@@ -20,6 +20,14 @@ Version 1.15.0 · 2026-12-02 · repository `ledsone-tech/Apirame-EOD-Validation`
 > so the push - the half a dry run never reaches - broke for every
 > caller. Worse, `PERSON_SHEET_FEED` kept reporting `OK` throughout,
 > because its wrapper swallows the error. Nothing from it is in force.
+>
+> **1.16.0** adds §1.18: ONE new column,
+> `Assigned Task vs EOD Validation`, as column 21 of
+> `Three-Source Task Detail`, for all five teams on the existing
+> 09:00 run. The finding under it: the Daily Task Register **has no
+> BP Ref field**, so exact-ref matching is impossible there and
+> `MATCH` stays reachable only by a real ref. Nothing written to
+> Google yet.
 
 > **1.13.0** adds §1.15: **Renuha Team publishing is ARMED.** All three
 > gates are open on the account owner's instruction, and
@@ -1741,6 +1749,83 @@ bounds it and is **recommended whenever Option A is in force**.
 
 ---
 
+### 1.18 Assigned task vs EOD: one new column, and the finding under it
+
+Added 2026-12-03. **`Three-Source Task Detail` column 21,
+`Assigned Task vs EOD Validation`** — one new column on the existing
+assigned-task report, appended at the right-hand end so every one of the
+twenty existing columns keeps its position (the tab is append-only and
+the archive keys off column order). No new tab, no new scheduler, no
+second column. Logic: `collector.eod_task_validation`, which has no
+`team` parameter, so all five teams necessarily share it.
+
+#### The register cannot carry a BP Ref
+
+`ph_dashboard.public.daily_task` **has no BP Ref column**, and a search
+of every free-text field it does have (`description`, `outcome`, `proof`,
+`ids`, `outsideIds`, `blocker`) found **no occurrence of any** of
+BP-479516, BP-710252, BP-710256 or BP-710257.
+
+So "exact BP Ref match" cannot be performed against this source. The
+refs do not disagree — there is nowhere to put one. A rule requiring a
+BP Ref in the EOD would return the same verdict for every task ever
+assigned, which is not a validation.
+
+Rather than quietly substitute a looser key and call it MATCH, the module
+keeps **`MATCH` reachable only by a genuine BP Ref in the EOD**, and
+offers a deterministic substitute — **item-ID overlap** — that reports
+`REVIEW`, never `MATCH`, until `substitute_key_approved=True` is set by
+somebody with the authority to approve it. **That approval is open item
+25.** No AI judgement, no score, no threshold: the module contains no
+float literal and no constant named like a cutoff, and the tests assert
+both.
+
+#### MISMATCH requires a confirmed conflict, not a silence
+
+First real run flagged one MISMATCH purely because none of the assigned
+item IDs appeared in the employee's cards. That is too strong: the
+register's `ids` field is often left empty, so the rule was largely
+measuring how diligently somebody fills a form. Tightened to:
+
+* employee **listed ids** and none is assigned → `MISMATCH` (the two
+  accounts genuinely disagree)
+* employee **listed no ids** → `REVIEW` (absence proves nothing)
+
+The flagged row survived the tightening, so it was a real conflict.
+
+#### NOT SUBMITTED needs the window closed
+
+These people file the **next morning** — Ilakkiya's 2026-12-01 cards
+arrived 2026-12-02 at 04:40. So `eod_window_open` keeps a work date open
+until the **next working day's 09:00**, and anything earlier reports
+`REVIEW`. A same-day `NOT SUBMITTED` would often be a false accusation.
+And `SOURCE ERROR` outranks everything: an unanswered source is never
+reported as an employee not submitting — the 2026-11-18 rule again.
+
+#### Two limitations, stated rather than papered over
+
+1. **Item IDs are not available at checkpoint time.** They live in
+   `person_board_post.detail`; the My Work feed carries a *link* in its
+   Details column, not the text. So `detail=""` is passed, which costs
+   nothing while the item-ID key is unapproved (REVIEW either way) but is
+   the prerequisite for approving it. Open item 26.
+2. **The assigned-task side is feed-derived, so it forgets.** A 2026-12-02
+   run showed `BP-710256` (still open) but **not** `BP-710252` or
+   `BP-710257`, which were closed that afternoon and have dropped off the
+   feed. Historical validation needs the assigned side read from
+   `person_board_post`, which retains closed tasks. Open item 27.
+
+#### Verified
+
+Dry runs, both windows: 2026-12-03 → 132 rows, all `REVIEW - window still
+open`; 2026-12-02 → 135 rows, **81 NOT SUBMITTED / 53 REVIEW /
+1 MISMATCH**. Every row 21 columns. Live read-back of all five teams
+confirms the twenty existing columns intact and in order, column 21 free.
+**Nothing has been written to Google**: that needs the go-ahead CLAUDE.md
+requires.
+
+---
+
 ## 2. Checkpoint names are identifiers, not settings
 
 `0900`, `1500`, `1745` and the run keys `ASSIGNMENT_0900` / `EOD_1500` are
@@ -2349,6 +2434,9 @@ and so an approval. Carried in §7 below.
 | 22 | **The publishing role cannot build a v3 feed — which costs immediacy, not correctness** (§1.16 supersedes the framing in §1.15). `staging_ai.fn_job_person_sheet_feed_v3` has `prosecdef = false`, so it runs as the caller, and `ops_admin` holds **no** privilege on `staging_ai.mywork_feed_slot` (owner `mcp_dbhub`; SELECT/INSERT/UPDATE/DELETE all false). So v3 rebuilds raise permission denied — `V3_FEED_NOT_BUILT` — and since `ops_admin` cannot even SELECT that table, the `slot + 5` read-back is unavailable to the worker too. `fn_task_submit` and the v2 feed are SECURITY DEFINER, which is why those work. **It is not an outage.** `PERSON_SHEET_FEED` (`fn_job_person_sheet_feed_mw`, owner Claude MyWork Bot) rebuilds v2 **and** v3 every **5 minutes** as `mcp_dbhub`, which has the rights, so the three v3 members do receive their tasks — within ~5 minutes rather than instantly. The prepared migration (`11_Closure/sql/2026-12-02_v3_feed_security_definer.sql`, with rollback) would make it immediate: one `ALTER FUNCTION … SECURITY DEFINER`, granting `ops_admin` **no** table privilege. The GRANT alternative is recorded as rejected because two of the four tables hold employees' own answers. **Applied on the recorded approval 2026-12-02, then ROLLED BACK**: SECURITY DEFINER forces the definer `mcp_dbhub`, which has no `dblink` user mapping on `supabase_discord`, so the live push failed for every caller while a dry run still passed. Needs Option C (the missing mapping, which takes a credential) before Option A can be re-applied. See §1.17. Also supersedes item 16's claim that the rebuild "would work for all four". | database owner | immediacy for staff 36, 144, 324 — not their delivery |
 | 23 | **A green `PERSON_SHEET_FEED` row is not evidence that a v3 feed was pushed.** Its wrapper `fn_job_person_sheet_feed_mw` has an `EXCEPTION` handler and does no pushing; the `dblink` push is in the inner `fn_job_person_sheet_feed_v3`. On 2026-12-02 the inner push failed for ~14 minutes and the job logged `status = OK`, `error = (none)` twice. Same shape as the 2026-11-18 incident: an outer layer reporting OK over an inner failure. Found while testing something else, not yet fixed, and not ours to fix — the wrapper belongs to `mcp_dbhub`. | database owner / MyWork Bot owner | trustworthy v3 feed monitoring |
 | 24 | **The Apps Script Execution API cannot be reached from this machine, so immediate v3 *sheet* refresh stays blocked.** Four things are missing and three are the script owner's to grant: our OAuth token holds only `auth/spreadsheets` (no Apps Script scope); the My Work script project is not in this account's Drive at all (`get_file_metadata` → "Requested entity was not found") and all five visible script projects are `canEdit: false`; the script is not deployed as an *API executable*; and the calling OAuth client is not in the script's GCP project. The one reachable deployment, `mywork_page_base_url` → `/exec`, answers an anonymous GET with a 7.7 KB shell titled only "My Work" and exposes no documented refresh operation — parameters were NOT guessed at on a production endpoint. Scheduled delivery is therefore retained, as instructed. | Apps Script owner (outside this project) | immediate sheet refresh for staff 36, 144, 324 |
+| 25 | **The item-ID substitute key is unapproved, so `MATCH` is currently unreachable.** The Daily Task Register has no BP Ref field and employees never type one, so the only route to `MATCH` cannot fire. Item-ID overlap is deterministic and ready (`substitute_key_approved=True`), but approving a substitute key for "the assignment and the EOD agree" is a management decision, not ours. Until then full coverage reports `REVIEW`. | management | `MATCH` ever appearing in the column |
+| 26 | **Assigned item IDs are not available at checkpoint time.** They live in `person_board_post.detail`; the My Work feed's Details column is a link, not the text, so `detail=""` is passed. Harmless while item 25 is open (REVIEW either way), but it is the prerequisite for closing it. | us, next change | the item-ID key doing real work |
+| 27 | **The assigned-task side is feed-derived, so it forgets closed tasks.** A 2026-12-02 run showed `BP-710256` (open) but not `BP-710252` or `BP-710257`, closed that afternoon and gone from the feed. The same blindness produced the BP-479516 "not started" closure. Historical validation needs the assigned side read from `person_board_post`, which retains them. | us, next change | historical revalidation being trustworthy |
 | 18 | **A worker that starts at logon does not run while the PC is logged off or powered off.** Stated here because the brief asked for it explicitly: the keep-alive trigger restarts a crashed worker, it does **not** make one execute on a machine nobody is logged into. All five publish workers share this limitation, and it is a hosting decision — moving them to a service or a server — not something this repository can fix. | account owner | unattended processing outside logged-on hours, for every team |
 | 19 | **A worker behind a visible console window dies with `0xC000013A`** (§1.15). Found 2026-12-02: `Team19_` and `Team20_Publish_Request_Worker` both exited `STATUS_CONTROL_C_EXIT` and left their heartbeats stuck at `starting`, while team18/22/23 — processes started in the logon session at 13:31 and never restarted — were `idle` and seconds fresh. The 10-minute keep-alive dutifully restarted the dead ones, and each new instance died the same way, so the keep-alive masked the fault instead of fixing it. A console process receives a control event when its window closes or its starting session ends. The remedy was already in this repository for the same exit code — `run_live_checkpoint_hidden.vbs` — so `publish_request_worker_hidden.vbs` plus `-Hidden` was added and used for team 20. **`-Hidden` defaults OFF and team18/22/23 were left alone:** re-registering three working workers to fix two broken ones would have stopped the three. Team 19 **recovered by itself** before the session ended (all five heartbeats `idle` at 11–21 s), but still carries the visible-console action and so remains susceptible; the same one-line fix applies, and since it restarts a live worker it is the account owner's call. | account owner | any worker that is ever restarted rather than started at logon — team 19 first |
 

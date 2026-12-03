@@ -63,6 +63,7 @@ from collector import checkpoints                      # noqa: E402
 from collector import eod_previous_day as epd        # noqa: E402
 from collector import escalation_source as es          # noqa: E402
 from collector import evidence as ev                   # noqa: E402
+from collector import eod_task_validation as etv      # noqa: E402
 from collector import identity_bridge as ib            # noqa: E402
 from collector import live_team18 as live              # noqa: E402
 from collector import ph_daily_register as phdr        # noqa: E402
@@ -653,6 +654,32 @@ def _sweep_back(cfg: dict, args, collected: dict, blocks: dict) -> dict:
 EOD_PER_EMPLOYEE = "_eod_per_employee"
 
 
+def eod_window_open(work_date: str, checkpoint: str) -> bool:
+    """Is it still too early to call a missing EOD a non-submission?
+
+    These employees file the *next* morning: on 2026-12-02 Ilakkiya's
+    cards for 2026-12-01 arrived at 04:40, and at 08:43 on 2026-12-03 her
+    cards for 2026-12-02 had still not arrived. So the window for a work
+    date closes at the **next working day's 09:00 checkpoint**; anything
+    earlier reports REVIEW rather than accusing somebody of not
+    submitting.
+
+    The 15:00 run of the work date itself is always inside the window,
+    because the day is not over yet.
+    """
+    from datetime import date as _date, datetime as _dt
+    try:
+        wd = _date.fromisoformat(str(work_date)[:10])
+    except (ValueError, TypeError):
+        #: An unparseable work date is not evidence of anything.
+        return True
+    if checkpoint != "0900":
+        return True
+    #: Only a run on a day AFTER the work date can see a complete
+    #: register for it; the 09:00 run of a later day closes the window.
+    return _dt.now().date() <= wd
+
+
 def build_blocks(collected: dict) -> dict:
     """The five tabs' rows, from one collection."""
     from collector import dm_expectation as dex
@@ -672,6 +699,9 @@ def build_blocks(collected: dict) -> dict:
         by_staff_posts.setdefault(p.get("staff_id"), []).append(p)
 
     qa0900, qa1500, detail, register_rows = [], [], [], []
+    #: Evidence behind the one new validation column. It goes to
+    #: the existing log, NOT into extra sheet columns.
+    eod_validation_log: list = []
     eod_summary: list = []
     history = es.History.from_rows([])
     escalations: list = []
@@ -710,10 +740,51 @@ def build_blocks(collected: dict) -> dict:
             expected=expected, missing=missing, health=health,
             basis=basis, checkpoint=checkpoint))
 
+        #: The one new column, added 2026-12-03. Compare each assigned
+        #: task with this employee's own EOD cards. The register's health
+        #: is passed through so an unanswered source reports SOURCE ERROR
+        #: and never "the employee did not submit".
+        cards = [etv.EodCard(
+            row_id=r.register_row_id, staff_id=r.staff_id,
+            work_date=r.work_date, description=r.description,
+            outcome=r.outcome, status=r.status, account=r.account,
+            category=r.category,
+            item_ids=tuple(str(p) for p in (r.product_ids or ())),
+            has_proof=bool((r.proof or "").strip()),
+        ) for r in (reg.tasks if reg else [])]
+        reg_health = (reg.health if reg else phdr.HEALTH_OK)
+        window_open = eod_window_open(work_date, checkpoint)
+
         for t in tasks:
+            verdict = etv.classify(
+                etv.AssignedTask(
+                    bp_ref=t.bp_ref or "", staff_id=t.staff_id,
+                    work_date=work_date, queue_task_id=t.queue_task_id,
+                    title=t.description or "",
+                    #: `detail` is deliberately EMPTY here. The item IDs
+                    #: an assignment names live in
+                    #: `person_board_post.detail`, which the My Work feed
+                    #: does not carry and this checkpoint does not read -
+                    #: the feed's "Details" is a link, not the text. That
+                    #: costs nothing today, because the item-ID key is
+                    #: NOT APPROVED and reports REVIEW either way; it
+                    #: only changes REVIEW's wording. Plumbing `detail`
+                    #: through is the prerequisite for approving that
+                    #: key, and is a separate change.
+                    detail="",
+                    status=t.status or "", close_note=t.note or ""),
+                cards, register_health=reg_health,
+                window_open=window_open)
+            eod_validation_log.append(
+                etv.log_record(
+                    etv.AssignedTask(
+                        bp_ref=t.bp_ref or "", staff_id=t.staff_id,
+                        work_date=work_date, queue_task_id=t.queue_task_id),
+                    verdict))
             detail.append(tsr.detail_row(
                 task=t, work_date=work_date, employee=employee,
-                source_health=health.get(sr.MY_WORK, "OK")))
+                source_health=health.get(sr.MY_WORK, "OK"),
+                eod_validation=verdict.cell))
 
         if reg:
             for t in reg.tasks:
