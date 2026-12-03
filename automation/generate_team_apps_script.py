@@ -162,12 +162,21 @@ class TeamSpec:
         return f"TEAM{self.token}-QUEUE-"
 
 
-#: The three teams the 2026-11-30 expansion created workbooks for.
-#: Team 20 is in `config/teams.json` but has no pilot config and no
-#: workbook, so it is absent here rather than half-supported.
+#: The teams with their own workbook: 19, 22 and 23 from the 2026-11-30
+#: expansion, and 20 from the 2026-12-02 Renuha integration.
+#:
+#: Team 20 was absent here while it had no pilot config and no workbook -
+#: absent rather than half-supported. It has both since 2026-12-02, and
+#: the gap had a cost: its `Publish Requests` tab was created by the
+#: workbook build and has never held a single row, because nothing on
+#: that workbook can append one. The worker polls it in LIVE mode with
+#: no blockers and reads 0 every pass. These files are the lead's half of
+#: that chain.
 TEAMS: dict[str, TeamSpec] = {
     "team19": TeamSpec(key="team19", team_id=19, label="Team 19",
                        token="19"),
+    "team20": TeamSpec(key="team20", team_id=20, label="Team 20",
+                       token="20"),
     "team22": TeamSpec(key="team22", team_id=22, label="Team 22",
                        token="22"),
     "team23": TeamSpec(key="team23", team_id=23, label="Team 23",

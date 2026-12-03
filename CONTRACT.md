@@ -2539,6 +2539,63 @@ the existing scripts fixed one of them:
   hold) — **the apply was refused to the agent as a destructive action**
   and needs the account owner. Carried as item 33.
 
+#### Does a task published here now reach PostgreSQL? Measured, not assumed
+
+Asked immediately after the dropdown fix. The worker side is ready and
+the sheet side was not.
+
+**Ready, verified live 2026-12-03:** `Team20_Publish_Request_Worker` is
+`Running` in LIVE mode, its heartbeat is seconds fresh
+(`state: idle`, `14:20:50`), `--status` reports `writes permitted True`,
+`approved publishers ['Renuha']` and **`BLOCKERS on live publishing:
+none`**. The idempotency key is `TEAM20-QUEUE-<Task ID>`, `owner_bot`
+`TEAM20_QUEUE` — this team's own namespace, not team 18's.
+
+**How fast, when it works:** team 22's `Publish Requests` tab carries the
+only end-to-end evidence in the system. `TMP-22-0001` requested
+`2026-12-01T14:44:04`, processed `14:44:12` → `BP-690381`. **Eight
+seconds.** So "udana" is accurate once a request exists: the worker polls
+every 20 s and `fn_task_submit` answers in one pass. That tab also holds
+the two rejections before it, and the second reads *"Illakiya is not a
+Team 18 …"* — the same wrong-team family as the dropdown defect above.
+
+**What was missing:** team 20's `Publish Requests` tab holds **a header
+row and nothing else** — not one request in its lifetime, and the
+worker's last pass read 0. The cause is not the worker and not the gates:
+`generate_team_apps_script.TEAMS` covered **19, 22 and 23 only**, under
+the note *"Team 20 … has no pilot config and no workbook, so it is absent
+here rather than half-supported"*. That was true when written and has
+been false since 2026-12-02. So Renuha's workbook had no `Publish`
+menu and no queue validator: there was no button to press, and nothing
+could append a `PUBLISH_REQUESTED` row for the ready worker to find.
+
+Team 20 is now in `TEAMS` and its five files are generated —
+`team20_appsscript.json`, `team20_checkpoint_config.gs` (`teamId: 20`,
+`TMP-20-`, `TEAM20-QUEUE-`), `team20_queue_validation.gs`,
+`team20_queue_request.gs`, `team20_queue_validation_menu.gs`. Derived from
+the team 18 source by the declared substitution table, so
+`test_queue_rules_gs_parity` polices their rules too; the only `Team 18`
+strings left in them are the two provenance comments. The suite's
+per-team parametrisation now covers four teams: **3340 passed, 5 skipped**.
+
+**Three things still stand between a typed row and a `BP-` ref**, and
+none is code:
+
+1. **Nobody has installed those files.** They are generated into
+   `09_Documentation/`; the lead pastes them into the workbook's bound
+   Apps Script project. This machine cannot do it — the Apps Script API
+   is unreachable from here (item 24) — and until it is done the tab
+   still cannot be written.
+2. **The Task ID must be typed by hand.** `task_id_prefix.issuing` is
+   `MANUAL_ONLY` for this team: the issuer reads and reports, it writes
+   no cell, and no `TMP-20-` id has ever been issued.
+3. **`Objective` is still free text** (item 33). With the menu installed,
+   this is the one remaining way to lose a task invisibly.
+
+Until step 1 happens, item 21's closing recipe — "the lead types one
+queue row and clicks Publish" — had no button to click. That is corrected
+in item 21.
+
 #### What this does NOT fix
 
 * **Rows already typed with an old spelling stay unresolved.** `Abinaya`
@@ -3163,7 +3220,7 @@ and so an approval. Carried in §7 below.
 | 16 | **Immediate My Work delivery reaches 1 of Renuha Team's 4 members** (§1.13). Shanthini (36), Tharshana (144) and Vaishnavi (324) use the v3 one-screen layout and their sheets contain **no formula at all** (`A1:K60` has not one cell starting with `=`), so `collector.sheet_refresh` has nothing to rewrite and no BP-Ref read-back is possible from here. **The v3 sheet writer is not in this repository.** The PostgreSQL submit and the immediate Supabase v2+v3 feed rebuild are unaffected and would work for all four. Two ways forward, both decisions rather than code: have the v3 writer expose a per-employee push this worker may call, or accept that v3 members see a task at the v3 writer's own cadence and stop promising immediate delivery for them. Until one is chosen, nothing here may report DELIVERED for those three. | DM/v3 owner + requester | immediate delivery for 3 of 4 Renuha members; nothing on the EOD reporting |
 | 17 | ~~**Renuha Team has no authorised publisher and no publish worker**~~ — **CLOSED 2026-12-02** (§1.15). All three gates are open on the account owner's instruction and `Team20_Publish_Request_Worker` is registered `--live`. Two things that were part of this item are **not** closed and are carried as 20 and 21: no named management sign-off exists, and no task has actually been published for this team. | — | — |
 | 20 | **No named management sign-off exists for live task publishing, on any team** (§1.15). CLAUDE.md records it as needing Suman's approval. Every team — 18, dm, 19, 22, 23 and now 20 — is enabled on `approved_by = "Account owner …"` and nothing more; `_management_signoff` is `PENDING` in all six pilot configs. The 2026-12-02 instruction stated that "management approval has now been granted" but **named no approver, date or reference**, and forbade fabricating any of them, so nothing further could be recorded. This is a governance gap, not a code gap: if Suman's approval exists, it needs recording; if it does not, six teams are publishing on the account owner's authority alone. | account owner + Suman | nothing technically; the audit trail for every team's live publishing |
-| 21 | **No task has been published for team 20, so its end-to-end chain is unverified** (§1.15). The `Central Task Queue` holds no task row, Task IDs are `MANUAL_ONLY` for this team, and the instruction said to use an explicitly approved pilot request and not to invent a production employee task — none was supplied. The gates, idempotency key, feed-key isolation and refusal paths are all tested; `fn_task_submit` → real `BP-` ref → sheet read-back is not. To close it: the lead types one queue row with a hand-issued `TMP-20-` id and clicks Publish, **or** the requester names a pilot task to use. | requester / team lead | the only remaining unproven link in team 20's publishing |
+| 21 | **No task has been published for team 20, so its end-to-end chain is unverified** (§1.15). The `Central Task Queue` holds no task row, Task IDs are `MANUAL_ONLY` for this team, and the instruction said to use an explicitly approved pilot request and not to invent a production employee task — none was supplied. The gates, idempotency key, feed-key isolation and refusal paths are all tested; `fn_task_submit` → real `BP-` ref → sheet read-back is not. To close it: the lead types one queue row with a hand-issued `TMP-20-` id and clicks Publish, **or** the requester names a pilot task to use. **Corrected 2026-12-03 (&sect;1.23): there was no Publish to click.** `generate_team_apps_script.TEAMS` covered 19, 22 and 23 only, so this workbook had no queue validator and no `Publish` menu, and its `Publish Requests` tab has never held a row in its lifetime. The five `team20_*.gs` files are now generated; a human must paste them into the workbook's bound Apps Script project, which this machine cannot do (item 24). The worker itself is ready: `Running`, LIVE, heartbeat fresh, `BLOCKERS: none`. | requester / team lead | the only remaining unproven link in team 20's publishing |
 | 22 | **The publishing role cannot build a v3 feed — which costs immediacy, not correctness** (§1.16 supersedes the framing in §1.15). `staging_ai.fn_job_person_sheet_feed_v3` has `prosecdef = false`, so it runs as the caller, and `ops_admin` holds **no** privilege on `staging_ai.mywork_feed_slot` (owner `mcp_dbhub`; SELECT/INSERT/UPDATE/DELETE all false). So v3 rebuilds raise permission denied — `V3_FEED_NOT_BUILT` — and since `ops_admin` cannot even SELECT that table, the `slot + 5` read-back is unavailable to the worker too. `fn_task_submit` and the v2 feed are SECURITY DEFINER, which is why those work. **It is not an outage.** `PERSON_SHEET_FEED` (`fn_job_person_sheet_feed_mw`, owner Claude MyWork Bot) rebuilds v2 **and** v3 every **5 minutes** as `mcp_dbhub`, which has the rights, so the three v3 members do receive their tasks — within ~5 minutes rather than instantly. The prepared migration (`11_Closure/sql/2026-12-02_v3_feed_security_definer.sql`, with rollback) would make it immediate: one `ALTER FUNCTION … SECURITY DEFINER`, granting `ops_admin` **no** table privilege. The GRANT alternative is recorded as rejected because two of the four tables hold employees' own answers. **Applied on the recorded approval 2026-12-02, then ROLLED BACK**: SECURITY DEFINER forces the definer `mcp_dbhub`, which has no `dblink` user mapping on `supabase_discord`, so the live push failed for every caller while a dry run still passed. Needs Option C (the missing mapping, which takes a credential) before Option A can be re-applied. See §1.17. Also supersedes item 16's claim that the rebuild "would work for all four". | database owner | immediacy for staff 36, 144, 324 — not their delivery |
 | 23 | **A green `PERSON_SHEET_FEED` row is not evidence that a v3 feed was pushed.** Its wrapper `fn_job_person_sheet_feed_mw` has an `EXCEPTION` handler and does no pushing; the `dblink` push is in the inner `fn_job_person_sheet_feed_v3`. On 2026-12-02 the inner push failed for ~14 minutes and the job logged `status = OK`, `error = (none)` twice. Same shape as the 2026-11-18 incident: an outer layer reporting OK over an inner failure. Found while testing something else, not yet fixed, and not ours to fix — the wrapper belongs to `mcp_dbhub`. | database owner / MyWork Bot owner | trustworthy v3 feed monitoring |
 | 24 | **The Apps Script Execution API cannot be reached from this machine, so immediate v3 *sheet* refresh stays blocked.** Four things are missing and three are the script owner's to grant: our OAuth token holds only `auth/spreadsheets` (no Apps Script scope); the My Work script project is not in this account's Drive at all (`get_file_metadata` → "Requested entity was not found") and all five visible script projects are `canEdit: false`; the script is not deployed as an *API executable*; and the calling OAuth client is not in the script's GCP project. The one reachable deployment, `mywork_page_base_url` → `/exec`, answers an anonymous GET with a 7.7 KB shell titled only "My Work" and exposes no documented refresh operation — parameters were NOT guessed at on a production endpoint. Scheduled delivery is therefore retained, as instructed. | Apps Script owner (outside this project) | immediate sheet refresh for staff 36, 144, 324 |
