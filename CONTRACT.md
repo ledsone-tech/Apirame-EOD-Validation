@@ -1965,19 +1965,48 @@ Why this is the smallest safe shape:
   **refuse** `EOD Summary` on all five teams between the code change and
   the header write, so both must ship together.
 
-**BUILT AND LIVE 2026-12-03** on the requester's instruction ("sheet la
-add aagidaa"). Column Y on all five workbooks, header written and read
-back, then all five refreshed: 24 employee rows carry a value, 0 blank,
-and every refresh appended `+0` rows - pure updates, so no history moved.
+**BUILT AND LIVE 2026-12-03**, column Y on all five workbooks.
 
-One number needs explaining before a lead asks. The MISMATCH totals here
-are LOWER than the ones counted straight off column U: team 19 reads 1
-against 2, team 20 reads 2 against 3, team 23 reads 1 against 2. Both
-are right. Column U carries a verdict for every Detail row, including
-the employee's own `SELF_REPORTED` register cards; this column counts
-`ASSIGNED` work only, because that is what it is named after. The three
-missing MISMATCHes are all on self-reported rows. MATCH agrees exactly
-at 3, because all three sit on assigned tasks.
+#### First shape rejected, second shape shipped
+
+The first version printed all three verdicts: `MATCH 2 / MISMATCH 0 /
+REVIEW 13 of 15`. Asked whether that section was understandable, the
+honest answer was no, for three reasons worth keeping on record:
+
+* `MATCH 0` appeared on 21 of 24 rows and reads as "this person did
+  nothing", when it only means the employee typed no BP Ref - the exact
+  misreading corrected twice already this week.
+* `REVIEW 17 of 17` reads as seventeen problems; it is the normal state.
+* Column H said `Assigned Task Count 9` while column Y said `of 15` on
+  the SAME ROW - two task numbers, both correct, counting different
+  populations.
+
+The instruction was then "match aa match illayaa endu poda" - put
+whether it matched or not. So the cell is now two-way:
+
+    MATCH 2 / NOT MATCH 13
+
+and the denominator is gone, because the two numbers already account for
+every assigned task.
+
+#### What NOT MATCH costs, stated plainly
+
+`REVIEW` now folds into `NOT MATCH`. That is harsher than REVIEW was, and
+it was flagged before building. Only `MATCH` is a positive finding; `NOT
+MATCH` means "not confirmed here", **never "did no work" and never "did
+it wrong"**. The per-task reason stays on `Three-Source Task Detail`
+column U, which keeps the full MATCH / MISMATCH / REVIEW / NOT SUBMITTED
+vocabulary, so nothing is lost - this column is a two-way summary of it,
+not a replacement. A test asserts the docstring keeps saying so, because
+this is the one misreading this column can cause, and another pins that
+an unknown future status lands on the NOT MATCH side rather than
+vanishing from the total.
+
+#### Live result
+
+24 employee rows for 2026-12-02 carry a value, 0 blank, and every
+refresh appended `+0` rows - pure updates, so no history moved. Only two
+people show any MATCH at all: `Ilakkiya` 2 and `Prasath` 1.
 
 `NOT_VERIFIABLE` appears for three people and means two different
 things: staff 36 has a resolved identity but zero assigned tasks, while
