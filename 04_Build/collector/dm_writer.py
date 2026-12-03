@@ -87,11 +87,36 @@ def is_activated(profile: tp.TeamProfile | None = None) -> tuple[bool, str]:
         f"whatever flags it was given.")
 
 
-def retry(fn, *, attempts: int = 3, base: float = 2.0, sleep=None):
+def retry_after_seconds(exc) -> float | None:
+    """What the API asked us to wait, when it said so."""
+    resp = getattr(exc, "response", None)
+    headers = getattr(resp, "headers", None) or {}
+    try:
+        value = headers.get("Retry-After") or headers.get("retry-after")
+        return float(value) if value is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def retry(fn, *, attempts: int = 6, base: float = 2.0, sleep=None,
+          cap: float = 64.0):
     """Try again where trying again can help, and not where it cannot.
 
     A 429 or a 5xx is worth a second attempt; a 401/403 will be refused
     identically in five seconds and the checkpoint has a cutoff to meet.
+
+    The Sheets read quota is counted **per minute**, so the schedule has to
+    be able to outlast a whole window. It did not: three attempts with
+    waits of 2s and 4s gave up after six seconds, which cannot clear a
+    quota that resets on a sixty-second boundary. A 429 was therefore
+    fatal to the run rather than slow - it killed the 06:00 checkpoint on
+    2026-12-02 and both hand re-runs the same day. Six attempts with waits
+    of 2, 4, 8, 16 and 32 seconds total 62s: bounded, a known worst case,
+    and longer than any single quota window.
+
+    `Retry-After` wins when the API sends one, because it is the server's
+    own answer to "how long". `sleep` is injectable so the tests can prove
+    the schedule without waiting it out.
     """
     snooze = sleep or _time.sleep
     last = None
@@ -106,7 +131,8 @@ def retry(fn, *, attempts: int = 3, base: float = 2.0, sleep=None):
                              "UNAUTHENTICATED", "insufficient authentication"))
             if permanent or i + 1 >= max(1, attempts):
                 raise
-            snooze(base * (2 ** i))
+            asked = retry_after_seconds(exc)
+            snooze(min(asked if asked is not None else base * (2 ** i), cap))
     raise last if last else RuntimeError("retry exhausted")
 
 

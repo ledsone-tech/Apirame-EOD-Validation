@@ -1316,7 +1316,14 @@ def publish(profile: tp.TeamProfile, checkpoint: str, *,
     result = collect(profile, checkpoint, manual=manual)
     result["status"] = "OK"
 
-    book = gc.authorize().open_by_key(ds.operational_sheet_id(profile))
+    # Retried like every other Sheets call. `open_by_key` fetches the
+    # workbook metadata, so it is a READ against the per-minute quota and
+    # fails exactly as a tab read does - but it sat outside `retry`, so a
+    # quota-exhausted minute killed the run before a single tab was
+    # touched. Found 2026-12-02, on the third 429 of the day: the first
+    # two died inside `write_block`, this one before it.
+    book = dwr.retry(lambda: gc.authorize().open_by_key(
+        ds.operational_sheet_id(profile)))
     writer = dwr.DmSheetWriter(book=book, profile=profile, dry_run=dry_run)
     result["workbook_guard"] = "PASSED"
 
