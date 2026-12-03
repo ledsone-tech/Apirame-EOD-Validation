@@ -1,6 +1,6 @@
 # CONTRACT.md — Yarl PH EOD Validation System
 
-Version 1.22.0 · 2026-12-03 · repository `ledsone-tech/Apirame-EOD-Validation`
+Version 1.23.0 · 2026-12-03 · repository `ledsone-tech/Apirame-EOD-Validation`
 
 > **1.14.0** adds §1.16 and **corrects two statements in §1.15**. v3
 > delivery is **not broken**: `PERSON_SHEET_FEED` rebuilds both feeds
@@ -2442,6 +2442,123 @@ the sheet — rows 48-51 of 51 on Renuha's. That ordering is inside
 
 ---
 
+### 1.23 The queue offered another team's people, so no task could reach anybody
+
+Asked on 2026-12-03 why Renuha Team's `Central Task Queue` dropdown listed
+Utharsika's team. It did. Measured live, the `Assigned To` list on that
+tab was:
+
+    Arudchelvi · Abinaya · Utharsika · Jathisha · Yathushan
+
+Those are **team 18's** members. None of team 20's four appeared, and
+resolved against team 20's own roster through `collector.queue_assignee`
+— the same module §1.20 added, and the one the publish path uses — **all
+five returned `UNRESOLVED_NAME_NOT_ON_THIS_TEAM`**.
+
+So the tab offered the lead five values and every one of them was
+undeliverable. A row typed with any of them reaches
+`run_queue_publisher`, `staff_id` is `None`, and the row is refused:
+*"the Assigned To cell does not match any name on this team's roster, so
+there is no staff_id to deliver to"*. Nothing is written to PostgreSQL,
+no `person_board_post` row is created, and no feed renders it — the task
+reaches **nobody's** My Work sheet. That is the answer to "how would this
+get to Renuha's team": it could not.
+
+**It did not leak to team 18 either**, which is the one piece of luck
+here. `sync_queue_to_board._roster()` starts from `config/team20_pilot.json`,
+which carries team 20's four staff ids and no others, so Utharsika's name
+had no staff id to resolve *to* in this workbook. Had the clone copied the
+pilot config as well as the sheet, picking her name would have published a
+team-20 task to a team-18 employee.
+
+#### The cause is a literal written once at build time
+
+`build_team18_workbook._dv` writes the list as a quoted literal —
+`'"' + ",".join(names) + '"'` — with the prompt "One of the five Team 18
+members." Team 20's workbook was cloned from team 18's, so it inherited
+that literal and nothing has ever rebuilt it. The same shape produced the
+Publisher defect recorded in `set_queue_publisher_dropdown.py`'s
+docstring, for the same reason.
+
+#### Measured on all five teams, not just the one asked about
+
+| Team | options offered | resolve to nobody | roster members not offered |
+|---|---|---|---|
+| team18 | 5 | 1 — `Abinaya` | `Abinayaa` |
+| team19 | 6 | 3 — `Sarbavi`, `Tharsika Jaffna`, `Mathumathy` | `Sarbavi B`, `Tharsika (Jaf)` |
+| **team20** | 5 | **5 — all of them** | **all four** |
+| team22 | 3 | 0 | — |
+| team23 | 6 | 1 — `Neethira Bens` | — |
+
+Only team 22 was correct, and only because adding a member there happened
+to go through a script that rebuilt the list. The other four drifted in
+three different ways: a clone (20), a spelling the roster does not carry
+(18, 19), and a real member the registry cannot map at all (19, 23 —
+`unresolved_members`, no `ph_holder_staff_map` row, so no staff id to
+deliver to; item 7 and item 14's family).
+
+#### The change
+
+`automation/set_queue_assignee_dropdown.py`, built on the publisher
+script's pattern: dry run by default, backs the old rule up to
+`03_Data/`, writes one `setDataValidation` over exactly the rows that
+already carried a rule, and reads the list back.
+
+The options are **computed from `queue_assignee.build(...).members`** —
+the resolver that reads this column — so the dropdown cannot drift from
+the gate in either direction. Before anything is sent, every name it is
+about to offer is re-resolved through that resolver and a single failure
+refuses the whole write. A person in `unresolved_members` is deliberately
+**not** offered and is printed as a blocker instead: offering them lets a
+lead assign work that is then refused, and their missing bridge row is a
+human confirmation, never a name match.
+
+Applied to team 20 only, and verified by read-back:
+
+    current list : ['Arudchelvi','Abinaya','Utharsika','Jathisha','Yathushan']
+    new list     : ['Renuha','Shanthini','Tharshana','Vaishnavi']
+    read back    : ['Renuha','Shanthini','Tharshana','Vaishnavi']
+    dropdown set : True
+
+Two more columns on that same cloned tab were wrong in the same way, and
+the existing scripts fixed one of them:
+
+* **`Publisher`** offered `Utharsika, Sathees, MD, Discord, SYSTEM` —
+  **not one of them is an approved publisher for team 20**, where the only
+  authorised publisher is Renuha. So even a correctly assigned row had no
+  valid publisher to pick, and `tq.resolve_publisher` would have refused
+  it at the gate. `set_queue_publisher_dropdown.py --team team20 --apply`
+  set it to `['Renuha','SYSTEM']`, read back.
+* **`Objective`** is **free text on team 20** where team 22 has a
+  dropdown. That is the one column where a filled-in wrong value is
+  expensive: `OBJ-9` reads `OK` in the tab's own `Required Fields`
+  formula, trips MD-094 Q19 at the gate, and the task is accepted into
+  `person_board_post` and closed in the same instant with `QUALITY_HOLD`,
+  invisibly. That is how `BP-294275` was lost. `set_queue_objective_dropdown.py`
+  is ready and its dry run is clean (0 existing values the gate would
+  hold) — **the apply was refused to the agent as a destructive action**
+  and needs the account owner. Carried as item 33.
+
+#### What this does NOT fix
+
+* **Rows already typed with an old spelling stay unresolved.** `Abinaya`
+  for `Abinayaa`, `Tharsika Jaffna` for `Tharsika (Jaf)`. Those are for a
+  human to declare in the team's git-ignored alias file, one spelling to
+  one staff id. This stops the *next* row being typed wrong; it does not
+  reinterpret an existing one, and a near match is still never accepted
+  as identity.
+* **The other three drifted teams are untouched.** 18, 19 and 23 each
+  have options that resolve to nobody. The script is ready for them; a
+  write to three more leads' live workbooks is the account owner's call.
+* **A dropdown is help, not enforcement.** A pasted cell still carries
+  anything, and the publisher re-resolves the name regardless.
+
+Verification: 8 new tests in `06_QA/tests/test_queue_assignee_dropdown.py`
+(all names invented), including that another team's names are reported
+unresolvable, that an ambiguous name is never offered, and that the alias
+file used to compute the list is the one
+`run_three_source_checkpoint` reads. Suite **3307 passed, 5 skipped**.
+
 ## 2. Checkpoint names are identifiers, not settings
 
 `0900`, `1500`, `1745` and the run keys `ASSIGNMENT_0900` / `EOD_1500` are
@@ -3058,6 +3175,7 @@ and so an approval. Carried in §7 below.
 | 30 | **244 pre-fix contaminated rows are still on the live sheets, and the fix cannot remove them.** §1.20 stopped NEW cross-team attribution, and five live refreshes on 2026-12-03 confirmed the current code produces none. But `three_source_writer` **upserts on `Task Key` and never deletes a key it has stopped generating** - that is what `append_only` means and it is why a lead's filters survive - so every row the pre-fix runs wrote is still there. Measured on the live `Three-Source Task Detail` tabs after the refresh, against `person_board_post.staff_id` as the authority: **196 FOREIGN rows** (team19 56, team20 28, team22 56, team23 56 - every one owned by **team 18**, the exact signature of the `rlc.DELIVERY` defect) and **48 WRONG-STAFF rows inside team 18** (its own queue fanned out across its five members). Dates 2026-11-27..2026-12-02; team 20 only 12-01..12-02 because it joined on 12-02. 27 BP references appear on more than one team's sheet; `BP-479516` is on all five. Column U now carries a verdict for these rows too, so a wrong row reads as a confident wrong statement about a real person. NOT cleaned up: removing them means deleting or rewriting historical rows on five leads' workbooks, the instruction was to preserve task history, and whether they are deleted, blanked or marked `SUPERSEDED_BY_ATTRIBUTION_FIX` is a business decision. | account owner / requester | the historical half of the Task Detail tabs being trustworthy |
 | 31 | **The My Work feed writes oldest-first, so today's tasks are at the bottom of the sheet** (§1.22). Measured 2026-12-03 on Renuha's sheet: `BP-252968` (16 Nov) at row 18, and the day's four new tasks at rows **48, 49, 50, 51 of 51**. Same on the v3 sheets (`BP-710446`, raised that morning, is the last row of 17). A person opening their sheet therefore sees November's overdue items first and must scroll to the end to find what they were given today — which is what prompted "today's tasks should show on the My Work sheet" when in fact all of them were already there, every open task present, nothing missing. Row order is produced inside `staging_ai.fn_job_person_sheet_feed_v2` / `_v3`, owner `mcp_dbhub`, so newest-first is a database-owner change and not ours. Nothing in this repository re-orders a sheet, and nothing should: the sheet carries employees' own typed answers in A/J/K beside each row, so re-sorting rows elsewhere would move their answers away from the task they answered. | database owner / MyWork Bot owner | today's work being visible without scrolling |
 | 32 | **Jubista's My Work sheet values cannot be read at all: Google answers 5xx** (&sect;1.22). Staff 110, team 22, measured 2026-12-03 over ~20 minutes and three attempts. The file opens, its two tabs list (`Untitled`, `NLED Listings to validate`) and its grid size reads (1000x26) - but **every read of her cell values** fails: `A4:L4` -> `APIError [503] The service is currently unavailable`, `A1:L60` -> `APIError [500] Internal error encountered`, and a single-cell read hangs in gspread's 5xx retry loop past 300s. **This is not the layout fix, not a quota and not this reader**: a 500/503 is not a 429, metadata on the same file answers fine, and waiting did not clear it. Consequence: her My Work evidence is UNAVAILABLE, and the 2026-11-18 rule governs - an unanswered source has no rows, and no rows is not zero rows, so she must never be reported as having filed nothing. To close: re-read her sheet; if it persists it is a Google-side fault on that spreadsheet and the owner should try resaving or recreating it. | Google / sheet owner | Jubista's EOD evidence being readable at all |
+| 33 | **Three more teams' `Assigned To` dropdowns still offer names that resolve to nobody, and team 20's `Objective` column is still free text** (&sect;1.23). Measured 2026-12-03: team18 offers `Abinaya` where the roster says `Abinayaa`; team19 offers `Sarbavi`, `Tharsika Jaffna` and `Mathumathy`; team23 offers `Neethira Bens`. A lead picking one of those gets the row refused for no `staff_id`, so the task reaches nobody's My Work sheet. `automation/set_queue_assignee_dropdown.py --team <key> --apply` fixes each in one write and reads it back, but it writes to three more leads' live workbooks, so it is the account owner's call. Two of those names (`Mathumathy`, team 19, and team 23's) are a **different** cause and the script will deliberately not offer them: they have no `ph_holder_staff_map` row, so there is no staff id to deliver to and a human must confirm the bridge (items 7 and 14's family). Separately, team 20's `Objective` column has no dropdown where team 22 has one; the dry run is clean (0 existing values the gate would hold) and the **apply was refused to the agent as a destructive action**. Until it runs, `OBJ-9`-class free text on that tab still reads `OK` in the sheet's own formula and is held invisibly at the gate — how `BP-294275` was lost. | account owner | the next task typed on four teams' queues; nothing already published |
 | 18 | **A worker that starts at logon does not run while the PC is logged off or powered off.** Stated here because the brief asked for it explicitly: the keep-alive trigger restarts a crashed worker, it does **not** make one execute on a machine nobody is logged into. All five publish workers share this limitation, and it is a hosting decision — moving them to a service or a server — not something this repository can fix. | account owner | unattended processing outside logged-on hours, for every team |
 | 19 | **A worker behind a visible console window dies with `0xC000013A`** (§1.15). Found 2026-12-02: `Team19_` and `Team20_Publish_Request_Worker` both exited `STATUS_CONTROL_C_EXIT` and left their heartbeats stuck at `starting`, while team18/22/23 — processes started in the logon session at 13:31 and never restarted — were `idle` and seconds fresh. The 10-minute keep-alive dutifully restarted the dead ones, and each new instance died the same way, so the keep-alive masked the fault instead of fixing it. A console process receives a control event when its window closes or its starting session ends. The remedy was already in this repository for the same exit code — `run_live_checkpoint_hidden.vbs` — so `publish_request_worker_hidden.vbs` plus `-Hidden` was added and used for team 20. **`-Hidden` defaults OFF and team18/22/23 were left alone:** re-registering three working workers to fix two broken ones would have stopped the three. Team 19 **recovered by itself** before the session ended (all five heartbeats `idle` at 11–21 s), but still carries the visible-console action and so remains susceptible; the same one-line fix applies, and since it restarts a live worker it is the account owner's call. | account owner | any worker that is ever restarted rather than started at logon — team 19 first |
 
