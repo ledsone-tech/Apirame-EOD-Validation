@@ -94,6 +94,17 @@ from collector import publish_requests as pr      # noqa: E402
 from collector import queue_intake as qi          # noqa: E402
 from collector import task_identity as ti         # noqa: E402
 from collector import task_queue as tq            # noqa: E402
+#: The hardened Sheets retry, reused rather than copied a fourth time.
+#:
+#: Three `retry` helpers exist in this repository and only this one can
+#: outlast a quota window: six attempts, waits of 2-4-8-16-32s totalling
+#: 62s, `Retry-After` obeyed when the API sends one, and 401/403 refused
+#: at once instead of five times. The read quota resets on a SIXTY-second
+#: boundary, so `three_source_writer.retry`'s six-second schedule cannot
+#: clear it. It lives in `dm_writer` because that is where the
+#: 2026-12-02 quota failure was diagnosed and fixed, not because it is
+#: DM-specific: it takes a callable and nothing else.
+from collector.dm_writer import retry             # noqa: E402
 
 #: The lowest poll interval permitted. See READ BUDGET above.
 MIN_INTERVAL = 15
@@ -174,7 +185,13 @@ class RequestTab:
         import gspread                            # noqa: F401
         import google_credentials as gc
         self._client = gc.authorize(cred_file)
-        self._book = self._client.open_by_key(spreadsheet_id)
+        # Retried. `open_by_key` fetches the workbook metadata, so it is
+        # a READ against the per-minute quota and 429s exactly as a tab
+        # read does - and this one happens before the worker has done
+        # anything, so an unretried 429 here is a worker that will not
+        # start at all. The same gap killed the DM 09:00 checkpoint on
+        # 2026-12-02.
+        self._book = retry(lambda: self._client.open_by_key(spreadsheet_id))
         self._ws = None
         self._last_beat = None                    # see heartbeat()
 
@@ -182,7 +199,7 @@ class RequestTab:
     def ws(self):
         if self._ws is None:
             try:
-                self._ws = self._book.worksheet(pr.TAB)
+                self._ws = retry(lambda: self._book.worksheet(pr.TAB))
             except Exception as exc:              # noqa: BLE001
                 raise dw.WorkerBlocked(
                     f"the '{pr.TAB}' tab does not exist. Create it with "
@@ -190,7 +207,7 @@ class RequestTab:
         return self._ws
 
     def read(self) -> list[pr.Request]:
-        grid = self.ws.get_all_values()
+        grid = retry(lambda: self.ws.get_all_values())
         if not grid:
             return []
         header = [h.strip() for h in grid[0]]
@@ -213,7 +230,7 @@ class RequestTab:
         """Write named columns of one request row, found by Request ID."""
         for k, v in changes.items():
             setattr(req, k, v)
-        grid = self.ws.get_all_values()
+        grid = retry(lambda: self.ws.get_all_values())
         header = [h.strip() for h in grid[0]]
         target = None
         for offset, row in enumerate(grid[1:], start=2):
@@ -235,7 +252,7 @@ class RequestTab:
                 "values": [[("" if value is None else str(value))[:500]]],
             })
         if updates:
-            self.ws.batch_update(updates)
+            retry(lambda: self.ws.batch_update(updates))
 
     def heartbeat(self, run_id: str, mode: str, *, force: bool = False,
                   now=None) -> bool:
@@ -284,11 +301,12 @@ class RequestTab:
         # connection test can never work.
         from gspread.utils import a1_to_rowcol
         _hb_row, hb_col = a1_to_rowcol(pr.HEARTBEAT_CELL)
-        self._book.add_worksheet(title=pr.TAB, rows=500,
-                                 cols=max(len(pr.COLUMNS) + 2, hb_col))
-        ws = self._book.worksheet(pr.TAB)
-        ws.update([list(pr.COLUMNS)], "A1")
-        ws.freeze(rows=1)
+        retry(lambda: self._book.add_worksheet(
+            title=pr.TAB, rows=500,
+            cols=max(len(pr.COLUMNS) + 2, hb_col)))
+        ws = retry(lambda: self._book.worksheet(pr.TAB))
+        retry(lambda: ws.update([list(pr.COLUMNS)], "A1"))
+        retry(lambda: ws.freeze(rows=1))
 
 
 # ---------------------------------------------------------------------------
@@ -337,8 +355,48 @@ def _promote_if_ready(req, *, intake, queue, live: bool, audit,
 def process_one(req: pr.Request, *, tab, queue, board, sheets, pilot,
                 live: bool, run_id: str, audit, now) -> pr.Outcome:
     """Take one request as far as it can honestly go."""
-    intake = qi.review(queue.intake_rows(),
+    cells = queue.intake_rows()
+    intake = qi.review(cells,
                        publisher_allowed=rqp.publisher_check(pilot, queue))
+
+    # WHO CLICKED, before anything at all is written.
+    #
+    # The Apps Script has always recorded `Session.getActiveUser()
+    # .getEmail()` in `Requested By`, and this worker has always logged
+    # it and then authorised the row's `Publisher` CELL instead. Those
+    # are different questions. Anybody with edit access to the workbook
+    # could type an approved publisher's name into that cell and send a
+    # task to an employee under somebody else's authority; the address
+    # of whoever actually clicked went into an audit line that nothing
+    # compared against anything.
+    #
+    # This runs FIRST - ahead of `_promote_if_ready`, which writes
+    # PENDING_SYNC - so a click nobody can account for leaves the queue
+    # tab exactly as it was. Every later gate is untouched: the twelve
+    # required fields, `queue_rules`, the Prime gate, the roster check
+    # and the `source_ref` duplicate lookup all still have to pass.
+    row_publisher = next(
+        (r["cells"].get(sync.GoogleQueueReader.COL_PUBLISHER, "") for r in cells
+         if str(r["cells"].get(sync.GoogleQueueReader.COL_TASK_ID, "")).strip()
+         == req.temp_ref), "")
+    click = tq.authorise_click(pilot, session_email=req.requested_by,
+                               row_publisher=row_publisher)
+    audit.write({
+        # `event` as well as the decision's own `event_type`: every
+        # other line this worker writes is keyed on `event`, and a
+        # reader that iterates the log and reads that key raises
+        # KeyError on a line without it.
+        "event": ("publish_request_click_authorised" if click.allowed
+                  else "publish_request_click_denied"),
+        **click.audit_event(
+            email=req.requested_by,
+            at=datetime.now(SL).isoformat(timespec="seconds")),
+        "request_id": req.request_id, "temp_ref": req.temp_ref,
+        "worker_run": run_id, "row_publisher": row_publisher})
+    if not click.allowed:
+        log(f"    REFUSED {click.state}: {click.reason[:160]}")
+        return pr.Outcome(pr.REJECTED, f"{click.state}: {click.reason}")
+    log(f"    click authorised: {click.reason[:140]}")
 
     # A brand-new row the lead has just finished typing has a BLANK Sync
     # Status, and `QueueReader.rows()` returns only PENDING_SYNC rows - so
@@ -488,6 +546,23 @@ def print_status(cfg) -> int:
     print(f"  database dsn       {'set' if cfg.dsn else 'NOT SET'}")
     print(f"  writes permitted   {cfg.writes_permitted}")
     print(f"  approved publishers {approved or 'NONE'}")
+
+    # A publisher with no registered Google account cannot click
+    # Publish, whatever their approval says - the button's own gate
+    # refuses an address it cannot account for. An operator has to be
+    # able to see that here rather than discover it from a refusal.
+    print("\n  PUBLISH BUTTON - registered Google accounts")
+    for p in pilot.publishers:
+        if not p.authorised:
+            continue
+        print(f"    {p.label:<12} "
+              + (f"{len(p.session_emails)} account(s) registered"
+                 if p.session_emails
+                 else "NO ACCOUNT REGISTERED - approved for the scheduled "
+                      "passes, refused at the button"))
+    if not approved:
+        print("    (no approved publisher, so no account can publish)")
+
     print("\n  BLOCKERS on live publishing")
     blockers = cfg.blockers()
     for b in blockers:

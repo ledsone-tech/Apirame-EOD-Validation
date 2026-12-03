@@ -115,7 +115,8 @@
   },
 
   "publishers": {
-    "_note": "Who may put a task on the Digital Marketing Central Task Queue tab. The project owner named Muguntha, Sathees and MD. An entry is AUTHORISED only when staff_id is set AND approved_by/approved_at are both set - the same rule as Team 18 (collector.task_queue.resolve_publisher), unchanged. Nothing here is approved, so nothing may be published yet; the queue tab accepts typing and validates it, and no row of it reaches the database.",
+    "_note": "Who may put a task on the Digital Marketing Central Task Queue tab. The project owner named Muguntha, Sathees and MD; Dilaksi was added on 2026-12-03 on the requester's written instruction. An entry is AUTHORISED only when staff_id is set AND approved_by/approved_at are both set - the same rule as Team 18 (collector.task_queue.resolve_publisher), unchanged. Nothing in THIS file is approved: an approval is written only into the standing overlay outside the repository, so a clone of this repository publishes nothing.",
+    "_session_identity_note": "Being named and approved is not enough to use the sheet's Publish button. collector.task_queue.authorise_click also requires that the Google account the click came from (Session.getActiveUser().getEmail(), recorded in the Publish Requests tab's `Requested By` column) is registered to that publisher, and that it matches the row's own `Publisher` column. The addresses live in the overlay, never here: CLAUDE.md forbids committing staff names and an address is a name plus a live credential. A registered address grants nothing - it can only narrow what an already-approved publisher may do.",
     "_phase_j_still_holds": "This is a QUEUE for a human to hand a task to a DM employee. It is NOT a second automated pipeline: the bots that already feed these boards (Website, Organic, PPC/PMAX, Prime, Tech, SEO) are untouched, and the duplicate guard source_ref = DM-QUEUE-<Task ID> keeps a queued task from being submitted twice.",
     "entries": [
       {
@@ -127,6 +128,17 @@
         "approved_by": null,
         "approved_at": null,
         "blocker": "Identity is verified; PUBLISHING RIGHTS are a separate, deliberate grant and have not been given. Approving a publisher is a human act, as it was for Team 18."
+      },
+      {
+        "label": "Dilaksi",
+        "role": "Digital Marketing Executive (SEO) - roster member 51",
+        "staff_id": 51,
+        "candidate_staff_id": null,
+        "resolution": "VERIFIED 2026-12-03 on four independent records, joined by staff_id rather than by name. (1) staging_ai.v_staff_directory returns exactly ONE Digital Marketing row for that name: staff 51, 'Dilaksi', Digital Marketing Executive, team SEO, Senior, joined 2022-11-29. The two other '%dila%' matches in the whole directory are different people in different departments (Dilani 96, Portfolio Holders; Dilaikshan 268, Workflow Automation), so the name is unambiguous within DM. (2) management_aios.staff_dashboard_records id 51 carries name 'Dilaksi', staff_code 'DWL 046', joined_date 2022-11-29, designation 'Digital Marketing Executive', staff_level Senior, delete_status false, is_approved 1 - the same person on four fields, not just the name. (3) registry.staff_contacts has staff_name 'Dilaksi', department 'Digital Marketing', job 'SEO_ORGANIC', staff_code 'DWL046', ledsone_staff_id 51. (4) Staff 51 is ALREADY one of the sixteen in this file's roster, so this grants publishing rights to an existing team member and adds no account.",
+        "email_resolution": "VERIFIED. The requester supplied one address and management_aios.staff_dashboard_records id 51 holds that exact address; it appears on exactly ONE row of that table, so it is not shared with another person. registry.staff_contacts.company_email is NULL for her and staff_record.person has no row for her, so that table is the only authoritative holder of it. The address itself is NOT recorded here (CLAUDE.md: never commit staff names); it is in the overlay outside the repository.",
+        "approved_by": null,
+        "approved_at": null,
+        "blocker": "Identity and email ownership are verified; PUBLISHING RIGHTS are a separate, deliberate grant and are never recorded in this file. The grant lives in the standing overlay on the operator's PC and is withdrawn by deleting it."
       },
       {
         "label": "Sathees",

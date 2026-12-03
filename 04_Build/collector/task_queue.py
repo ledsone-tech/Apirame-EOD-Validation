@@ -83,12 +83,45 @@ def _overlay_approvals(path: Path | None = None) -> dict:
         label = entry.get("label")
         if not label:
             continue
+        # The Google account(s) this person clicks Publish from. Carried
+        # whether or not the approval beside it is complete, so a half
+        # written entry produces the exact refusal "X is named as a
+        # publisher but is not approved" rather than the vaguer "that
+        # address is not registered". It authorises nothing either way:
+        # `approved_by` and `approved_at` are set below only when BOTH
+        # are present, and `Publisher.authorised` reads only those.
+        out[label] = {"note": entry.get("note", ""),
+                      "session_emails": _emails(entry.get("session_emails"))}
         if not entry.get("approved_by") or not entry.get("approved_at"):
             continue
-        out[label] = {"approved_by": str(entry["approved_by"]),
-                      "approved_at": str(entry["approved_at"]),
-                      "note": entry.get("note", "")}
+        out[label].update(approved_by=str(entry["approved_by"]),
+                          approved_at=str(entry["approved_at"]))
     return out
+
+
+def normalise_email(raw: object) -> str:
+    """One spelling of an address, for comparing two of them.
+
+    Google reports the signed-in account with whatever case the person
+    typed when they signed in, and a sheet cell can pick up a leading
+    space. Comparing the raw strings would refuse the right person for a
+    capital letter, which is the kind of refusal an operator fixes by
+    turning the check off.
+    """
+    return str(raw or "").strip().lower()
+
+
+def _emails(raw: object) -> tuple[str, ...]:
+    """A publisher's registered addresses, de-duplicated, blanks dropped."""
+    if raw is None:
+        return ()
+    values = raw if isinstance(raw, (list, tuple)) else [raw]
+    out: list[str] = []
+    for v in values:
+        e = normalise_email(v)
+        if e and e not in out:
+            out.append(e)
+    return tuple(out)
 
 # ---------------------------------------------------------------------------
 # Statuses (requirements section 7)
@@ -157,12 +190,24 @@ class Publisher:
     approved_by: str | None
     approved_at: str | None
     blocker: str | None = None
+    #: The Google account(s) this publisher clicks Publish from, lowercased.
+    #:
+    #: Supplied by the standing overlay only, never by the tracked config:
+    #: an address is a staff name plus a live credential, and CLAUDE.md
+    #: forbids committing either. It can only ever NARROW what a publisher
+    #: may do - `authorised` deliberately does not consult it, so a
+    #: registered address grants nothing on its own and an unregistered
+    #: publisher keeps whatever the scheduled passes already allowed.
+    session_emails: tuple[str, ...] = ()
 
     @property
     def authorised(self) -> bool:
         """Both an identity and a human approval, or nothing."""
         return (self.staff_id is not None and bool(self.approved_by)
                 and bool(self.approved_at))
+
+    def owns_session(self, email: str) -> bool:
+        return normalise_email(email) in self.session_emails
 
 
 @dataclass(frozen=True)
@@ -250,7 +295,12 @@ def load_pilot_config(path: Path | None = None, *,
                                or p.get("approved_by")),
                   approved_at=(approvals.get(p["label"], {}).get("approved_at")
                                or p.get("approved_at")),
-                  blocker=p.get("blocker"))
+                  blocker=p.get("blocker"),
+                  # Overlay only. The tracked file may not carry an
+                  # address: CLAUDE.md forbids committing staff names,
+                  # and an address is a name plus a live credential.
+                  session_emails=approvals.get(p["label"], {})
+                  .get("session_emails", ()))
         for p in raw["publishers"]["entries"])
     prio = tuple(
         PriorityLevel(code=p["code"], rank=int(p["rank"]), label=p["label"],
@@ -331,6 +381,148 @@ def resolve_publisher(cfg: PilotConfig, staff_id: int | None) -> AuthDecision:
 
 def authorised_publishers(cfg: PilotConfig) -> list[Publisher]:
     return [p for p in cfg.publishers if p.authorised]
+
+
+# ---------------------------------------------------------------------------
+# Who clicked Publish
+# ---------------------------------------------------------------------------
+#
+# `resolve_publisher` answers "may this staff id publish". It is the right
+# question for the 17:45 and 08:30 schedules, which have no human in them
+# and read the staff id out of the queue row's `Publisher` column.
+#
+# It is NOT the whole question for the button. The Apps Script records
+# `Session.getActiveUser().getEmail()` in `Requested By`, and until now
+# nothing read it: the worker logged the address and then authorised the
+# row's `Publisher` cell instead. So anybody with edit access to the
+# workbook could type an approved publisher's name into that cell, click
+# Publish, and send a task to an employee under somebody else's authority
+# - and the only trace would be an address in an audit line nothing
+# compared against anything.
+#
+# These two functions close that. They can only ever REFUSE: every gate
+# that already applies still applies afterwards.
+
+#: Why a click was refused. Reported verbatim so the sheet dialog, the
+#: request tab's `Detail` column and the audit line all agree.
+SESSION_OK = "OK"
+SESSION_BLANK = "BLANK_SESSION_IDENTITY"
+SESSION_UNREGISTERED = "UNREGISTERED_SESSION_IDENTITY"
+SESSION_UNAPPROVED = "SESSION_IDENTITY_NOT_APPROVED"
+SESSION_UNCONFIRMED = "UNCONFIRMED_SESSION_IDENTITY"
+SESSION_MISMATCHED = "SESSION_IDENTITY_MISMATCHED"
+
+
+@dataclass(frozen=True)
+class SessionDecision:
+    """May the person who clicked Publish publish this row?"""
+
+    allowed: bool
+    state: str
+    publisher: Publisher | None
+    reason: str
+
+    def audit_event(self, *, email: str, at: str) -> dict:
+        return {
+            "event_type": "PUBLISH_CLICK_AUTHORISED" if self.allowed
+                          else "PUBLISH_CLICK_DENIED",
+            "session_email": normalise_email(email),
+            "session_state": self.state,
+            "actor_role": self.publisher.label if self.publisher else None,
+            "actor_staff_id": self.publisher.staff_id if self.publisher
+                              else None,
+            "note": self.reason,
+            "at": at,
+        }
+
+
+def resolve_session_email(cfg: PilotConfig, email: object) -> SessionDecision:
+    """Which approved publisher owns this Google account, if any.
+
+    Fails closed in all four ways the requirement names: a blank address
+    (Apps Script returns '' when it cannot see the account), one no
+    publisher has registered, one belonging to a publisher whose approval
+    is absent, and one belonging to a named publisher with no address on
+    file at all - the last reported as UNCONFIRMED rather than
+    UNREGISTERED, because the two need different fixes.
+    """
+    e = normalise_email(email)
+    if not e:
+        return SessionDecision(
+            False, SESSION_BLANK, None,
+            "the Publish click carried no Google account. Apps Script "
+            "returns a blank address when it cannot see the signed-in "
+            "user, so nothing here can say who asked; nothing was "
+            "published.")
+
+    owner = next((p for p in cfg.publishers if p.owns_session(e)), None)
+    if owner is None:
+        named = [p.label for p in cfg.publishers if not p.session_emails]
+        return SessionDecision(
+            False, SESSION_UNREGISTERED, None,
+            f"{e} is not registered as a publishing account for this "
+            f"team. Registering one is a human act in the standing "
+            f"approval file outside the repository."
+            + (f" Named publishers with no account on file: "
+               f"{', '.join(named)}." if named else ""))
+
+    if not owner.authorised:
+        return SessionDecision(
+            False, SESSION_UNAPPROVED, owner,
+            f"{e} belongs to {owner.label}, who is named as a publisher "
+            f"but is not approved: "
+            f"{owner.blocker or 'no approval recorded'}")
+
+    return SessionDecision(
+        True, SESSION_OK, owner,
+        f"{e} is {owner.label} (staff {owner.staff_id}), approved by "
+        f"{owner.approved_by} on {owner.approved_at}")
+
+
+def authorise_click(cfg: PilotConfig, *, session_email: object,
+                    row_publisher: object) -> SessionDecision:
+    """The button's full authorisation: who asked, and on whose authority.
+
+    The row's `Publisher` cell says under whose authority the task goes
+    out, and it is what `sync_one` will check. If the person who clicked
+    is not that publisher, the two disagree about who is sending the
+    work, and the honest answer is to publish nothing rather than pick
+    one of them.
+    """
+    decision = resolve_session_email(cfg, session_email)
+    if not decision.allowed:
+        return decision
+
+    wanted = str(row_publisher or "").strip()
+    if not wanted:
+        return SessionDecision(
+            False, SESSION_UNCONFIRMED, decision.publisher,
+            f"the queue row names no Publisher, so there is no authority "
+            f"to check {decision.publisher.label}'s click against.")
+
+    if not _names_publisher(wanted, decision.publisher):
+        return SessionDecision(
+            False, SESSION_MISMATCHED, decision.publisher,
+            f"the click came from {decision.publisher.label} but the "
+            f"queue row is published under {wanted!r}. A publisher may "
+            f"not send a task on another publisher's authority; correct "
+            f"the Publisher column or let {wanted} click Publish.")
+
+    return decision
+
+
+def _names_publisher(cell: str, publisher: Publisher) -> bool:
+    """Does the queue row's `Publisher` cell mean this publisher?
+
+    The label as the sheet spells it, case and surrounding space
+    ignored - or the bare staff id. The id is accepted because
+    `run_queue_publisher.publisher_check` already resolves a digits-only
+    cell that way, and a rule that read the cell differently here would
+    authorise and refuse on two different readings of the same value.
+    """
+    if cell.casefold() == publisher.label.casefold():
+        return True
+    return cell.isdigit() and int(cell) == publisher.staff_id
 
 
 # ---------------------------------------------------------------------------

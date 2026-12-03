@@ -499,8 +499,15 @@ def test_queue_carries_all_twelve_required_fields():
     assert set(h for h, _ in qv.REQUIRED) <= set(dq.HEADINGS)
 
 
-def test_queue_publishers_are_the_two_with_accounts():
-    """MD has no staff record, so MD cannot be a Publisher value."""
+def test_queue_publishers_are_the_people_with_accounts():
+    """MD has no staff record, so MD cannot be a Publisher value.
+
+    Three people now: Muguntha and Sathees from 2026-11-23, and Dilaksi
+    added 2026-12-03. Being IN the dropdown is not an approval - it only
+    means the cell will not be flagged red when their name is chosen.
+    `resolve_publisher` still decides whether a row of theirs may be
+    submitted, and `authorise_click` whether they may press the button.
+    """
     import automation.sync_dm_workbook as sync
     names = sync.publisher_names(tp.DM)
     # Derived from the config rather than spelled out: CLAUDE.md says
@@ -516,7 +523,7 @@ def test_queue_publishers_are_the_two_with_accounts():
     people = [e["label"] for e in cfg["publishers"]["entries"]
               if e.get("staff_id") is not None]
     assert names == people + ["BOT"]
-    assert len(people) == 2
+    assert len(people) == 3
     assert "MD" not in names
 
 

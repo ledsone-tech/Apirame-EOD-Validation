@@ -242,9 +242,18 @@ class Cfg:
         return []
 
 
+#: The Google account the fixture's Publish click comes from.
+#:
+#: One constant, used by both the request builders and the `patched`
+#: fixture's `session_emails`. Two spellings of it would mean the
+#: session check refused every fixture request and the tests below
+#: would quietly stop testing what they are named for.
+REQUESTER = "u@x"
+
+
 def a_request(**over):
     base = dict(request_id="2026-11-19:REQ:TMP-18-0009:1",
-                temp_ref="TMP-18-0009", requested_by="u@x",
+                temp_ref="TMP-18-0009", requested_by=REQUESTER,
                 requested_at=NOW.isoformat(timespec="seconds"),
                 state=pr.PUBLISH_REQUESTED, attempts=0)
     base.update(over)
@@ -261,6 +270,13 @@ def patched(monkeypatch):
     which is the same as not having them. The committed
     config/team18_pilot.json is never modified: the guard test
     test_the_shipped_configuration_approves_nobody still holds.
+
+    `session_emails` carries the fixture's own `requested_by` address,
+    because `authorise_click` now refuses a Publish click whose Google
+    account no approved publisher owns. Without it every test below
+    would stop at that refusal rather than at the thing it is about -
+    and the refusal is the subject of
+    `test_dm_publisher_session_identity.py`, not of this file.
     """
     rows = sync.fixture_rows()
     queue = sync.FakeQueue(_rows=rows)
@@ -272,7 +288,8 @@ def patched(monkeypatch):
     for pub in pilot.publishers:
         if pub.staff_id is not None:
             pub = type(pub)(**{**pub.__dict__, "approved_by": "test",
-                               "approved_at": "2026-11-19", "blocker": None})
+                               "approved_at": "2026-11-19", "blocker": None,
+                               "session_emails": (REQUESTER,)})
         approved.append(pub)
     pilot = type(pilot)(**{**pilot.__dict__, "publishers": tuple(approved)})
     monkeypatch.setattr(w.tq, "load_pilot_config", lambda *a, **k: pilot)
@@ -552,7 +569,7 @@ class FakeIntake:
 
 def _req(ref="TMP-18-0005"):
     return pr.Request(request_id=f"2026-11-19:REQ:{ref}:1", temp_ref=ref,
-                      requested_by="u@x", requested_at="2026-11-19T17:48:45",
+                      requested_by=REQUESTER, requested_at="2026-11-19T17:48:45",
                       state=pr.PUBLISH_REQUESTED, attempts=0)
 
 
@@ -640,7 +657,7 @@ def test_a_successful_promotion_is_audited_with_who_asked():
           if e.get("event") == "publish_request_promoted"]
     assert len(ev) == 1
     assert ev[0]["temp_ref"] == "TMP-18-0005"
-    assert ev[0]["requested_by"] == "u@x"
+    assert ev[0]["requested_by"] == REQUESTER
     assert ev[0]["worker_run"] == "run-9"
     assert ev[0]["row"] == 25
 

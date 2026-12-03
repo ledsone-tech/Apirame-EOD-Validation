@@ -93,15 +93,17 @@ def test_the_shipped_configuration_claims_no_team_id():
 def test_the_shipped_configuration_approves_no_publisher():
     """The queue tab names who MAY eventually publish; it approves none.
 
-    The project owner named Muguntha, Sathees and MD, so all three are
-    recorded with their real identity state. Authorising one is a
-    separate, deliberate human act - exactly as it was for Team 18 - so
-    every approved_by is still null and resolve_publisher authorises
-    nobody.
+    The project owner named Muguntha, Sathees and MD on 2026-11-23 and
+    Dilaksi on 2026-12-03, so all four are recorded with their real
+    identity state. Authorising one is a separate, deliberate human act
+    - exactly as it was for Team 18 - so every approved_by here is
+    still null and this file on its own authorises nobody. The live
+    approval is in the standing overlay outside the repository.
     """
     cfg = json.loads(tp.DM.config_file.read_text(encoding="utf-8"))
     entries = cfg["publishers"]["entries"]
-    assert {e["label"] for e in entries} == {"Muguntha", "Sathees", "MD"}
+    assert {e["label"] for e in entries} == {"Muguntha", "Dilaksi",
+                                             "Sathees", "MD"}
     for entry in entries:
         assert entry["approved_by"] is None, entry["label"]
         assert entry["approved_at"] is None, entry["label"]
