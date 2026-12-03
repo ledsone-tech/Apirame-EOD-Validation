@@ -2260,15 +2260,55 @@ is. Pinned by
 
 `06_QA/tests/test_mywork_renuha_layouts.py`, **13 tests**; suite **3290
 passed, 5 skipped**. Live: all four team-20 sheets now `OK` with exactly
-the counts measured raw (34 / 3 / 6 / 8), zero open tasks missing. Teams
-18 and 19 and the rest re-read as `layout=v2` with unchanged row counts,
-including Prasath's NOHEAD sheet. Nothing was written to any sheet.
+the counts measured raw (34 / 3 / 6 / 8), zero open tasks missing. Every
+v2 sheet re-read as `layout=v2` with unchanged row counts, **including
+Prasath's NOHEAD sheet** (staff 216, `v2`, 15 rows) — the path
+`_find_header` was changed on. Nothing was written to any sheet.
+
+**The gap was wider than team 20: SIX employees, not four.**
+`Team 22`'s two v3 members were unreadable for the same reason and now
+read: **Ilakkiya (198) `v3` 16 rows** and **Mothajini (33) `v3` 10 rows**.
+This is a code-level certainty for any v3 sheet before today, not only an
+inference from the retry: the old `_find_header` needed `MY UPDATE`, which
+a v3 header does not carry, and its NOHEAD fallback needs **3** of
+`updated / colour / what to do / when / status` while a v3 header supplies
+exactly **2** (`Colour`, `What to do`). So it returned `None` and every v3
+sheet read `EMPTY`. Full list repaired: **114** (`LAYOUT_CHANGED`) plus
+**36, 144, 324, 198, 33** (`EMPTY`).
+
+**One sheet is unreadable for a reason that is not ours — open item 31.**
+Jubista (110, team 22). Narrowed by call type:
+
+```
+open metadata    OK   "My Work - Jubista"
+worksheet list   OK   ['Untitled', 'NLED Listings to validate']
+grid size        OK   (1000, 26)
+header A4:L4     APIError [503] The service is currently unavailable
+A1:L60           APIError [500] Internal error encountered
+single cell      hangs in gspread's 5xx retry loop (>300s)
+```
+
+So the file, its tabs and its grid metadata all answer, and **every read
+of her cell VALUES fails 5xx** — three separate attempts over ~20 minutes.
+That is a Google-side fault on that spreadsheet's data, not a layout, not
+a quota and not this reader: a 500/503 is not a 429, and no amount of
+waiting cleared it. Her My Work evidence is therefore **unavailable**
+today and the 2026-11-18 rule applies — an unanswered source has no rows,
+and no rows is not zero rows. It must never be reported as Jubista having
+filed nothing.
+
+**A prediction of mine that was wrong, recorded because it changes how to
+read a sweep:** nine reads failed in the first pass and I attributed them
+to the Sheets **429** per-minute read quota, this project's usual culprit.
+On retry eight succeeded and the one failure was a **503**, so at least
+that one was a service outage. `APIError` alone does not say which; read
+the status code before blaming the quota.
 
 #### What this does NOT fix
 
 The feed writes **oldest-first**, so today's tasks land at the bottom of
 the sheet — rows 48-51 of 51 on Renuha's. That ordering is inside
-`fn_job_person_sheet_feed_v2/_v3`, owner `mcp_dbhub`. **Open item 30.**
+`fn_job_person_sheet_feed_v2/_v3`, owner `mcp_dbhub`. **Open item 31.**
 
 ---
 
@@ -2886,7 +2926,8 @@ and so an approval. Carried in §7 below.
 | 28 | **Column 21 exists in code but not on the live tabs, so phase A fails and A2 is skipped for all five teams** (§1.19). §1.18 appended `Assigned Task vs EOD Validation` to `tsr.DETAIL_HEADERS` at 08:52 on 2026-12-03 and correctly wrote nothing to Google; the 09:00 run eight minutes later therefore hit `REFUSED_HEADER_MISMATCH` on `Three-Source Task Detail`, which returns `rc=1` from A and skips A2 by design. `EOD Summary` is unaffected and was written and read back for all five teams. The fix is one Google write per workbook — `automation/add_eod_validation_column.py`, which appends the header at the right-hand end so the twenty existing columns keep their positions — and CLAUDE.md requires the user's go-ahead before any `--live` Google write. **Until it runs, `15-00 EOD Validation` is not refreshed by the 09:00 job and every run will exit 1.** **RESOLVED 2026-12-03**, go-ahead given: `add_eod_validation_column.py --live` wrote `U1` on all five workbooks and read it back, and `validate_headers` now accepts `Three-Source Task Detail` on each. Two obstacles it met: the tabs were exactly **20 columns wide**, so `U1` was outside the grid (`add_cols` widens by one empty column first), and a 429 that was waited out. The 09:14:44 run was the first able to populate the column. | closed | A/A2 passing, and the 09:00 job's exit code meaning something again |
 | 29 | **Every Central Task Queue row is attributed to EVERY member of the team, so one BP reference is claimed by several people.** Found 2026-12-03 by the new column, which is the first thing to compare a queue row against one named employee's own EOD. `BP-479516` has exactly one owner in PostgreSQL (`person_board_post.staff_id = 356`, Yathushan, team 18) yet appears on **all five** workbooks' `Three-Source Task Detail`: correctly as staff 356 in team18 (`MY_WORK+CENTRAL_TASK_QUEUE`), and as **staff 324** (team20), **staff 33** (team22) and `NOT_VERIFIABLE`/`alloc 168`/`alloc 169` (team19, team23) - all via `CENTRAL_TASK_QUEUE`. Two causes, both pre-existing: `run_three_source_checkpoint.py:720` builds `mine_queue` with a predicate that only tests `assigned_to` is **non-empty**, never that it is *this* employee - the name says "mine" and the filter is unfinished; and `source_reconcile.reconcile` then does `staff_id=row.get("staff_id", staff_id)`, defaulting an unattributed queue row to **whichever employee is being processed**. The `board` (My Work) side is correctly per-employee (`by_staff_posts.get(sid)`), so only the queue side fans out. Consequences: Detail row counts are inflated roughly by team size, and **column U verdicts on `CENTRAL_TASK_QUEUE`-sourced rows are about the wrong person** and must not be read as findings about that employee. NOT fixed here: the correct filter is `assigned_to` resolved through the identity bridge, which changes every team's Detail content and row counts - a business-visible change, and not what "populate the column" authorised. **RESOLVED 2026-12-03** (§1.20), on the requester's instruction to match by employee NAME. Three defects, not two: the `mine_queue` filter and `reconcile`'s fallback as recorded here, plus the root cause they masked - **every team was reading team 18's queue tab**, because `rlc.operational_sheet_id()` reads `run_live_checkpoint`'s own `DELIVERY` global and this module's `set_team` never rebound it. `collector.queue_assignee` now resolves the typed name against the team's verified roster: exact on a normalised string, declared aliases only, ambiguity and absence resolve to nobody. Measured after: 616 attributions became 76, 338 BP refs across five teams, **0 in more than one team and 0 with more than one staff id**. | closed | column U meaning anything on queue-sourced rows |
 | 30 | **244 pre-fix contaminated rows are still on the live sheets, and the fix cannot remove them.** §1.20 stopped NEW cross-team attribution, and five live refreshes on 2026-12-03 confirmed the current code produces none. But `three_source_writer` **upserts on `Task Key` and never deletes a key it has stopped generating** - that is what `append_only` means and it is why a lead's filters survive - so every row the pre-fix runs wrote is still there. Measured on the live `Three-Source Task Detail` tabs after the refresh, against `person_board_post.staff_id` as the authority: **196 FOREIGN rows** (team19 56, team20 28, team22 56, team23 56 - every one owned by **team 18**, the exact signature of the `rlc.DELIVERY` defect) and **48 WRONG-STAFF rows inside team 18** (its own queue fanned out across its five members). Dates 2026-11-27..2026-12-02; team 20 only 12-01..12-02 because it joined on 12-02. 27 BP references appear on more than one team's sheet; `BP-479516` is on all five. Column U now carries a verdict for these rows too, so a wrong row reads as a confident wrong statement about a real person. NOT cleaned up: removing them means deleting or rewriting historical rows on five leads' workbooks, the instruction was to preserve task history, and whether they are deleted, blanked or marked `SUPERSEDED_BY_ATTRIBUTION_FIX` is a business decision. | account owner / requester | the historical half of the Task Detail tabs being trustworthy |
-| 30 | **The My Work feed writes oldest-first, so today's tasks are at the bottom of the sheet** (§1.22). Measured 2026-12-03 on Renuha's sheet: `BP-252968` (16 Nov) at row 18, and the day's four new tasks at rows **48, 49, 50, 51 of 51**. Same on the v3 sheets (`BP-710446`, raised that morning, is the last row of 17). A person opening their sheet therefore sees November's overdue items first and must scroll to the end to find what they were given today — which is what prompted "today's tasks should show on the My Work sheet" when in fact all of them were already there, every open task present, nothing missing. Row order is produced inside `staging_ai.fn_job_person_sheet_feed_v2` / `_v3`, owner `mcp_dbhub`, so newest-first is a database-owner change and not ours. Nothing in this repository re-orders a sheet, and nothing should: the sheet carries employees' own typed answers in A/J/K beside each row, so re-sorting rows elsewhere would move their answers away from the task they answered. | database owner / MyWork Bot owner | today's work being visible without scrolling |
+| 31 | **The My Work feed writes oldest-first, so today's tasks are at the bottom of the sheet** (§1.22). Measured 2026-12-03 on Renuha's sheet: `BP-252968` (16 Nov) at row 18, and the day's four new tasks at rows **48, 49, 50, 51 of 51**. Same on the v3 sheets (`BP-710446`, raised that morning, is the last row of 17). A person opening their sheet therefore sees November's overdue items first and must scroll to the end to find what they were given today — which is what prompted "today's tasks should show on the My Work sheet" when in fact all of them were already there, every open task present, nothing missing. Row order is produced inside `staging_ai.fn_job_person_sheet_feed_v2` / `_v3`, owner `mcp_dbhub`, so newest-first is a database-owner change and not ours. Nothing in this repository re-orders a sheet, and nothing should: the sheet carries employees' own typed answers in A/J/K beside each row, so re-sorting rows elsewhere would move their answers away from the task they answered. | database owner / MyWork Bot owner | today's work being visible without scrolling |
+| 32 | **Jubista's My Work sheet values cannot be read at all: Google answers 5xx** (&sect;1.22). Staff 110, team 22, measured 2026-12-03 over ~20 minutes and three attempts. The file opens, its two tabs list (`Untitled`, `NLED Listings to validate`) and its grid size reads (1000x26) - but **every read of her cell values** fails: `A4:L4` -> `APIError [503] The service is currently unavailable`, `A1:L60` -> `APIError [500] Internal error encountered`, and a single-cell read hangs in gspread's 5xx retry loop past 300s. **This is not the layout fix, not a quota and not this reader**: a 500/503 is not a 429, metadata on the same file answers fine, and waiting did not clear it. Consequence: her My Work evidence is UNAVAILABLE, and the 2026-11-18 rule governs - an unanswered source has no rows, and no rows is not zero rows, so she must never be reported as having filed nothing. To close: re-read her sheet; if it persists it is a Google-side fault on that spreadsheet and the owner should try resaving or recreating it. | Google / sheet owner | Jubista's EOD evidence being readable at all |
 | 18 | **A worker that starts at logon does not run while the PC is logged off or powered off.** Stated here because the brief asked for it explicitly: the keep-alive trigger restarts a crashed worker, it does **not** make one execute on a machine nobody is logged into. All five publish workers share this limitation, and it is a hosting decision — moving them to a service or a server — not something this repository can fix. | account owner | unattended processing outside logged-on hours, for every team |
 | 19 | **A worker behind a visible console window dies with `0xC000013A`** (§1.15). Found 2026-12-02: `Team19_` and `Team20_Publish_Request_Worker` both exited `STATUS_CONTROL_C_EXIT` and left their heartbeats stuck at `starting`, while team18/22/23 — processes started in the logon session at 13:31 and never restarted — were `idle` and seconds fresh. The 10-minute keep-alive dutifully restarted the dead ones, and each new instance died the same way, so the keep-alive masked the fault instead of fixing it. A console process receives a control event when its window closes or its starting session ends. The remedy was already in this repository for the same exit code — `run_live_checkpoint_hidden.vbs` — so `publish_request_worker_hidden.vbs` plus `-Hidden` was added and used for team 20. **`-Hidden` defaults OFF and team18/22/23 were left alone:** re-registering three working workers to fix two broken ones would have stopped the three. Team 19 **recovered by itself** before the session ended (all five heartbeats `idle` at 11–21 s), but still carries the visible-console action and so remains susceptible; the same one-line fix applies, and since it restarts a live worker it is the account owner's call. | account owner | any worker that is ever restarted rather than started at logon — team 19 first |
 
