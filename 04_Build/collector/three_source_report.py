@@ -171,6 +171,13 @@ DETAIL_HEADERS = (
     "Task Description", "Assigned/Registered At", "Priority", "Deadline",
     "Task Status", "Proof State", "Verification Outcome",
     "Reconciliation", "Related Keys", "Source Health", "Note",
+    #: Added 2026-12-03. The ONE new column: does the employee's own EOD
+    #: submission line up with what was assigned? Values come from
+    #: `collector.eod_task_validation` and are one of its five approved
+    #: statuses. Appended at the right-hand end so every existing column
+    #: keeps its position - this tab is `append_only`, and a lead's saved
+    #: filters and the archive both key off column order.
+    "Assigned Task vs EOD Validation",
 )
 
 DETAIL = TabSpec(
@@ -340,6 +347,17 @@ EOD_SUMMARY_EMPLOYEE_HEADERS = (
     "Task IDs / SKU / Listing References", "Work Summary",
     "Proof Provided Count", "Missing Proof Count", "Evidence Verification",
     "Validation Result", "Exact Validation Reason", "Details Link",
+    #: Added 2026-12-03. A COUNT of this employee's `Assigned Task vs EOD
+    #: Validation` verdicts for this work date, aggregated from the
+    #: column that already exists on `Three-Source Task Detail`. It
+    #: invents nothing, and it is NOT a score: "MATCH 2 of 14" is not
+    #: 14% of anything, so it must never be summed, ranked or coloured as
+    #: a pass mark. It deliberately does NOT feed `Validation Result`,
+    #: which stays REVIEW or NOT VERIFIED on its own three inputs - so
+    #: the quality and deadline decisions stay separate from the
+    #: assigned-task reconciliation. Appended at the right-hand end so
+    #: the twenty-four existing columns keep their positions.
+    "Assigned Task Reconciliation",
 )
 
 EOD_SUMMARY = TabSpec(
@@ -640,8 +658,15 @@ def qa_1500_row(*, approved_23: list, work_date: str, staff_id,
 
 
 def detail_row(*, task, work_date: str, employee: str,
-               source_health: str = "OK") -> list:
-    """One canonical task."""
+               source_health: str = "OK",
+               eod_validation: str = NV) -> list:
+    """One canonical task.
+
+    `eod_validation` is the one new column, added 2026-12-03. It defaults
+    to NOT_VERIFIABLE rather than to an empty string or an optimistic
+    value: a caller that has not run the comparison has not learned that
+    the employee failed to submit, and the two must not look alike.
+    """
     a = task.assessment
     row = [
         f"{work_date}:{task.key}", work_date, employee,
@@ -657,6 +682,7 @@ def detail_row(*, task, work_date: str, employee: str,
         task.reconciliation,
         ", ".join(task.related_keys),
         source_health, task.note,
+        eod_validation,
     ]
     assert len(row) == len(DETAIL_HEADERS), (len(row), len(DETAIL_HEADERS))
     return row

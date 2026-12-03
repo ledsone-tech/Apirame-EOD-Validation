@@ -455,7 +455,13 @@ def test_no_row_can_ever_read_pass_or_fail():
 
 
 def test_the_layout_is_the_key_plus_the_twenty_three_asked_for():
-    assert len(tsr.EOD_SUMMARY_EMPLOYEE_HEADERS) == 24
+    #: 24 as briefed, plus `Assigned Task Reconciliation` appended
+    #: 2026-12-03 on the requester's instruction. The twenty-four
+    #: are pinned in their original order below, so the new one
+    #: cannot have displaced any of them.
+    assert len(tsr.EOD_SUMMARY_EMPLOYEE_HEADERS) == 25
+    assert (tsr.EOD_SUMMARY_EMPLOYEE_HEADERS[-1]
+            == "Assigned Task Reconciliation")
     assert tsr.EOD_SUMMARY_EMPLOYEE_HEADERS[0] == "Employee Key"
     for want in ("Work Date", "Employee Name", "Canonical Staff ID",
                  "EOD Submission Status", "Submitted At (Asia/Colombo)",

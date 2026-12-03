@@ -176,7 +176,7 @@ def reconcile(*, board_tasks: list[dict] | None,
             if bp is None:
                 continue
             out[bp] = CanonicalTask(
-                key=bp, staff_id=row.get("staff_id", staff_id),
+                key=bp, staff_id=row.get("staff_id"),
                 source_type=ASSIGNED, sources={MY_WORK}, bp_ref=bp,
                 description=str(row.get("text") or "")[:300],
                 priority=str(row.get("priority") or ""),
@@ -185,6 +185,20 @@ def reconcile(*, board_tasks: list[dict] | None,
                 status=str(row.get("status") or ""),
                 assessment=row.get("assessment"))
 
+    # A queue row's `staff_id` is whatever the caller RESOLVED it to -
+    # see `collector.queue_assignee` - and `None` when the typed name did
+    # not match exactly one member of that team.
+    #
+    # It used to default to the employee the caller happened to be
+    # processing - a two-argument `.get` on this very field, with the
+    # loop variable as the default. The queue tab has no
+    # staff id column, so that default fired on EVERY row: one queue row
+    # became an assigned task for every member of the team, and
+    # BP-479516 appeared on all five workbooks under five different
+    # people. The parameter `staff_id` is therefore NOT an attribution
+    # fallback for queue rows and must never be reintroduced as one; a
+    # row that resolves to nobody is reported as unresolved, which is a
+    # visible gap rather than a wrong answer about a real person.
     # --- B. the queue. Merge on BP, or stand alone as a draft. ----------
     if queue_rows is not None:
         for row in queue_rows:
@@ -199,7 +213,7 @@ def reconcile(*, board_tasks: list[dict] | None,
                              "delivered to My Work; counted once")
             elif bp:
                 out[bp] = CanonicalTask(
-                    key=bp, staff_id=row.get("staff_id", staff_id),
+                    key=bp, staff_id=row.get("staff_id"),
                     source_type=ASSIGNED,
                     sources={CENTRAL_TASK_QUEUE}, bp_ref=bp,
                     queue_task_id=task_id,
@@ -215,7 +229,7 @@ def reconcile(*, board_tasks: list[dict] | None,
                           "gate and the employee never saw it"))
             elif task_id:
                 out[task_id] = CanonicalTask(
-                    key=task_id, staff_id=row.get("staff_id", staff_id),
+                    key=task_id, staff_id=row.get("staff_id"),
                     source_type=ASSIGNED,
                     sources={CENTRAL_TASK_QUEUE},
                     queue_task_id=task_id,

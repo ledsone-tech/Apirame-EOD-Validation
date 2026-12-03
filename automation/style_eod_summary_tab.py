@@ -107,6 +107,10 @@ WIDTHS = {
     "Proof Provided Count": 90, "Missing Proof Count": 90,
     "Evidence Verification": 120, "Validation Result": 115,
     "Exact Validation Reason": 340, "Details Link": 220,
+    #: Wide enough for "MATCH 2 / MISMATCH 0 / REVIEW 13 of 15"
+    #: without wrapping, and no wider: it is a count, so it must
+    #: not compete for attention with `Work Summary`.
+    "Assigned Task Reconciliation": 260,
 }
 
 #: Columns whose text is long enough to need wrapping rather than clipping.
