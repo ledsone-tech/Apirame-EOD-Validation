@@ -1,6 +1,6 @@
 # CONTRACT.md — Yarl PH EOD Validation System
 
-Version 1.21.0 · 2026-12-03 · repository `ledsone-tech/Apirame-EOD-Validation`
+Version 1.22.0 · 2026-12-03 · repository `ledsone-tech/Apirame-EOD-Validation`
 
 > **1.14.0** adds §1.16 and **corrects two statements in §1.15**. v3
 > delivery is **not broken**: `PERSON_SHEET_FEED` rebuilds both feeds
@@ -2192,6 +2192,86 @@ partly that retry's doing, not only the launcher's.
 
 ---
 
+### 1.22 There are THREE My Work layouts, and we could read one
+
+Added 2026-12-03 on the account owner's instruction ("yes reader fix
+pannu"). Read-only change: `collector.mywork_sheet` only ever reads.
+
+#### What was wrong
+
+`mywork_sheet` knew a single layout. Measured on the live sheets:
+
+| Layout | Who | Employee col | Ref | Note | Proof | Updated |
+|---|---|---|---|---|---|---|
+| **v2** | teams 18/19/22/23 + 16 DM | A `MY UPDATE` | **C** | J `MY NOTE` | K `PROOF LINK` | B |
+| **v2-evidence** | **Renuha, staff 114** | A `MY UPDATE` | C | **J `Your evidence / reply`** | **none — J carries both** | B |
+| **v3** | **staff 36, 144, 324** | A **`MY ANSWER`** | **B** | **J `MY FEEDBACK`** | **none — J carries both** | **none** |
+
+So every one of Renuha Team's four sheets was unreadable: 114 returned
+`LAYOUT_CHANGED` and 36/144/324 returned `EMPTY`, all with **0 rows**.
+
+They were not empty. Read raw, they held **34, 3, 6 and 8** BP rows, and
+every single open task in `person_board_post` was present on the right
+sheet — `open-in-DB missing from sheet: 0` for all four. Renuha's sheet
+carried all five of that day's new tasks. **Team 20's My Work evidence
+could therefore only ever read `NOT VERIFIED` — for a column caption,
+not for anything those four people did or failed to do.**
+
+#### The change
+
+`Layout` — name, caption patterns, required keys, and three honesty flags.
+`choose_layout` returns the first layout whose **required captions are all
+present**. Columns are still found **by caption, never by position**, and
+a sheet matching no layout still returns `LAYOUT_CHANGED`. Nothing guesses
+which column is which; the refusal path is unchanged.
+
+**Two things are reported rather than papered over:**
+
+1. `note_carries_proof` — on both new layouts one column holds the note
+   *and* the proof. A URL in that cell **is** the proof (that is what the
+   employee is told to put there); anything else stays a note. Each row
+   carries `proof_from_note=True` and the sheet carries
+   `proof_column_separate=False`, because a blank proof here is weaker
+   evidence than a blank v2 proof column — the person may have described
+   their evidence in words. A consumer that penalises a missing proof must
+   say which of the two it saw.
+2. `has_refresh_stamp` — v3 has **no `Updated` column at all**, so an
+   empty refresh stamp is the layout's answer, not a stale feed.
+   `feed_refresh_note` now says exactly that.
+
+**A latent bug fixed in passing:** `parse_csv` read `cols.get("g_detail")`
+but `g_detail` was never defined in the column map, so `detail_link` came
+back **empty on every task of every sheet of every team**, and
+`eod_employee_summary` has been publishing a blank Details Link all along.
+Now defined for all three layouts.
+
+#### One regression I introduced and caught
+
+The first version picked the "closest" layout by **fewest requirements
+missing**. A v2 sheet whose PROOF column was deleted lacks one requirement
+under v2 (`k_proof`) and one under v2-evidence (`j_note`) — so it was
+reported as a *v2-evidence* sheet, sending whoever read the message after
+the wrong column. An existing test caught it. Now "closest" means **most
+captions actually found**, which puts it back on v2 where the real answer
+is. Pinned by
+`test_a_v2_sheet_missing_its_proof_column_is_still_diagnosed_as_v2`.
+
+#### Verified
+
+`06_QA/tests/test_mywork_renuha_layouts.py`, **13 tests**; suite **3290
+passed, 5 skipped**. Live: all four team-20 sheets now `OK` with exactly
+the counts measured raw (34 / 3 / 6 / 8), zero open tasks missing. Teams
+18 and 19 and the rest re-read as `layout=v2` with unchanged row counts,
+including Prasath's NOHEAD sheet. Nothing was written to any sheet.
+
+#### What this does NOT fix
+
+The feed writes **oldest-first**, so today's tasks land at the bottom of
+the sheet — rows 48-51 of 51 on Renuha's. That ordering is inside
+`fn_job_person_sheet_feed_v2/_v3`, owner `mcp_dbhub`. **Open item 30.**
+
+---
+
 ## 2. Checkpoint names are identifiers, not settings
 
 `0900`, `1500`, `1745` and the run keys `ASSIGNMENT_0900` / `EOD_1500` are
@@ -2805,6 +2885,7 @@ and so an approval. Carried in §7 below.
 | 27 | **The assigned-task side is feed-derived, so it forgets closed tasks.** A 2026-12-02 run showed `BP-710256` (open) but not `BP-710252` or `BP-710257`, closed that afternoon and gone from the feed. The same blindness produced the BP-479516 "not started" closure. Historical validation needs the assigned side read from `person_board_post`, which retains them. | us, next change | historical revalidation being trustworthy |
 | 28 | **Column 21 exists in code but not on the live tabs, so phase A fails and A2 is skipped for all five teams** (§1.19). §1.18 appended `Assigned Task vs EOD Validation` to `tsr.DETAIL_HEADERS` at 08:52 on 2026-12-03 and correctly wrote nothing to Google; the 09:00 run eight minutes later therefore hit `REFUSED_HEADER_MISMATCH` on `Three-Source Task Detail`, which returns `rc=1` from A and skips A2 by design. `EOD Summary` is unaffected and was written and read back for all five teams. The fix is one Google write per workbook — `automation/add_eod_validation_column.py`, which appends the header at the right-hand end so the twenty existing columns keep their positions — and CLAUDE.md requires the user's go-ahead before any `--live` Google write. **Until it runs, `15-00 EOD Validation` is not refreshed by the 09:00 job and every run will exit 1.** **RESOLVED 2026-12-03**, go-ahead given: `add_eod_validation_column.py --live` wrote `U1` on all five workbooks and read it back, and `validate_headers` now accepts `Three-Source Task Detail` on each. Two obstacles it met: the tabs were exactly **20 columns wide**, so `U1` was outside the grid (`add_cols` widens by one empty column first), and a 429 that was waited out. The 09:14:44 run was the first able to populate the column. | closed | A/A2 passing, and the 09:00 job's exit code meaning something again |
 | 29 | **Every Central Task Queue row is attributed to EVERY member of the team, so one BP reference is claimed by several people.** Found 2026-12-03 by the new column, which is the first thing to compare a queue row against one named employee's own EOD. `BP-479516` has exactly one owner in PostgreSQL (`person_board_post.staff_id = 356`, Yathushan, team 18) yet appears on **all five** workbooks' `Three-Source Task Detail`: correctly as staff 356 in team18 (`MY_WORK+CENTRAL_TASK_QUEUE`), and as **staff 324** (team20), **staff 33** (team22) and `NOT_VERIFIABLE`/`alloc 168`/`alloc 169` (team19, team23) - all via `CENTRAL_TASK_QUEUE`. Two causes, both pre-existing: `run_three_source_checkpoint.py:720` builds `mine_queue` with a predicate that only tests `assigned_to` is **non-empty**, never that it is *this* employee - the name says "mine" and the filter is unfinished; and `source_reconcile.reconcile` then does `staff_id=row.get("staff_id", staff_id)`, defaulting an unattributed queue row to **whichever employee is being processed**. The `board` (My Work) side is correctly per-employee (`by_staff_posts.get(sid)`), so only the queue side fans out. Consequences: Detail row counts are inflated roughly by team size, and **column U verdicts on `CENTRAL_TASK_QUEUE`-sourced rows are about the wrong person** and must not be read as findings about that employee. NOT fixed here: the correct filter is `assigned_to` resolved through the identity bridge, which changes every team's Detail content and row counts - a business-visible change, and not what "populate the column" authorised. **RESOLVED 2026-12-03** (§1.20), on the requester's instruction to match by employee NAME. Three defects, not two: the `mine_queue` filter and `reconcile`'s fallback as recorded here, plus the root cause they masked - **every team was reading team 18's queue tab**, because `rlc.operational_sheet_id()` reads `run_live_checkpoint`'s own `DELIVERY` global and this module's `set_team` never rebound it. `collector.queue_assignee` now resolves the typed name against the team's verified roster: exact on a normalised string, declared aliases only, ambiguity and absence resolve to nobody. Measured after: 616 attributions became 76, 338 BP refs across five teams, **0 in more than one team and 0 with more than one staff id**. | closed | column U meaning anything on queue-sourced rows |
+| 30 | **The My Work feed writes oldest-first, so today's tasks are at the bottom of the sheet** (§1.22). Measured 2026-12-03 on Renuha's sheet: `BP-252968` (16 Nov) at row 18, and the day's four new tasks at rows **48, 49, 50, 51 of 51**. Same on the v3 sheets (`BP-710446`, raised that morning, is the last row of 17). A person opening their sheet therefore sees November's overdue items first and must scroll to the end to find what they were given today — which is what prompted "today's tasks should show on the My Work sheet" when in fact all of them were already there, every open task present, nothing missing. Row order is produced inside `staging_ai.fn_job_person_sheet_feed_v2` / `_v3`, owner `mcp_dbhub`, so newest-first is a database-owner change and not ours. Nothing in this repository re-orders a sheet, and nothing should: the sheet carries employees' own typed answers in A/J/K beside each row, so re-sorting rows elsewhere would move their answers away from the task they answered. | database owner / MyWork Bot owner | today's work being visible without scrolling |
 | 18 | **A worker that starts at logon does not run while the PC is logged off or powered off.** Stated here because the brief asked for it explicitly: the keep-alive trigger restarts a crashed worker, it does **not** make one execute on a machine nobody is logged into. All five publish workers share this limitation, and it is a hosting decision — moving them to a service or a server — not something this repository can fix. | account owner | unattended processing outside logged-on hours, for every team |
 | 19 | **A worker behind a visible console window dies with `0xC000013A`** (§1.15). Found 2026-12-02: `Team19_` and `Team20_Publish_Request_Worker` both exited `STATUS_CONTROL_C_EXIT` and left their heartbeats stuck at `starting`, while team18/22/23 — processes started in the logon session at 13:31 and never restarted — were `idle` and seconds fresh. The 10-minute keep-alive dutifully restarted the dead ones, and each new instance died the same way, so the keep-alive masked the fault instead of fixing it. A console process receives a control event when its window closes or its starting session ends. The remedy was already in this repository for the same exit code — `run_live_checkpoint_hidden.vbs` — so `publish_request_worker_hidden.vbs` plus `-Hidden` was added and used for team 20. **`-Hidden` defaults OFF and team18/22/23 were left alone:** re-registering three working workers to fix two broken ones would have stopped the three. Team 19 **recovered by itself** before the session ended (all five heartbeats `idle` at 11–21 s), but still carries the visible-console action and so remains susceptible; the same one-line fix applies, and since it restarts a live worker it is the account owner's call. | account owner | any worker that is ever restarted rather than started at logon — team 19 first |
 

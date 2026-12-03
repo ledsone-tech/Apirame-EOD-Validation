@@ -111,7 +111,17 @@ _THIS_MONTH = re.compile(r"THIS MONTH", re.I)
 
 #: Markers that identify the header row wherever it sits.
 _HDR_UPDATE = re.compile(r"MY UPDATE", re.I)
+#: The v3 one-screen layout calls the employee's own column "MY ANSWER"
+#: instead of "MY UPDATE". Same column, same purpose - it is where the
+#: person types DONE / STARTED / BLOCKED. Added 2026-12-03, measured on
+#: staff 36, 144 and 324.
+_HDR_ANSWER = re.compile(r"MY ANSWER", re.I)
+_HDR_EMPLOYEE_COL = re.compile(r"MY UPDATE|MY ANSWER", re.I)
 _HDR_REF = re.compile(r"^\s*REF\s*$", re.I)
+
+#: Used to recover a proof link from a column that carries the note AND
+#: the proof together. See `Layout.note_carries_proof`.
+_URL = re.compile(r"https?://\S+")
 
 #: Column A is the employee's own column and is NOT part of the feed: the
 #: IMPORTDATA formula sits in B4, so the CSV supplies B onwards and the
@@ -154,7 +164,102 @@ _EXPECTED = {
     # to refuse. Verified on all 16 DM sheets 2026-11-23.
     "j_note": re.compile(r"MY NOTE|^\s*Note\s*$", re.I),
     "k_proof": re.compile(r"PROOF", re.I),
+    # Was read as `cols.get("g_detail")` from the first version of this
+    # module but never defined here, so `detail_link` came back empty on
+    # every task of every sheet, and `eod_employee_summary` has been
+    # publishing a blank Details Link all along. Defined 2026-12-03.
+    "g_detail": re.compile(r"Details", re.I),
 }
+
+
+# --- the three live layouts ------------------------------------------------
+#
+# Measured on live sheets 2026-12-03. Until this date the reader knew only
+# the first, so it returned LAYOUT_CHANGED or EMPTY for every sheet of the
+# other two - which is all four of Renuha Team (staff 114, 36, 144, 324).
+# Their My Work evidence could therefore only ever read NOT VERIFIED, not
+# because the people had not worked but because we could not parse them.
+#
+# Columns are still found BY CAPTION, never by position, and a layout is
+# only used when every one of its `required` captions is present. A sheet
+# matching none of them still returns LAYOUT_CHANGED. Nothing here guesses
+# which column is which.
+
+
+@dataclass(frozen=True)
+class Layout:
+    """One known shape of a My Work sheet."""
+
+    name: str
+    columns: dict
+    #: Keys that must all be found, or the sheet is refused.
+    required: tuple
+    #: Documented positions, checked only to warn about drift.
+    documented: tuple = ()
+    #: True when ONE column holds the note and the proof together, so a
+    #: blank proof cell does NOT mean "this person supplied no proof".
+    note_carries_proof: bool = False
+    #: True when the layout has an `Updated` column at all. The v3 sheets
+    #: have none, so an empty refresh stamp there is the layout's answer,
+    #: not a stale feed.
+    has_refresh_stamp: bool = True
+    #: True when the layout has the feed's computed `Status` column.
+    has_system_status: bool = True
+
+
+#: 1. The original Team 18 feed layout: A update, B Updated, C Ref, ...
+#:    J MY NOTE, K PROOF LINK. Teams 18, 19, 22, 23 and the 16 DM sheets.
+L_V2 = Layout(
+    name="v2",
+    columns=_EXPECTED,
+    required=("a_update", "c_ref", "j_note", "k_proof"),
+    documented=(("a_update", 0, "A"), ("c_ref", 2, "C"),
+                ("j_note", 9, "J"), ("k_proof", 10, "K")),
+)
+
+#: 2. Renuha's own sheet (staff 114). Identical to v2 through column I,
+#:    but J is headed "Your evidence / reply" and there is NO separate
+#:    proof column - J carries both. So v2's `k_proof` requirement
+#:    refused the whole sheet over a caption.
+L_V2_EVIDENCE = Layout(
+    name="v2-evidence",
+    columns=dict(_EXPECTED,
+                 j_note=re.compile(r"your evidence|evidence\s*/\s*reply",
+                                   re.I)),
+    required=("a_update", "c_ref", "j_note"),
+    documented=(("a_update", 0, "A"), ("c_ref", 2, "C"),
+                ("j_note", 9, "J")),
+    note_carries_proof=True,
+)
+
+#: 3. The v3 one-screen layout (staff 36, 144, 324 and the other v3
+#:    people). The employee's column is "MY ANSWER", Ref moves to B, and
+#:    there is no Updated and no Status column at all. "From" does the job
+#:    v2 gives to the column headed "No", and "Due" the job of "When".
+L_V3 = Layout(
+    name="v3",
+    columns={
+        "a_update": _HDR_ANSWER,
+        "c_ref": _HDR_REF,
+        "d_colour": re.compile(r"^\s*Colour\s*$", re.I),
+        "f_what": re.compile(r"What to do", re.I),
+        "e_source": re.compile(r"^\s*From\s*$", re.I),
+        "h_when": re.compile(r"^\s*Due\s*$", re.I),
+        "g_detail": re.compile(r"Details", re.I),
+        "j_note": re.compile(r"MY FEEDBACK", re.I),
+    },
+    required=("a_update", "c_ref", "j_note"),
+    documented=(("a_update", 0, "A"), ("c_ref", 1, "B"),
+                ("j_note", 9, "J")),
+    note_carries_proof=True,
+    has_refresh_stamp=False,
+    has_system_status=False,
+)
+
+#: Most specific first: v2-evidence and v3 are tried before v2, because v2
+#: would otherwise claim a v2-evidence sheet and then refuse it for the
+#: missing proof column.
+LAYOUTS: tuple = (L_V3, L_V2_EVIDENCE, L_V2)
 
 READ_OK = "OK"
 READ_LOADING = "LOADING"
@@ -191,6 +296,13 @@ class MyWorkTask:
     detail_link: str = ""
     update_at: str | None = None      # always None: see the module docstring
     update_time_verifiable: bool = False
+    #: True when this layout has no separate proof column, so `proof_link`
+    #: was recovered from the note cell. A blank `proof_link` on such a row
+    #: means "no link was typed in that cell", which is weaker than v2's
+    #: "the proof column is empty" - the person may have described their
+    #: evidence in words. Consumers that penalise a missing proof must say
+    #: so rather than treat it as v2's answer.
+    proof_from_note: bool = False
 
     @property
     def has_employee_update(self) -> bool:
@@ -271,6 +383,13 @@ class MyWorkSheet:
     header_row: int | None = None
     tasks: list[MyWorkTask] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    #: Which `Layout` read this sheet: "v2", "v2-evidence" or "v3".
+    layout: str = ""
+    #: False when the layout has no `Updated` column, so an empty
+    #: `feed_refreshed_raw` is the layout's answer and NOT a stale feed.
+    refresh_stamp_available: bool = True
+    #: False when the layout merges note and proof into one column.
+    proof_column_separate: bool = True
 
     @property
     def usable(self) -> bool:
@@ -335,7 +454,8 @@ def classify_due(when: str) -> tuple[str | None, bool]:
 def _find_header(rows: list[list[str]]) -> int | None:
     """Locate the header row by its markers, not by a fixed position."""
     for i, row in enumerate(rows[:20]):
-        has_update = any(_HDR_UPDATE.search(c or "") for c in row)
+        # "MY UPDATE" on v2, "MY ANSWER" on v3 - the same column.
+        has_update = any(_HDR_EMPLOYEE_COL.search(c or "") for c in row)
         has_ref = any(_HDR_REF.match((c or "").strip()) for c in row)
         if not has_ref:
             continue
@@ -348,15 +468,45 @@ def _find_header(rows: list[list[str]]) -> int | None:
     return None
 
 
-def _column_map(header: list[str]) -> dict[str, int]:
-    """Where each required column actually is."""
+def _column_map(header: list[str], layout: Layout = L_V2) -> dict[str, int]:
+    """Where each of this layout's columns actually is, by caption."""
     out: dict[str, int] = {}
-    for key, pattern in _EXPECTED.items():
+    for key, pattern in layout.columns.items():
         for j, cell in enumerate(header):
             if pattern.search((cell or "").strip()):
                 out[key] = j
                 break
     return out
+
+
+def choose_layout(header: list[str]) -> tuple[Layout, dict, list]:
+    """Pick the layout this header satisfies.
+
+    Returns `(layout, column map, missing keys)`. `missing` is empty when a
+    layout matched. When none did, the layout the header most resembles is
+    returned together with what it lacked, so the refusal names something
+    useful instead of "unknown layout".
+
+    "Most resembles" is the layout with the MOST captions actually found,
+    not the fewest requirements missing. Those differ, and the difference
+    matters: a v2 sheet whose PROOF column was deleted is missing one
+    requirement under v2 (`k_proof`) and one under v2-evidence (`j_note`),
+    so a fewest-missing rule reported it as a v2-evidence sheet and sent
+    whoever read the message looking for the wrong column. Counting found
+    captions puts it back on v2, where the real answer - the proof column
+    is gone - is what gets reported.
+    """
+    best: tuple[Layout, dict, list] | None = None
+    for layout in LAYOUTS:
+        cols = _column_map(header, layout)
+        missing = [k for k in layout.required if k not in cols]
+        if not missing:
+            return layout, cols, []
+        if best is None or (len(cols), -len(missing)) > (len(best[1]),
+                                                         -len(best[2])):
+            best = (layout, cols, missing)
+    assert best is not None          # LAYOUTS is never empty
+    return best
 
 
 def _cell(row: list[str], idx: int | None) -> str:
@@ -400,7 +550,7 @@ def parse_csv(text: str, *, staff_id: int, employee: str,
             **base)
 
     header = rows[header_i]
-    cols = _column_map(header)
+    layout, cols, missing_req = choose_layout(header)
     nohead_update = False
     if "a_update" not in cols:
         # NOHEAD, as above: the employee's column is the one immediately
@@ -411,12 +561,13 @@ def parse_csv(text: str, *, staff_id: int, employee: str,
         if anchor is not None and anchor >= 1:
             cols["a_update"] = anchor - 1
             nohead_update = True
-    missing = [k for k in ("a_update", "c_ref", "j_note", "k_proof")
-               if k not in cols]
+    missing = [k for k in layout.required if k not in cols]
     if missing:
         return MyWorkSheet(
             read_state=READ_LAYOUT_CHANGED, header_row=header_i,
-            detail=f"the sheet no longer has these columns: "
+            layout=layout.name,
+            detail=f"this most resembles the {layout.name} layout, and that "
+                   f"layout requires columns the sheet does not have: "
                    f"{', '.join(missing)}. Refusing to read it rather than "
                    f"guess which column is which.",
             **base)
@@ -427,12 +578,23 @@ def parse_csv(text: str, *, staff_id: int, employee: str,
             f"column {chr(65 + cols['a_update'])} carries the employee "
             f"update but has no caption of its own (NOHEAD); it was taken "
             f"from the feed's first column, not guessed")
+    if layout is not L_V2:
+        warnings.append(
+            f"read with the {layout.name} layout, not the original v2 one")
+    if layout.note_carries_proof:
+        warnings.append(
+            "this layout has no separate proof column: the note column "
+            "carries the note and the proof together, so a blank proof is "
+            "weaker evidence of a missing proof than on a v2 sheet")
+    if not layout.has_refresh_stamp:
+        warnings.append(
+            "this layout has no 'Updated' column, so there is no feed "
+            "refresh stamp to read - an empty one is not a stale feed")
     # The documented positions. A move is not fatal - the map above found
     # the real ones - but it must be recorded, because the historical note
-    # and any other consumer still assume A/C/J/K.
-    for key, expect, label in (("a_update", 0, "A"), ("c_ref", 2, "C"),
-                               ("j_note", 9, "J"), ("k_proof", 10, "K")):
-        if cols[key] != expect:
+    # and any other consumer still assume this layout's own positions.
+    for key, expect, label in layout.documented:
+        if key in cols and cols[key] != expect:
             warnings.append(
                 f"column {label} has moved to position {cols[key]}")
 
@@ -447,6 +609,15 @@ def parse_csv(text: str, *, staff_id: int, employee: str,
             continue
         refreshed = refreshed or _cell(row, cols.get("b_refreshed"))
         raw_a = _cell(row, cols.get("a_update"))
+        note = _cell(row, cols.get("j_note"))
+        if layout.note_carries_proof:
+            # No separate proof column exists. The employee is told to put
+            # the proof link in this same cell, so a URL in it IS the
+            # proof; anything else is a note and is not read as one.
+            found = _URL.search(note)
+            proof = found.group(0) if found else ""
+        else:
+            proof = _cell(row, cols.get("k_proof"))
         colour = _cell(row, cols.get("d_colour"))
         kind, code, colour_raw = classify_kind(colour)
         when = _cell(row, cols.get("h_when"))
@@ -461,25 +632,35 @@ def parse_csv(text: str, *, staff_id: int, employee: str,
             priority_code=code, priority_raw=colour_raw,
             when_raw=when, due_label=due, overdue=overdue,
             system_status=_cell(row, cols.get("i_status")),
-            note=_cell(row, cols.get("j_note")),
-            proof_link=_cell(row, cols.get("k_proof")),
+            note=note,
+            proof_link=proof,
+            proof_from_note=layout.note_carries_proof,
             detail_link=_cell(row, cols.get("g_detail")),
             update_at=None, update_time_verifiable=False))
+
+    shape = dict(layout=layout.name,
+                 refresh_stamp_available=layout.has_refresh_stamp,
+                 proof_column_separate=not layout.note_carries_proof)
 
     if not tasks:
         return MyWorkSheet(
             read_state=READ_EMPTY, header_row=header_i,
             detail="the task table is present but holds no BP rows",
-            warnings=warnings, **base)
+            warnings=warnings, **shape, **base)
 
     return MyWorkSheet(
         read_state=READ_OK, header_row=header_i,
-        detail=f"{len(tasks)} task rows read",
-        feed_refreshed_raw=refreshed, tasks=tasks, warnings=warnings, **base)
+        detail=f"{len(tasks)} task rows read ({layout.name} layout)",
+        feed_refreshed_raw=refreshed, tasks=tasks, warnings=warnings,
+        **shape, **base)
 
 
 def feed_refresh_note(sheet: MyWorkSheet) -> str:
     """Explain what column B is, wherever it is shown."""
+    if not sheet.refresh_stamp_available:
+        return (f"the {sheet.layout or 'this'} layout has no 'Updated' "
+                f"column, so this sheet carries no feed refresh time at "
+                f"all - that is the layout, not a stale feed")
     if not sheet.feed_refreshed_raw:
         return "the feed records no refresh time"
     return (f"feed last refreshed {sheet.feed_refreshed_raw}; this is when "
