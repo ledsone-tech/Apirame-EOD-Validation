@@ -3,7 +3,41 @@
 **Last updated:** 2026-12-02, about 17:05 (Asia/Colombo). Overwrite this file at every checkpoint. A fuller handoff for a new session:
 `memory/handoff-2026-11-11.md` (older but still valid for background).
 
-## Update 2026-12-02 (latest) — `EOD Card Detail` DELETED, cards retired
+## Update 2026-12-03 (latest) - column U live AND populated on all five teams
+
+`CONTRACT.md` **1.18 / item 28 closed / item 29 new**. Suite **3246
+passed, 5 skipped**. Commits `8be91c9` (header) and `5e1a0da`
+(populate + corrections), pushed.
+
+- `Assigned Task vs EOD Validation` is at **U1** of all five
+  `Three-Source Task Detail` tabs and `validate_headers` accepts each.
+  The tabs were exactly **20 columns wide**, so `add_cols` widens by one
+  first; a 429 was waited out.
+- **Populated by the existing scheduler, not a new run.**
+  `Team18_Daily_0900_Validation` is the ONE approved trigger for all five
+  teams (`run_all_teams_0900_hidden.vbs` -> `.cmd` -> `.py` ->
+  `config/ph_morning_run.json`). It ran 09:14:44-09:24:58, **rc=0, five
+  PASS**. I had wrongly reported this scheduler absent; see 1.18.
+- Read back with `06_QA/read_back_eod_validation_column.py` (read-only,
+  22s-paced): **2045 rows, 500 REVIEW, 8 MISMATCH, 1537 blank**.
+  Blank = historical rows written before the column existed; the tab is
+  append-only and nothing back-fills a verdict.
+- **No MATCH anywhere, by design**: `daily_task` has no BP Ref column, so
+  the only route to MATCH is unreachable until the item-ID substitute key
+  is approved (item 25).
+- **OPEN ITEM 29, found by the new column:** every `Central Task Queue`
+  row is attributed to EVERY member of the team, so `BP-479516`
+  (truly staff 356) also appears as staff 324, staff 33 and two
+  `NOT_VERIFIABLE` allocs. Causes: `run_three_source_checkpoint.py:720`
+  `mine_queue` filters only on `assigned_to` being non-empty, and
+  `reconcile` defaults an unattributed queue row to the employee being
+  processed. **Queue-sourced verdicts are about the wrong person.** Not
+  fixed: the fix changes every team's Detail content and row counts.
+
+Next: requester's call on item 29 (the `assigned_to` filter) and item 25
+(approve or reject the item-ID key). Nothing is waiting on me.
+
+## Update 2026-12-02 — `EOD Card Detail` DELETED, cards retired
 
 `CONTRACT.md` **1.12.0 §1.14**. Suite **3123 passed**. Read §1.12 only
 together with §1.14: **the "nothing is lost" guarantee was deliberately
@@ -34,7 +68,7 @@ reversed the same day.**
 - `EOD Summary` itself is unchanged — 24 columns, all §1.12 refusals, and
   rows per date still 5 / 6 / 4 / 3 / 6.
 
-## Update 2026-12-02 (latest) — RENUHA TEAM IS PH TEAM 20, REPORTING LIVE
+## Update 2026-12-02 — RENUHA TEAM IS PH TEAM 20, REPORTING LIVE
 
 `CONTRACT.md` **1.11.0 §1.13**. Suite **3123 passed**. **FIVE teams** now:
 18, 19, **20**, 22, 23.
@@ -73,7 +107,7 @@ reversed the same day.**
 - Item 18: a worker starting at logon does not run while the PC is logged
   off. True for all five teams; a hosting decision, not a code one.
 
-## Update 2026-12-02 (latest) — `EOD Summary` IS EMPLOYEE-WISE, ALL FOUR TEAMS
+## Update 2026-12-02 — `EOD Summary` IS EMPLOYEE-WISE, ALL FOUR TEAMS
 
 One row per employee per work date, however many work cards they filed.
 `CONTRACT.md` **1.10.0 §1.12**. Suite **3102 passed**, 5 skipped.
@@ -113,7 +147,7 @@ One row per employee per work date, however many work cards they filed.
   read 25 for Jasmini against 4 work cards — a question about the
   existing count, untouched here).
 
-## Update 2026-12-02 (latest) — THE TEAM 23 PUBLISH WORKER WAS DOWN 09:56-13:31. KEEP-ALIVE TRIGGER ADDED
+## Update 2026-12-02 — THE TEAM 23 PUBLISH WORKER WAS DOWN 09:56-13:31. KEEP-ALIVE TRIGGER ADDED
 
 Jasmini published TMP-23-0001 at **09:56:24**; the worker only started at
 **13:31:19** (at-logon trigger, nobody logged on) and submitted **BP-710253**
@@ -164,7 +198,7 @@ No database row changed; one authorised live re-run.
   not a collection failure — but whether nobody submitted an EOD on Monday
   30 Nov is a question for the leads. Details: `memory/sessions/2026-12-01.md`.
 
-## Update 2026-11-27 (latest) — A DM TASK WENT OUT AS TEAM 18. FIXED
+## Update 2026-11-27 — A DM TASK WENT OUT AS TEAM 18. FIXED
 
 Branch `feature/team18-three-source-eod`, **committed and pushed**. Suite
 **2610 → 2648 passed**, 5 skipped. `CONTRACT.md` 1.5.0 §1.8. Nothing
@@ -268,7 +302,7 @@ Nothing published to Google; no database touched.
    the validator out of the `Task ID` column on purpose.
 5. Commit and push to `ledsone-tech` (D4) — not done, not asked for.
 
-## Update 2026-11-23 (latest) — DM WORKBOOK NOW MATCHES THE TEAM 18 WORKBOOK
+## Update 2026-11-23 — DM WORKBOOK NOW MATCHES THE TEAM 18 WORKBOOK
 
 Commits `9e20051`, `99d2633`. Suites **1777 passed**, 5 skipped.
 
