@@ -1,6 +1,57 @@
 # CONTRACT.md — Yarl PH EOD Validation System
 
-Version 1.10.0 · 2026-12-02 · repository `ledsone-tech/Apirame-EOD-Validation`
+Version 1.15.0 · 2026-12-02 · repository `ledsone-tech/Apirame-EOD-Validation`
+
+> **1.14.0** adds §1.16 and **corrects two statements in §1.15**. v3
+> delivery is **not broken**: `PERSON_SHEET_FEED` rebuilds both feeds
+> **every 5 minutes** and already dispatches to v3, so the pipeline is
+> eventually consistent rather than blocked — the "30 minutes" was a
+> different Apps Script that only repairs an A4 formula. And a v3 sheet
+> **is** verifiable: `B3` still holds the employee's feed URL, so
+> `06_QA/verify_v3_delivery.py` reads feed and sheet and reports
+> `DELIVERED` / `FEED_PUBLISHED` / `MISROUTED` on evidence, without
+> writing. The SECURITY DEFINER migration is prepared with a rollback
+> and **not applied**; it would buy immediacy, not correctness.
+>
+> **1.15.0** adds §1.17: that migration WAS then applied on the
+> database owner's recorded approval, **failed a live rebuild**, and was
+> rolled back the same session. SECURITY DEFINER forces the definer
+> `mcp_dbhub`, which has no `dblink` user mapping on `supabase_discord`,
+> so the push - the half a dry run never reaches - broke for every
+> caller. Worse, `PERSON_SHEET_FEED` kept reporting `OK` throughout,
+> because its wrapper swallows the error. Nothing from it is in force.
+
+> **1.13.0** adds §1.15: **Renuha Team publishing is ARMED.** All three
+> gates are open on the account owner's instruction, and
+> `Team20_Publish_Request_Worker` runs `--live` and windowless. Three
+> things are explicitly NOT claimed: no **named** management sign-off
+> exists for any team (open item 20), **no task has been published** for
+> team 20 so its end-to-end chain is unverified (21), and the v3 feed
+> rebuild is `V3_FEED_NOT_BUILT` because `fn_job_person_sheet_feed_v3` is
+> not SECURITY DEFINER and `ops_admin` has no rights on
+> `mywork_feed_slot` (22). Open item 19 records a worker defect found and
+> fixed here: `0xC000013A` from a visible console window.
+
+> **1.12.0** adds §1.14: **`EOD Card Detail` is retired** and was deleted
+> from all five workbooks with `EOD Summary archive 2026-12-02`, 9 tabs
+> and 384 rows, at the requester's instruction and after they were told it
+> was the only remaining copy. **This reverses §1.12's "nothing is lost"
+> guarantee on purpose**, so §1.12 must be read with this section.
+> `ph_dashboard.public.daily_task` is untouched and remains the full
+> per-card record; every deleted row was also exported locally first. The
+> read-back now FAILS if a retired tab reappears.
+
+> **1.11.0** adds §1.13: **Renuha Team is PH team 20**, reporting
+> integrated into the existing pipeline — one registry line, a
+> configuration and a verification, no second engine. All 4 members
+> resolve on `staffUserId` alone and the team has no unresolved member.
+> It records the finding that **3 of its 4 members use the v3 one-screen
+> My Work layout, whose sheets hold no formula at all**, so immediate
+> Google Sheet delivery reaches one member of four and the blocker is
+> reported rather than claimed (item 16). Team 20 joined the **one**
+> approved 09:00 run — no scheduler was created or modified — and
+> publishing stays off with an empty `publishers.entries` and no publish
+> worker. Five teams on one trigger is recorded as a measured quota cost.
 
 > **1.10.0** adds §1.12: `EOD Summary` is **employee-wise** — exactly one
 > row per verified team member per work date, for all four PH teams. It
@@ -1130,6 +1181,566 @@ TC01-TC12 against Jasmini Team's real 2026-12-01 data. Suite 3102 passed.
 
 ---
 
+### 1.13 Renuha Team is PH team 20 — reporting integrated, publishing not
+
+Requested 2026-12-02: integrate Renuha Team fully, reusing the existing
+pipeline rather than building a second one. This reverses the 2026-11-30
+narrowing that had deliberately left team 20 out.
+
+#### Identity: 4 of 4, and nothing invented
+
+`ph_allocation_team` row 20 is **"Renuha Team"**, with four
+`ph_allocation_employee` rows. All four resolve through
+`staging_ai.ph_holder_staff_map` on **`ph_staff_user_id` alone** — no name
+was matched on:
+
+| Allocation | staffUserId | Canonical staff id | My Work layout |
+|---|---|---|---|
+| 154 (lead) | 90 | **114** | v2, refreshable |
+| 155 | 65 | **36** | v3, NOT refreshable |
+| 156 | 170 | **144** | v3, NOT refreshable |
+| 157 | 240 | **324** | v3, NOT refreshable |
+
+`staging_ai.sub_team_lead` independently names staff **114** as this
+team's lead, which agrees with allocation 154's bridge result: two
+sources, one answer. All four My Work sheets were opened read-only and
+each names its own owner in row 1, so every sheet id is confirmed by the
+sheet itself.
+
+**Team 20 has no unresolved member** — unlike team 23, where Neethira
+Bens has no bridge row at all. `ph_holder_staff_map.confirmed_at` is NULL
+on all four, as it is on all 24 rows of that table (item 7): the mapping
+is one of three agreeing sources, not a permission.
+
+Two number spaces collide on this team and are never equated: **staff_id
+144 is Tharshana, while allocation id 144 is team 19's lead.**
+
+#### What "reuse the pipeline" actually cost: one line
+
+`collector.team_profile._ph_team(20, "Renuha Team")` generates every
+path, run-key prefix and task name, and `load_profiles` already refuses a
+registry in which two teams could share any of them. The engine needed no
+new branch. What took the work was configuration and verification:
+`config/team20_pilot.json`, the git-ignored
+`config/team20_mywork_sources.json`, and three credential files created by
+`automation/install_team20_secrets.py` — which copies the shared PH
+credentials **file to file without reading or printing a value**, and
+rewrites the attribution rather than letting the donor team's
+`_enabled_by` ride along against a decision that person was never asked
+about.
+
+#### The real finding: 3 of 4 members cannot be delivered to
+
+Phase 5 of the brief warned "do not assume all Renuha Team employees are
+on v2". That warning was right, and this team is the **most v3-heavy of
+the five**.
+
+`engine_config.mywork_v3_staff_ids` held `30,33,36,37,144,164,176,198,324,149`
+on 2026-12-02, so 36, 144 and 324 get the v3 feed build as well as v2.
+But that key says which feed **builds** run, not which **layout** a sheet
+uses, so each sheet was read:
+
+* **Renuha (114)** — v2. `B3` holds the `ph-sheet-feed` URL, `B4` holds
+  `=IMPORTDATA(B3&"&r=3062")`. `sheet_refresh.plan_refresh` answers
+  **READY**. Immediate delivery and BP-Ref read-back work.
+* **Shanthini (36), Tharshana (144), Vaishnavi (324)** — v3 one-screen
+  layout. Row 4 is the v3 header (`Ref | Colour | What to do | Why | Due |
+  From | Details | Reply to you`), the employee types in A, J and K, and
+  **`A1:K60` contains not one cell beginning with `=`**. There is no
+  IMPORTDATA to rewrite, and **no v3 sheet writer exists in this
+  repository** — the only v3 thing here is the call to
+  `fn_job_person_sheet_feed_v3`, which rebuilds the Supabase feed; the
+  agent that writes those sheets is outside this codebase.
+
+So, honestly stated: **PostgreSQL submission and the immediate Supabase
+feed rebuild would work for all four. The Google Sheet hard refresh and
+the BP-Ref read-back work for one.** The brief's own rule applies —
+report the blocker rather than claim delivery (item 16).
+
+`06_QA/tests/test_renuha_integration.py` pins the refusal in **both**
+directions: a v3 sheet must keep being REFUSED (a "fix" that wrote there
+would overwrite a live column heading with a formula and deliver nothing),
+and the v2 sheet must stay READY.
+
+#### No second scheduler, and the fifth team is not free
+
+Team 20 joined the **one** approved 09:00 run by being added to
+`config/ph_morning_run.json`. No trigger was created and
+`Team18_Daily_0900_Validation` was not modified. The `-Team team20`
+refusal in `install_team_0900_validation_task.ps1` was removed, and that
+script now says in its own help that Renuha needs no trigger of its own.
+
+A fifth team on one trigger is a **measured cost**: one team's B phase is
+about 50 Sheets reads against a ~60-per-minute-per-user ceiling, so five
+teams cannot be read inside one minute by arithmetic. The pacing keeps
+them under it and the price is that team 20's snapshot is read furthest
+after 09:00 — stamped on its own banner and labelled `LATE VERIFICATION`.
+If the window is ever exceeded the answer is a second **trigger time**, an
+approval decision, not a quieter report.
+
+**Publishing is NOT enabled.** `publishers.entries` is empty, so no row of
+this team's queue can reach `fn_task_submit`. Being the team lead is not
+an authorisation to publish. There is deliberately **no
+`Team20_Publish_Request_Worker`**: it would run doing nothing until a
+publisher is approved, and installing it is one command on the day that
+approval exists.
+
+#### Accepted, read back from Google 2026-12-02
+
+The employee-wise layout (§1.12) needed no change for this team.
+`automation/setup_eod_tabs_for_team.py` set the three EOD tabs on the
+copied workbook: its `EOD Summary` carried a **third** legacy layout of 27
+columns with **zero data rows**, so there was nothing to migrate and the
+script refuses outright if it finds even one data row, naming it.
+
+> That script's first version read the old header only as wide as the new
+> one, reported "24 columns" for a 27-column header and would have left
+> `Y1:AA1` holding three orphaned headers beside the new layout — a tab
+> that looks migrated and is not. It now reads and clears the tab's full
+> width.
+
+| | |
+|---|---|
+| Rows per work date | **4** — Renuha, Shanthini, Tharshana, Vaishnavi, once each |
+| 2026-12-01 | cards 11, done 11, proof 2, missing 9, hours 23.85 |
+| 2026-11-30 | cards 9, done 8, proof 0, missing 9, hours 18.45 |
+| Verdicts | `REVIEW` only |
+| Card detail | 22 per-card rows |
+
+Every figure was checked against independent SQL over `daily_task`,
+including the ones that are easy to get wrong: Shanthini's **8 of 9** done
+on 11-30 (one card not Done), Tharshana's 17:41:33 filing on 12-01 — 3½
+minutes inside the 17:45 cutoff, so **ON TIME** — and Vaishnavi's 11-30
+card submitted on **12-02**, so **LATE**. `daily_task.employeeId` is the
+**allocation** id (154-157), not the staffUserId; querying it by
+staffUserId returns nothing.
+
+All five teams read back PASS together, with rows per date matching each
+live allocation: team18 5, team19 6, **team20 4**, team22 3, team23 6.
+Suite 3123 passed.
+
+---
+
+### 1.14 `EOD Card Detail` is RETIRED — per-card rows are no longer kept
+
+Asked for 2026-12-02, after §1.12 had been delivered: remove
+`EOD Card Detail` and `EOD Summary archive 2026-12-02` from **all five**
+workbooks, and stop maintaining per-card rows.
+
+**This reverses a guarantee §1.12 was built to give.** That section's
+whole point was that aggregating to one row per employee lost nothing,
+because the per-card record moved whole to `EOD Card Detail` — 181 rows,
+copied twice and verified cell for cell before anything was cleared. The
+requester was told, before deciding, that the tab is the live per-card
+tab, that the writer refills it every run, that `Details Link` points at
+it, and that after the archive went it would be **the only remaining copy
+of those rows**. They chose to remove it and to stop maintaining cards.
+So the loss is deliberate, and this section exists so nobody later reads
+§1.12 and expects a tab that is gone.
+
+#### What is gone
+
+| Team | Card rows deleted | Archive rows deleted |
+|---|---|---|
+| team18 Utharsika | 40 | 40 |
+| team19 Thuwaraga | 65 | 65 |
+| team20 Renuha | 22 | — (never had one) |
+| team22 Jubista | 24 | 24 |
+| team23 Jasmini | 52 | 52 |
+
+Nine tabs, by `automation/remove_retired_eod_tabs.py`. It is the only
+script here that deletes a worksheet, so it is narrow on purpose: it
+matches the two titles **exactly** rather than by pattern — an
+`EOD Summary archive *` glob would have taken
+`EOD Summary archive 2026-12-01` too, which nobody asked about — it
+counts the tabs before and after and fails if anything else disappeared,
+and it **exports every row to `03_Data/retired_eod_tabs/` first and
+refuses to delete if that export fails**. Losing the tab was agreed;
+making the rows unrecoverable in the same minute was not, and a local
+file costs nothing. Those CSVs carry staff names and the employees' own
+work text, so they are git-ignored.
+
+**`ph_dashboard.public.daily_task` is unaffected and remains the full
+per-card record.** Nothing was deleted from any database — the system is
+read-only against every source by contract (§3.1). What was lost is the
+*reporting* copy, not the source.
+
+#### The switch, and why it is one line
+
+`EOD_CARD_DETAIL` is out of `tsr.TABS`. That tuple is what `build_blocks`
+supplies and what `ThreeSourceWriter` accepts, so taking the spec out
+stops the tab being written and nothing recreates it after the deletion.
+The TabSpec, `EOD_SUMMARY_CARD_HEADERS` and `eod_card_rows` are **kept and
+unused**, listed in the new `tsr.RETIRED_TABS`, so the retired shape stays
+documented and the exported CSVs can still be parsed. They must not go
+back into `TABS` without the requester asking for the cards back.
+
+Four follow-on changes, because a deleted tab must not leave dangling
+references:
+
+* the late-card **sweep-back** now sweeps `EOD Summary` and
+  `EOD Dashboard KPIs` together, two tabs rather than three;
+* **`Details Link`** names the workbook and stops there. It used to carry
+  the card tab's `#gid=`, and an anchor to a gid that no longer exists
+  opens a blank sheet and reads as a fault;
+* the **truncation marker** in a long `Work Summary` said "see EOD Card
+  Detail" and now points at `ph_dashboard daily_task`, which is where the
+  full text actually is;
+* **`setup_eod_tabs_for_team.py`** no longer creates the tab, so the next
+  team to join does not get back exactly what was removed.
+
+#### What the read-back now checks
+
+`06_QA/read_back_eod_summary.py` read the card tab and reported its row
+count as evidence of preservation. It now asserts the **absence** of every
+`RETIRED_TABS` title and **FAILS if one reappears** — a returning tab
+would mean something is still writing cards, which is the opposite of what
+was asked.
+
+The `EOD Summary` layout, its 24 columns and all of §1.12's refusals are
+unchanged. Rows per work date still match each live allocation: team18 5,
+team19 6, team20 4, team22 3, team23 6. Suite 3123 passed.
+
+---
+
+### 1.15 Renuha Team publishing is ARMED — three gates open, delivery unproven
+
+Asked for 2026-12-02: complete the publisher authorisation, identity
+registration, worker deployment and controlled end-to-end verification for
+PH team 20, on the statement that "management approval has now been
+granted".
+
+#### The approval, recorded as what it actually is
+
+The same instruction said "Do not fabricate the approver's name, approval
+timestamp, or approval evidence." **It names no approver, no approval date
+and no reference.** So what is recorded is what can be evidenced: the
+account owner's own written instruction of 2026-12-02 — the identical
+basis on which every other team was enabled.
+
+| Team | `approved_by` recorded in the overlay |
+|---|---|
+| team18 | Account owner, 2026-11-19 |
+| dm | Account owner, written instruction 2026-11-23 |
+| team19 / team22 / team23 | Account owner, instruction in session 2026-12-01 |
+| **team20** | **Account owner, instruction in session 2026-12-02** |
+
+**No named management sign-off exists for any team.** CLAUDE.md records
+live task publishing as needing Suman's approval; nothing in the repository
+or in this instruction evidences it, so `_management_signoff` stays
+`PENDING` for team 20 and says in full why. Writing a manager's name on an
+unattributed assertion is the one thing the instruction forbade.
+
+#### The three gates, each verified rather than assumed
+
+* **Gate A — approval.** `config/team20_pilot.json` now names `Renuha`
+  with `staff_id: 114`, and **commits no approval**: both approval fields
+  are `null`. The dated approval lives only in the git-ignored
+  `~/.eod_secrets/team20_publishers.json`. Verified: with the overlay
+  `Publisher.authorised` is true for 114; from the committed file alone it
+  is false for **every** team, so a checkout elsewhere grants nothing.
+  The overlay this replaced carried an empty `entries` list — the wrong
+  key, since the loader reads `publishers` — so it had been granting
+  nothing whatever it appeared to say. Fail-closed, but silently.
+* **Gate B — identity.** The lead's company address → `114` → `team20`
+  (the address itself is in the git-ignored registry, not here),
+  registered `confirmed: true` on three independent grounds and **no name
+  matching**: the identity bridge resolving `ph_staff_user_id 90`,
+  `sub_team_lead` naming 114 as lead, and `v_registry_person_today`
+  holding that address for 114. Exercised in both directions — the real
+  address is accepted; a blank session, an unregistered address, another
+  team's lead and a disagreeing `Publisher` cell are each refused with
+  their own code. The registry is team-scoped: team 20 sees one entry.
+* **Gate C — writes.** `enabled: true` and a dated `approved_by` in
+  `~/.eod_secrets/team20_delivery.json`. `poll_seconds` is **20**, which
+  was read rather than assumed and matches all four live teams;
+  `max_attempts` 3. The worker's `--status` went from two named blockers
+  to `none`.
+
+`automation/enable_team20_delivery.py` re-checks Gates A and B before it
+will open Gate C, so the three can only be completed in order, and
+`--disable --write` withdraws it with no approval needed.
+
+#### What is NOT proven, and will not be claimed
+
+**No task has been published for this team.** Team 20's `Central Task
+Queue` holds no task row — only its banner and header — its Task IDs are
+`MANUAL_ONLY`, and the instruction says to use an explicitly approved
+pilot request and not to invent a production employee task. None was
+supplied. So the end-to-end chain through `fn_task_submit` to a real
+`BP-` reference is **untested for this team**, and `PASS` is not claimed
+for it.
+
+#### `V3_FEED_NOT_BUILT` — measured, not inferred
+
+The instruction's two stated v3 limitations were checked directly against
+`178.18.248.100:5435/order_management_copy`, and both hold, for a reason
+more specific than "permissions":
+
+* `staging_ai.fn_job_person_sheet_feed_v3` has **`prosecdef = false`**, so
+  it runs with the **caller's** privileges — unlike `fn_task_submit` and
+  the v2 feed, which are both SECURITY DEFINER and owned by `dbhub_mcp`.
+* the publishing role `ops_admin` holds **no privilege at all** on
+  `staging_ai.mywork_feed_slot` — SELECT, INSERT, UPDATE and DELETE all
+  false, the table being owned by `mcp_dbhub`.
+
+So the v3 rebuild raises permission denied for the worker, and because
+`ops_admin` cannot even SELECT that table, **the `slot + 5` row-position
+read-back cannot be used by the worker either** — only by a separate
+`mcp_dbhub` session. Fixing it needs a GRANT or SECURITY DEFINER, both
+database-owner decisions the instruction withholds.
+
+This corrected a claim this repository was already making: team 20's
+`_delivery_state` said the feed rebuild "would work for all four". That
+was asserted without measuring the publishing role and is false for v3.
+
+**Terminal states, taken from the engine rather than invented.** The brief
+asked for `FEED_VERIFIED_SHEET_PENDING` as distinct from `DELIVERED`; that
+distinction already exists as `task_delivery.SAVED` →
+`FEED_PUBLISHED` → `SHEET_VISIBLE`. `FEED_PUBLISHED` is the honest
+terminal state for a v3 member and only `SHEET_VISIBLE` may be read as
+delivered. No new state was added.
+
+| Member | PostgreSQL submit | Feed rebuild | Sheet delivery |
+|---|---|---|---|
+| Renuha 114 (v2) | available | v2, available | B4 refresh available |
+| Shanthini 36 (v3) | available | **V3_FEED_NOT_BUILT** | no formula to refresh |
+| Tharshana 144 (v3) | available | **V3_FEED_NOT_BUILT** | no formula to refresh |
+| Vaishnavi 324 (v3) | available | **V3_FEED_NOT_BUILT** | no formula to refresh |
+
+All four feed keys are distinct and each belongs to exactly one person, so
+a rebuild for one employee cannot land on another's sheet.
+
+#### Worker
+
+`Team20_Publish_Request_Worker` is registered with `--live`, a logon
+trigger and a 10-minute keep-alive, `MultipleInstances = IgnoreNew` (which
+is the duplicate-instance prevention), unlimited run time and
+`RestartCount 3`. The four Team 18 jobs were read back untouched, and no
+EOD scheduler was created or modified.
+
+**A registered trigger is not a running worker**, and a keep-alive does
+not make one run while the PC is logged off or powered down.
+
+Open item 19 records a real defect found while verifying this: the team20
+**and team19** workers both exited `0xC000013A` `STATUS_CONTROL_C_EXIT`
+and left their heartbeats stuck at `starting`, while team18, team22 and
+team23 — processes started in the logon session at 13:31 and never
+restarted — were `idle` and seconds fresh. The 10-minute keep-alive
+restarted the dead ones every ten minutes and each new instance died the
+same way, so **the keep-alive was masking the fault, not fixing it.**
+
+The remedy was already in this repository for the identical exit code
+(`run_live_checkpoint_hidden.vbs`), so the worker gained the same
+treatment: `publish_request_worker_hidden.vbs` and a `-Hidden` switch.
+After re-registering team 20 with it, the heartbeat reads `idle` with an
+age cycling 5–16 s across four readings — polling, like the three healthy
+workers. **`-Hidden` defaults OFF and team18/22/23 were not touched**:
+re-registering three working workers to fix two broken ones would have
+stopped the three. Team 19 **recovered on its own** before the end of the
+session — all five heartbeats then read `idle` at 11–21 s — but it still
+carries the visible-console action, so it remains susceptible to the same
+kill. The same one-line fix applies; applying it restarts a live worker,
+so it is left as the account owner's call rather than done unasked.
+
+---
+
+### 1.16 v3 delivery is NOT broken — it is eventually consistent, and now observable
+
+Asked for 2026-12-02: fix v3 automatic delivery for the three Renuha
+members. Investigating it changed the diagnosis twice, and §1.15's account
+should be read with this section.
+
+#### Two earlier statements were wrong
+
+**"The v3 sheets contain no formula, so nothing can be verified."** Only
+half true, and the wrong half was load-bearing. `B4` is indeed the header
+word `Ref` with no formula — but **`B3` still holds that employee's own
+`ph-sheet-feed` URL**, exactly as on a v2 sheet. So both halves of
+delivery are observable without writing anything:
+
+* GET the URL in `B3` → is the reference in that employee's feed?
+* read the sheet's own `Ref` column → is it written on the sheet?
+
+All four feeds answered `HTTP 200` with distinct fingerprints, and for the
+three v3 members the written row count **equalled** the feed row count
+(3/3, 8/8, 8/8) — the external writer is keeping them in step.
+
+**"The v3 writer runs every 30 minutes."** That figure belongs to a
+different thing: `engine_config.sheet_self_repair`, an Apps Script owned
+by an account outside this project (named in that config row, not here)
+whose `healSheets` trigger only repairs a missing
+`=IMPORTDATA(A3&"&r=n")` in **A4** — note A3/A4, not the B3/B4 this
+repository uses. It is not the v3 row writer.
+
+The real builder is `staging_ai.job_registry` job **`PERSON_SHEET_FEED`**:
+`fn_job_person_sheet_feed_mw()`, owner "Claude MyWork Bot", **every 5
+minutes**, `enabled`, last status `OK`. That function reads
+`engine_config.mywork_v3_staff_ids` and dispatches to **both** the v2 and
+the v3 builder, running as its owner `mcp_dbhub`, which holds the
+privileges our publishing role lacks.
+
+**So the v3 pipeline already works end to end.** Our worker cannot
+*trigger* the rebuild, but it does not need to for correctness — only for
+immediacy. The honest description is not `BLOCKED`; it is **eventually
+consistent, bounded by a 5-minute job.**
+
+#### Measured latency, and why most of the numbers are not latency
+
+The brief asked for measured latency rather than a guarantee.
+
+| What | Value | How |
+|---|---|---|
+| feed rebuild bound | **≤ 5 min** | `PERSON_SHEET_FEED.every_minutes = 5` |
+| fastest observed feed placement | **0 s and 239 s** | `placed_at − created_at` |
+| feed → sheet lag, observed now | **0** (counts equal) | feed vs written rows |
+| end-to-end for a new task | **not measured** | needs a pilot task; none supplied |
+
+**`mywork_feed_slot.placed_at` is not a delivery clock.** Its mean and
+maximum come out as days because slots were **bulk-placed** when v3
+launched on 2026-11-21, so an old post's `placed_at` records the backfill,
+not its delivery. Any report quoting a multi-day v3 latency from this
+table is quoting an artefact. Only the minimum is meaningful, and it
+agrees with the 5-minute bound.
+
+#### What was built, and what it refuses to do
+
+`06_QA/verify_v3_delivery.py` — read-only, four states mapped onto the
+existing lifecycle: `V3_FEED_NOT_BUILT` → `FEED_PUBLISHED` (feed verified,
+sheet pending) → `DELIVERED`, plus `MISROUTED`, which can never read as
+delivered even when the reference is also on the right sheet. It never
+writes a cell, never writes to the database, needs no `mywork_feed_slot`
+privilege, and prints only an 8-character fingerprint of a feed URL,
+never the URL or key. Proven live: `BP-273198` reported `DELIVERED` for
+staff 144 and absent from the other three — per-employee isolation
+demonstrated rather than asserted.
+
+#### The migration, prepared and NOT applied
+
+`11_Closure/sql/2026-12-02_v3_feed_security_definer.sql` plus its
+rollback. The measured cause: `fn_job_person_sheet_feed_v3` is
+`prosecdef = false`, so it runs as the caller, and `ops_admin` holds no
+privilege on **four** `mcp_dbhub`-owned tables, not one —
+`mywork_feed_slot` (SELECT/INSERT/DELETE needed), and `mywork_llm_answer`,
+`mywork_note_answer`, `mywork_sku_block` (SELECT only).
+
+**Option A, recommended: one `ALTER FUNCTION … SECURITY DEFINER`.**
+`ops_admin` gains **no** table privilege; it already has EXECUTE, and the
+body would run as `mcp_dbhub`, which owns all four tables. Safe because
+the function's `search_path` is already pinned. It matches what
+`fn_task_submit` and the v2 feed already do.
+
+**Option B, rejected and recorded as rejected: GRANT the four tables.**
+`mywork_note_answer` and `mywork_llm_answer` hold **employees' own
+answers**, so Option B would give the publishing role standing, ambient
+read access to them in every query it ever runs — more privilege for the
+same outcome.
+
+**It is not applied.** The session that wrote it connects as `mcp_dbhub`,
+which *is* the function's owner, so it could have run the `ALTER`. Having
+the privilege is not having the authorisation, and the instruction
+required the database owner's explicit approval. Applying it would only
+convert "≤ 5 minutes" into "immediate" — a latency improvement, not a
+repair.
+
+---
+
+### 1.17 The v3 SECURITY DEFINER migration was applied, failed, and was rolled back
+
+The database owner's approval was recorded on 2026-12-02 and **Option A
+was applied**. It passed every static check and then failed the only test
+that matters. It was rolled back about fourteen minutes later. **Nothing
+from it is in force**; §1.16's "not applied" is superseded by this.
+
+#### What it got right
+
+| Check, as `ops_admin` itself | Result |
+|---|---|
+| `prosecdef` flipped | `true` |
+| `search_path` still pinned | `search_path=staging_ai, public` |
+| definer is **not** a superuser | `mcp_dbhub`, `rolsuper = false` |
+| `ops_admin` gained a table privilege | **no** — sel/ins/upd/del false on all four |
+| dry rebuild for staff 36, 144, 324 | **PASS**, ~1 s each |
+
+A pleasing result, and worthless: a dry run never opens the foreign
+server.
+
+#### Why Option A cannot work alone
+
+`fn_job_person_sheet_feed_v3` does two different things. With
+`p_dry = true` it builds the feed text and returns it. With
+`p_dry = false` it **also pushes the feed to Supabase through `dblink` on
+foreign server `supabase_discord`**.
+
+A `dblink` call resolves its credential from `pg_user_mappings` for *the
+role the body runs as*. Under SECURITY DEFINER that is always the definer,
+`mcp_dbhub` — and the mappings on that server are `dbhub_mcp`,
+`llm_claude`, `postgres`. **`mcp_dbhub` has none.** So a live rebuild
+failed for all three employees in ~1 s each:
+
+```
+ERROR: user mapping not found for user "mcp_dbhub", server "supabase_discord"
+CONTEXT: SQL statement "SELECT dblink_...
+```
+
+Option A made the publishing role able to *build* a feed and unable to
+*publish* one. The earlier SECURITY INVOKER state at least let the
+scheduled job push as a role that has a mapping.
+
+#### The part that should worry us most
+
+The 5-minute job `PERSON_SHEET_FEED` calls the wrapper
+`fn_job_person_sheet_feed_mw`, which **has an `EXCEPTION` handler** and
+does no pushing itself; the `dblink` call lives in the inner function. So
+while Option A was live, the v3 push was failing and the job recorded
+`status = OK`, `error = (none)` at 17:09 and 17:15.
+
+**A green `PERSON_SHEET_FEED` row is not evidence that a v3 feed was
+pushed.** That is a pre-existing monitoring hole, not something Option A
+created, and it is the same shape as the 2026-11-18 incident: an outer
+layer reporting OK over an inner failure. New open item 23.
+
+No delivery is known to have been lost. Before and after, the three feeds
+and sheets read 3/3, 8/8, 8/8 with unchanged fingerprints — there was
+nothing new to push in that window. "Nothing was lost" is a measurement
+here, not a reassurance.
+
+#### Option B would not have worked either
+
+It was rejected because two of the four tables hold employees' own
+answers. It is now also known to be *insufficient*: `ops_admin` has no
+mapping on `supabase_discord` either, so Option B would have produced the
+identical failure after granting four tables for nothing.
+
+#### Option C — the missing half, and it needs a secret
+
+`CREATE USER MAPPING FOR mcp_dbhub SERVER supabase_discord OPTIONS
+(user …, password …)`, then re-apply Option A. The credential must come
+from the database owner; it is **not** in the repository and the
+migration file carries `<<REDACTED>>` placeholders. Rollback order
+matters: drop the mapping *before* reverting Option A, or the live path
+breaks again in the same silent way.
+
+**Option D is rejected**: re-owning the function to `dbhub_mcp` would
+give it a definer that already has a mapping and needs no new secret —
+but `dbhub_mcp` is a **superuser** and `PUBLIC` holds EXECUTE, so any
+role that can connect could run it as superuser. That is the worst
+property of the existing v2 pattern and must not be copied to v3.
+
+#### The indirect read path, measured
+
+Option A grants no role the ability to read the answer tables — verified
+false for all four. But the function **returns** the feed it builds, and
+that content is drawn from them: `a.outcome` from `mywork_note_answer`,
+and `'Suggested answer: ' || l.answer` from `mywork_llm_answer`. One
+employee per call, only what already appears on that employee's own
+sheet, and the suggested-answer branch is gated by
+`engine_config.mywork_llm_gate_open`, which read **`no`**. Opening that
+gate widens this. Option A2 (revoke PUBLIC EXECUTE) is the control that
+bounds it and is **recommended whenever Option A is in force**.
+
+---
+
 ## 2. Checkpoint names are identifiers, not settings
 
 `0900`, `1500`, `1745` and the run keys `ASSIGNMENT_0900` / `EOD_1500` are
@@ -1730,6 +2341,16 @@ and so an approval. Carried in §7 below.
 
 | 14 | **`config/team19_mywork_sources.json` is behind the live allocation by two members** (§1.12). The registry lists 4 of team 19's 6 `ph_allocation_employee` members; Thuwaraga (alloc 144, staff 135) and Paul Roshan (alloc 148, staff 134) are missing. Their rows are correct on the tab and now carry their names from `ph_allocation_employee.name`, but the registry is also where each member's **My Work sheet id** lives, so until it is updated those two sheets are not read for the My Work indicator. Adding an entry needs the sheet opened and its title confirmed — the same verification every other entry carries — so it is **not** written from a name match. | account owner | the My Work source for two team-19 members; nothing on `EOD Summary` |
 | 15 | **`Assigned Task Count` is not evenly derived across employees** (§1.12 column 7). It is `EodOutcome.assigned_actionable`, unchanged by this redesign, and on 2026-12-01 it read 25 for Jasmini, 11 for Theepana, 3 for Dilani and 1 for Prasath against 3-4 work cards each. Whether a lead's count should include tasks she raised for others is a business question about the existing count, not about the aggregation. Reported, not changed. | requester | nothing; the column may mislead a reader comparing it to the card count |
+
+| 16 | **Immediate My Work delivery reaches 1 of Renuha Team's 4 members** (§1.13). Shanthini (36), Tharshana (144) and Vaishnavi (324) use the v3 one-screen layout and their sheets contain **no formula at all** (`A1:K60` has not one cell starting with `=`), so `collector.sheet_refresh` has nothing to rewrite and no BP-Ref read-back is possible from here. **The v3 sheet writer is not in this repository.** The PostgreSQL submit and the immediate Supabase v2+v3 feed rebuild are unaffected and would work for all four. Two ways forward, both decisions rather than code: have the v3 writer expose a per-employee push this worker may call, or accept that v3 members see a task at the v3 writer's own cadence and stop promising immediate delivery for them. Until one is chosen, nothing here may report DELIVERED for those three. | DM/v3 owner + requester | immediate delivery for 3 of 4 Renuha members; nothing on the EOD reporting |
+| 17 | ~~**Renuha Team has no authorised publisher and no publish worker**~~ — **CLOSED 2026-12-02** (§1.15). All three gates are open on the account owner's instruction and `Team20_Publish_Request_Worker` is registered `--live`. Two things that were part of this item are **not** closed and are carried as 20 and 21: no named management sign-off exists, and no task has actually been published for this team. | — | — |
+| 20 | **No named management sign-off exists for live task publishing, on any team** (§1.15). CLAUDE.md records it as needing Suman's approval. Every team — 18, dm, 19, 22, 23 and now 20 — is enabled on `approved_by = "Account owner …"` and nothing more; `_management_signoff` is `PENDING` in all six pilot configs. The 2026-12-02 instruction stated that "management approval has now been granted" but **named no approver, date or reference**, and forbade fabricating any of them, so nothing further could be recorded. This is a governance gap, not a code gap: if Suman's approval exists, it needs recording; if it does not, six teams are publishing on the account owner's authority alone. | account owner + Suman | nothing technically; the audit trail for every team's live publishing |
+| 21 | **No task has been published for team 20, so its end-to-end chain is unverified** (§1.15). The `Central Task Queue` holds no task row, Task IDs are `MANUAL_ONLY` for this team, and the instruction said to use an explicitly approved pilot request and not to invent a production employee task — none was supplied. The gates, idempotency key, feed-key isolation and refusal paths are all tested; `fn_task_submit` → real `BP-` ref → sheet read-back is not. To close it: the lead types one queue row with a hand-issued `TMP-20-` id and clicks Publish, **or** the requester names a pilot task to use. | requester / team lead | the only remaining unproven link in team 20's publishing |
+| 22 | **The publishing role cannot build a v3 feed — which costs immediacy, not correctness** (§1.16 supersedes the framing in §1.15). `staging_ai.fn_job_person_sheet_feed_v3` has `prosecdef = false`, so it runs as the caller, and `ops_admin` holds **no** privilege on `staging_ai.mywork_feed_slot` (owner `mcp_dbhub`; SELECT/INSERT/UPDATE/DELETE all false). So v3 rebuilds raise permission denied — `V3_FEED_NOT_BUILT` — and since `ops_admin` cannot even SELECT that table, the `slot + 5` read-back is unavailable to the worker too. `fn_task_submit` and the v2 feed are SECURITY DEFINER, which is why those work. **It is not an outage.** `PERSON_SHEET_FEED` (`fn_job_person_sheet_feed_mw`, owner Claude MyWork Bot) rebuilds v2 **and** v3 every **5 minutes** as `mcp_dbhub`, which has the rights, so the three v3 members do receive their tasks — within ~5 minutes rather than instantly. The prepared migration (`11_Closure/sql/2026-12-02_v3_feed_security_definer.sql`, with rollback) would make it immediate: one `ALTER FUNCTION … SECURITY DEFINER`, granting `ops_admin` **no** table privilege. The GRANT alternative is recorded as rejected because two of the four tables hold employees' own answers. **Applied on the recorded approval 2026-12-02, then ROLLED BACK**: SECURITY DEFINER forces the definer `mcp_dbhub`, which has no `dblink` user mapping on `supabase_discord`, so the live push failed for every caller while a dry run still passed. Needs Option C (the missing mapping, which takes a credential) before Option A can be re-applied. See §1.17. Also supersedes item 16's claim that the rebuild "would work for all four". | database owner | immediacy for staff 36, 144, 324 — not their delivery |
+| 23 | **A green `PERSON_SHEET_FEED` row is not evidence that a v3 feed was pushed.** Its wrapper `fn_job_person_sheet_feed_mw` has an `EXCEPTION` handler and does no pushing; the `dblink` push is in the inner `fn_job_person_sheet_feed_v3`. On 2026-12-02 the inner push failed for ~14 minutes and the job logged `status = OK`, `error = (none)` twice. Same shape as the 2026-11-18 incident: an outer layer reporting OK over an inner failure. Found while testing something else, not yet fixed, and not ours to fix — the wrapper belongs to `mcp_dbhub`. | database owner / MyWork Bot owner | trustworthy v3 feed monitoring |
+| 24 | **The Apps Script Execution API cannot be reached from this machine, so immediate v3 *sheet* refresh stays blocked.** Four things are missing and three are the script owner's to grant: our OAuth token holds only `auth/spreadsheets` (no Apps Script scope); the My Work script project is not in this account's Drive at all (`get_file_metadata` → "Requested entity was not found") and all five visible script projects are `canEdit: false`; the script is not deployed as an *API executable*; and the calling OAuth client is not in the script's GCP project. The one reachable deployment, `mywork_page_base_url` → `/exec`, answers an anonymous GET with a 7.7 KB shell titled only "My Work" and exposes no documented refresh operation — parameters were NOT guessed at on a production endpoint. Scheduled delivery is therefore retained, as instructed. | Apps Script owner (outside this project) | immediate sheet refresh for staff 36, 144, 324 |
+| 18 | **A worker that starts at logon does not run while the PC is logged off or powered off.** Stated here because the brief asked for it explicitly: the keep-alive trigger restarts a crashed worker, it does **not** make one execute on a machine nobody is logged into. All five publish workers share this limitation, and it is a hosting decision — moving them to a service or a server — not something this repository can fix. | account owner | unattended processing outside logged-on hours, for every team |
+| 19 | **A worker behind a visible console window dies with `0xC000013A`** (§1.15). Found 2026-12-02: `Team19_` and `Team20_Publish_Request_Worker` both exited `STATUS_CONTROL_C_EXIT` and left their heartbeats stuck at `starting`, while team18/22/23 — processes started in the logon session at 13:31 and never restarted — were `idle` and seconds fresh. The 10-minute keep-alive dutifully restarted the dead ones, and each new instance died the same way, so the keep-alive masked the fault instead of fixing it. A console process receives a control event when its window closes or its starting session ends. The remedy was already in this repository for the same exit code — `run_live_checkpoint_hidden.vbs` — so `publish_request_worker_hidden.vbs` plus `-Hidden` was added and used for team 20. **`-Hidden` defaults OFF and team18/22/23 were left alone:** re-registering three working workers to fix two broken ones would have stopped the three. Team 19 **recovered by itself** before the session ended (all five heartbeats `idle` at 11–21 s), but still carries the visible-console action and so remains susceptible; the same one-line fix applies, and since it restarts a live worker it is the account owner's call. | account owner | any worker that is ever restarted rather than started at logon — team 19 first |
 
 **Digital Marketing**, added 2026-11-26. P1–P5 are the prerequisite numbers
 the D1 v3 requirement §7 uses; they are repeated here under their own ids so

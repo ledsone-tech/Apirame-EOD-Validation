@@ -193,12 +193,18 @@ def check(team_key: str, *, expect: int | None = None) -> int:
               f"{ktotal('Missing Proof'):g}, hours "
               f"{ktotal('Total Reported Hours'):g}")
 
-    card_ws = book.worksheet(tsr.EOD_CARD_DETAIL.title)
-    cards = [r for r in card_ws.get_values(
-        f"A2:{tsw._col(len(tsr.EOD_SUMMARY_CARD_HEADERS))}5000")
-        if any(str(c).strip() for c in r)]
-    print(f"  card detail    {len(cards)} per-card row(s) preserved on "
-          f"{tsr.EOD_CARD_DETAIL.title!r}")
+    #: `EOD Card Detail` was read here until 2026-12-02, when the
+    #: requester had it deleted and per-card rows retired. Its ABSENCE is
+    #: now what gets checked: a tab that came back would mean something
+    #: is still writing cards, which is the opposite of what was asked.
+    titles = [ws.title for ws in book.worksheets()]
+    for retired in tsr.RETIRED_TABS:
+        if retired.title in titles:
+            print(f"  FAIL {retired.title!r} is present again. It was "
+                  f"retired on 2026-12-02; something is recreating it.")
+            ok = False
+        else:
+            print(f"  retired        {retired.title!r} absent, as intended")
 
     print(f"  READ-BACK {'PASS' if ok else 'FAIL'}")
     return 0 if ok else 1

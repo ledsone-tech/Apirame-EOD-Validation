@@ -326,13 +326,28 @@ def test_tc10_older_work_dates_are_preserved_and_newest_leads():
                if cell(r, "Work Date") == "2026-11-28") == 6
 
 
-def test_the_per_card_detail_keeps_its_own_tab_and_key():
-    """Aggregating must lose nothing: the 19 card columns survive whole,
-    one tab over, under their own per-card key."""
+def test_the_per_card_tab_is_retired_and_nothing_writes_it():
+    """`EOD Card Detail` was deleted on 2026-12-02 at the requester's
+    instruction, having been told it was the only remaining copy of the
+    per-card rows.
+
+    This test used to assert the opposite - that the tab was in
+    `TAB_TITLES` so aggregation lost nothing. That was the right guard
+    while the tab existed, and keeping it would only have recorded a
+    decision that was deliberately reversed. What it guards now is that
+    the retirement STAYS done: the spec is still defined, so a historical
+    export can be parsed, but it is out of `TABS`, so no run writes it
+    and nothing recreates it after the deletion.
+    """
+    assert tsr.EOD_CARD_DETAIL.title not in tsr.TAB_TITLES
+    assert tsr.EOD_CARD_DETAIL not in tsr.TABS
+    assert tsr.EOD_CARD_DETAIL in tsr.RETIRED_TABS
+    #: The retired shape is kept intact, not quietly altered.
     assert tsr.EOD_CARD_DETAIL.headers == tsr.EOD_SUMMARY_CARD_HEADERS
     assert tsr.EOD_CARD_DETAIL.key_column == "Card Key"
+    #: And the tab that remains is still employee-keyed.
     assert tsr.EOD_SUMMARY.key_column == "Employee Key"
-    assert tsr.EOD_CARD_DETAIL.title in tsr.TAB_TITLES
+    assert tsr.EOD_SUMMARY.title in tsr.TAB_TITLES
 
 
 # ---------------------------------------------------------------------------

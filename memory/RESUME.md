@@ -1,7 +1,77 @@
 # RESUME: read this first
 
-**Last updated:** 2026-12-02, about 15:20 (Asia/Colombo). Overwrite this file at every checkpoint. A fuller handoff for a new session:
+**Last updated:** 2026-12-02, about 17:05 (Asia/Colombo). Overwrite this file at every checkpoint. A fuller handoff for a new session:
 `memory/handoff-2026-11-11.md` (older but still valid for background).
+
+## Update 2026-12-02 (latest) — `EOD Card Detail` DELETED, cards retired
+
+`CONTRACT.md` **1.12.0 §1.14**. Suite **3123 passed**. Read §1.12 only
+together with §1.14: **the "nothing is lost" guarantee was deliberately
+reversed the same day.**
+
+- The user asked for `EOD Card Detail` and
+  `EOD Summary archive 2026-12-02` gone from **all five** workbooks and
+  for per-card rows to stop being maintained. They were told first that
+  the card tab was live and the only remaining copy, and chose it.
+  **9 tabs, 384 rows, deleted on purpose** (team18 40+40, team19 65+65,
+  team20 22, team22 24+24, team23 52+52).
+- **`ph_dashboard.public.daily_task` is untouched** and is the full
+  per-card record. Every deleted row was exported first to
+  `03_Data/retired_eod_tabs/` (git-ignored: staff names + work text) by
+  `automation/remove_retired_eod_tabs.py` — the only script here that
+  deletes a worksheet. It matches the two titles **exactly**, not by
+  pattern, so `EOD Summary archive 2026-12-01` survived untouched, and it
+  refuses to delete if the export fails.
+- **The switch: `EOD_CARD_DETAIL` is out of `tsr.TABS`**, so nothing
+  writes it and nothing recreates it. Spec kept, unused, in the new
+  `tsr.RETIRED_TABS`.
+- `06_QA/read_back_eod_summary.py` now **FAILS if a retired tab
+  reappears** (it used to read the tab as proof of preservation).
+- Dangling pointers fixed: sweep-back sweeps 2 tabs not 3;
+  `Details Link` names the workbook only; the `Work Summary` truncation
+  marker points at `daily_task`; `setup_eod_tabs_for_team.py` no longer
+  creates the tab, so the next team does not get it back.
+- `EOD Summary` itself is unchanged — 24 columns, all §1.12 refusals, and
+  rows per date still 5 / 6 / 4 / 3 / 6.
+
+## Update 2026-12-02 (latest) — RENUHA TEAM IS PH TEAM 20, REPORTING LIVE
+
+`CONTRACT.md` **1.11.0 §1.13**. Suite **3123 passed**. **FIVE teams** now:
+18, 19, **20**, 22, 23.
+
+- **4 of 4 identities resolve**, on `ph_staff_user_id` alone: Renuha
+  (alloc 154 → staff **114**, the lead, confirmed independently by
+  `sub_team_lead`), Shanthini (155 → **36**), Tharshana (156 → **144**),
+  Vaishnavi (157 → **324**). No unresolved member.
+  **Traps:** staff_id 144 is Tharshana but allocation id 144 is team 19's
+  lead; and `daily_task.employeeId` is the **allocation** id (154-157),
+  not the staffUserId.
+- **EOD reporting is live and PASSES**: 4 rows per work date, verdicts
+  REVIEW only, KPIs reconciling, 22 card rows. Checked against
+  independent SQL. All five teams pass together: 5/6/**4**/3/6 rows
+  per date. `06_QA/read_back_eod_summary.py --all-teams` picks team20 up
+  on its own.
+- **Joined the ONE 09:00 run** (`config/ph_morning_run.json`, order 5).
+  **No scheduler created or modified.** Five teams on one trigger is a
+  measured quota cost, recorded as `_fifth_team_cost`.
+- **THE BLOCKER (item 16): 3 of 4 members cannot be delivered to.**
+  Shanthini, Tharshana and Vaishnavi use the v3 one-screen My Work layout
+  and their sheets hold **no formula at all**, so `sheet_refresh` has
+  nothing to rewrite and **no v3 sheet writer exists in this repo**. Only
+  Renuha's own sheet (v2) is refreshable. PostgreSQL submit and the
+  Supabase v2+v3 rebuild would work for all four.
+  `engine_config.mywork_v3_staff_ids` says which feed BUILDS run, **not**
+  which layout a sheet uses — read the sheet.
+- **Publishing is OFF and stays off** (item 17): `publishers.entries`
+  empty, and `Team20_Publish_Request_Worker` deliberately **not**
+  installed — it would run doing nothing. Needs a dated approval; being
+  the lead is not one.
+- New: `automation/install_team20_secrets.py` (copies the shared PH
+  credentials file-to-file without reading or printing a value) and
+  `automation/setup_eod_tabs_for_team.py` (team-generic; sets the three
+  EOD tab headers on an EMPTY tab, refuses if it finds one data row).
+- Item 18: a worker starting at logon does not run while the PC is logged
+  off. True for all five teams; a hosting decision, not a code one.
 
 ## Update 2026-12-02 (latest) — `EOD Summary` IS EMPLOYEE-WISE, ALL FOUR TEAMS
 

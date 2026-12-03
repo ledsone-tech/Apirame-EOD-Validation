@@ -601,20 +601,22 @@ def _sweep_back(cfg: dict, args, collected: dict, blocks: dict) -> dict:
     #: behaviour - out of scope, and the brief says leave it alone unless
     #: compatibility demands it.
     #:
-    #: All three together, never one of them: a card that arrives late is
-    #: aggregated into its employee's `EOD Summary` row, listed on
-    #: `EOD Card Detail` and counted in that date's KPI row. Sweeping the
-    #: summary alone would leave the three tabs describing different days.
-    swept = (tsr.EOD_SUMMARY.title, tsr.EOD_CARD_DETAIL.title,
-             tsr.EOD_KPI.title)
+    #: BOTH together, never one of them: a card that arrives late is
+    #: aggregated into its employee's `EOD Summary` row and counted in
+    #: that date's KPI row. Sweeping the summary alone would leave the two
+    #: tabs describing different days.
+    #:
+    #: `EOD Card Detail` was swept here too until 2026-12-02, when the
+    #: requester had the tab removed and per-card rows retired. It is out
+    #: of `tsr.TABS`, so there is no tab to sweep.
+    swept = (tsr.EOD_SUMMARY.title, tsr.EOD_KPI.title)
     rows = {t: list(blocks.get(t) or []) for t in swept}
     date_cursor = collected["work_date"]
     #: The link and label the row builders need. Carried over rather than
     #: re-resolved, so an older date's rows cannot acquire a different
     #: workbook, team name or cutoff authority from the date beside them.
     carried = {k: collected.get(k) for k in
-               ("target_spreadsheet_id", "card_detail_gid", "team_name",
-                "cutoff_authority")}
+               ("target_spreadsheet_id", "team_name", "cutoff_authority")}
     for _ in range(days):
         date_cursor = epd.previous_business_date(date_cursor)
         try:
@@ -636,7 +638,7 @@ def _sweep_back(cfg: dict, args, collected: dict, blocks: dict) -> dict:
             rows[t] += got[t]
         print(f"  sweep {date_cursor}  "
               f"{len(got[tsr.EOD_SUMMARY.title])} employee row(s), "
-              f"{len(got[tsr.EOD_CARD_DETAIL.title])} card row(s)")
+              f"{len(got[tsr.EOD_KPI.title])} KPI row(s)")
 
     for t in swept:
         if rows[t]:
@@ -771,15 +773,14 @@ def build_blocks(collected: dict) -> dict:
         tsr.EOD_SUMMARY.title: (
             _employee_rows(eod_summary, collected)
             if checkpoint == "1745" else None),
-        #: The per-card records, unchanged, one tab over. Written from
-        #: the same `eod_summary` collection as the employee rows, so the
-        #: two can never describe different cards.
-        tsr.EOD_CARD_DETAIL.title: (
-            [r for o, cards, ok, _i, _a in eod_summary
-             for r in tsr.eod_card_rows(o, cards,
-                                        validated_at=collected["run_at"],
-                                        source_ok=ok)]
-            if checkpoint == "1745" else None),
+        #: `EOD Card Detail` used to be supplied here, one row per work
+        #: card. Retired 2026-12-02 at the requester's instruction: the
+        #: tab was deleted from all five workbooks and per-card rows are
+        #: no longer maintained. The spec is out of `tsr.TABS`, so adding
+        #: a block here would be refused as an unknown tab anyway.
+        #: `EOD Summary` keeps the aggregated counts; the per-card record
+        #: is gone.
+        #:
         #: The §1 counters, summed from the employee rows above.
         tsr.EOD_KPI.title: (
             _kpi_rows(eod_summary, collected)
@@ -796,18 +797,22 @@ def build_blocks(collected: dict) -> dict:
 
 
 def _detail_link(collected: dict) -> str:
-    """A URL to the `EOD Card Detail` tab, or "" when it is not known.
+    """A URL to the workbook this row was written to, or "".
+
+    It pointed at the `EOD Card Detail` tab's own gid until 2026-12-02,
+    when that tab was deleted at the requester's instruction. There is no
+    per-card tab to deep-link to any more, so the link names the workbook
+    and stops there - an anchor to a `#gid=` that no longer exists would
+    open a blank sheet and look like a fault.
 
     Written as a plain URL, never a `=HYPERLINK(...)` formula: the writer
     sends values with gspread's default RAW input option, so a formula
     would land on the tab as literal text reading `=HYPERLINK(...`.
     """
     book_id = collected.get("target_spreadsheet_id") or ""
-    gid = collected.get("card_detail_gid")
     if not book_id:
         return ""
-    base = f"https://docs.google.com/spreadsheets/d/{book_id}/edit"
-    return f"{base}#gid={gid}" if gid is not None else base
+    return f"https://docs.google.com/spreadsheets/d/{book_id}/edit"
 
 
 def _employee_rows(eod_summary: list, collected: dict) -> list:
@@ -978,23 +983,6 @@ def _target_workbook_id(cfg: dict) -> str | None:
         delivery.read_text(encoding="utf-8")).get("spreadsheet_id")
 
 
-def _card_detail_gid(book) -> int | None:
-    """The `EOD Card Detail` tab's sheet id, or None when it is absent.
-
-    None rather than an exception: a workbook that has not been migrated
-    yet still deserves its employee rows, with a link that names the
-    workbook alone. The writer refuses the missing tab separately and
-    says so by name.
-    """
-    try:
-        for s in book.fetch_sheet_metadata()["sheets"]:
-            if s["properties"]["title"] == tsr.EOD_CARD_DETAIL.title:
-                return int(s["properties"]["sheetId"])
-    except Exception:                                   # noqa: BLE001
-        return None
-    return None
-
-
 def _team_display_name() -> str:
     from collector import team_profile as tp
     try:
@@ -1139,24 +1127,23 @@ def main() -> int:
     collected["team_name"] = _team_display_name()
     collected["cutoff_authority"] = _cutoff_authority(args.checkpoint)
 
-    #: A live run opens the workbook HERE rather than after the rows are
-    #: built, so `Details Link` can point at the `EOD Card Detail` tab
-    #: itself and not merely at the book. The same handle is reused for
-    #: the write, so this costs one extra metadata read and no second
-    #: authorisation. A dry run never touches Google: its link carries
-    #: the workbook only, which is the honest answer when the tab's id
-    #: has not been read.
+    #: A live run opens the workbook HERE and reuses the handle for the
+    #: write, so the run authorises once.
+    #:
+    #: It used to read the `EOD Card Detail` tab's gid at this point so
+    #: `Details Link` could deep-link to it. That tab was deleted on
+    #: 2026-12-02 and the link now names the workbook, so there is no gid
+    #: to look up and no reason for this block to fail a run.
     _book = None
     if args.live:
         try:
             import google_credentials as gc_early
             _book = gc_early.authorize().open_by_key(
                 collected["target_spreadsheet_id"])
-            collected["card_detail_gid"] = _card_detail_gid(_book)
         except Exception as exc:                        # noqa: BLE001
             print(f"note: the workbook could not be opened early "
-                  f"({type(exc).__name__}: {str(exc)[:90]}); Details Link "
-                  f"will name the workbook without the tab.")
+                  f"({type(exc).__name__}: {str(exc)[:90]}); it will be "
+                  f"opened again for the write.")
             _book = None
 
     blocks = build_blocks(collected)

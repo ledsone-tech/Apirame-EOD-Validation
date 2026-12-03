@@ -761,10 +761,29 @@ class PostgresBoardWriter(BoardWriter):
         conn = self.connection()
         answers = []
         for label, sql in statements:
-            with conn.cursor() as cur:
-                cur.execute(sql, {"staff_id": sid})
-                row = cur.fetchone()
-            conn.commit()
+            try:
+                with conn.cursor() as cur:
+                    cur.execute(sql, {"staff_id": sid})
+                    row = cur.fetchone()
+                conn.commit()
+            except Exception as exc:                        # noqa: BLE001
+                # v2 is the build every employee needs, and this role is
+                # permitted to run it: a failure there is a real failure.
+                if label == "v2":
+                    raise
+                # v3 is not. Measured 2026-12-02 for staff 198:
+                # "permission denied for table mywork_feed_slot" -
+                # fn_job_person_sheet_feed_v3 is NOT SECURITY DEFINER, so
+                # it runs as this role and this role cannot write that
+                # table, while v2 (which is) succeeds. Raising here would
+                # report DELIVERY_FAILED for a task that is saved and
+                # whose v2 feed IS built, so the v3 build is reported as
+                # not built and the chain goes on.
+                conn.rollback()
+                answers.append(
+                    f"{label} NOT BUILT: {type(exc).__name__}: "
+                    f"{str(exc).strip().splitlines()[0][:120]}")
+                continue
             value = row[0] if isinstance(row, (list, tuple)) else row
             answers.append(f"{label}: {str(value).strip()}")
         return f"staff {sid} ({version}) " + "; ".join(answers)

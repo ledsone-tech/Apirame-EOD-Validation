@@ -56,26 +56,45 @@ def test_load_config_refuses_a_missing_file(tmp_path, monkeypatch):
         orch.load_config()
 
 
-def test_load_config_refuses_an_out_of_scope_team(tmp_path, monkeypatch):
-    """team20 (Renuha) was removed from scope. A config naming it must
-    refuse rather than report on a team nobody configured."""
+def test_load_config_refuses_an_unconfigured_team(tmp_path, monkeypatch):
+    """A config naming a team with no profile must refuse, rather than
+    report on a team nobody configured.
+
+    This used to use `team20` as the example, because Renuha was out of
+    scope. Renuha was integrated on 2026-12-02, so the example had to
+    become a key that genuinely has no profile - otherwise the test
+    passes by accident today and tests nothing.
+    """
     bad = tmp_path / "ph_morning_run.json"
     bad.write_text(json.dumps({
-        "teams": [{"key": "team20", "order": 1}],
+        "teams": [{"key": "team21", "order": 1}],
         "approved_by": "x", "approved_at": "2026-11-30"}), encoding="utf-8")
     monkeypatch.setattr(orch, "CONFIG", bad)
     with pytest.raises(Exception):
         orch.load_config()
 
 
-def test_the_four_approved_teams_in_order_and_no_team20():
+def test_every_approved_team_is_configured_and_listed_once():
+    """What the pinned list was really protecting.
+
+    The literal `["team18", "team19", "team22", "team23"]` failed the day
+    Renuha was added, while nothing was wrong. The properties that matter
+    and do not change with the roster: every approved key is a real
+    profile, none is listed twice, and team 18 is read first.
+    """
     cfg = orch.load_config()
     keys = [t["key"] for t in cfg["teams"]]
-    assert keys == ["team18", "team19", "team22", "team23"], keys
-    assert "team20" not in keys
+    profiles = tp.load_profiles()
+
+    assert keys, "the approved team list is empty"
+    assert len(keys) == len(set(keys)), f"a team is listed twice: {keys}"
+    for key in keys:
+        assert key in profiles, f"{key} is approved but has no profile"
     # Team 18 first: its lead reads the 09:00 report every morning, so it
     # gets the snapshot closest to the cutoff.
     assert keys[0] == "team18"
+    # Renuha joined this one run rather than getting a second scheduler.
+    assert "team20" in keys
 
 
 def test_snapshot_first_is_on_and_pacing_is_configured():
@@ -105,7 +124,7 @@ def test_each_phase_is_invoked_with_its_own_team_flag():
     """Isolation is by process. Every phase must carry --team <key>, or a
     run inherits the default team's config and workbook."""
     for phase in ("B", "A", "A2"):
-        for key in ("team18", "team19", "team22", "team23"):
+        for key in [t["key"] for t in orch.load_config()["teams"]]:
             cmd = orch._phase_cmd(phase, key, live=True)
             assert "--team" in cmd, (phase, key)
             assert cmd[cmd.index("--team") + 1] == key
@@ -294,8 +313,10 @@ def test_snapshot_first_runs_every_B_before_any_A(monkeypatch, capsys):
     assert last_b < first_a, (
         "an A phase ran before the final B: snapshot-first is broken\n%s"
         % calls)
+    #: Every approved team's B ran, in the approved order. Taken from the
+    #: config rather than restated, so adding a team cannot fail this.
     assert [t for t, p in calls if p == "B"] == \
-        ["team18", "team19", "team22", "team23"]
+        [t["key"] for t in orch.load_config()["teams"]]
 
 
 def test_one_teams_failure_does_not_stop_the_others(monkeypatch):
@@ -303,7 +324,7 @@ def test_one_teams_failure_does_not_stop_the_others(monkeypatch):
     calls = _fake_runner(monkeypatch, {("team19", "B"): 1})
     rc = orch.main(["--allow-weekend"])
     done = {t for t, _ in calls}
-    assert done == {"team18", "team19", "team22", "team23"}, done
+    assert done == {t["key"] for t in orch.load_config()["teams"]}, done
     # and the run still reports the failure
     assert rc == 1, "a failed team must not be reported as rc=0"
 
@@ -361,8 +382,22 @@ def test_only_team_limits_the_run_for_a_controlled_test(monkeypatch):
 
 
 def test_only_team_refuses_a_team_not_in_the_approved_list(monkeypatch):
+    """`team20` was the example until it became an approved team on
+    2026-12-02. The example must be a key the list does not hold, or the
+    test proves nothing."""
     _fake_runner(monkeypatch, {})
-    assert orch.main(["--allow-weekend", "--only-team", "team20"]) == 2
+    approved = {t["key"] for t in orch.load_config()["teams"]}
+    assert "team21" not in approved
+    assert orch.main(["--allow-weekend", "--only-team", "team21"]) == 2
+
+
+def test_only_team_accepts_renuha_now_that_it_is_approved(monkeypatch):
+    """The other half of the pair above: team20 must actually be runnable,
+    or the integration added a config entry the runner still rejects."""
+    calls = _fake_runner(monkeypatch, {})
+    rc = orch.main(["--allow-weekend", "--only-team", "team20"])
+    assert rc == 0
+    assert {t for t, _ in calls} == {"team20"}
 
 
 def test_a_weekend_run_does_nothing_without_allow_weekend(monkeypatch):
@@ -422,4 +457,9 @@ def test_pacing_is_actually_applied_between_phases(monkeypatch):
               ["min_seconds_between_team_phases"])
     assert all(s == gap for s in slept), set(slept)
     # 4 teams x 3 phases = 12 phases, all but the first are paced
-    assert len(slept) == 11, len(slept)
+    #: One gap BETWEEN every pair of consecutive phase runs, and none
+    #: before the first: teams x 3 phases - 1. The literal was 11, correct
+    #: for four teams; a fifth team made it 14 and failed a test whose
+    #: subject is "a gap is taken between phases", which was still true.
+    phases_run = len(orch.load_config()["teams"]) * 3
+    assert len(slept) == phases_run - 1, (len(slept), phases_run)
