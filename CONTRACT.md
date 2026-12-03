@@ -1965,7 +1965,24 @@ Why this is the smallest safe shape:
   **refuse** `EOD Summary` on all five teams between the code change and
   the header write, so both must ship together.
 
-Not built: it changes the sheet contract on five leads' workbooks.
+**BUILT AND LIVE 2026-12-03** on the requester's instruction ("sheet la
+add aagidaa"). Column Y on all five workbooks, header written and read
+back, then all five refreshed: 24 employee rows carry a value, 0 blank,
+and every refresh appended `+0` rows - pure updates, so no history moved.
+
+One number needs explaining before a lead asks. The MISMATCH totals here
+are LOWER than the ones counted straight off column U: team 19 reads 1
+against 2, team 20 reads 2 against 3, team 23 reads 1 against 2. Both
+are right. Column U carries a verdict for every Detail row, including
+the employee's own `SELF_REPORTED` register cards; this column counts
+`ASSIGNED` work only, because that is what it is named after. The three
+missing MISMATCHes are all on self-reported rows. MATCH agrees exactly
+at 3, because all three sit on assigned tasks.
+
+`NOT_VERIFIABLE` appears for three people and means two different
+things: staff 36 has a resolved identity but zero assigned tasks, while
+the two with no bridge row have no assigned side to count at all. Both
+are honestly empty rather than a zero.
 
 ### 1.21 MATCH is reachable, and my "no employee types a BP ref" was wrong
 

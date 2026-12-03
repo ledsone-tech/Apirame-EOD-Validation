@@ -477,3 +477,126 @@ def test_an_employee_with_no_staff_id_receives_no_queue_rows():
         "an unresolved employee would be compared with int(None)")
     #: and the two Nones must not be allowed to match each other
     assert 'q.get("staff_id") is not None' in expr
+
+
+# ---------------------------------------------------------------------------
+# EOD Summary column 25: a count of the task verdicts, never a score
+# ---------------------------------------------------------------------------
+
+def test_the_summary_gained_exactly_one_column_at_the_right_hand_end():
+    from collector import three_source_report as tsr
+    H = tsr.EOD_SUMMARY_EMPLOYEE_HEADERS
+    assert len(H) == 25
+    assert H[-1] == "Assigned Task Reconciliation"
+    #: the twenty-four that were there keep their positions
+    assert H[:24] == (
+        "Employee Key", "Work Date", "Employee Name", "Canonical Staff ID",
+        "EOD Submission Status", "Submitted At (Asia/Colombo)",
+        "Timeliness", "Assigned Task Count", "EOD Work Card Count",
+        "Claimed Done", "In Progress", "Blocked",
+        "System Closed / Excluded", "Work Categories",
+        "Accounts / Marketplaces", "Total Reported Hours",
+        "Task IDs / SKU / Listing References", "Work Summary",
+        "Proof Provided Count", "Missing Proof Count",
+        "Evidence Verification", "Validation Result",
+        "Exact Validation Reason", "Details Link")
+
+
+def test_the_cell_is_a_count_and_shows_zero_rather_than_silence():
+    from collector import eod_employee_summary as ees
+    from collector import eod_task_validation as etv
+
+    got = ees.task_reconciliation({etv.MATCH: 2, etv.REVIEW: 13})
+    assert got == "MATCH 2 / MISMATCH 0 / REVIEW 13 of 15"
+    #: MISMATCH 0 is printed on purpose - it is the reassurance a lead
+    #: opens the tab for, and a missing word is not
+    assert "MISMATCH 0" in got
+    #: no ratio, no percentage, anywhere
+    assert "%" not in got
+    assert "/15" not in got.replace(" of 15", "")
+
+
+def test_a_rarer_status_appears_only_when_it_occurs():
+    from collector import eod_employee_summary as ees
+    from collector import eod_task_validation as etv
+
+    plain = ees.task_reconciliation({etv.REVIEW: 3})
+    assert plain == "MATCH 0 / MISMATCH 0 / REVIEW 3 of 3"
+    assert etv.NOT_SUBMITTED not in plain
+    assert etv.SOURCE_ERROR not in plain
+    withns = ees.task_reconciliation({etv.NOT_SUBMITTED: 1, etv.REVIEW: 2})
+    assert etv.NOT_SUBMITTED in withns
+    assert withns.endswith("of 3")
+
+
+def test_no_assigned_tasks_is_NOT_VERIFIABLE_not_a_zero_score():
+    from collector import eod_employee_summary as ees
+    from collector import eod_previous_day as epd
+
+    for empty in (None, {}):
+        assert ees.task_reconciliation(empty) == epd.NOT_VERIFIABLE
+
+
+def test_the_new_column_does_not_touch_the_quality_verdict():
+    """Requirement: REVIEW must not become PASS because tasks matched."""
+    from collector import eod_employee_summary as ees
+
+    body = (ROOT / "04_Build" / "collector"
+            / "eod_employee_summary.py").read_text(encoding="utf-8")
+    i = body.index("def validation_result(")
+    j = body.index("def validation_reason(", i)
+    assert "reconciliation" not in body[i:j], (
+        "validation_result must not see the task counts")
+    assert "task_reconciliation" not in body[i:j]
+    #: and PASS stays unreachable whatever the counts say
+    assert ees.validation_result(source_ok=True, identity_resolved=True,
+                                 timeliness="LATE") == ees.REVIEW
+    assert ees.validation_result(source_ok=True, identity_resolved=True,
+                                 timeliness="ON TIME") == ees.REVIEW
+
+
+def test_counts_are_keyed_by_person_AND_date():
+    """A swept earlier date must not borrow today's counts."""
+    mod = _checkpoint()
+    from collector import source_reconcile as sr
+    from collector import eod_task_validation as etv
+
+    log = [
+        {"staff_id": 198, "work_date": "2026-12-02", "status": etv.MATCH,
+         "source_type": sr.ASSIGNED},
+        {"staff_id": 198, "work_date": "2026-12-01", "status": etv.REVIEW,
+         "source_type": sr.ASSIGNED},
+        {"staff_id": 110, "work_date": "2026-12-02", "status": etv.REVIEW,
+         "source_type": sr.ASSIGNED},
+    ]
+    got = mod.reconciliation_counts(log)
+    assert got[(198, "2026-12-02")] == {etv.MATCH: 1}
+    assert got[(198, "2026-12-01")] == {etv.REVIEW: 1}
+    assert got[(110, "2026-12-02")] == {etv.REVIEW: 1}
+
+
+def test_self_reported_cards_are_not_counted_as_assigned():
+    mod = _checkpoint()
+    from collector import source_reconcile as sr
+    from collector import eod_task_validation as etv
+
+    log = [
+        {"staff_id": 198, "work_date": "D", "status": etv.MATCH,
+         "source_type": sr.ASSIGNED},
+        {"staff_id": 198, "work_date": "D", "status": etv.REVIEW,
+         "source_type": sr.SELF_REPORTED},
+    ]
+    got = mod.reconciliation_counts(log)
+    assert got == {(198, "D"): {etv.MATCH: 1}}, (
+        "the employee's own register cards were counted as assigned work")
+
+
+def test_an_unresolved_assignee_is_counted_for_nobody():
+    mod = _checkpoint()
+    from collector import source_reconcile as sr
+    from collector import eod_task_validation as etv
+
+    got = mod.reconciliation_counts([
+        {"staff_id": None, "work_date": "D", "status": etv.REVIEW,
+         "source_type": sr.ASSIGNED}])
+    assert got == {}

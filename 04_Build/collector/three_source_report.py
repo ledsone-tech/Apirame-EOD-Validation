@@ -347,6 +347,17 @@ EOD_SUMMARY_EMPLOYEE_HEADERS = (
     "Task IDs / SKU / Listing References", "Work Summary",
     "Proof Provided Count", "Missing Proof Count", "Evidence Verification",
     "Validation Result", "Exact Validation Reason", "Details Link",
+    #: Added 2026-12-03. A COUNT of this employee's `Assigned Task vs EOD
+    #: Validation` verdicts for this work date, aggregated from the
+    #: column that already exists on `Three-Source Task Detail`. It
+    #: invents nothing, and it is NOT a score: "MATCH 2 of 14" is not
+    #: 14% of anything, so it must never be summed, ranked or coloured as
+    #: a pass mark. It deliberately does NOT feed `Validation Result`,
+    #: which stays REVIEW or NOT VERIFIED on its own three inputs - so
+    #: the quality and deadline decisions stay separate from the
+    #: assigned-task reconciliation. Appended at the right-hand end so
+    #: the twenty-four existing columns keep their positions.
+    "Assigned Task Reconciliation",
 )
 
 EOD_SUMMARY = TabSpec(

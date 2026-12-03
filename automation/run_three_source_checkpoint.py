@@ -886,12 +886,21 @@ def build_blocks(collected: dict) -> dict:
                     status=t.status or "", close_note=t.note or ""),
                 cards, register_health=reg_health,
                 window_open=window_open)
-            eod_validation_log.append(
-                etv.log_record(
+            eod_validation_log.append({
+                **etv.log_record(
                     etv.AssignedTask(
                         bp_ref=t.bp_ref or "", staff_id=t.staff_id,
                         work_date=work_date, queue_task_id=t.queue_task_id),
-                    verdict))
+                    verdict),
+                #: Carried so `reconciliation_counts` can count ASSIGNED
+                #: work only. `tasks` also holds the employee's OWN
+                #: register cards (`SELF_REPORTED`), and counting those
+                #: in a column called "Assigned Task Reconciliation"
+                #: inflated the denominator with work nobody assigned -
+                #: 21 instead of 14 for one employee, which makes a
+                #: person's REVIEW count look worse than it is.
+                "source_type": t.source_type,
+            })
             detail.append(tsr.detail_row(
                 task=t, work_date=work_date, employee=employee,
                 source_health=health.get(sr.MY_WORK, "OK"),
@@ -953,7 +962,8 @@ def build_blocks(collected: dict) -> dict:
         #: The TAB: exactly ONE row per employee per work date, every one
         #: of their work cards aggregated into it.
         tsr.EOD_SUMMARY.title: (
-            _employee_rows(eod_summary, collected)
+            _employee_rows(eod_summary, collected,
+                           reconciliation_counts(eod_validation_log))
             if checkpoint == "1745" else None),
         #: `EOD Card Detail` used to be supplied here, one row per work
         #: card. Retired 2026-12-02 at the requester's instruction: the
@@ -997,18 +1007,50 @@ def _detail_link(collected: dict) -> str:
     return f"https://docs.google.com/spreadsheets/d/{book_id}/edit"
 
 
-def _employee_rows(eod_summary: list, collected: dict) -> list:
+def reconciliation_counts(validation_log: list) -> dict:
+    """`(staff_id, work_date) -> {status: n}`, from the column U log.
+
+    Keyed on the work date as well as the person, because a 1745 run also
+    SWEEPS earlier dates into `EOD Summary`; keyed on the staff id alone,
+    a swept row would have borrowed the current date's counts and quietly
+    reported the wrong day's reconciliation.
+    """
+    out: dict = {}
+    for rec in (validation_log or []):
+        #: ASSIGNED only. The column names assigned tasks, and the log
+        #: also carries the employee's own SELF_REPORTED register cards.
+        if rec.get("source_type") != sr.ASSIGNED:
+            continue
+        sid = rec.get("staff_id")
+        if sid is None:
+            #: A task whose assignee could not be resolved belongs to
+            #: nobody, so it is counted for nobody. It is already
+            #: reported in `out["queue_unresolved"]`.
+            continue
+        key = (sid, rec.get("work_date"))
+        out.setdefault(key, {})
+        status = rec.get("status")
+        out[key][status] = out[key].get(status, 0) + 1
+    return out
+
+
+def _employee_rows(eod_summary: list, collected: dict,
+                   recon: dict | None = None) -> list:
     """One row per employee, in the order the identities were read."""
     from collector import eod_employee_summary as ees
 
     link = _detail_link(collected)
-    return [
-        ees.employee_summary_row(
+    recon = recon or {}
+    rows = []
+    for o, cards, ok, ident, alloc_id in eod_summary:
+        key = (ident.staff_id, getattr(o, "work_date", None))
+        rows.append(ees.employee_summary_row(
             o, cards, ident,
             employee_name=employee_label(ident, alloc_id, ident.staff_id),
             source_ok=ok, detail_link=link,
-            identity_detail=getattr(ident, "detail", ""))
-        for o, cards, ok, ident, alloc_id in eod_summary]
+            identity_detail=getattr(ident, "detail", ""),
+            reconciliation_counts=recon.get(key)))
+    return rows
 
 
 def _kpi_rows(eod_summary: list, collected: dict) -> list:

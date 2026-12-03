@@ -344,10 +344,37 @@ def employee_key(work_date: str, identity) -> str:
     return f"{work_date}:ALLOC-{getattr(identity, 'alloc_employee_id', None)}"
 
 
+def task_reconciliation(counts: dict | None) -> str:
+    """The `Assigned Task Reconciliation` cell: a count, not a score.
+
+    `counts` maps an `eod_task_validation` status to how many of this
+    employee's assigned tasks hold it for this work date. The cell reads
+    `MATCH 2 / MISMATCH 0 / REVIEW 12 of 14`.
+
+    MATCH, MISMATCH and REVIEW are printed even at zero, because
+    "MISMATCH 0" is the reassurance a lead opens the tab for and a
+    missing word is not. The rest appear only when they occur.
+
+    Nothing here becomes a ratio or a percentage: two of fourteen
+    assigned tasks matching says nothing about the other twelve, and
+    `Validation Result` is the field that speaks to quality - on its own
+    three inputs, which do not include this one.
+    """
+    from collector import eod_task_validation as etv
+
+    if not counts:
+        return epd.NOT_VERIFIABLE
+    always = (etv.MATCH, etv.MISMATCH, etv.REVIEW)
+    parts = [f"{name} {counts.get(name, 0)}" for name in etv.STATUSES
+             if counts.get(name) or name in always]
+    return f"{' / '.join(parts)} of {sum(counts.values())}"
+
+
 def employee_summary_row(outcome, cards, identity, *,
                          employee_name: str, source_ok: bool = True,
                          detail_link: str = "",
-                         identity_detail: str = "") -> list:
+                         identity_detail: str = "",
+                         reconciliation_counts: dict | None = None) -> list:
     """One `EOD Summary` row: this employee, this work date, every card.
 
     `cards` is every `ph_daily_register.RegisterTask` the employee filed
@@ -394,6 +421,7 @@ def employee_summary_row(outcome, cards, identity, *,
                           identity_resolved=resolved,
                           identity_detail=identity_detail),
         detail_link,
+        task_reconciliation(reconciliation_counts),
     ]
 
 
