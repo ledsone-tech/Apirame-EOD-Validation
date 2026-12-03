@@ -1883,6 +1883,90 @@ warns against.
 
 ---
 
+### 1.22 Why the Summary does not show a task MATCH: it has no field for it
+
+Investigated 2026-12-03 on the requester's question about staff 198,
+work date 2026-12-02, `Employee Key 2026-12-02:198`.
+
+#### Root cause: a design gap, not stale data
+
+**The row is not stale.** Its header matches `EOD_SUMMARY_EMPLOYEE_HEADERS`
+exactly (24 of 24) and its `Work Summary` contains the literal text
+`Task ID: TMP-22-0003 / Ref: BP-710252`, which the employee typed at
+09:05:55 - so the row was built after her edit, by the team 22 refresh.
+
+The task-level verdicts simply have nowhere to go:
+
+* `eod_employee_summary.py` contains **no reference to
+  `eod_task_validation`**. The two are independent subsystems: one
+  writes column U of `Three-Source Task Detail`, one row per assigned
+  task; the other writes `EOD Summary`, one row per employee per date.
+  Nothing joins them.
+* **None of the 24 Summary columns carries an assigned-task verdict.**
+  `Validation Result` is not that verdict. It is computed by
+  `validation_result(source_ok, identity_resolved, timeliness)` - three
+  inputs, none of them a task match - and it returns `REVIEW` whenever
+  the sources answered and the identity resolved.
+
+#### So REVIEW is correct, and PASS was never available
+
+`REVIEW` is the **only** value her row could hold. It would read `REVIEW`
+with 0, 2 or all 14 of her tasks matching, because `PASS` and `FAIL` are
+deliberately unreachable: `VALIDATION_RESULTS` lists them so a reader
+can see they are excluded on purpose, and CLAUDE.md is explicit - "No
+score, rank or PASS is issued". Requirement 7 ("do not change REVIEW to
+PASS merely because two tasks matched") is therefore already a
+structural guarantee, not a policy anyone has to remember.
+
+#### The reconciliation, for the record
+
+Her 14 assigned rows for 2026-12-02: **2 MATCH, 12 REVIEW, 0 MISMATCH.**
+Against her six register cards:
+
+| Assigned | Board state | Card citing it | Verdict |
+|---|---|---|---|
+| `BP-710252` | closed, `amazon.co.uk/dp/...` note | 5535, Done, 8 ASINs, proof | **MATCH** |
+| `BP-710257` | closed, image-host note | 5537, Done, 9 ASINs, no proof | **MATCH** |
+| `BP-710256` | **`closed_at IS NULL`**, no note | none of the six | `REVIEW` |
+
+The other four cards (5536, 5538, 5539, 5540) cite no assigned
+reference, which is ordinary: the register's own page says "Nobody
+assigns tasks here. Each PH finds their own work", so most cards are
+self-found work and will never map to an assigned task.
+
+`Assigned Task Count 9` is not the same population as those 14 rows: it
+counts assigned ACTIONABLE work, while the Detail tab also carries
+MY_WORK board posts and system-closed items (`System Closed / Excluded`
+reads 12). The two numbers answer different questions and neither is
+wrong.
+
+#### Smallest safe way to surface it - PROPOSED, NOT BUILT
+
+One appended column, number **25**, `Assigned Task Reconciliation`,
+holding a plain count of that employee's column U verdicts for that work
+date, e.g. `MATCH 2 / REVIEW 12 / MISMATCH 0 / NOT SUBMITTED 0 of 14`.
+
+Why this is the smallest safe shape:
+
+* It is an **aggregate of a column that already exists**, computed from
+  the same verdicts a lead can already see per task. It invents nothing.
+* It does **not** touch `Validation Result`, `Timeliness`,
+  `Submitted At`, the proof counts or `Evidence Verification`, so the
+  quality and deadline decisions stay exactly where they are and stay
+  separate.
+* It is a count, **not a score and not a pass mark**. 2 of 14 matching
+  is not 14% of anything, and the column must never be summed, ranked or
+  coloured as if it were.
+* Appended at the right-hand end, so all 24 existing columns keep their
+  positions and a lead's saved filters survive.
+* **Cost is one cell per workbook**: the live grid is already 27 columns
+  wide with 24 in use, so unlike the Task Detail column this needs no
+  `add_cols`. It carries the same trap though - `validate_headers` will
+  **refuse** `EOD Summary` on all five teams between the code change and
+  the header write, so both must ship together.
+
+Not built: it changes the sheet contract on five leads' workbooks.
+
 ### 1.21 MATCH is reachable, and my "no employee types a BP ref" was wrong
 
 Added 2026-12-03, after the requester pointed at one employee's own
