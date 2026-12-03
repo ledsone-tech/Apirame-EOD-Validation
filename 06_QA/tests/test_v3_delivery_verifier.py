@@ -332,3 +332,66 @@ def test_the_checker_prints_no_dsn():
     assert "urlparse(dsn).username" in src
     for bad in ("print(dsn", "print(f\"{dsn", "{dsn}"):
         assert bad not in src, bad
+
+
+# ---------------------------------------------------------------------------
+# the authorization handover: it must stay truthful about who is blocked
+# ---------------------------------------------------------------------------
+
+HANDOVER = (ROOT / "11_Closure" /
+            "2026-12-02_RENUHA_IMMEDIATE_DELIVERY_AUTHORIZATION_REQUESTS.md")
+
+
+def test_the_handover_exists_and_names_both_owners():
+    assert HANDOVER.is_file(), HANDOVER
+    text = HANDOVER.read_text(encoding="utf-8")
+    assert "REQUEST 1" in text and "REQUEST 2" in text
+    assert "database owner" in text
+    assert "Apps Script owner" in text
+
+
+def test_the_handover_says_the_database_half_is_not_sufficient():
+    """The most important sentence in it. A reader who fixes only the
+    database half would hand over a Supabase credential and still see no
+    change on any employee's sheet."""
+    text = HANDOVER.read_text(encoding="utf-8")
+    assert "binding constraint" in text
+    assert "necessary and not sufficient" in text
+
+
+def test_the_handover_lists_all_three_database_gaps():
+    """One gap was found per attempt; reporting fewer would send the owner
+    back for a second round."""
+    text = HANDOVER.read_text(encoding="utf-8")
+    assert "GRANT USAGE ON FOREIGN SERVER" in text
+    assert "CREATE USER MAPPING FOR mcp_dbhub" in text
+    assert "umoptions" in text
+    #: and the rollback order, which is the part that bites
+    assert "Order matters" in text
+
+
+def test_the_handover_carries_no_credential_and_asks_for_none_back():
+    text = HANDOVER.read_text(encoding="utf-8")
+    assert "<<REDACTED>>" in text
+    assert "DO NOT send them back to us" in text
+    for n, line in enumerate(text.splitlines(), 1):
+        low = line.lower()
+        if any(k in low for k in ("password", "secret")) and "'" in line:
+            assert "<<REDACTED>>" in line, (n, line.strip())
+
+
+def test_the_handover_promises_no_sheet_damage():
+    """The three things the brief forbids, restated as commitments."""
+    text = HANDOVER.read_text(encoding="utf-8")
+    assert "will not convert these" in text
+    assert "B4" in text
+    assert "asking for a publicly writable one" in text
+
+
+def test_the_handover_does_not_claim_an_unmeasured_timing():
+    """It must publish the gap rather than fill it with a guess."""
+    text = HANDOVER.read_text(encoding="utf-8")
+    assert "unmeasured" in text
+    assert "NOT MET" in text
+    #: and the one number it does give is labelled as the job's cadence
+    assert "every_minutes = 5" in text
