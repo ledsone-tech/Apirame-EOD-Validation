@@ -1,6 +1,6 @@
 # CONTRACT.md — Yarl PH EOD Validation System
 
-Version 1.28.0 · 2026-12-04 · repository `ledsone-tech/Apirame-EOD-Validation`
+Version 1.29.0 · 2026-12-04 · repository `ledsone-tech/Apirame-EOD-Validation`
 
 > **1.14.0** adds §1.16 and **corrects two statements in §1.15**. v3
 > delivery is **not broken**: `PERSON_SHEET_FEED` rebuilds both feeds
@@ -2531,6 +2531,93 @@ are genuinely needed, and they are the thing that does not exist yet.
 Two things, both outside this repository, unblock it: `LPT-022-L1`
 passing so `KIND:GENERAL` reopens by its own-tests rule, and new queue
 rows for Dilani and Theepana carrying fresh Task IDs.
+
+### 1.29 LPT-022-L1: every proposed mechanism is DISPROVED, mine included
+
+2026-12-04, read only. Handover:
+`09_Documentation/LPT-022-L1_ADDENDUM_v_exempt.md`, commit `cf4e814`.
+Nothing applied, no gate forced, no permit bypassed, recursion guard
+untouched, `mirrors=1` preserved.
+
+#### My own `v_exempt` theory was WRONG
+
+I proposed that the gate skipped its whole quality-and-mirror block via
+`v_exempt`. The exemption needs more than a token:
+
+    v_tok := nullif(current_setting('staging_ai.gate_caller', true), '');
+    IF v_tok IS NOT NULL AND COALESCE(NEW.created_by,'') ~* ('^'||v_tok) THEN
+
+**`created_by` must BEGIN with the token.** The three tokens are
+`LEAD_REVIEW`, `BOARD_MESSAGE_ROUTE` and `EOD`; this test submits
+`created_by = 'Prime promise-test'`, which begins with none of them. So
+`v_exempt` is false for `LPT-022-L1` **whatever `gate_caller` holds**,
+which answers the leak question at the same time.
+
+Confirmed independently: `LPT-022-N1` and `LPT-022-V1` run immediately
+after it (`ORDER BY test_id`) at the same `last_run_at` of 05:40:04, and
+both returned `HELD` with `Q14 not your allocation`. A gate that was
+exempting inserts could not have written those notes.
+
+#### The batch-UPDATE theory was also wrong
+
+Read in full, that branch **does** append the id:
+
+    SET source_ref = v_bt.source_ref||','||NEW.post_id, ...
+
+and the counter's regex matches an appended id. **Both** branches satisfy
+the assertion, and §1.27 already showed the fresh-INSERT branch working
+in production five times, once for reviewer 139 itself.
+
+#### Ruled out, each with its own query
+
+`lpt_running` occurs **once** in the entire 36 KB function, inside PART F
+only. `v_today` is `(now() AT TIME ZONE 'Asia/Colombo')::date`, correct
+at 05:40. The gate loads `v_person` from **`v_person_canonical`** - the
+same view the test selects its holder from, so there is no mismatch
+between what the test picks and what the gate decides on. The
+`fn_followup_rungs` reassignment runs only when `v_rev_lvl = 'IS_LEAD'`
+and staff 79 is `STL`. The function has **no `EXCEPTION` block**, so a
+failing mirror INSERT would abort the statement rather than return
+`SENT`. `lead_review_batch_max` is 20 and no reviewer was at the cap.
+
+#### Requirement 3, answered and bounded
+
+The PART F stack test names **only** `fn_leader_promise_run`, so
+`fn_lpt_run_scope` cannot match it although its own comment says it runs
+the tests exactly as that function does. **The asymmetry is real** and
+worth fixing on its own merits: a bank run launched through the scope
+runner will not skip a closure the self-test itself caused. It is **not**
+this failure - the empty note proves no closed permit was applied - so
+widening it will not make the test pass. It is the one fix offered
+unconditionally.
+
+#### Requirement 5, answered honestly
+
+**Nothing in the code distinguishes production from the self-test.** Same
+`ELSIF`, same five satisfied preconditions, same two working branches,
+same `v_today`, same view. The difference lies in runtime state that no
+`pg_get_functiondef` or `SELECT` recovers after the fact.
+
+So **no mirror-side patch is proposed.** Guessing inside a `BEFORE
+INSERT` trigger that routes work for ~50 people would be irresponsible,
+and the brief forbids speculative production changes. What the handover
+does instead is reduce the owner's run to four values printed above the
+mirror branch - `v_exempt`, the token, `v_rev_id`/`v_rev_lvl`,
+`v_bt.post_id` - because everything else is now eliminated.
+
+#### Requirement 7 drafted
+
+`LPT-022-L2` forces the fresh-**INSERT** path (reviewer has no open
+same-day APPROVE row), `LPT-022-L3` forces the batch **UPDATE** path via
+`setup_sql`; both assert `mirrors=1`. `L3` matters most: today the append
+path is exercised only by accident of the hour the bank runs.
+
+#### Still NOT RESOLVED
+
+`LPT-022-L1` FAIL, `KIND:GENERAL` CLOSED, and neither Dilani's nor
+Theepana's My Work Sheet shows a task. The remaining steps need an
+authorized isolated run and the owner applying the fix; I have no channel
+to the `dbhub_mcp` / Prime owner.
 
 ### 1.21 MATCH is reachable, and my "no employee types a BP ref" was wrong
 
