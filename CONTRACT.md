@@ -1,6 +1,6 @@
 # CONTRACT.md — Yarl PH EOD Validation System
 
-Version 1.23.0 · 2026-12-03 · repository `ledsone-tech/Apirame-EOD-Validation`
+Version 1.29.0 · 2026-12-04 · repository `ledsone-tech/Apirame-EOD-Validation`
 
 > **1.14.0** adds §1.16 and **corrects two statements in §1.15**. v3
 > delivery is **not broken**: `PERSON_SHEET_FEED` rebuilds both feeds
@@ -2013,6 +2013,612 @@ things: staff 36 has a resolved identity but zero assigned tasks, while
 the two with no bridge row have no assigned side to count at all. Both
 are honestly empty rather than a zero.
 
+### 1.23 The Central Task Queue is NOT where today's bot work arrives
+
+Checked 2026-12-04, read only, after the question: today's bot-assigned
+tasks should be updated in the Central Task Queue, and the tasks the
+team leaders already added should still be there.
+
+#### Both kinds ARE there, and the tab says which is which
+
+The tab carries a `Task Source` column and a `Publisher` column, and
+together they separate the two:
+
+| team | rows | `BOT_ASSIGNED` | lead-added | publisher | newest `Assignment Date` | dated 12-04 |
+|---|---|---|---|---|---|---|
+| team18 | 28 | 19 | 9 | Utharsika | 2026-11-30 | 0 |
+| team19 | 16 | **16** | **0** | - | 2026-12-01 | 0 |
+| team20 | 13 | 10 | 3 | Renuha | **2026-12-04** | **3** |
+| team22 | 12 | 7 | 5 | Jubista | 2026-12-02 | 0 |
+| team23 | 22 | 19 | 3 | Jasmini | 2026-12-02 | 0 |
+
+Nothing a lead typed has been lost: their rows sit alongside the bot's
+on four of the five tabs. Team 19's tab holds **no lead-added row at
+all**, which is a fact about that tab, not a deletion - every one of its
+16 rows is `BOT_ASSIGNED`.
+
+#### But today's bot work does not come through this tab
+
+Measured in `staging_ai.person_board_post`:
+
+* **91 posts** were created today for the five teams' 22 people, between
+  **06:12 and 07:50**, every one of them bot-created (`owner_bot` set,
+  `author_llm` CLAUDE or GROK). **`source_ref LIKE '%QUEUE%'` matched 0
+  of them.**
+* Of **1,622 tasks due today** across the five teams, exactly **3** came
+  from a Central Task Queue.
+
+The bots write **straight to the board**, and the checkpoint reads them
+through the `MY_WORK` feed, not through the queue. So an empty "today"
+in a queue tab does not mean today's assignments are missing from the
+validation - they arrive by the other path. The `BOT_ASSIGNED` rows that
+DO sit in the tab are mirrors written by an upstream automation that is
+not in this repository; nothing here writes that tab, and `_read_queue`
+is read only.
+
+#### `Assignment Date` is the DUE date, and that caught me out
+
+Team 20's three rows dated 2026-12-04 are
+`TMP-20-0001/0002/0003` -> `BP-711182/711184/711186`, and they were
+**created 2026-12-03 at 14:48, 14:50 and 14:51** with `due_on
+2026-12-04`, by `TEAM20_QUEUE via fn_task_submit`, under
+`source_ref TEAM20-QUEUE-TMP-20-000n` - exactly the key
+`queue_reconcile.source_ref_for` builds. All three are still open.
+
+My first count asked for `created_at::date = today` and so reported 0
+queue-sourced tasks; the right question was `due_on`. A row dated today
+in that column was published yesterday FOR today.
+
+#### Two things recorded earlier are now out of date
+
+1. Team 20's queue held **0 rows** when §1.20 was written, which is why
+   its alias file says no spelling has been observed. It now holds 13,
+   and all 13 resolve to exactly one roster member with **0 unresolved
+   and no alias needed** - the first live test of the name resolver on a
+   team that had nothing to resolve when it was built. Attributions
+   before the fix would have been 52 (13 rows x 4 members); they are 13.
+2. Queue-to-board delivery for team 20 was "unmeasured". It is measured
+   now: three deliveries, ~14:48-14:51 on 2026-12-03.
+
+#### What is actually worth acting on
+
+The queue tabs are **stale, not broken**: team 18's newest row is five
+days old, team 19's three days, team 22's and team 23's two days. Only
+team 20's is current. Whether a lead should still be typing rows there
+daily is a question for the leads and for whoever owns the upstream
+mirror - it is not something this repository can fix, and no sheet was
+written in this check.
+
+### 1.24 TMP-22-0006/0007: ready, not saved, and today they would be held
+
+Asked on 2026-12-04 to get these two rows saved into PostgreSQL
+quickly. Checked read only; **nothing was submitted**.
+
+#### Where the two rows stand
+
+* Both are `PENDING_SYNC`, assigned to staff 198, published by the team
+  22 lead, dated and due 2026-12-04, with `OBJ-1` / `OBJ-2` and
+  `NOT_MEASURED`.
+* The publisher **validates them clean**: "eligible rows: 2",
+  `CREATED` x2, "would be submitted: passes the publisher check and the
+  gate pre-flight". No field needs fixing.
+* They are **not in `person_board_post`**: `TEAM22-QUEUE-` holds only
+  `TMP-22-0001/0003/0004/0005`. Their keys would be
+  `TEAM22-QUEUE-TMP-22-0006` and `-0007`.
+
+#### Why this repository cannot save them
+
+Two independent gates, neither of them mine to lift:
+
+1. CLAUDE.md: read only against every database, through
+   `collector.sources.assert_read_only`. Never write to a source system.
+2. `--live` needs `enabled: true` **and** `approved_by` in that team's
+   delivery file. The module's own docstring records that nobody has
+   given that approval, which is why the installed schedules carry no
+   `--live`.
+
+#### And today, publishing would not reach her anyway
+
+    KIND:GENERAL  TASK_KIND  CLOSED  2026-12-04 05:43:18  dbhub_mcp
+      SELFTEST FAIL 04 Dec 05:40 SL (DAILY_0530): LPT-022-L1.
+      Held, never routed to a person; reopens only on a full
+      self-test PASS
+
+This is the **same gate, same scope** that swallowed `TMP-22-0001` ->
+`BP-690381` on 2026-12-01: created and closed in the SAME SECOND at
+14:44:10 with `QUALITY_HOLD (MD-067): SEND_PERMIT CLOSED (KIND:GENERAL)
+... Held, never routed to a person`. `TMP-22-0003` and `TMP-22-0005` got
+through on 12-02 because the scope was open then - and those are the two
+that produced the only MATCHes on the whole report.
+
+So a submission today would be accepted into `person_board_post` and
+closed the same instant. The row would exist, the task would not reach
+her, and the EOD would show nothing. Saving it today achieves the
+opposite of what was asked.
+
+#### A reporting gap worth knowing about
+
+`sync_queue_to_board` returns **immediately after `td.preflight`** on a
+dry run. That pre-flight checks the Prime gate's FIELD rules; it does
+**not** read `send_permit`, which `fn_task_submit` enforces server-side.
+So "passes the publisher check and the gate pre-flight" is true about
+what it tested and still tells you nothing about whether the task will
+reach a person. A test now pins that the dry-run branch must not grow a
+claim about that gate without reading it.
+
+#### One bug fixed
+
+`print_intake` died with `UnicodeEncodeError` on a cp1252 console
+because the live team 22 queue holds `Current Status` values prefixed
+with U+1F7E1 - **after** printing the useful part, so a dry run looked
+like a crash and a scheduled run would lose the rest of its log. Both
+streams are now reconfigured to UTF-8 with `errors="replace"`. The sheet
+value is never altered; only this process's own output.
+
+#### What actually unblocks it
+
+`LPT-022-L1` passing, so `KIND:GENERAL` reopens - Tech and Prime's side,
+not this repository's. Then either approval for `--live`, or whoever
+owns the 17:45 pass runs it. The two rows keep their `PENDING_SYNC` and
+their idempotency keys meanwhile, so nothing is lost by waiting and
+nothing will be submitted twice.
+
+### 1.25 LPT-022-L1: one false FAIL is holding every GENERAL task
+
+Read-only investigation 2026-12-04, after asking what that failure is.
+Nothing was written anywhere.
+
+#### What the test is
+
+`LPT = Leader Promise Test`, `staging_ai.leader_promise_test`. Each row
+turns a sentence a leader actually said into an executable check.
+
+| field | value |
+|---|---|
+| `test_id` | `LPT-022-L1`, item 22, `LEGIT`, runner `SQL` |
+| `leader_words` | "It would be better to pull current data and assign tasks from that." |
+| `what_it_checks` | the current holder of the ASIN gets the task **via the lead** - R-092: the task lands on the member's sheet at once AND the lead's APPROVE line is created, so the lead can still see and override it |
+| `expect_rx` | `^(SENT\|LEAD_REVIEW) mirrors=1` |
+| `last_got` | **`SENT mirrors=0`** |
+| `last_run_at` | 2026-12-04 05:40:04, `DAILY_0530` |
+
+So the task was sent; the **lead's APPROVE line was not created**.
+
+#### The case it builds
+
+Its SQL picks the first Amazon UK ASIN whose holder has a reviewer at
+`TL`/`STL`. Run read-only, that is `B01B1J1YL2`, **holder staff 79**,
+**reviewer staff 139**, level `STL`. It then calls
+`staging_ai.fn_lpt_case`, which INSERTs a post and counts
+`source_ref ~ '^LEADREV:(.*,)?<post_id>(,|$)'`.
+
+The mirror is made by the `BEFORE INSERT` trigger
+`trg_board_post_content_gate` -> `fn_person_board_content_gate`
+(36 KB). Its mirror branch needs `quality_lead_review = on` (it is),
+reviewer at `TL`/`STL` (it is), `NOT v_direct`,
+`(NOT v_leadtask_ok OR v_lockdown)`, and the member not listed in
+`self_approve_staff` (`110,135,136,139` - 79 is not). It also
+**batches**, appending to an existing open same-day `APPROVE for <name>:`
+post for that reviewer while under `lead_review_batch_max = 20`.
+
+#### Why this is a FALSE failure
+
+**Production creates that exact mirror, for that exact pair.** At
+06:43:01 today - an hour AFTER the test failed at 05:40 - post `712827`
+went to member **79** and mirror `712828` went to lead **139** with
+`source_ref LEADREV:712827`, at **zero lag**, same second. Four more the
+same today (members 96, 163, 198, 114 to leads 139, 93, 110, 153).
+
+And it is **1 failure out of 70**: every one of the other 69 tests
+guarding `KIND:GENERAL` passes, including twelve that demand
+`mirrors=1` and get it.
+
+So the promise is being kept. What differs is the test's own
+construction: `fn_lpt_run_scope` runs each case in a block it
+deliberately rolls back (`RAISE EXCEPTION 'LPT_ROLLBACK'`) and sets
+`staging_ai.lpt_running`, and `fn_lpt_case` INSERTs directly rather than
+going through the path the bots use. Which of `v_direct` or
+`v_leadtask_ok` diverges cannot be pinned without RUNNING the gate,
+which is a write, so it was not done. A reviewer being a self-approver
+is **not** the cause: Jubista (110) is in `self_approve_staff` and the
+tests whose lead line lands on her still report `mirrors=1`.
+
+#### Why it matters far beyond one test
+
+`KIND:GENERAL` is `CLOSED` on this single FAIL, and that scope holds
+**every GENERAL task** - which is why `TMP-22-0006` and `TMP-22-0007`
+would be swallowed today (§1.24), and why `TMP-22-0001` -> `BP-690381`
+was created and closed in the same second on 12-01.
+
+#### The good news about reopening
+
+`KIND:GENERAL` is listed in
+`engine_config.send_permit_own_tests_reopen_scopes`, so it **reopens by
+itself** once its own tests pass - no human, and no full 281-test bank
+run needed. `fn_lpt_run_scope('KIND:GENERAL')` re-runs just these 70.
+
+One test is the whole blocker. It belongs to Prime/Tech, not to this
+repository, and fixing it means either correcting how `LPT-022-L1`
+builds its case or making the mirror observable inside the rolled-back
+transaction.
+
+### 1.26 LPT-022-L1 diagnosis: NOT RESOLVED, and why I stopped
+
+Asked 2026-12-04 to permanently fix `LPT-022-L1` and restore
+`KIND:GENERAL`. **Not resolved**, deliberately: the brief's own
+requirements 5 and 11 put the correction behind database-owner approval,
+and CLAUDE.md makes this repository read only against every database.
+Everything below is read only. Nothing was written, no gate was forced,
+no permit bypassed.
+
+#### Causes RULED OUT, with evidence
+
+| candidate | finding | verdict |
+|---|---|---|
+| `v_direct` (department) | `direct_assign_departments = Development Team\|Workflow Automation Team\|Technical Team`; staff 79 is **Portfolio Holders** | not the cause |
+| `v_leadtask_ok` | needs `source_ref ~ '^LEADTASK:MSG:[0-9]+$'`; the test passes `NULL` | not the cause |
+| `self_approve_staff` | `110,135,136,139`; the MEMBER is 79, not listed | not the cause |
+| reviewer level | staff 79 -> reviewer **139**, `STL` - the branch wants `TL`/`STL` | satisfied |
+| `quality_lead_review` | `on` | satisfied |
+| a self-approving REVIEWER | Jubista (110) IS in `self_approve_staff` and the tests whose lead line lands on her still report `mirrows=1` | disproved |
+| rollback alone | the mirror is written by the BEFORE INSERT trigger in the SAME transaction, so a rollback cannot hide it from `fn_lpt_case`'s own count | insufficient |
+
+So every documented condition for creating the mirror is satisfied for
+this exact person, and production proves the gate can do it: post
+`712827` -> mirror `712828`, member 79 -> lead 139,
+`source_ref LEADREV:712827`, **zero lag**, 06:43:01 today.
+
+#### One concrete defect FOUND
+
+`fn_person_board_content_gate` carries a "PART F" exemption so that
+during a promise-bank run a scope the self-test itself closed is
+skipped - "so the tests judge the rule, not the closure":
+
+    AND NOT (sp.reason LIKE 'SELFTEST FAIL%'
+             AND current_setting('staging_ai.lpt_running', true) = 'on'
+             AND v_stack ~ 'function (staging_ai\.)?fn_leader_promise_run\(')
+
+The stack check names **only `fn_leader_promise_run(`**. But
+`fn_lpt_run_scope` - whose own comment says it runs the tests "exactly
+as `fn_leader_promise_run` does" - is a DIFFERENT function, so a bank run
+launched through it is not recognised and the closure is NOT skipped.
+That is a real latent defect and it is reported as such.
+
+It is **not proved to be this failure**, and saying so would be
+guessing: `last_got` is `SENT mirrors=0` with an EMPTY note, so `v_q`
+was null and the permit was in fact skipped on that run.
+
+#### Where the cause must lie, and why I cannot close it
+
+Confirmed read only: `LPT-022-L1`'s own task text matches **0** enabled
+`task_kind_rule` rows, so it IS inside the closed `KIND:GENERAL` scope -
+the test and the thing it blocks are the same scope.
+
+That leaves exactly the two paths the brief's requirements 3 and 6 name:
+
+1. the **batch UPDATE** path - the branch first looks for an open
+   same-day `APPROVE for <name>:` row for that reviewer under
+   `lead_review_batch_max = 20` and appends to it, rather than inserting;
+2. the **`gate_caller`** token the gate sets and restores around the
+   mirror INSERT (`set_config('staging_ai.gate_caller', ...)`).
+
+Distinguishing them requires **executing** the gate and reading what it
+did. That is a write to production PostgreSQL. Requirement 4 asks for an
+authorized test environment; there is none for this remote database, and
+inventing one by writing to production is the thing requirement 11
+forbids. **So the diagnosis stops here, one step short, on purpose.**
+
+#### Two corrections to the brief's premise
+
+1. `BP-712902` and `BP-712903` are **not** `TMP-23-0006/0007`. They carry
+   `source_ref TEAM23-QUEUE-TMP-23-0004` (staff 96, Dilani) and
+   `-TMP-23-0005` (staff 79, Theepana), submitted today at 10:01:24 and
+   10:03:05. `TMP-23-0006/0007` have no post at all.
+2. Those two were **not** held by `send_permit`. Their note reads
+   `HELD_BY_PRIME_GATE (trigger): listing content not from
+   channel_listing_content with claude_review_status PASS`, and their
+   text resolves to kind `LISTING_CONTENT`, which is explicitly **NOT**
+   subject to `KIND:GENERAL`. Reopening `KIND:GENERAL` would not release
+   them; a different gate holds them.
+
+#### Requirement 12, answered with evidence
+
+Duplicate delivery is already prevented, by the mechanism this repo
+documents: `source_ref` is the idempotency key, and
+`task_delivery.existing_submission` is consulted **before every
+submission** - one post found means recover the reference and submit
+nothing. `BP-712902/712903` hold the keys for `TMP-23-0004/0005`, so
+those two can never be submitted again; `TMP-23-0006/0007` carry
+DIFFERENT keys, so publishing them could not collide with those posts
+either. Neither direction can duplicate.
+
+But their text is the same `Review & Optimise 5 eBay IDs...` shape, so
+`TMP-23-0006/0007` would resolve to `LISTING_CONTENT` too and meet the
+same listing-content gate that just held `0004/0005` - not
+`KIND:GENERAL`. Publishing them today looks likely to produce two more
+held rows.
+
+#### And §1.24 stands, re-verified
+
+`TMP-22-0006` and `TMP-22-0007` match **0** `task_kind_rule` rows, so
+they ARE inside the closed `KIND:GENERAL`. Illakiya's two tasks really
+would be held today.
+
+#### Acceptance criteria: 0 of 7 met
+
+Not one of the final criteria is satisfied, and none can be from here:
+the fix needs a gate execution and an owner's approval. Reporting this
+as RESOLVED would be false.
+
+### 1.27 Team 23's real blocker is a TITLE PREFIX, and one hypothesis is disproved
+
+2026-12-04. Approval was given to proceed, with the condition that the
+`dbhub_mcp` / Prime database owner confirms before any production write.
+**I have no channel to that owner** - no mail, no ticket, no board I can
+post to - so every write-gated step stays blocked and nothing was
+written. What follows is read only, and it finishes the one item that
+needed no write at all.
+
+#### Team 23: the tasks are MISCLASSIFIED, not content-gated
+
+The provenance gate is narrower than it looks:
+
+    IF NEW.closed_at IS NULL
+       AND (NEW.detail ILIKE '%CONTENT_TO_PUBLISH%'
+            OR NEW.text ILIKE '[Listing content]%')
+       AND NOT EXISTS (SELECT 1 FROM listing_generator.channel_listing_content c
+                        WHERE c.claude_review_status='PASS'
+                          AND COALESCE(NEW.detail,'') ~ ('content_id\s+'||c.content_id||'\M'))
+    THEN hold
+
+Measured on the two held posts:
+
+| | BP-712902 (Dilani, 96) | BP-712903 (Theepana, 79) |
+|---|---|---|
+| title starts `[Listing content]` | **true** | **true** |
+| detail has `CONTENT_TO_PUBLISH` | false | false |
+| detail cites a `content_id` | false | false |
+| what the detail actually is | `Assigned eBay IDs: ... Review the sales performance of all 5` | same |
+
+So these carry **no generated content whatsoever**. They are ordinary
+"review five eBay IDs" tasks for a person. The ONLY thing that held them
+is the literal `[Listing content]` prefix on the Task Title, which trips
+a gate built for AI-written listing copy awaiting review.
+
+**The correct resolution is to remove that prefix from the Task Title in
+the team 23 Central Task Queue row.** Then the gate's first condition is
+false and the provenance check never runs. That is not bypassing the
+gate - requirement 6 is respected - because the gate genuinely does not
+apply to a task that publishes no content. Nothing in THIS repository
+adds that prefix (checked: zero occurrences outside documentation), so
+it was typed into the queue, and correcting it is the lead's edit on the
+lead's own intake tab.
+
+Reopening `KIND:GENERAL` would not have helped these two: their kind
+resolves to `LISTING_CONTENT`, which is explicitly outside that scope.
+
+#### One hypothesis DISPROVED, before it reaches the owner
+
+A diagnosis written for the database owner at 11:08 today
+(`09_Documentation/LPT-022-L1_DIAGNOSIS_FOR_DB_OWNER.md`, by a
+concurrent session, uncommitted) concludes that the failing runs take
+the **new-row `INSERT`** branch - because at 05:40 no same-day APPROVE
+row exists yet - and the passing runs take batch-append, so the INSERT
+branch "is the branch to look at".
+
+The data contradicts that. Mirrors whose `source_ref` holds a SINGLE id
+are by definition the new-row INSERT branch, and that branch succeeds
+repeatedly, **including for reviewer 139**:
+
+| mirror | reviewer | `source_ref` | when |
+|---|---|---|---|
+| `BP-710442` | 110 | `LEADREV:710441` | 12-03 06:11:02 |
+| `BP-710560` | 93 | `LEADREV:710559` | 12-03 06:39:01 |
+| `BP-710570` | 136 | `LEADREV:710569` | 12-03 06:39:01 |
+| `BP-711099` | 24 | `LEADREV:711055` | 12-03 09:16:02 |
+| `BP-712828` | **139** | `LEADREV:712827` | 12-04 06:43:01 |
+
+So the branch is not the differentiator and the owner should not spend
+the instrumented run on it. That doc's groundwork is otherwise sound and
+worth keeping - its ruled-out table matches mine independently, and it
+adds two facts I had not established: the reviewer chain is 79 -> 139
+(STL) -> 29 (TL), and the function contains **no `EXCEPTION` block at
+all**, so a failing mirror INSERT could not have been swallowed; it
+would have aborted the statement. That section needs correcting before
+the doc goes to the owner. I did not edit it: another session has it
+open and uncommitted.
+
+#### What the remaining asymmetry actually is
+
+Every mirror that exists in production was created by a real sender job.
+`fn_lpt_case` is the only caller that INSERTs into `person_board_post`
+directly. The gate wraps its own mirror INSERT in
+`set_config('staging_ai.gate_caller', ..., true)` and restores the
+previous token afterwards, so `gate_caller` - not the branch - is the
+one input that differs between a job-originated insert and the
+self-test's raw one. That is where the instrumented run should look.
+
+#### Status against the nine steps
+
+Steps 1-4 and 8-9 need the owner's confirmation and a gate execution:
+blocked, untouched. Step 5 is **done and diagnosed** above. Steps 6 and
+7 are respected: no gate bypassed, and no HELD reference republished.
+**Not SUCCESS** - neither employee's My Work Sheet shows a task, and
+saying otherwise would be false.
+
+### 1.28 The team 23 titles are ALREADY correct, and correcting them is what blocks them
+
+2026-12-04, asked to strip `[Listing content]` from `TMP-23-0006` /
+`TMP-23-0007` and publish. **Nothing was edited and nothing was
+published**, for the reasons below. All read only.
+
+#### Requirement 2 is already satisfied - and §1.27's attribution was wrong
+
+The team 23 Central Task Queue rows read, verbatim:
+
+| row | Task ID | Assigned To | Task Title | Sync Status | BP Ref |
+|---|---|---|---|---|---|
+| 25 | `TMP-23-0004` | Dilani | `Review & Optimise 5 eBay IDs with No Sales in the Last 3 Months` | `SUPERSEDED` | `BP-712902` |
+| 26 | `TMP-23-0005` | Theepana | `Review & Optimise 5 eBay IDs with No Sales in the Last 3 Months` | `SUPERSEDED` | `BP-712903` |
+
+**There is no `[Listing content]` prefix in the queue.** The titles are
+exactly the corrected wording already, so there was nothing to remove
+and no cell was touched.
+
+That corrects §1.27, which said the prefix "was typed into the queue".
+What can be established: nothing in THIS repository adds it (zero
+occurrences outside documentation), and only two database functions
+mention it - `fn_job_content_delivery`, which legitimately prefixes
+genuine generated-content tasks, and the gate that tests for it. Neither
+created these posts; `BP-712902/712903` were written by `TEAM23_QUEUE via
+fn_task_submit` at 10:01:24 and 10:03:05. So the prefix arrived **with
+the submission input** and the queue has since been corrected and the
+rows marked `SUPERSEDED`. Who prefixed it at 10:01 is not visible from
+here.
+
+#### `TMP-23-0006` and `TMP-23-0007` DO NOT EXIST
+
+Not in the queue, and no post carries their keys. The real rows are
+`0004` and `0005`. Those two IDs have now been named in three briefs and
+have never existed; the pair that exists is the pair already held.
+
+#### Requirement 3, and why requirement 4 then forbids publishing
+
+| title | resolved kind | provenance gate | `KIND:GENERAL` | permit |
+|---|---|---|---|---|
+| `[Listing content] Review & Optimise...` | `LISTING_CONTENT` | **hits it** | outside | CLOSED |
+| `Review & Optimise...` (corrected) | none, **0 rules** | **clears it** | **INSIDE** | **CLOSED** |
+
+Removing the prefix does clear the provenance gate - and moves the task
+straight into the closed `KIND:GENERAL` scope. **The correction and the
+publication are mutually exclusive today**: in the prefixed form a
+provenance gate holds it, and in the corrected form `send_permit` holds
+it. Requirement 4 says do not publish while the applicable gate is
+CLOSED, so publishing is refused. This is the same `LPT-022-L1` blocker
+as §1.25-1.27, now reached from the other side.
+
+#### Requirement 6, duplicates: clear
+
+All ten assigned eBay IDs checked against every post for those two
+people since 2026-11-01: **0 open posts** for every one of the ten. Each
+appears only in a closed (held) post; `162308961886` in two. So no
+active duplicate assignment exists and a fresh publish could not collide
+with live work.
+
+#### Requirement 5 respected
+
+`BP-712902/712903` are not reused and not republished. Their queue rows
+are `SUPERSEDED`, which is consistent: re-running `0004`/`0005` would hit
+`source_ref TEAM23-QUEUE-TMP-23-0004/0005`, and
+`task_delivery.existing_submission` would recover those very held refs -
+exactly the reuse the requirement forbids. New rows with new Task IDs
+are genuinely needed, and they are the thing that does not exist yet.
+
+#### Final result: FAIL on delivery
+
+| req | state |
+|---|---|
+| 1 verify assignments, IDs, instructions, deadlines | **PASS** - Dilani 5 IDs, Theepana 5 IDs, both dated and due 2026-12-04, instructions intact |
+| 2 remove only the prefix | **nothing to do** - queue titles already correct |
+| 3 confirm kind and check `send_permit` | **PASS** - corrected form is `KIND:GENERAL`, permit CLOSED |
+| 4 do not publish while the gate is CLOSED | **honoured** - refused |
+| 5 do not reuse the HELD records | **honoured** |
+| 6 check duplicates | **PASS** - 0 open posts across all ten IDs |
+| 7 publish | **BLOCKED** - gate CLOSED, owner authorization absent |
+| 8 verify OPEN in PostgreSQL | **not reached** |
+| 9 verify in both My Work Sheets | **FAIL** - nothing published, nothing to see |
+
+Two things, both outside this repository, unblock it: `LPT-022-L1`
+passing so `KIND:GENERAL` reopens by its own-tests rule, and new queue
+rows for Dilani and Theepana carrying fresh Task IDs.
+
+### 1.29 LPT-022-L1: every proposed mechanism is DISPROVED, mine included
+
+2026-12-04, read only. Handover:
+`09_Documentation/LPT-022-L1_ADDENDUM_v_exempt.md`, commit `cf4e814`.
+Nothing applied, no gate forced, no permit bypassed, recursion guard
+untouched, `mirrors=1` preserved.
+
+#### My own `v_exempt` theory was WRONG
+
+I proposed that the gate skipped its whole quality-and-mirror block via
+`v_exempt`. The exemption needs more than a token:
+
+    v_tok := nullif(current_setting('staging_ai.gate_caller', true), '');
+    IF v_tok IS NOT NULL AND COALESCE(NEW.created_by,'') ~* ('^'||v_tok) THEN
+
+**`created_by` must BEGIN with the token.** The three tokens are
+`LEAD_REVIEW`, `BOARD_MESSAGE_ROUTE` and `EOD`; this test submits
+`created_by = 'Prime promise-test'`, which begins with none of them. So
+`v_exempt` is false for `LPT-022-L1` **whatever `gate_caller` holds**,
+which answers the leak question at the same time.
+
+Confirmed independently: `LPT-022-N1` and `LPT-022-V1` run immediately
+after it (`ORDER BY test_id`) at the same `last_run_at` of 05:40:04, and
+both returned `HELD` with `Q14 not your allocation`. A gate that was
+exempting inserts could not have written those notes.
+
+#### The batch-UPDATE theory was also wrong
+
+Read in full, that branch **does** append the id:
+
+    SET source_ref = v_bt.source_ref||','||NEW.post_id, ...
+
+and the counter's regex matches an appended id. **Both** branches satisfy
+the assertion, and §1.27 already showed the fresh-INSERT branch working
+in production five times, once for reviewer 139 itself.
+
+#### Ruled out, each with its own query
+
+`lpt_running` occurs **once** in the entire 36 KB function, inside PART F
+only. `v_today` is `(now() AT TIME ZONE 'Asia/Colombo')::date`, correct
+at 05:40. The gate loads `v_person` from **`v_person_canonical`** - the
+same view the test selects its holder from, so there is no mismatch
+between what the test picks and what the gate decides on. The
+`fn_followup_rungs` reassignment runs only when `v_rev_lvl = 'IS_LEAD'`
+and staff 79 is `STL`. The function has **no `EXCEPTION` block**, so a
+failing mirror INSERT would abort the statement rather than return
+`SENT`. `lead_review_batch_max` is 20 and no reviewer was at the cap.
+
+#### Requirement 3, answered and bounded
+
+The PART F stack test names **only** `fn_leader_promise_run`, so
+`fn_lpt_run_scope` cannot match it although its own comment says it runs
+the tests exactly as that function does. **The asymmetry is real** and
+worth fixing on its own merits: a bank run launched through the scope
+runner will not skip a closure the self-test itself caused. It is **not**
+this failure - the empty note proves no closed permit was applied - so
+widening it will not make the test pass. It is the one fix offered
+unconditionally.
+
+#### Requirement 5, answered honestly
+
+**Nothing in the code distinguishes production from the self-test.** Same
+`ELSIF`, same five satisfied preconditions, same two working branches,
+same `v_today`, same view. The difference lies in runtime state that no
+`pg_get_functiondef` or `SELECT` recovers after the fact.
+
+So **no mirror-side patch is proposed.** Guessing inside a `BEFORE
+INSERT` trigger that routes work for ~50 people would be irresponsible,
+and the brief forbids speculative production changes. What the handover
+does instead is reduce the owner's run to four values printed above the
+mirror branch - `v_exempt`, the token, `v_rev_id`/`v_rev_lvl`,
+`v_bt.post_id` - because everything else is now eliminated.
+
+#### Requirement 7 drafted
+
+`LPT-022-L2` forces the fresh-**INSERT** path (reviewer has no open
+same-day APPROVE row), `LPT-022-L3` forces the batch **UPDATE** path via
+`setup_sql`; both assert `mirrors=1`. `L3` matters most: today the append
+path is exercised only by accident of the hour the bank runs.
+
+#### Still NOT RESOLVED
+
+`LPT-022-L1` FAIL, `KIND:GENERAL` CLOSED, and neither Dilani's nor
+Theepana's My Work Sheet shows a task. The remaining steps need an
+authorized isolated run and the owner applying the fix; I have no channel
+to the `dbhub_mcp` / Prime owner.
+
 ### 1.21 MATCH is reachable, and my "no employee types a BP ref" was wrong
 
 Added 2026-12-03, after the requester pointed at one employee's own
@@ -2616,6 +3222,160 @@ unresolvable, that an ambiguous name is never offered, and that the alias
 file used to compute the list is the one
 `run_three_source_checkpoint` reads. Suite **3307 passed, 5 skipped**.
 
+### 1.24 Every team's EOD is now validated the same evening, and the first live run was put to sleep
+
+Requested 2026-12-04 (session of 2026-12-03 evening): *"ph odathu all team
+members odathum eod validate panrathu 17.55 ku run aagaanum"* — every
+team's EOD validated the same evening, not the next morning.
+
+#### What was actually true before
+
+The only PH EOD validation registered on this machine was phases **A** and
+**A2** of `run_all_teams_0900.py`, and both read the **previous** working
+day. So Wednesday's EOD was first validated on Thursday morning, and a
+lead who opened the workbook on Wednesday evening was reading Tuesday's
+figures. Two older single-team tasks existed and were **Disabled**:
+`Team18_EOD_Validation_1500` (last ran 2026-11-24) and
+`Team18_Assignment_QA_0900` (2026-11-30), both superseded by the one
+all-teams morning run.
+
+#### 17:55 is not a new business time
+
+It is the already-approved `1745` checkpoint — the assigned-task vs
+PH-register reconciliation — run at the minute `collector.checkpoints`
+already documents for the scheduler:
+
+| | |
+|---|---|
+| **cutoff** | each team's own `reconciliation_cutoff`, **17:45**, measured per team: `APPROVED` for team18 (Apirame 2026-11-25T12:31:27+05:30), team19/22/23 (2026-11-30) and team20 (2026-12-02). `live writes True` on all five. |
+| **scheduler** | **17:55**, the value `Settings.reconciliation_run_at` documents, ten minutes clear of `Team18_Central_Queue_Publisher_1745` because the Sheets quota counts requests per minute per user. |
+
+Because 17:55 is **after** the cutoff, no `--force` is needed and nothing
+is read early — `run_three_source_checkpoint` still refuses a 1500 or 1745
+checkpoint before its cutoff, and `cutoff_for('1745')` still **raises** for
+a team that records no `approved_by`/`approved_at`. The new runner reports
+and skips such a team rather than measuring it against a borrowed time.
+
+#### What was built
+
+* **`automation/run_all_teams_1755.py`** — phases **A then A2 for TODAY**,
+  every approved team, reusing `run_all_teams_0900`'s own `load_config`,
+  `run_phase`, pacing and rc vocabulary so there is **one** definition of
+  each. **Phase B is not run**: B is the 09:00 assignment snapshot, and a
+  17:55 reading of it would either be relabelled 09:00 or become a second
+  snapshot nobody approved.
+* `_phase_cmd` gained an optional `date`. Omitted, the morning run behaves
+  exactly as before (`--eod-previous-day`, no `--date`); given, phase A
+  runs `--checkpoint 1745 --date <d>` and A2 `--date <d>`. The two are
+  mutually exclusive in the checkpoint itself, so only one is ever built.
+* **`run_all_teams_1755.cmd` + `run_all_teams_1755_hidden.vbs`** — the
+  hidden-launcher pattern from the first day rather than after the
+  incident, because an evening job is the most exposed of all.
+* **`Team18_All_Teams_EOD_1755`** registered Mon–Fri 17:55, Interactive /
+  Limited, `IgnoreNew`, `StartWhenAvailable`, `WakeToRun`, limit PT1H —
+  the same principal and settings as the 09:00 task.
+* **The 09:00 run is unchanged** and still does B, A and A2 for the
+  previous working day. That is deliberate: it is the safety net for an
+  evening this run fails or the PC is off, and it is idempotent —
+  `history_block.merge` replaces the block for the date being written and
+  keeps every other date.
+
+#### The first live run, measured: nothing hung, the PC slept
+
+`Team18_All_Teams_EOD_1755` was started at 17:59:29 on 2026-12-03.
+
+```
+17:59:45  team18 A  rc=0 (30.8s)   PASS   live
+18:00:19  team18 A2 rc=0 (12.2s)   PASS   live
+18:00:41  team19 A  starting
+18:01:11  Kernel-Power 42: "The system is entering sleep"
+05:59:33  Power-Troubleshooter 1: returned from a low power state
+          -> subprocess.TimeoutExpired after 1800s, UNCAUGHT
+```
+
+Two separate findings, and neither is the one it looked like:
+
+1. **team19's phase A was never broken.** Re-run as a dry pass at 06:01 the
+   next morning it returned **rc=0 in 12 seconds**. The machine went to
+   sleep 30 seconds into the phase and froze the process for twelve hours;
+   the 1800-second timeout fired the instant it thawed. The AC idle
+   timeout is **30 minutes** and a background scheduled task does **not**
+   reset Windows' idle timer, so a 17:55 start is structurally exposed:
+   by then nobody is touching the PC and the countdown is already running.
+2. **`run_phase` did not catch `TimeoutExpired`**, so it left `main()` as a
+   traceback. team19 was never recorded and **team22, team23 and team20
+   never ran at all**. The docstring's promise that "one team's failure
+   does not stop the others" was true for a non-zero exit and **false for
+   a hang** — which is the failure mode a scheduled job actually meets.
+   This was a pre-existing defect in the **morning** runner too; the
+   evening run only exposed it.
+
+#### What was changed because of it
+
+* `run_phase` catches `TimeoutExpired`, keeps whatever the phase had
+  already printed, records `RC_TIMEOUT = -1` (negative, so it can never
+  collide with a real exit code) and **carries on with the next team**. It
+  is not retried: the phase has already held the run for its full timeout.
+* `RC_MEANING[RC_TIMEOUT] = (FAIL, "timed out - the phase never returned")`,
+  and `exit_code_for` maps it to **1** for the scheduler, because Windows
+  would report a negative exit as `0xFFFFFFFF` and nobody would know a
+  phase hung.
+* `keep_system_awake` holds `ES_CONTINUOUS | ES_SYSTEM_REQUIRED` across the
+  **whole** evening loop — not per phase, because the 22-second gap
+  between phases is exactly when an already-counting idle timer fires. It
+  is released afterwards, it never fails the run, and it does **not**
+  override a sleep the user chooses, a lid close or a shutdown. Those stay
+  the user's decision, which is why the 09:00 safety net is kept.
+* `WakeToRun` on the task, so a PC already asleep at 17:55 is woken.
+
+#### What this does NOT fix
+
+* **2026-12-03's EOD was live-validated for team18 only** by the evening
+  run. The other four were closed the next morning — by the 09:00 run, as
+  designed. Measured on the live tabs at 09:10 on 2026-12-04, column A of
+  `15-00 EOD Validation`:
+
+  | team | latest block then | validated at |
+  |---|---|---|
+  | team18 | **2026-12-03** | 2026-12-03T18:00:07 — the evening run |
+  | team19 / team22 / team23 / team20 | 2026-12-02 | 2026-12-03T09:20–09:24 |
+
+  **The safety net worked, and an agent reading one field concluded it had
+  not.** The PC slept 08:31:32 and resumed 09:03:38, so the 09:00:30
+  trigger was missed; `Team18_Daily_0900_Validation` carries `WakeToRun =
+  False` and could not wake it. But `StartWhenAvailable` launched the run
+  **6 minutes after resume, at 09:06:36**. At 09:05:28 — one minute before
+  that — `Get-ScheduledTaskInfo` showed `LastRunTime 2026-12-03` and
+  `NextRunTime 2026-12-07`, and **`NextRunTime` was read as proof the day
+  had been skipped**. It is not: it is the next *scheduled* occurrence and
+  says nothing about a missed one still pending. The run was in fact
+  already due to start and then ran for ~20 minutes.
+
+  **The cost of that misreading was real.** A recovery pass was started at
+  09:06:59 for the four teams, so two runs were reading the same five
+  workbooks on the same account at once, and the Sheets read quota —
+  counted per minute per user — was exhausted: team22's phase A took
+  `APIError [429] Read requests per minute per user` on all three attempts
+  (09:11, 09:12, 09:13) and FAILED, A2 was correctly skipped, and it had to
+  be re-run alone at 09:19. Nothing was corrupted (both passes write the
+  same date and `history_block.merge` replaces only that block) but the
+  recovery was redundant and it broke a team that would otherwise have
+  passed. **Before starting a pass by hand, check the other run's `State`,
+  not its `NextRunTime`.**
+* A **shutdown** or a user-chosen sleep before 17:55 still means no evening
+  run. `WakeToRun` wakes a sleeping PC; it cannot wake a powered-down one.
+* Nothing here changes what the EOD validation concludes. The cutoffs,
+  rosters, `source_gate` and the `NOT VERIFIED` rule are untouched.
+
+Verification: 20 new tests in `06_QA/tests/test_all_teams_1755.py` —
+including that phase B is never run in the evening, that the default work
+date is today and not the previous working day, that the morning run's
+command is byte-for-byte unchanged when no date is given, that a team with
+no approved cutoff is skipped rather than borrowed, that a `TimeoutExpired`
+does not propagate and is not retried, that the remaining teams still run
+after one times out, and that the scheduler never sees a negative exit
+code. Suite **3360 passed, 5 skipped**.
+
 ## 2. Checkpoint names are identifiers, not settings
 
 `0900`, `1500`, `1745` and the run keys `ASSIGNMENT_0900` / `EOD_1500` are
@@ -2949,6 +3709,30 @@ A missing source is `SOURCE_UNAVAILABLE` or `NOT VERIFIED`, **never zero**.
 | **Registered?** | **Yes — 2026-11-25**, updated in place (not duplicated). **State `Disabled` as of 2026-11-26**: the account owner disabled it on 2026-11-25 to run it by hand, then asked on 2026-11-26 for it back (§5.4). Enabling it is one command and is the owner's to run; it was refused to the agent as a destructive action. Reads `ph_dashboard` as the authorised owner role (§3.2a). |
 | **Executed?** | **No — never once, and now measured rather than assumed.** `Get-ScheduledTaskInfo` on 2026-11-26 returns `LastRunTime 30/11/1999` with `LastTaskResult 267011`, which is Windows for *this task has never run*. That is an absence, not a failure. The first real 17:55 run, its exit code in the log, and a Google Sheet read-back are all still owed, and until those three exist the scheduled EOD validation is **not** PASS. |
 
+### 5.0a The 17:55 evening run that actually exists — all five teams
+
+The task above is **team 18 only** and has **never executed**
+(`LastTaskResult 267011`, `LastRunTime 30/11/1999`, state `Disabled`,
+re-verified 2026-12-04). On 2026-12-04 the requester asked for every
+team's EOD to be validated at 17:55, so the all-teams successor was
+registered. **`Team18_EOD_Reconciliation` must stay disabled**: enabling it
+would read team 18's sources twice in the same minute, against a Sheets
+quota counted per minute per user.
+
+| | |
+|---|---|
+| Task name | `Team18_All_Teams_EOD_1755` |
+| Trigger | **17:55 Asia/Colombo**, Monday–Friday — for each team's own approved **17:45** cutoff |
+| Action | `cscript //nologo automation/run_all_teams_1755_hidden.vbs` → `run_all_teams_1755.cmd` → `run_all_teams_1755.py --live` |
+| Scope | every team in `config/ph_morning_run.json` — team18, team19, team22, team23, team20 — phases **A then A2 for TODAY**. **Phase B is not run.** |
+| Principal | Interactive / LeastPrivilege, identical to the 09:00 task |
+| Overlap | `MultipleInstances IgnoreNew` |
+| Restart-safe | `StartWhenAvailable`, **`WakeToRun`**, 2 retries 10 minutes apart, 1-hour time limit |
+| Sleep | the run holds `ES_SYSTEM_REQUIRED` for its whole duration. It does **not** override a sleep the user chooses, a lid close or a shutdown. |
+| Log | `%LOCALAPPDATA%\ph_all_teams_1755.log` and `ph_all_teams_1755_summary.log` |
+| **Registered?** | **Yes — 2026-12-03**, Mon–Fri 17:55, state `Ready` |
+| **Executed?** | **Yes, once, and only partly.** Started by hand at 17:59:29 on 2026-12-03: team18 A and A2 both PASS **live**; the PC went to sleep at 18:01:11 and teams 19, 22, 23 and 20 were abandoned. Cause, measurement and the two fixes it produced are §1.24. |
+
 ### 5.1 Exit codes
 
 `0` ok · `1` failed · `2` setup or approval error · `3` nothing to do ·
@@ -3232,7 +4016,9 @@ and so an approval. Carried in §7 below.
 | 30 | **244 pre-fix contaminated rows are still on the live sheets, and the fix cannot remove them.** §1.20 stopped NEW cross-team attribution, and five live refreshes on 2026-12-03 confirmed the current code produces none. But `three_source_writer` **upserts on `Task Key` and never deletes a key it has stopped generating** - that is what `append_only` means and it is why a lead's filters survive - so every row the pre-fix runs wrote is still there. Measured on the live `Three-Source Task Detail` tabs after the refresh, against `person_board_post.staff_id` as the authority: **196 FOREIGN rows** (team19 56, team20 28, team22 56, team23 56 - every one owned by **team 18**, the exact signature of the `rlc.DELIVERY` defect) and **48 WRONG-STAFF rows inside team 18** (its own queue fanned out across its five members). Dates 2026-11-27..2026-12-02; team 20 only 12-01..12-02 because it joined on 12-02. 27 BP references appear on more than one team's sheet; `BP-479516` is on all five. Column U now carries a verdict for these rows too, so a wrong row reads as a confident wrong statement about a real person. NOT cleaned up: removing them means deleting or rewriting historical rows on five leads' workbooks, the instruction was to preserve task history, and whether they are deleted, blanked or marked `SUPERSEDED_BY_ATTRIBUTION_FIX` is a business decision. | account owner / requester | the historical half of the Task Detail tabs being trustworthy |
 | 31 | **The My Work feed writes oldest-first, so today's tasks are at the bottom of the sheet** (§1.22). Measured 2026-12-03 on Renuha's sheet: `BP-252968` (16 Nov) at row 18, and the day's four new tasks at rows **48, 49, 50, 51 of 51**. Same on the v3 sheets (`BP-710446`, raised that morning, is the last row of 17). A person opening their sheet therefore sees November's overdue items first and must scroll to the end to find what they were given today — which is what prompted "today's tasks should show on the My Work sheet" when in fact all of them were already there, every open task present, nothing missing. Row order is produced inside `staging_ai.fn_job_person_sheet_feed_v2` / `_v3`, owner `mcp_dbhub`, so newest-first is a database-owner change and not ours. Nothing in this repository re-orders a sheet, and nothing should: the sheet carries employees' own typed answers in A/J/K beside each row, so re-sorting rows elsewhere would move their answers away from the task they answered. | database owner / MyWork Bot owner | today's work being visible without scrolling |
 | 32 | **Jubista's My Work sheet values cannot be read at all: Google answers 5xx** (&sect;1.22). Staff 110, team 22, measured 2026-12-03 over ~20 minutes and three attempts. The file opens, its two tabs list (`Untitled`, `NLED Listings to validate`) and its grid size reads (1000x26) - but **every read of her cell values** fails: `A4:L4` -> `APIError [503] The service is currently unavailable`, `A1:L60` -> `APIError [500] Internal error encountered`, and a single-cell read hangs in gspread's 5xx retry loop past 300s. **This is not the layout fix, not a quota and not this reader**: a 500/503 is not a 429, metadata on the same file answers fine, and waiting did not clear it. Consequence: her My Work evidence is UNAVAILABLE, and the 2026-11-18 rule governs - an unanswered source has no rows, and no rows is not zero rows, so she must never be reported as having filed nothing. To close: re-read her sheet; if it persists it is a Google-side fault on that spreadsheet and the owner should try resaving or recreating it. | Google / sheet owner | Jubista's EOD evidence being readable at all |
-| 33 | **Three more teams' `Assigned To` dropdowns still offer names that resolve to nobody, and team 20's `Objective` column is still free text** (&sect;1.23). Measured 2026-12-03: team18 offers `Abinaya` where the roster says `Abinayaa`; team19 offers `Sarbavi`, `Tharsika Jaffna` and `Mathumathy`; team23 offers `Neethira Bens`. A lead picking one of those gets the row refused for no `staff_id`, so the task reaches nobody's My Work sheet. `automation/set_queue_assignee_dropdown.py --team <key> --apply` fixes each in one write and reads it back, but it writes to three more leads' live workbooks, so it is the account owner's call. Two of those names (`Mathumathy`, team 19, and team 23's) are a **different** cause and the script will deliberately not offer them: they have no `ph_holder_staff_map` row, so there is no staff id to deliver to and a human must confirm the bridge (items 7 and 14's family). Separately, team 20's `Objective` column has no dropdown where team 22 has one; the dry run is clean (0 existing values the gate would hold) and the **apply was refused to the agent as a destructive action**. Until it runs, `OBJ-9`-class free text on that tab still reads `OK` in the sheet's own formula and is held invisibly at the gate — how `BP-294275` was lost. | account owner | the next task typed on four teams' queues; nothing already published |
+| 33 | **Three more teams' `Assigned To` dropdowns still offer names that resolve to nobody, and team 20's `Objective` column is still free text** (&sect;1.23). Measured 2026-12-03: team18 offers `Abinaya` where the roster says `Abinayaa`; team19 offers `Sarbavi`, `Tharsika Jaffna` and `Mathumathy`; team23 offers `Neethira Bens`. A lead picking one of those gets the row refused for no `staff_id`, so the task reaches nobody's My Work sheet. `automation/set_queue_assignee_dropdown.py --team <key> --apply` fixes each in one write and reads it back, but it writes to three more leads' live workbooks, so it is the account owner's call. Two of those names (`Mathumathy`, team 19, and team 23's) are a **different** cause and the script will deliberately not offer them: they have no `ph_holder_staff_map` row, so there is no staff id to deliver to and a human must confirm the bridge (items 7 and 14's family). Separately, team 20's `Objective` column had no dropdown where team 22 has one. **CLOSED for team 20 on 2026-12-03** once the requester asked for it: `['OBJ-1','OBJ-2','BOTH']` applied to Q5:Q981, 0 existing values the gate would have held, old rule backed up to `03_Data/_queue_objective_validation_before_team20.json`, read back after. Until the same is done elsewhere, `OBJ-9`-class free text reads `OK` in the sheet's own formula and is held invisibly at the gate — how `BP-294275` was lost. | account owner | the next task typed on four teams' queues; nothing already published |
+| 34 | **Two of the three DM checkpoints still run `python.exe` behind a console, so a closed window kills them** (§1.24's cause, measured on the DM side). `DM_Dashboard_EOD_1755` was re-pointed at the new `run_dm_checkpoint_hidden.vbs` on 2026-12-03; **`DM_EOD_Validation_1500` and `DM_Assignment_QA_0600` were not** — the identical `Set-ScheduledTask` call was refused to the agent as a destructive action after the first one succeeded. Both wrappers are written and committed (`automation/run_dm_checkpoint.cmd`, `automation/run_dm_checkpoint_hidden.vbs` in the DM worktree) and the pre-change task XML of all three is at `~/.eod_secrets/<task>.backup_2026-12-03_preconsolefix.xml`, so each is one command. The cost of leaving them: `0xC000013A` at 2026-12-01 17:55:04, 2026-12-02 17:55:02, 2026-12-03 15:00:02 and 2026-12-03 17:55:25, each dying ~2s after start, and `03_Data/dm_live_runs.json` proving the loss rather than implying it — `DM:DASHBOARD_EOD_1755` exists for 2026-11-26, 11-27 and 11-30 and then **stops**, and there is no `DM:EOD_1500` for 2026-12-03. **Three consecutive working days of the DM dashboard EOD never happened** while the scheduler reported a kill code instead of a business failure. | account owner (one approval per task) | the DM dashboard EOD existing at all on any given day |
+| 35 | **Nothing checks that every working day is actually on the tab, so a hole is only ever found by a lead noticing.** Surfaced 2026-12-04 by the requester — *"15-00 EOD Validation la 03rd oda data kaanala"* — which was correct for four of the five teams at the moment they looked (§1.24). The gap closed itself minutes later when the late 09:00 run reached those teams, but **no code would have reported it either way**. Two things remain. First, **`--eod-previous-day` looks back exactly one working day**, so a day that is genuinely missed is passed over in silence: a run on Monday reads Friday, never the Thursday before it. Recovery is only ever by naming the day — `run_all_teams_1755.py --date <missed day> --live`. Second, nothing compares the dates present in column A of `15-00 EOD Validation` against the working days that should be there. A gap detector reported at 09:00 — the tab's own dates vs the working calendar — is the durable fix and **is not written**. Separately and much more weakly: `Team18_Daily_0900_Validation` carries `WakeToRun = False`, so a sleeping PC makes the run **late** rather than lost (`StartWhenAvailable` recovered it in 6 minutes on 2026-12-04); setting the flag would make it punctual and is one command, refused to the agent as a destructive action. A PC that stays asleep or off all day is the real exposure, and no flag fixes that. | this repo (the gap detector) / account owner (the `WakeToRun` command) | knowing whether a day is missing, rather than being told by a lead |
 | 18 | **A worker that starts at logon does not run while the PC is logged off or powered off.** Stated here because the brief asked for it explicitly: the keep-alive trigger restarts a crashed worker, it does **not** make one execute on a machine nobody is logged into. All five publish workers share this limitation, and it is a hosting decision — moving them to a service or a server — not something this repository can fix. | account owner | unattended processing outside logged-on hours, for every team |
 | 19 | **A worker behind a visible console window dies with `0xC000013A`** (§1.15). Found 2026-12-02: `Team19_` and `Team20_Publish_Request_Worker` both exited `STATUS_CONTROL_C_EXIT` and left their heartbeats stuck at `starting`, while team18/22/23 — processes started in the logon session at 13:31 and never restarted — were `idle` and seconds fresh. The 10-minute keep-alive dutifully restarted the dead ones, and each new instance died the same way, so the keep-alive masked the fault instead of fixing it. A console process receives a control event when its window closes or its starting session ends. The remedy was already in this repository for the same exit code — `run_live_checkpoint_hidden.vbs` — so `publish_request_worker_hidden.vbs` plus `-Hidden` was added and used for team 20. **`-Hidden` defaults OFF and team18/22/23 were left alone:** re-registering three working workers to fix two broken ones would have stopped the three. Team 19 **recovered by itself** before the session ended (all five heartbeats `idle` at 11–21 s), but still carries the visible-console action and so remains susceptible; the same one-line fix applies, and since it restarts a live worker it is the account owner's call. | account owner | any worker that is ever restarted rather than started at logon — team 19 first |
 

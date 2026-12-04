@@ -21,6 +21,14 @@
   "timezone": "Asia/Colombo",
   "assignment_checkpoint": "09:00",
   "eod_checkpoint": "15:00",
+  "publish_earliest": {
+    "_note": "The earliest time of day this team's 17:45 Central Task Queue pass may PUBLISH. Read only by run_queue_publisher.earliest_for; absent, PROPOSED or half-filled falls back to the restrictive 17:45 literal, so an unapproved value can never open this gate. 17:45 is TEAM 18's rule, for Team 18's reason: it hands out tomorrow's work at end of day, so a task sent earlier would reach the employee hours early. This team's assignment_checkpoint is 09:00 - its tasks are expected in the MORNING and are worked the same day - so inheriting 17:45 held approved, same-day work until after the working day had ended. 09:00 is therefore this team's own assignment cutoff, not a loosening to 00:00: an odd-hours publish is still refused. Clearing approved_by or approved_at withdraws this with no code change and restores 17:45.",
+    "value": "09:00",
+    "state": "APPROVED",
+    "approved_by": "Apirame, written instruction 2026-12-04 (immediate publishing for teams 22 and 23, instead of waiting until 17:45)",
+    "approved_at": "2026-12-04",
+    "_does_not_touch": "reconciliation_checkpoint stays 17:45 snapshot / 17:55 run_at, untouched: that is the eBay EOD reporting cutoff and a different rule from when a task may be published."
+  },
   "_checkpoint_verification": {
     "assignment_checkpoint": {
       "state": "INHERITED_FROM_TEAM18_NOT_INDEPENDENTLY_VERIFIED",

@@ -615,3 +615,36 @@ def test_an_unresolved_assignee_is_counted_for_nobody():
         {"staff_id": None, "work_date": "D", "status": etv.REVIEW,
          "source_type": sr.ASSIGNED}])
     assert got == {}
+
+
+# ---------------------------------------------------------------------------
+# The publisher's own output must survive a lead's emoji
+# ---------------------------------------------------------------------------
+
+def test_the_publisher_makes_its_output_encodable():
+    """A lead typed U+1F7E1 into Current Status and the report died."""
+    body = (ROOT / "automation"
+            / "run_queue_publisher.py").read_text(encoding="utf-8")
+    i = body.index('sys.path.insert(0, str(ROOT / "automation"))')
+    j = body.index("import delivery_worker", i)
+    guard = body[i:j]
+    assert "reconfigure" in guard, (
+        "without this the report dies on a cp1252 console AFTER printing "
+        "the useful part, and a scheduled run loses the rest of its log")
+    assert 'errors="replace"' in guard
+    #: the sheet value itself is never rewritten to suit the console
+    assert "update" not in guard.lower()
+
+
+def test_the_dry_run_does_not_claim_the_send_permit_was_checked():
+    """It names the two checks it ran, and send_permit is not one."""
+    body = (ROOT / "automation"
+            / "sync_queue_to_board.py").read_text(encoding="utf-8")
+    i = body.index("if dry_run:")
+    j = body.index("sub = pf.submission", i)
+    dry = body[i:j]
+    assert "passes the publisher check and the gate" in dry
+    #: it must not grow a claim about the permit without also reading it
+    assert "permit" not in dry.lower(), (
+        "the dry run returns before any send_permit read, so it must not "
+        "say anything about that gate")
