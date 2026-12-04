@@ -106,6 +106,23 @@ def main(argv=None) -> int:
     path = pathlib.Path(args.dsn_file).expanduser()
     if not path.exists():
         print(f"no such file: {path}")
+        #: A bare POSIX-looking path is not what it looks like here. Git
+        #: Bash rewrites /secure/path to C:\Program Files\Git\secure\path
+        #: BEFORE this program is started, so the argument has already
+        #: lost its leading slash by the time it is parsed - which is why
+        #: this tests the resolved path, not what was typed.
+        if "Git" in path.parts and "Program Files" in path.parts:
+            print("note: a leading / was rewritten to the Git install "
+                  "directory before this program saw it. Use a Windows "
+                  "path (C:/...) or one under ~/.")
+        print("\nThe file holds the owner connection string and nothing "
+              "else. Either form works:")
+        print('  {"dsn": "postgresql://USER:PASSWORD@HOST:PORT/DBNAME"}')
+        print("  postgresql://USER:PASSWORD@HOST:PORT/DBNAME")
+        print("\nUSER must be dbhub_mcp or postgres; no other role on this "
+              "server owns the two functions. Keep the file outside the "
+              "repo - ~/.eod_secrets/ is where this project's credentials "
+              "already live.")
         return 2
 
     from psycopg import connect                        # noqa: PLC0415
