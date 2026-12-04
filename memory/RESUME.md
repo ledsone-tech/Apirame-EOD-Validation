@@ -1,7 +1,60 @@
 # RESUME: read this first
 
-**Last updated:** 2026-12-02, about 17:05 (Asia/Colombo). Overwrite this file at every checkpoint. A fuller handoff for a new session:
+**Last updated:** 2026-12-04 (Asia/Colombo). Overwrite this file at every checkpoint. A fuller handoff for a new session:
 `memory/handoff-2026-11-11.md` (older but still valid for background).
+
+## Update 2026-12-04, afternoon (latest) — teams 22/23 delivered; DOOR 0 added
+
+Suite **3397 passed, 5 skipped**. Committed, `0a1207c`. Detail:
+`memory/sessions/2026-12-04.md`.
+
+- Three tasks reached employees and were verified on their own sheets:
+  BP-714996 (Ilakkiya row 37), BP-714997 (Dilani row 45), BP-714998
+  (Theepana row 45). LEADREV mirrors open to Jubista 110 / Jasmini 139.
+- `publish_earliest` **09:00 APPROVED** for teams 22 and 23 (their own
+  assignment checkpoint). Team 18 stays 17:45, and the 17:45/17:55
+  reconciliation rule is untouched and now pinned by a test.
+- **`submit()` now asks the gate first** (`fn_mywork_task_check`, DOOR 0).
+  A task the gate would hold is NOT written, so its `source_ref` is not
+  spent and the Task ID stays usable. Both live routes are covered. Two
+  Task IDs were lost this morning exactly this way.
+- Blocked on other people: Jubista (BP-714995 Q8 is a correct hold),
+  Jasmini's `#REF!` sheet, `JOB:NLED_LISTING_PACK`'s owner, and
+  `mcp_dbhub` for the two DDL fixes.
+
+## Update 2026-12-04 — eBay Team registered, PROPOSED, nothing enabled
+
+Suite **3365 passed, 5 skipped**. Uncommitted. Full detail:
+`memory/sessions/2026-12-04.md`.
+
+- A **seventh team profile**, `ebay`, plus `config/ebay_pilot.json`.
+  eBay is a *department* in `v_staff_directory`, not a
+  `ph_allocation_team` row, so it is modelled on `dm_pilot.json`, not on
+  `_ph_team`.
+- **Nothing is enabled.** `task_id_prefix.state = PROPOSED` (so
+  `collector.task_id_namespace` REFUSES `ebay`), `publishers.entries` is
+  empty, all 8 roster mappings are unconfirmed, no privileged-role
+  authorisation, no Windows task, and **eBay is deliberately absent from
+  `config/ph_morning_run.json`** — so the one approved all-teams trigger
+  does not touch it. The five live teams are unchanged.
+- Its checkpoint job names say **1130 / 1755**, eBay's own approved times,
+  and both carry `Queue` so they cannot be mistaken for the separate eBay
+  reporting project's `eBay_EOD_Validation_1745` task.
+- **Latent defect found and fixed:** `assert_isolated()` used
+  `all_namespaces()`, which raises for an unapproved team, so one PROPOSED
+  namespace blinded the prefix-collision check for every approved team —
+  blind exactly when a team is being added. It now compares **declared**
+  prefixes (`declared_namespaces()`); approval still gates use. 2 tests
+  repointed, 3 added.
+- **The blocker that matters:** `ph_holder_staff_map` has 24 rows and
+  **none** for any of the 8 eBay staff ids, so the `staffUserId` bridge
+  does not reach eBay. eBay Dashboard assignee ids (3, 4, 5, 6, 7, 12)
+  join to canonical staff ids through **no table anywhere**. Routing work
+  needs a per-employee written confirmation.
+
+Next: the requester owes four inputs — approval of `TMP-EBAY-`, the
+authorised publisher(s), the per-employee identity confirmations, and
+09:00 vs 11:30 for the eBay baseline. Nothing is waiting on me.
 
 ## Update 2026-12-03 (latest) - column U live AND populated on all five teams
 
