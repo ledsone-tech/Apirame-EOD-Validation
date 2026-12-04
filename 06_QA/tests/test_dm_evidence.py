@@ -628,3 +628,23 @@ def test_todays_assignments_excludes_what_nobody_received():
     assert 'post.get("post_class") == ds.WORK' in src[i:j]
     from collector import dm_workbook as dw
     assert "Held / Never Delivered" in dw.spec("09-00 Assignment QA").headers
+
+
+def test_the_1755_checkpoint_builds_each_tab_in_its_own_shape():
+    """Two writers, one shape contract.
+
+    `dm_dashboard` stopped being the wide 25-column audit table on
+    2026-11-26 and became twelve plain columns, one row per employee.
+    `run_dm_task_report` was updated; the 17:55 checkpoint was not, and
+    that evening it used `dtr.build` against the new tab - rewriting the
+    header to 10 columns and laying 90 per-activity rows over 16
+    employees on the live workbook.
+    """
+    src = (ROOT / "automation" / "run_dm_checkpoint.py").read_text(
+        encoding="utf-8")
+    assert "dtr.dashboard_rows(tab.headers, dashboard_days)" in src
+    assert "dtr.summary_rows(" in src
+    # the audit builder must not be pointed at either reader-facing tab
+    i = src.find("tab.title == dw.DASHBOARD_TAB")
+    j = src.find("elif tab.title ==", i + 10)
+    assert "dtr.build(" not in src[i:j]

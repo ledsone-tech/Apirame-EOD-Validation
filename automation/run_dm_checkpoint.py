@@ -680,9 +680,22 @@ def collect(profile: tp.TeamProfile, checkpoint: str, *,
         elif tab.title == "15-00 EOD Validation" and checkpoint == "1500":
             rows = eod_rows
         elif tab.title == dw.DASHBOARD_TAB and checkpoint == "1755":
-            # The same builder the any-date report uses, so the daily tab
-            # and a later rebuild of the same date cannot disagree.
-            rows = dtr.build(tab.headers, dashboard_days)
+            # The same builder the any-date report uses, so the daily
+            # tab and a later rebuild of the same date cannot disagree.
+            #
+            # `dashboard_rows`, not `build`: this tab stopped being the
+            # wide 25-column audit table on 2026-11-26 and became twelve
+            # plain columns, one row per employee. `build` still emits
+            # the audit shape, and on 2026-11-26 the 17:55 run used it
+            # against a 12-column tab - it rewrote the header to 10
+            # columns and laid 90 per-activity rows over 16 employees.
+            # Two writers, one shape contract; this is the second one.
+            rows = dtr.dashboard_rows(tab.headers, dashboard_days)
+        elif tab.title == dw.EOD_SUMMARY_TAB and checkpoint == "1755":
+            rows = dtr.summary_rows(
+                tab.headers, dashboard_days,
+                cutoff_at="%s %s" % (work_date, cfg.dashboard_eod_cutoff),
+                basis="run_dm_checkpoint --checkpoint 1755")
         elif tab.title == "Escalation History" and checkpoint == "1500":
             rows = desc.rows(tab.headers, work_date, out["snapshot_at"],
                              eod_facts)
@@ -707,19 +720,43 @@ def collect(profile: tp.TeamProfile, checkpoint: str, *,
     # unlabelled retrospective run is indistinguishable on the tab from a
     # real one. A reading taken at 09:47 against a 09:00 cutoff is not what
     # the employee's board looked like at 09:00.
+    # A reading taken BEFORE the cutoff is the other half of the same
+    # question, and it was not asked. `late_by <= GRACE_MINUTES` is true
+    # for every negative number, so a run at 17:25 against a 17:45 cutoff
+    # was labelled `AT_CUTOFF` - claiming to be a genuine 17:45 snapshot
+    # taken twenty minutes before that cutoff existed - and
+    # `max(0, late_by)` reported the gap as 0. Anything an employee filed
+    # between the reading and the cutoff is simply absent, and nothing on
+    # the tab said so. Found 2026-11-27 when the Friday trigger moved to
+    # 17:25 so the team could leave at 17:30.
     late_by = int((now - cut_at).total_seconds() // 60)
-    out["snapshot_kind"] = "AT_CUTOFF" if late_by <= GRACE_MINUTES \
-        else "RETROSPECTIVE"
+    if late_by < 0:
+        out["snapshot_kind"] = "PROSPECTIVE"
+    elif late_by <= GRACE_MINUTES:
+        out["snapshot_kind"] = "AT_CUTOFF"
+    else:
+        out["snapshot_kind"] = "RETROSPECTIVE"
     out["minutes_after_cutoff"] = max(0, late_by)
+    out["minutes_before_cutoff"] = max(0, -late_by)
     # Two separate facts, deliberately not merged: HOW LATE the reading is,
     # and WHO took it. A hand-run taken at 09:02 is punctual but is not the
     # scheduled trigger, and a scheduled run that fired at 11:00 after the
     # PC woke up is automated but is not a 09:00 snapshot. A lead reading
     # the archive needs to know which of the two they are looking at.
-    kind_note = "" if out["snapshot_kind"] == "AT_CUTOFF" else (
-        f"RETROSPECTIVE: collected {out['minutes_after_cutoff']} min after "
-        f"the {out['cutoff']} cutoff, so this is NOT a genuine "
-        f"{out['cutoff']} snapshot. ")
+    if out["snapshot_kind"] == "AT_CUTOFF":
+        kind_note = ""
+    elif out["snapshot_kind"] == "PROSPECTIVE":
+        kind_note = (
+            f"PROSPECTIVE: collected {out['minutes_before_cutoff']} min "
+            f"BEFORE the {out['cutoff']} cutoff, so this is NOT a genuine "
+            f"{out['cutoff']} snapshot. Anything filed between this "
+            f"reading and {out['cutoff']} is not counted here and is not "
+            f"late. ")
+    else:
+        kind_note = (
+            f"RETROSPECTIVE: collected {out['minutes_after_cutoff']} min "
+            f"after the {out['cutoff']} cutoff, so this is NOT a genuine "
+            f"{out['cutoff']} snapshot. ")
     if manual:
         kind_note = ("MANUAL RUN, not the scheduled trigger. " + kind_note)
 
@@ -869,10 +906,19 @@ def _dm_eod_claims(roster, work_date) -> tuple[dict, str, str]:
             known = {str(m.get("member_name", "")).strip().lower(): m
                      for m in reader.active_members()}
             for member in roster.members:
+                # The CONFIRMED alias first, then the roster name. Both are
+                # exact, case-insensitive lookups - the alias widens what
+                # counts as known, it does not relax how a name is matched,
+                # so the no-fuzzy rule above still holds. Without it ten of
+                # fifteen DM employees never resolved and their dashboard
+                # EOD was never read.
+                alias = str(getattr(member, "dashboard_member_name", "")
+                            or "").strip().lower()
                 label = str(getattr(member, "label", "") or "").strip().lower()
-                if not label or label not in known:
+                key = alias if alias in known else label
+                if not key or key not in known:
                     continue
-                name = str(known[label]["member_name"])
+                name = str(known[key]["member_name"])
                 claims[member.staff_id] = reader.report(name, work_date)
         return claims, "OK", "read read-only as the configured reader role"
     except dd.DmDashboardError as exc:
@@ -1270,7 +1316,14 @@ def publish(profile: tp.TeamProfile, checkpoint: str, *,
     result = collect(profile, checkpoint, manual=manual)
     result["status"] = "OK"
 
-    book = gc.authorize().open_by_key(ds.operational_sheet_id(profile))
+    # Retried like every other Sheets call. `open_by_key` fetches the
+    # workbook metadata, so it is a READ against the per-minute quota and
+    # fails exactly as a tab read does - but it sat outside `retry`, so a
+    # quota-exhausted minute killed the run before a single tab was
+    # touched. Found 2026-12-02, on the third 429 of the day: the first
+    # two died inside `write_block`, this one before it.
+    book = dwr.retry(lambda: gc.authorize().open_by_key(
+        ds.operational_sheet_id(profile)))
     writer = dwr.DmSheetWriter(book=book, profile=profile, dry_run=dry_run)
     result["workbook_guard"] = "PASSED"
 

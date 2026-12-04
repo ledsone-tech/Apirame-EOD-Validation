@@ -133,6 +133,18 @@ class WorkerConfig:
     #: an operator looks before publishing.
     pilot_path: str | None = None
     overlay_path: str | None = None
+    #: Which team's My Work sheet registry maps a staff id to a sheet.
+    #: None means Team 18, like the two fields above.
+    #:
+    #: The SAME cross-team leak, in the place where it would have been
+    #: most expensive. `_MyWorkSheets` read `team18_mywork_sources.json`
+    #: whatever team it was serving, so a DM employee was looked up in
+    #: Team 18's registry: every one of the sixteen is absent from it, so
+    #: `source_for` returned None and the post-publish refresh could only
+    #: ever report "not in this team's My Work registry". It fails closed
+    #: - nothing is written to a sheet it cannot identify - but it made
+    #: immediate delivery silently impossible for DM.
+    sources_path: str | None = None
 
     @property
     def writes_permitted(self) -> bool:
@@ -205,14 +217,17 @@ def config_path(explicit: str | Path | None = None) -> Path:
 
 def load_config(explicit: str | Path | None = None, *,
                 pilot_path: str | None = None,
-                overlay_path: str | None = None) -> WorkerConfig:
+                overlay_path: str | None = None,
+                sources_path: str | None = None) -> WorkerConfig:
     """The delivery config, plus which team's approvals go with it.
 
-    `pilot_path` and `overlay_path` are passed in rather than set on the
-    result afterwards, so the object is never half-built - and so a
-    caller holding a stub config (as the tests do) is unaffected.
+    `pilot_path`, `overlay_path` and `sources_path` are passed in rather
+    than set on the result afterwards, so the object is never half-built
+    - and so a caller holding a stub config (as the tests do) is
+    unaffected.
     """
-    extra = {"pilot_path": pilot_path, "overlay_path": overlay_path}
+    extra = {"pilot_path": pilot_path, "overlay_path": overlay_path,
+             "sources_path": sources_path}
     p = config_path(explicit)
     if not p.exists():
         return WorkerConfig(source=f"{p} (absent)", **extra)
@@ -222,7 +237,8 @@ def load_config(explicit: str | Path | None = None, *,
         raise WorkerBlocked(f"the config at {p.name} could not be read: "
                             f"{exc}") from exc
     known = {f for f in WorkerConfig.__dataclass_fields__
-             if f not in ("source", "pilot_path", "overlay_path")}
+             if f not in ("source", "pilot_path", "overlay_path",
+                          "sources_path")}
     return WorkerConfig(**{k: v for k, v in d.items() if k in known},
                         source=str(p), **extra)
 
@@ -470,13 +486,17 @@ class _MyWorkSheets(sync.SheetChecker):
         delivery check is a pre-flight, not an afterthought.
 
         `None` keeps the Team 18 file, so its behaviour is unchanged.
+
+        Kept as `self.path`, not a local: test_no_argument_still_means_team_18
+        asserts the default registry through it, and a wrong registry must
+        stay visible to a caller rather than disappear into the constructor.
         """
         from collector import mywork_sheet as mw
         self._mw = mw
-        path = Path(sources_file) if sources_file else (
-            ROOT / "config" / "team18_mywork_sources.json")
+        self.path = (Path(sources_file) if sources_file
+                     else ROOT / "config" / "team18_mywork_sources.json")
         self._sources = json.loads(
-            path.read_text(encoding="utf-8"))["sources"]
+            self.path.read_text(encoding="utf-8"))["sources"]
 
     def source_for(self, staff_id: int) -> dict | None:
         return next((s for s in self._sources

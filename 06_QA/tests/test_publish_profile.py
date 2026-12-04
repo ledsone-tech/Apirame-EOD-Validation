@@ -298,10 +298,12 @@ def test_the_dm_configuration_approves_nobody():
     from collector import task_queue as tq
     cfg = tq.load_pilot_config(path=pp.DM.config_file, use_overlay=False)
     assert list(tq.authorised_publishers(cfg)) == []
-    # All three are NAMED - the project owner named them - and none is
+    # All four are NAMED - the project owner named Muguntha, Sathees and
+    # MD on 2026-11-23, and Dilaksi on 2026-12-03 - and none is
     # authorised. Identity is verified; publishing rights are a
-    # separate, deliberate grant.
-    assert {p.label for p in cfg.publishers} == {"Muguntha", "Sathees", "MD"}
+    # separate, deliberate grant that is never written into this file.
+    assert {p.label for p in cfg.publishers} == {"Muguntha", "Dilaksi",
+                                                 "Sathees", "MD"}
     assert all(p.approved_by is None for p in cfg.publishers)
 
 

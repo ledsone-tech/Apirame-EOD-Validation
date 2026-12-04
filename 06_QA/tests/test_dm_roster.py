@@ -93,15 +93,17 @@ def test_the_shipped_configuration_claims_no_team_id():
 def test_the_shipped_configuration_approves_no_publisher():
     """The queue tab names who MAY eventually publish; it approves none.
 
-    The project owner named Muguntha, Sathees and MD, so all three are
-    recorded with their real identity state. Authorising one is a
-    separate, deliberate human act - exactly as it was for Team 18 - so
-    every approved_by is still null and resolve_publisher authorises
-    nobody.
+    The project owner named Muguntha, Sathees and MD on 2026-11-23 and
+    Dilaksi on 2026-12-03, so all four are recorded with their real
+    identity state. Authorising one is a separate, deliberate human act
+    - exactly as it was for Team 18 - so every approved_by here is
+    still null and this file on its own authorises nobody. The live
+    approval is in the standing overlay outside the repository.
     """
     cfg = json.loads(tp.DM.config_file.read_text(encoding="utf-8"))
     entries = cfg["publishers"]["entries"]
-    assert {e["label"] for e in entries} == {"Muguntha", "Sathees", "MD"}
+    assert {e["label"] for e in entries} == {"Muguntha", "Dilaksi",
+                                             "Sathees", "MD"}
     for entry in entries:
         assert entry["approved_by"] is None, entry["label"]
         assert entry["approved_at"] is None, entry["label"]
@@ -233,3 +235,61 @@ def test_staff_ids_include_the_unresolved(tmp_path):
     p = _profile(tmp_path, _config([_member(24), _member(41)]),
                  _sources([_source(24)]))
     assert dr.load(p).staff_ids() == [24, 41]
+
+
+# ---------------------------------------------------------------------------
+# The DM Dashboard name, when it differs from the roster name
+# ---------------------------------------------------------------------------
+#
+# `_dm_eod_claims` matches `eod.members.member_name` exactly and refuses to
+# match fuzzily, because one EOD id already resolves to two different people
+# in the older EOD app. That rule is right. But nobody had supplied the
+# aliases, so on 2026-11-27 ten of fifteen DM employees were
+# IDENTITY_UNRESOLVED and their dashboard EOD was never read at all:
+# `Thasitha T` against `Thasitha`, `Thivajini` against `Thivagini`,
+# `Hetheesa` against `Hetheesha`. An alias is a confirmed fact a human
+# wrote down; it widens what counts as known and relaxes nothing.
+
+def test_a_dashboard_name_is_carried_onto_the_member(tmp_path):
+    profile = _profile(
+        tmp_path, _config([_member(51)]),
+        _sources([dict(_source(51), employee="Thasitha T",
+                       dashboard_member_name="Thasitha",
+                       dashboard_name_basis="confirmed 2026-11-27")]))
+    member = dr.load(profile).members[0]
+    assert member.label == "Thasitha T", "the roster name is unchanged"
+    assert member.dashboard_member_name == "Thasitha"
+    assert member.dashboard_name_basis == "confirmed 2026-11-27"
+
+
+def test_a_member_with_no_dashboard_name_carries_an_empty_one(tmp_path):
+    """Absent is empty, never the roster name: an alias is never guessed."""
+    profile = _profile(tmp_path, _config([_member(51)]),
+                       _sources([dict(_source(51), employee="Dilaksi")]))
+    member = dr.load(profile).members[0]
+    assert member.dashboard_member_name == ""
+    assert member.label == "Dilaksi"
+
+
+def test_the_alias_is_what_resolves_against_the_dashboard(tmp_path):
+    """The lookup `_dm_eod_claims` performs, over a stub members list.
+
+    Alias first, roster name second, both exact and case-insensitive. A
+    member whose alias is not in `eod.members` falls back to its own name
+    rather than silently matching something else.
+    """
+    known = {"thasitha": {"member_name": "Thasitha"},
+             "dilaksi": {"member_name": "Dilaksi"}}
+
+    def resolve(label, alias):
+        a = (alias or "").strip().lower()
+        lab = (label or "").strip().lower()
+        key = a if a in known else lab
+        return known[key]["member_name"] if key in known else None
+
+    assert resolve("Thasitha T", "Thasitha") == "Thasitha"
+    assert resolve("Dilaksi", "") == "Dilaksi"
+    assert resolve("Kuberan", "") is None, "no account is not a near miss"
+    assert resolve("Dilaksi", "Nobody") == "Dilaksi", (
+        "an alias that names nobody must fall back, never match another "
+        "person")

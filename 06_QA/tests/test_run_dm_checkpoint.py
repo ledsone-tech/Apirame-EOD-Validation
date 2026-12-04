@@ -259,10 +259,14 @@ def test_a_reachable_database_on_a_forbidden_role_is_still_a_blocker():
 
 def test_status_counts_approved_publishers_not_merely_configured(
         dm_profile):
-    """Three are named; none is authorised. Counting entries would
-    report three authorised publishers when the answer is none."""
+    """Four are named; none is authorised BY THIS FILE. Counting entries
+    would report four authorised publishers when the answer is none.
+
+    `status` reads the shipped config without the overlay, so this stays
+    0 even on the PC where the account owner has approved somebody -
+    which is the point: a clone of this repository publishes nothing."""
     st = rdm.status(dm_profile)
-    assert st["publishers_configured"] == 3
+    assert st["publishers_configured"] == 4
     assert st["publishers_approved"] == 0
 
 

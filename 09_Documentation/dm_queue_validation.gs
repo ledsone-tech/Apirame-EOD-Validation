@@ -284,6 +284,89 @@ function qvCheckMenuWiring() {
   return detail;
 }
 
+/**
+ * Is dm_queue_publish.gs in this script project?
+ *
+ * WHY THIS GUARD EXISTS
+ * An `addItem` target is only a STRING. Apps Script does not resolve it when
+ * the menu is built, so a name that matches nothing looks perfectly healthy
+ * until somebody clicks it and gets "Script function ... could not be found".
+ *
+ * That is not hypothetical: the menu this replaces offered
+ * `Publish Selected Task` wired to `publishSelectedTask`, a function that is
+ * defined in no file of this project. Every click of it failed.
+ *
+ * So the three publishing items are offered only when the functions behind
+ * them exist. With the publish file absent the menu quietly falls back to the
+ * four validation items, which all work, instead of showing three that cannot.
+ *
+ * `typeof` on an undeclared identifier is the one reference that does not
+ * throw in JavaScript, which is what makes the check itself safe. Apps Script
+ * shares one global scope across every file in a project, so a function
+ * declared in dm_queue_publish.gs is visible here.
+ */
+function qvPublishClientPresent_() {
+  return typeof prqWorkerCheck === 'function' &&
+         typeof prqCheckSelected === 'function' &&
+         typeof prqRequestSelected === 'function';
+}
+
+/**
+ * Wiring self-check. Run from the Apps Script editor; publishes NOTHING.
+ *
+ * Confirms that every menu target resolves to a real function, so the
+ * dangling-reference failure above cannot return unnoticed. It calls none of
+ * them - it only asks whether they exist.
+ *
+ * Deliberately NOT a menu item: the queue menu is specified as seven entries
+ * and this is a developer tool, not an operator one.
+ */
+function qvCheckMenuWiring() {
+  // Each target is probed by a DIRECT `typeof`, not by a dynamic lookup such as
+  // this[name] or globalThis[name]. Under the V8 runtime a top-level function
+  // declaration is not necessarily a property of the global object, so a dynamic
+  // lookup can report a perfectly healthy function as missing - a self-check that
+  // lies is worse than none.
+  var expected = [
+    ['Validate Selected Task', 'qvValidateSelected', typeof qvValidateSelected],
+    ['Validate All Pending Tasks', 'qvValidateAllPending', typeof qvValidateAllPending],
+    ['Test API Connection', 'prqWorkerCheck', typeof prqWorkerCheck],
+    ['Check Selected Task (no publish)', 'prqCheckSelected', typeof prqCheckSelected],
+    ['Publish Selected Task', 'prqRequestSelected', typeof prqRequestSelected],
+    ['Clear Validation Highlights', 'qvClearHighlights', typeof qvClearHighlights],
+    ['About this validation', 'qvAbout', typeof qvAbout]
+  ];
+
+  var lines = [];
+  var missing = 0;
+  for (var i = 0; i < expected.length; i++) {
+    var present = (expected[i][2] === 'function');
+    if (!present) { missing++; }
+    lines.push((present ? 'OK      ' : 'MISSING ') +
+               expected[i][0] + '  ->  ' + expected[i][1] + '()');
+  }
+
+  var header = missing === 0
+    ? 'All 7 menu targets resolve.'
+    : missing + ' of 7 menu targets do NOT exist. Those items would fail on click.';
+
+  var detail =
+    header + '\n\n' + lines.join('\n') +
+    '\n\npublishing client present : ' + qvPublishClientPresent_() +
+    '\n\nIf the three prq* entries are MISSING, dm_queue_request.gs has ' +
+    'not been added to this project. The menu hides those items until it is.' +
+    '\n\nThis check published nothing and called no menu action.';
+
+  Logger.log(detail);
+  try {
+    SpreadsheetApp.getUi().alert(detail);
+  } catch (e) {
+    // No UI when run straight from the editor with no sheet bound; the log is
+    // the result in that case.
+  }
+  return detail;
+}
+
 // ===========================================================================
 // MENU ACTIONS
 // ===========================================================================

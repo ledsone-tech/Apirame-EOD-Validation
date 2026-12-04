@@ -294,7 +294,10 @@ def main(argv=None) -> int:
         print("\nDRY RUN - nothing was sent to Google.")
         return 0
 
-    book = gc.authorize().open_by_key(ds.operational_sheet_id(profile))
+    # Retried: `open_by_key` fetches workbook metadata, which is a READ
+    # against the per-minute quota. See the note in run_dm_checkpoint.py.
+    book = dwr.retry(lambda: gc.authorize().open_by_key(
+        ds.operational_sheet_id(profile)))
     writer = dwr.DmSheetWriter(book=book, profile=profile, dry_run=False)
     # `--tab` so a date the 17:55 sweep did not run for can be back-filled
     # into `dm_dashboard`, which is otherwise written only by that sweep
