@@ -15,8 +15,13 @@
 
   Exit code: 0 scope OPEN, 1 CLOSED, 2 unreadable.
 
-  Register (not registered by this file):
+  Register (not registered by this file). In PowerShell or cmd:
     schtasks /create /xml "automation\scheduled_tasks\KIND_GENERAL_Morning_Watch.xml" /tn "KIND_GENERAL_Morning_Watch"
+
+  In Git Bash, DOUBLE the slashes. Git Bash rewrites a leading / to the
+  Git install directory before schtasks is started, so /create arrives as
+  C:/Program Files/Git/create and schtasks rejects it:
+    schtasks //create //xml "automation\scheduled_tasks\KIND_GENERAL_Morning_Watch.xml" //tn "KIND_GENERAL_Morning_Watch"
   Read the result:
     type "%LOCALAPPDATA%\kind_general_watch.log"
 
