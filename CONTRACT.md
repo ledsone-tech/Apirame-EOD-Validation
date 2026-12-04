@@ -2089,6 +2089,80 @@ daily is a question for the leads and for whoever owns the upstream
 mirror - it is not something this repository can fix, and no sheet was
 written in this check.
 
+### 1.24 TMP-22-0006/0007: ready, not saved, and today they would be held
+
+Asked on 2026-12-04 to get these two rows saved into PostgreSQL
+quickly. Checked read only; **nothing was submitted**.
+
+#### Where the two rows stand
+
+* Both are `PENDING_SYNC`, assigned to staff 198, published by the team
+  22 lead, dated and due 2026-12-04, with `OBJ-1` / `OBJ-2` and
+  `NOT_MEASURED`.
+* The publisher **validates them clean**: "eligible rows: 2",
+  `CREATED` x2, "would be submitted: passes the publisher check and the
+  gate pre-flight". No field needs fixing.
+* They are **not in `person_board_post`**: `TEAM22-QUEUE-` holds only
+  `TMP-22-0001/0003/0004/0005`. Their keys would be
+  `TEAM22-QUEUE-TMP-22-0006` and `-0007`.
+
+#### Why this repository cannot save them
+
+Two independent gates, neither of them mine to lift:
+
+1. CLAUDE.md: read only against every database, through
+   `collector.sources.assert_read_only`. Never write to a source system.
+2. `--live` needs `enabled: true` **and** `approved_by` in that team's
+   delivery file. The module's own docstring records that nobody has
+   given that approval, which is why the installed schedules carry no
+   `--live`.
+
+#### And today, publishing would not reach her anyway
+
+    KIND:GENERAL  TASK_KIND  CLOSED  2026-12-04 05:43:18  dbhub_mcp
+      SELFTEST FAIL 04 Dec 05:40 SL (DAILY_0530): LPT-022-L1.
+      Held, never routed to a person; reopens only on a full
+      self-test PASS
+
+This is the **same gate, same scope** that swallowed `TMP-22-0001` ->
+`BP-690381` on 2026-12-01: created and closed in the SAME SECOND at
+14:44:10 with `QUALITY_HOLD (MD-067): SEND_PERMIT CLOSED (KIND:GENERAL)
+... Held, never routed to a person`. `TMP-22-0003` and `TMP-22-0005` got
+through on 12-02 because the scope was open then - and those are the two
+that produced the only MATCHes on the whole report.
+
+So a submission today would be accepted into `person_board_post` and
+closed the same instant. The row would exist, the task would not reach
+her, and the EOD would show nothing. Saving it today achieves the
+opposite of what was asked.
+
+#### A reporting gap worth knowing about
+
+`sync_queue_to_board` returns **immediately after `td.preflight`** on a
+dry run. That pre-flight checks the Prime gate's FIELD rules; it does
+**not** read `send_permit`, which `fn_task_submit` enforces server-side.
+So "passes the publisher check and the gate pre-flight" is true about
+what it tested and still tells you nothing about whether the task will
+reach a person. A test now pins that the dry-run branch must not grow a
+claim about that gate without reading it.
+
+#### One bug fixed
+
+`print_intake` died with `UnicodeEncodeError` on a cp1252 console
+because the live team 22 queue holds `Current Status` values prefixed
+with U+1F7E1 - **after** printing the useful part, so a dry run looked
+like a crash and a scheduled run would lose the rest of its log. Both
+streams are now reconfigured to UTF-8 with `errors="replace"`. The sheet
+value is never altered; only this process's own output.
+
+#### What actually unblocks it
+
+`LPT-022-L1` passing, so `KIND:GENERAL` reopens - Tech and Prime's side,
+not this repository's. Then either approval for `--live`, or whoever
+owns the 17:45 pass runs it. The two rows keep their `PENDING_SYNC` and
+their idempotency keys meanwhile, so nothing is lost by waiting and
+nothing will be submitted twice.
+
 ### 1.21 MATCH is reachable, and my "no employee types a BP ref" was wrong
 
 Added 2026-12-03, after the requester pointed at one employee's own

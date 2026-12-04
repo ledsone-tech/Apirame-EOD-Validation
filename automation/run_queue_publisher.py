@@ -57,6 +57,19 @@ SL = ZoneInfo("Asia/Colombo")
 sys.path.insert(0, str(ROOT / "04_Build"))
 sys.path.insert(0, str(ROOT / "automation"))
 
+#: A lead types an emoji into `Current Status` - the live team 22 queue
+#: holds "NEEDS TO BE DONE" prefixed with U+1F7E1 - and a Windows console
+#: defaults to cp1252, which cannot encode it. `print_intake` then died
+#: with UnicodeEncodeError AFTER printing the useful part of the report,
+#: so a dry run looked like a crash and a scheduled run would lose the
+#: rest of its log. The sheet value is never altered; only this
+#: process's own output is made encodable.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, ValueError):      # not a reconfigurable stream
+        pass
+
 import delivery_worker as dw                     # noqa: E402
 import issue_task_ids as iti                     # noqa: E402
 import sync_queue_to_board as sync               # noqa: E402
