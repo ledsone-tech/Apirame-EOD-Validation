@@ -1,6 +1,6 @@
 # CONTRACT.md — Yarl PH EOD Validation System
 
-Version 1.27.0 · 2026-12-04 · repository `ledsone-tech/Apirame-EOD-Validation`
+Version 1.28.0 · 2026-12-04 · repository `ledsone-tech/Apirame-EOD-Validation`
 
 > **1.14.0** adds §1.16 and **corrects two statements in §1.15**. v3
 > delivery is **not broken**: `PERSON_SHEET_FEED` rebuilds both feeds
@@ -2445,6 +2445,92 @@ blocked, untouched. Step 5 is **done and diagnosed** above. Steps 6 and
 7 are respected: no gate bypassed, and no HELD reference republished.
 **Not SUCCESS** - neither employee's My Work Sheet shows a task, and
 saying otherwise would be false.
+
+### 1.28 The team 23 titles are ALREADY correct, and correcting them is what blocks them
+
+2026-12-04, asked to strip `[Listing content]` from `TMP-23-0006` /
+`TMP-23-0007` and publish. **Nothing was edited and nothing was
+published**, for the reasons below. All read only.
+
+#### Requirement 2 is already satisfied - and §1.27's attribution was wrong
+
+The team 23 Central Task Queue rows read, verbatim:
+
+| row | Task ID | Assigned To | Task Title | Sync Status | BP Ref |
+|---|---|---|---|---|---|
+| 25 | `TMP-23-0004` | Dilani | `Review & Optimise 5 eBay IDs with No Sales in the Last 3 Months` | `SUPERSEDED` | `BP-712902` |
+| 26 | `TMP-23-0005` | Theepana | `Review & Optimise 5 eBay IDs with No Sales in the Last 3 Months` | `SUPERSEDED` | `BP-712903` |
+
+**There is no `[Listing content]` prefix in the queue.** The titles are
+exactly the corrected wording already, so there was nothing to remove
+and no cell was touched.
+
+That corrects §1.27, which said the prefix "was typed into the queue".
+What can be established: nothing in THIS repository adds it (zero
+occurrences outside documentation), and only two database functions
+mention it - `fn_job_content_delivery`, which legitimately prefixes
+genuine generated-content tasks, and the gate that tests for it. Neither
+created these posts; `BP-712902/712903` were written by `TEAM23_QUEUE via
+fn_task_submit` at 10:01:24 and 10:03:05. So the prefix arrived **with
+the submission input** and the queue has since been corrected and the
+rows marked `SUPERSEDED`. Who prefixed it at 10:01 is not visible from
+here.
+
+#### `TMP-23-0006` and `TMP-23-0007` DO NOT EXIST
+
+Not in the queue, and no post carries their keys. The real rows are
+`0004` and `0005`. Those two IDs have now been named in three briefs and
+have never existed; the pair that exists is the pair already held.
+
+#### Requirement 3, and why requirement 4 then forbids publishing
+
+| title | resolved kind | provenance gate | `KIND:GENERAL` | permit |
+|---|---|---|---|---|
+| `[Listing content] Review & Optimise...` | `LISTING_CONTENT` | **hits it** | outside | CLOSED |
+| `Review & Optimise...` (corrected) | none, **0 rules** | **clears it** | **INSIDE** | **CLOSED** |
+
+Removing the prefix does clear the provenance gate - and moves the task
+straight into the closed `KIND:GENERAL` scope. **The correction and the
+publication are mutually exclusive today**: in the prefixed form a
+provenance gate holds it, and in the corrected form `send_permit` holds
+it. Requirement 4 says do not publish while the applicable gate is
+CLOSED, so publishing is refused. This is the same `LPT-022-L1` blocker
+as §1.25-1.27, now reached from the other side.
+
+#### Requirement 6, duplicates: clear
+
+All ten assigned eBay IDs checked against every post for those two
+people since 2026-11-01: **0 open posts** for every one of the ten. Each
+appears only in a closed (held) post; `162308961886` in two. So no
+active duplicate assignment exists and a fresh publish could not collide
+with live work.
+
+#### Requirement 5 respected
+
+`BP-712902/712903` are not reused and not republished. Their queue rows
+are `SUPERSEDED`, which is consistent: re-running `0004`/`0005` would hit
+`source_ref TEAM23-QUEUE-TMP-23-0004/0005`, and
+`task_delivery.existing_submission` would recover those very held refs -
+exactly the reuse the requirement forbids. New rows with new Task IDs
+are genuinely needed, and they are the thing that does not exist yet.
+
+#### Final result: FAIL on delivery
+
+| req | state |
+|---|---|
+| 1 verify assignments, IDs, instructions, deadlines | **PASS** - Dilani 5 IDs, Theepana 5 IDs, both dated and due 2026-12-04, instructions intact |
+| 2 remove only the prefix | **nothing to do** - queue titles already correct |
+| 3 confirm kind and check `send_permit` | **PASS** - corrected form is `KIND:GENERAL`, permit CLOSED |
+| 4 do not publish while the gate is CLOSED | **honoured** - refused |
+| 5 do not reuse the HELD records | **honoured** |
+| 6 check duplicates | **PASS** - 0 open posts across all ten IDs |
+| 7 publish | **BLOCKED** - gate CLOSED, owner authorization absent |
+| 8 verify OPEN in PostgreSQL | **not reached** |
+| 9 verify in both My Work Sheets | **FAIL** - nothing published, nothing to see |
+
+Two things, both outside this repository, unblock it: `LPT-022-L1`
+passing so `KIND:GENERAL` reopens by its own-tests rule, and new queue
+rows for Dilani and Theepana carrying fresh Task IDs.
 
 ### 1.21 MATCH is reachable, and my "no employee types a BP ref" was wrong
 
