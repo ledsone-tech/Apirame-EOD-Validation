@@ -145,6 +145,44 @@ def main(argv=None) -> int:
         cur.execute("SELECT staging_ai.fn_job_send_permit_own_tests_reopen()")
         print(f"    {cur.fetchone()[0]}")
 
+        #: HEAL THE COLLATERAL, in the same transaction, so one commit
+        #: does not leave another team shut even briefly. A scope the
+        #: bank closed can be re-run on its own by fn_lpt_run_scope -
+        #: but only if every one of its tests is runner='SQL', which is
+        #: all that function runs. Re-running sets those tests'
+        #: last_run_at to a fresh maximum, which is what the reopener
+        #: compares against. A scope already OPEN is never touched,
+        #: because the reopener only considers CLOSED ones.
+        mid_p = permits(cur)
+        hurt = sorted(k for k, st in mid_p.items()
+                      if st != 'OPEN' and before_p.get(k) == 'OPEN')
+        if hurt:
+            print()
+            print(f'  healing {len(hurt)} scope(s) the bank closed ...')
+        for scope in hurt:
+            cur.execute(
+                "SELECT count(*), count(*) FILTER (WHERE runner = 'SQL') "
+                '  FROM staging_ai.leader_promise_test '
+                " WHERE %s = ANY (scopes) AND runner <> 'MANUAL'",
+                (scope,))
+            total, sqlable = cur.fetchone()
+            if total == 0 or total != sqlable:
+                print(f'    {scope}: {sqlable}/{total} tests are '
+                      f'SQL-runner, so the scoped runner cannot re-run '
+                      f'it. Left closed.')
+                continue
+            cur.execute('SELECT staging_ai.fn_lpt_run_scope(%s, %s)',
+                        (scope, 'HEAL_AFTER_BANK'))
+            r = cur.fetchone()[0]
+            bad = [x for x in r if not x.get('pass')]
+            print(f'    {scope}: {len(r)} tests re-run, {len(bad)} FAIL')
+            for x in bad[:3]:
+                print(f"      FAIL {x['id']}: {str(x['got'])[:80]}")
+        if hurt:
+            cur.execute(
+                'SELECT staging_ai.fn_job_send_permit_own_tests_reopen()')
+            print(f'    reopener again: {cur.fetchone()[0]}')
+
         after_p = permits(cur)
         closed = sorted(s for s, st in after_p.items()
                         if st != "OPEN" and before_p.get(s) == "OPEN")
