@@ -136,8 +136,12 @@ def main(argv=None) -> int:
         #: forever; it does not shorten the lock we take ourselves. The 05:30
         #: schedule performs this same operation daily in about ten minutes,
         #: so the footprint is routine at that hour and intrusive at others.
-        cur.execute("SET LOCAL statement_timeout = %s", (args.statement_timeout,))
-        cur.execute("SET LOCAL lock_timeout = '30s'")
+        #: set_config, not SET: `SET LOCAL x = %s` is a syntax error because
+        #: SET does not take bound parameters. is_local=true scopes both to
+        #: this transaction, which is what SET LOCAL would have done.
+        cur.execute("SELECT set_config('statement_timeout', %s, true)",
+                    (args.statement_timeout,))
+        cur.execute("SELECT set_config('lock_timeout', '30s', true)")
         print(f"  statement_timeout={args.statement_timeout}, lock_timeout=30s")
         print(f"  running staging_ai.fn_leader_promise_run({args.reason!r}) ...")
         print("  (281 tests; expect several minutes)")
