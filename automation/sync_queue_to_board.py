@@ -656,6 +656,45 @@ class PostgresBoardWriter(BoardWriter):
         "p_objective_how => %(objective_how)s) AS result"
     )
 
+    #: DOOR 0: what the gate WOULD do, before anything is written.
+    #:
+    #: `fn_mywork_task_check` runs the real `fn_task_submit` - so the real
+    #: Q1-Q19, not a mirror of them - inside a subtransaction and raises
+    #: `MYWORK_TASK_CHECK` to roll it back. It returns
+    #: `{"would_be": "SENT"|"HELD"|..., "rule":..., "reason":...}` and its
+    #: own note says "check only - nothing written".
+    #:
+    #: WHY THIS IS NOT THE PYTHON PREFLIGHT. `task_delivery.preflight`
+    #: mirrors the gate's rules in Python and says so: Q3 and Q20 come
+    #: back as `needs_live_check` because they cannot be computed without
+    #: the database. Two more are not in the mirror at all, and on
+    #: 2026-12-04 both got through it and held a post on arrival:
+    #:
+    #:   BP-714994  Q18 deadline already passed: due 2026-12-01
+    #:   BP-714995  Q8 already done: Ilakkiya finished this task before
+    #:
+    #: Each of those cost a source_ref. A held post still gets a post_id,
+    #: `TEAM<N>-QUEUE-<Task ID>` is spent on it, and `existing_submission`
+    #: will afterwards recover that held post instead of submitting - so
+    #: the queue row can never be published again under its own Task ID,
+    #: even after the lead fixes it. Asking the database first is what
+    #: makes "a published task is never closed on arrival" true: no post,
+    #: no spent reference, and the SAME Task ID still works once the row
+    #: is corrected.
+    CHECK_SQL = (
+        "SELECT staging_ai.fn_mywork_task_check("
+        "p_staff_id => %(staff_id)s, "
+        "p_text => %(text)s, "
+        "p_detail => %(detail)s, "
+        "p_priority => %(priority)s, "
+        "p_due_on => %(due_on)s, "
+        "p_value_gbp_week => %(value_gbp_week)s, "
+        "p_bot => %(bot)s, "
+        "p_source_ref => %(source_ref)s, "
+        "p_objective => %(objective)s, "
+        "p_objective_how => %(objective_how)s) AS result"
+    )
+
     #: The second write-capable statement, one employee at a time. Two
     #: separate constants rather than one with an interpolated version, so
     #: that neither can be turned into the other by a caller.
@@ -711,9 +750,70 @@ class PostgresBoardWriter(BoardWriter):
             finally:
                 self._conn = None
 
+    # -- DOOR 0: ask before writing ----------------------------------------
+    def would_hold(self, sub: td.Submission) -> dict:
+        """What the gate would do to this task. Writes nothing.
+
+        Returns `fn_mywork_task_check`'s own answer:
+        `{"would_be": "SENT"|"HELD"|..., "rule":..., "reason":...}`.
+
+        It runs on the write-capable connection because the check works by
+        performing the real insert and rolling it back - a READ ONLY
+        session would refuse it - and it is committed with `rollback()`
+        for the same reason: nothing it did should persist.
+        """
+        sql = self.CHECK_SQL
+        if sql is not PostgresBoardWriter.CHECK_SQL:
+            raise NotConfigured("the check statement has been tampered with")
+        conn = self.connection()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(sql, sub.params())
+                row = cur.fetchone()
+        finally:
+            #: The check rolled its own insert back inside the function.
+            #: This throws away the surrounding transaction too, so no
+            #: path exists by which asking can write.
+            conn.rollback()
+        if not row:
+            return {}
+        value = row[0] if isinstance(row, (list, tuple)) else row
+        return json.loads(value) if isinstance(value, str) else dict(value or {})
+
     # -- the one write -----------------------------------------------------
     def submit(self, sub: td.Submission) -> dict:
-        """Call fn_task_submit. The only write in this project."""
+        """Call fn_task_submit, but only if the gate would accept the task.
+
+        A held task is not a failed write - it is a SUCCESSFUL write of a
+        post the employee will never see, and it spends the queue row's
+        `source_ref` on the way. `existing_submission` then finds that
+        held post for ever afterwards and recovers it instead of
+        submitting, so the row cannot be published again under its own
+        Task ID even once the lead has fixed what the gate objected to.
+
+        So the gate is asked first, and a task it would hold is NOT
+        submitted. The answer is shaped as `NOT_WRITTEN`, which
+        `read_submit_result` already reads as "FAILED, no row written",
+        so the queue row ends `SYNC_FAILED` with the gate's own reason and
+        its Task ID still usable.
+        """
+        answer = self.would_hold(sub)
+        verdict = str(answer.get("would_be") or "").upper()
+        if verdict != "SENT":
+            reason = answer.get("reason")
+            if isinstance(reason, (dict, list)):
+                reason = json.dumps(reason)
+            return {
+                "outcome": "NOT_WRITTEN",
+                "rule": answer.get("rule"),
+                "reason": (
+                    f"not submitted: the gate would have held this task "
+                    f"on arrival ({verdict or 'NO_ANSWER'}). "
+                    f"{reason or 'no reason given'} - nothing was written, "
+                    f"so {sub.source_ref or 'this row'} is still unspent "
+                    f"and can be published once the row is corrected."),
+            }
+
         params = sub.params()
         sql = self.SUBMIT_SQL
         if sql is not PostgresBoardWriter.SUBMIT_SQL:
