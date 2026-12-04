@@ -1,0 +1,8 @@
+# Windows Task Scheduler XML must stay UTF-16LE with a BOM: schtasks /create
+# /xml decodes the file as a wide string and rejects anything else with
+#   ERROR: The task XML is malformed.
+#   (1,40)::ERROR: unable to switch the encoding
+# core.autocrlf is true on this PC, and rewriting line endings inside UTF-16
+# would corrupt them, so they are marked binary - never converted, never
+# line-diffed. Read one with:  python -c "print(open(PATH,encoding='utf-16').read())"
+automation/scheduled_tasks/*.xml -text diff
