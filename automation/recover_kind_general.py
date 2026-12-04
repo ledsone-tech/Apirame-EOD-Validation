@@ -23,6 +23,21 @@ the bank through it should let the test see an unheld post, reach the
 mirror branch, and pass - reopening the scope through the engine's own
 `send_permit_own_tests_reopen_scopes` rule.
 
+COST AND LOCKS, because this is not free. `fn_leader_promise_run` runs
+the FULL bank - 281 tests, over nine minutes - and its
+`fn_lpt_setup_evidence('INDEX')` step TRUNCATEs
+`staging_ai.listing_sku_index`, taking an ACCESS EXCLUSIVE lock on that
+table for the whole transaction. A first attempt died on the default
+120s `statement_timeout` inside exactly that TRUNCATE. The 05:30
+schedule does this same work daily in about ten minutes, so the
+footprint is routine at that hour and intrusive at any other. Prefer a
+quiet moment.
+
+The scoped runner `fn_lpt_run_scope` is cheap by comparison - it skips
+the INDEX setup entirely - but PART F cannot see it, so every GENERAL
+test's post would be held by the closed permit and recorded FAIL. That
+is why this script uses the full bank and not the scoped runner.
+
 WHAT THIS DOES NOT DO. No DDL. It does not UPDATE `send_permit` or
 `leader_promise_test` itself, does not force any scope OPEN, and writes
 no approval record: every change is whatever the engine's own self-test
@@ -78,6 +93,10 @@ def main(argv=None) -> int:
     ap.add_argument("--commit", action="store_true",
                     help="persist the self-test run's own decisions")
     ap.add_argument("--reason", default="RECOVER_LATCH_PARTF")
+    ap.add_argument("--statement-timeout", default="20min",
+                    help="the full bank is 281 tests and its INDEX setup "
+                         "rebuilds listing_sku_index; the default 120s is "
+                         "not enough (default: 20min)")
     args = ap.parse_args(argv)
     if not args.owner:
         print(__doc__)
@@ -111,7 +130,17 @@ def main(argv=None) -> int:
         before_got, before_state = show(cur, "BEFORE")
         print()
 
+        #: The INDEX setup TRUNCATEs staging_ai.listing_sku_index, which takes
+        #: an ACCESS EXCLUSIVE lock for as long as this transaction lives -
+        #: minutes. lock_timeout keeps us from queueing behind another writer
+        #: forever; it does not shorten the lock we take ourselves. The 05:30
+        #: schedule performs this same operation daily in about ten minutes,
+        #: so the footprint is routine at that hour and intrusive at others.
+        cur.execute("SET LOCAL statement_timeout = %s", (args.statement_timeout,))
+        cur.execute("SET LOCAL lock_timeout = '30s'")
+        print(f"  statement_timeout={args.statement_timeout}, lock_timeout=30s")
         print(f"  running staging_ai.fn_leader_promise_run({args.reason!r}) ...")
+        print("  (281 tests; expect several minutes)")
         cur.execute("SELECT staging_ai.fn_leader_promise_run(%s)", (args.reason,))
         verdict = cur.fetchone()[0]
         print(f"    returned: {str(verdict)[:400]}\n")
