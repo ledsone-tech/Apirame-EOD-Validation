@@ -55,6 +55,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import contextlib
 import re
 import subprocess
 import sys
@@ -74,6 +75,20 @@ from collector import team_profile as tp                # noqa: E402
 CONFIG = ROOT / "config" / "ph_morning_run.json"
 
 PASS, FAIL, REVIEW, BLOCKED, SKIPPED = "PASS", "FAIL", "REVIEW", "BLOCKED", "SKIPPED"
+
+#: How long one phase may run before it is abandoned. A measured phase is
+#: 10-35 seconds, so this is a generous ceiling and not a deadline: it
+#: exists only so a phase that will NEVER answer cannot hold the run
+#: forever. 2026-12-03 is why it must be enforced rather than trusted -
+#: see the TimeoutExpired handler in `run_phase`.
+PHASE_TIMEOUT_SECONDS = 1800
+
+#: A phase that never returned has NO exit code of its own. This stands in
+#: for one so the summary can name it, and it is deliberately negative:
+#: every real exit code is >= 0, so it can never collide with one, and a
+#: reader who sees it knows the number did not come from the phase.
+RC_TIMEOUT = -1
+
 #: Exit codes a phase may return, and what each means for the team's status.
 RC_MEANING = {
     0: (PASS, "ok"),
@@ -82,6 +97,7 @@ RC_MEANING = {
     3: (REVIEW, "nothing to do"),
     4: (BLOCKED, "a required source was unavailable"),
     5: (REVIEW, "partial write"),
+    RC_TIMEOUT: (FAIL, "timed out - the phase never returned"),
 }
 #: Only these are retried. A quota answer is transient; a rejected
 #: password is not, and retrying it just burns the window.
@@ -96,6 +112,86 @@ RETRYABLE = re.compile(r"\b429\b|RESOURCE_EXHAUSTED|Quota exceeded|\b50[0234]\b"
 #: `source_gate.is_transient` reads as a permanent failure, so classifying
 #: the full output would call every outage permanent.
 PH_BLOCKER = re.compile(r"ph_dashboard +UNAVAILABLE: *(.+)")
+
+
+#: `SetThreadExecutionState` flags. ES_CONTINUOUS makes the request stick
+#: until it is cleared; ES_SYSTEM_REQUIRED is "do not let the system go to
+#: sleep on idle". The display is deliberately NOT requested: this run has
+#: nothing to show anybody and a lit screen all evening is its own problem.
+ES_CONTINUOUS = 0x80000000
+ES_SYSTEM_REQUIRED = 0x00000001
+
+
+@contextlib.contextmanager
+def keep_system_awake(log):
+    """Hold off idle sleep while a run is in progress, then let go.
+
+    WHY THIS IS NOT OPTIONAL FOR AN EVENING RUN
+    -------------------------------------------
+    A background scheduled task does NOT reset Windows' idle timer. The
+    timer counts from the last keyboard or mouse input, so a job that
+    starts at 17:55 can be suspended by a sleep that was already counting
+    down before it began.
+
+    Measured on this machine, 2026-12-03, the first live 17:55 run:
+
+        17:59:29  run starts
+        18:00:41  team19 phase A starts
+        18:01:11  Kernel-Power 42: "The system is entering sleep"
+        05:59:33  Power-Troubleshooter 1: returned from a low power state
+
+    The phase did not hang - the machine slept 30 seconds into it and the
+    process was frozen for twelve hours, so the 1800-second phase timeout
+    fired the moment it thawed. team19 was abandoned and team22, team23
+    and team20 never ran. The idle timeout is 30 minutes on AC, which is
+    why a 17:55 start is exposed: everybody has stopped touching the PC
+    by then.
+
+    This asks the OS not to sleep on idle while the run works, and clears
+    the request afterwards so the machine behaves normally again. It does
+    NOT override a sleep the user chooses, a lid close or a shutdown -
+    those are the user's decision, and the morning 09:00 run remains the
+    safety net for an evening the PC is off.
+
+    A failure here never fails the run: a run that cannot hold off sleep
+    is still worth attempting, and it says so in the log.
+    """
+    held = False
+    try:
+        import ctypes
+        if ctypes.windll.kernel32.SetThreadExecutionState(
+                ES_CONTINUOUS | ES_SYSTEM_REQUIRED):
+            held = True
+            log("power            idle sleep held off for this run "
+                "(ES_SYSTEM_REQUIRED)")
+        else:
+            log("power            WARNING: the OS refused the no-sleep "
+                "request; a sleep mid-run would abandon the remaining teams")
+    except Exception as exc:                            # noqa: BLE001
+        log("power            WARNING: no-sleep request unavailable (%s); "
+            "a sleep mid-run would abandon the remaining teams" % exc)
+    try:
+        yield held
+    finally:
+        if held:
+            try:
+                import ctypes
+                ctypes.windll.kernel32.SetThreadExecutionState(ES_CONTINUOUS)
+                log("power            no-sleep request released")
+            except Exception as exc:                    # noqa: BLE001
+                log("power            could not release the no-sleep "
+                    "request (%s); it lapses when this process exits" % exc)
+
+
+def exit_code_for(rc: int) -> int:
+    """The code the SCHEDULER should see for a phase result.
+
+    `RC_TIMEOUT` is negative so it can never be mistaken for a real exit
+    code inside the run, but a negative process exit is useless to Task
+    Scheduler - Windows would report 0xFFFFFFFF and nobody would know a
+    phase hung. A timeout is a team failing, so it leaves as 1.
+    """
+    return 1 if rc == RC_TIMEOUT else rc
 
 
 def worth_retrying(rc: int, out: str) -> bool:
@@ -156,17 +252,35 @@ def load_config() -> dict:
     return cfg
 
 
-def _phase_cmd(phase: str, team: str, live: bool) -> list[str]:
+def _phase_cmd(phase: str, team: str, live: bool,
+               date: str | None = None) -> list[str]:
+    """The command for one phase of one team.
+
+    `date` names the EOD work date EXPLICITLY, and exists for the 17:55
+    evening run (`run_all_teams_1755.py`), which validates TODAY's EOD
+    once the 17:45 register cutoff has passed. Omitting it keeps the
+    morning behaviour exactly as it was: phase A derives the previous
+    working day itself through `--eod-previous-day`, and phase A2 derives
+    the same date from the collection A just wrote.
+
+    The two are deliberately mutually exclusive in
+    `run_three_source_checkpoint.py` - `--eod-previous-day` with `--date`
+    is refused there - so this builds one or the other, never both.
+    """
     a = [sys.executable]
     if phase == "B":
         a += [str(ROOT / "automation" / "run_live_checkpoint.py"),
               "--checkpoint", "0900", "--team", team]
     elif phase == "A":
         a += [str(ROOT / "automation" / "run_three_source_checkpoint.py"),
-              "--eod-previous-day", "--team", team]
+              "--team", team]
+        a += (["--checkpoint", "1745", "--date", date] if date
+              else ["--eod-previous-day"])
     elif phase == "A2":
         a += [str(ROOT / "automation" / "write_eod_to_1500_tab.py"),
               "--team", team]
+        if date:
+            a += ["--date", date]
     else:
         raise ValueError(phase)
     if live:
@@ -175,7 +289,7 @@ def _phase_cmd(phase: str, team: str, live: bool) -> list[str]:
 
 
 def run_phase(phase: str, team: str, *, live: bool, pacing: dict,
-              log) -> dict:
+              log, date: str | None = None) -> dict:
     """One phase of one team, with bounded backoff on a transient error."""
     attempts = int(pacing.get("max_attempts_per_phase") or 3)
     base = int(pacing.get("backoff_base_seconds") or 20)
@@ -184,9 +298,40 @@ def run_phase(phase: str, team: str, *, live: bool, pacing: dict,
     last = {}
     for attempt in range(1, attempts + 1):
         t0 = datetime.now()
-        p = subprocess.run(_phase_cmd(phase, team, live), cwd=str(ROOT),
-                           capture_output=True, text=True, timeout=1800,
-                           encoding="utf-8", errors="replace")
+        try:
+            p = subprocess.run(_phase_cmd(phase, team, live, date),
+                               cwd=str(ROOT), capture_output=True, text=True,
+                               timeout=PHASE_TIMEOUT_SECONDS,
+                               encoding="utf-8", errors="replace")
+        except subprocess.TimeoutExpired as exc:
+            # A HUNG phase must not take the run down with it.
+            #
+            # 2026-12-03 17:59, the first live 17:55 evening run: team19's
+            # phase A did not return, the timeout fired, and because nothing
+            # caught it the TimeoutExpired propagated out of main() as a
+            # traceback. team19 was never recorded, and team22, team23 and
+            # team20 - all of which were still to come - never ran at all.
+            # The docstring's promise that "one team's failure does not stop
+            # the others" was true for a non-zero exit and FALSE for a hang,
+            # which is the failure mode a scheduled job actually meets: a
+            # socket that never answers, or a PC that sleeps mid-phase.
+            #
+            # So a timeout is recorded as this phase's own failure, with
+            # whatever it had already printed, and the run carries on with
+            # the next team. It is NOT retried: the phase has already held
+            # the run for its full timeout, and three attempts would spend
+            # an hour and a half to learn the same thing.
+            out = ((exc.stdout or "") if isinstance(exc.stdout, str)
+                   else (exc.stdout or b"").decode("utf-8", "replace"))
+            err = ((exc.stderr or "") if isinstance(exc.stderr, str)
+                   else (exc.stderr or b"").decode("utf-8", "replace"))
+            ended = datetime.now()
+            log("    %s/%s attempt %d TIMED OUT after %.0fs - no exit code, "
+                "so this phase is recorded as failed and the run continues "
+                "with the next team"
+                % (team, phase, attempt, (ended - t0).total_seconds()))
+            return {"rc": RC_TIMEOUT, "out": out + err, "started": started,
+                    "ended": ended, "attempt": attempt, "timed_out": True}
         out = (p.stdout or "") + (p.stderr or "")
         last = {"rc": p.returncode, "out": out,
                 "started": t0, "ended": datetime.now(), "attempt": attempt}
@@ -400,6 +545,7 @@ def main(argv=None) -> int:
         for p in ("B", "A", "A2"):
             rc = ph.get(p, {}).get("rc")
             if isinstance(rc, int) and rc != 0:
+                rc = exit_code_for(rc)
                 worst_rc = rc if worst_rc == 0 else max(worst_rc, rc)
     log("")
     for k in teams:
