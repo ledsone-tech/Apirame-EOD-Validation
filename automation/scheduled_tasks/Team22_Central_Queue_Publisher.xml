@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Task version="1.3" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo>
+    <Description>PH team 22 (Jubista Team) Central Task Queue publish pass. Runs automation/run_queue_publisher.py --checkpoint 1745 --live --team team22.
+
+WHY TWO TRIGGERS. These teams assign work in the MORNING (assignment_checkpoint 09:00) and it is worked the same day, so the 09:15:00 run delivers today's tasks today; the evening run catches anything the lead added after that. It is the same pass either way: a row is published once, because task_delivery.existing_submission checks source_ref TEAM22-QUEUE-&lt;Task ID&gt; before every submission, so a second pass over a published row recovers its reference instead of sending it again.
+
+WHY NOT 17:45 ONLY. 17:45 is TEAM 18's cutoff, for Team 18's reason: it hands out TOMORROW's work at end of day. Inheriting it held these teams' approved same-day work until after the working day had ended. publish_earliest 09:00 is APPROVED for both teams (Apirame, 2026-12-04) in config/team22_pilot.json; clear approved_by or approved_at there and the code falls back to 17:45 with no change here.
+
+WHY STAGGERED. Five *_Publish_Request_Worker tasks already poll Google every 20 seconds. Team 22 and team 23 are five minutes apart so two publish passes never add their Sheets calls to the same minute, which is what produces 429 quota errors.
+
+THIS TASK PUBLISHES. Unlike Team18_Central_Queue_Publisher_0830/1745, which omit --live and therefore only report, this one writes: posts to person_board_post and the Sync Status / BP Ref cells of the queue. Every gate still applies - send_permit, the Prime quality gate, the publisher allow-list and the source_ref duplicate guard. Disable the task to stop it.</Description>
+    <URI>\Team22_Central_Queue_Publisher</URI>
+  </RegistrationInfo>
+  <Triggers>
+    <CalendarTrigger>
+      <StartBoundary>2026-12-05T09:15:00</StartBoundary>
+      <Enabled>true</Enabled>
+      <ScheduleByWeek>
+        <DaysOfWeek><Monday /><Tuesday /><Wednesday /><Thursday /><Friday /></DaysOfWeek>
+        <WeeksInterval>1</WeeksInterval>
+      </ScheduleByWeek>
+    </CalendarTrigger>
+    <CalendarTrigger>
+      <StartBoundary>2026-12-05T17:45:00</StartBoundary>
+      <Enabled>true</Enabled>
+      <ScheduleByWeek>
+        <DaysOfWeek><Monday /><Tuesday /><Wednesday /><Thursday /><Friday /></DaysOfWeek>
+        <WeeksInterval>1</WeeksInterval>
+      </ScheduleByWeek>
+    </CalendarTrigger>
+  </Triggers>
+  <Principals>
+    <Principal id="Author">
+      <UserId>LED 222</UserId>
+      <LogonType>InteractiveToken</LogonType>
+      <RunLevel>LeastPrivilege</RunLevel>
+    </Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <AllowHardTerminate>true</AllowHardTerminate>
+    <StartWhenAvailable>true</StartWhenAvailable>
+    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>
+    <AllowStartOnDemand>true</AllowStartOnDemand>
+    <Enabled>true</Enabled>
+    <Hidden>false</Hidden>
+    <RunOnlyIfIdle>false</RunOnlyIfIdle>
+    <WakeToRun>false</WakeToRun>
+    <ExecutionTimeLimit>PT30M</ExecutionTimeLimit>
+    <Priority>7</Priority>
+  </Settings>
+  <Actions Context="Author">
+    <Exec>
+      <Command>C:\Program Files\Python313\python.exe</Command>
+      <Arguments>"C:\Users\LED 222\Peries-EOD-Validation-Team-Configurable\automation\run_queue_publisher.py" --checkpoint 1745 --live --team team22</Arguments>
+      <WorkingDirectory>C:\Users\LED 222\Peries-EOD-Validation-Team-Configurable</WorkingDirectory>
+    </Exec>
+  </Actions>
+</Task>
