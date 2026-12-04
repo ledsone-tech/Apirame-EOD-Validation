@@ -1,6 +1,6 @@
 # CONTRACT.md — Yarl PH EOD Validation System
 
-Version 1.25.0 · 2026-12-04 · repository `ledsone-tech/Apirame-EOD-Validation`
+Version 1.26.0 · 2026-12-04 · repository `ledsone-tech/Apirame-EOD-Validation`
 
 > **1.14.0** adds §1.16 and **corrects two statements in §1.15**. v3
 > delivery is **not broken**: `PERSON_SHEET_FEED` rebuilds both feeds
@@ -2241,6 +2241,114 @@ One test is the whole blocker. It belongs to Prime/Tech, not to this
 repository, and fixing it means either correcting how `LPT-022-L1`
 builds its case or making the mirror observable inside the rolled-back
 transaction.
+
+### 1.26 LPT-022-L1 diagnosis: NOT RESOLVED, and why I stopped
+
+Asked 2026-12-04 to permanently fix `LPT-022-L1` and restore
+`KIND:GENERAL`. **Not resolved**, deliberately: the brief's own
+requirements 5 and 11 put the correction behind database-owner approval,
+and CLAUDE.md makes this repository read only against every database.
+Everything below is read only. Nothing was written, no gate was forced,
+no permit bypassed.
+
+#### Causes RULED OUT, with evidence
+
+| candidate | finding | verdict |
+|---|---|---|
+| `v_direct` (department) | `direct_assign_departments = Development Team\|Workflow Automation Team\|Technical Team`; staff 79 is **Portfolio Holders** | not the cause |
+| `v_leadtask_ok` | needs `source_ref ~ '^LEADTASK:MSG:[0-9]+$'`; the test passes `NULL` | not the cause |
+| `self_approve_staff` | `110,135,136,139`; the MEMBER is 79, not listed | not the cause |
+| reviewer level | staff 79 -> reviewer **139**, `STL` - the branch wants `TL`/`STL` | satisfied |
+| `quality_lead_review` | `on` | satisfied |
+| a self-approving REVIEWER | Jubista (110) IS in `self_approve_staff` and the tests whose lead line lands on her still report `mirrows=1` | disproved |
+| rollback alone | the mirror is written by the BEFORE INSERT trigger in the SAME transaction, so a rollback cannot hide it from `fn_lpt_case`'s own count | insufficient |
+
+So every documented condition for creating the mirror is satisfied for
+this exact person, and production proves the gate can do it: post
+`712827` -> mirror `712828`, member 79 -> lead 139,
+`source_ref LEADREV:712827`, **zero lag**, 06:43:01 today.
+
+#### One concrete defect FOUND
+
+`fn_person_board_content_gate` carries a "PART F" exemption so that
+during a promise-bank run a scope the self-test itself closed is
+skipped - "so the tests judge the rule, not the closure":
+
+    AND NOT (sp.reason LIKE 'SELFTEST FAIL%'
+             AND current_setting('staging_ai.lpt_running', true) = 'on'
+             AND v_stack ~ 'function (staging_ai\.)?fn_leader_promise_run\(')
+
+The stack check names **only `fn_leader_promise_run(`**. But
+`fn_lpt_run_scope` - whose own comment says it runs the tests "exactly
+as `fn_leader_promise_run` does" - is a DIFFERENT function, so a bank run
+launched through it is not recognised and the closure is NOT skipped.
+That is a real latent defect and it is reported as such.
+
+It is **not proved to be this failure**, and saying so would be
+guessing: `last_got` is `SENT mirrors=0` with an EMPTY note, so `v_q`
+was null and the permit was in fact skipped on that run.
+
+#### Where the cause must lie, and why I cannot close it
+
+Confirmed read only: `LPT-022-L1`'s own task text matches **0** enabled
+`task_kind_rule` rows, so it IS inside the closed `KIND:GENERAL` scope -
+the test and the thing it blocks are the same scope.
+
+That leaves exactly the two paths the brief's requirements 3 and 6 name:
+
+1. the **batch UPDATE** path - the branch first looks for an open
+   same-day `APPROVE for <name>:` row for that reviewer under
+   `lead_review_batch_max = 20` and appends to it, rather than inserting;
+2. the **`gate_caller`** token the gate sets and restores around the
+   mirror INSERT (`set_config('staging_ai.gate_caller', ...)`).
+
+Distinguishing them requires **executing** the gate and reading what it
+did. That is a write to production PostgreSQL. Requirement 4 asks for an
+authorized test environment; there is none for this remote database, and
+inventing one by writing to production is the thing requirement 11
+forbids. **So the diagnosis stops here, one step short, on purpose.**
+
+#### Two corrections to the brief's premise
+
+1. `BP-712902` and `BP-712903` are **not** `TMP-23-0006/0007`. They carry
+   `source_ref TEAM23-QUEUE-TMP-23-0004` (staff 96, Dilani) and
+   `-TMP-23-0005` (staff 79, Theepana), submitted today at 10:01:24 and
+   10:03:05. `TMP-23-0006/0007` have no post at all.
+2. Those two were **not** held by `send_permit`. Their note reads
+   `HELD_BY_PRIME_GATE (trigger): listing content not from
+   channel_listing_content with claude_review_status PASS`, and their
+   text resolves to kind `LISTING_CONTENT`, which is explicitly **NOT**
+   subject to `KIND:GENERAL`. Reopening `KIND:GENERAL` would not release
+   them; a different gate holds them.
+
+#### Requirement 12, answered with evidence
+
+Duplicate delivery is already prevented, by the mechanism this repo
+documents: `source_ref` is the idempotency key, and
+`task_delivery.existing_submission` is consulted **before every
+submission** - one post found means recover the reference and submit
+nothing. `BP-712902/712903` hold the keys for `TMP-23-0004/0005`, so
+those two can never be submitted again; `TMP-23-0006/0007` carry
+DIFFERENT keys, so publishing them could not collide with those posts
+either. Neither direction can duplicate.
+
+But their text is the same `Review & Optimise 5 eBay IDs...` shape, so
+`TMP-23-0006/0007` would resolve to `LISTING_CONTENT` too and meet the
+same listing-content gate that just held `0004/0005` - not
+`KIND:GENERAL`. Publishing them today looks likely to produce two more
+held rows.
+
+#### And §1.24 stands, re-verified
+
+`TMP-22-0006` and `TMP-22-0007` match **0** `task_kind_rule` rows, so
+they ARE inside the closed `KIND:GENERAL`. Illakiya's two tasks really
+would be held today.
+
+#### Acceptance criteria: 0 of 7 met
+
+Not one of the final criteria is satisfied, and none can be from here:
+the fix needs a gate execution and an owner's approval. Reporting this
+as RESOLVED would be false.
 
 ### 1.21 MATCH is reachable, and my "no employee types a BP ref" was wrong
 
