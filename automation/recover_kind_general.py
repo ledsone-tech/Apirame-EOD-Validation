@@ -1,54 +1,48 @@
-"""Break the `KIND:GENERAL` latch by running the bank through the runner
-that PART F recognises. Previews by default; commits only when told to.
+r"""Full-bank route to reopening `KIND:GENERAL`, with its collateral shown
+before anything is kept. Previews by default.
 
     python automation/recover_kind_general.py --i-am-the-database-owner
-    python automation/recover_kind_general.py --i-am-the-database-owner --commit
+    python automation/recover_kind_general.py --i-am-the-database-owner \
+        --commit --accept-collateral JOB:NLED_LISTING_PACK
 
-THE LATCH, which is what this exists for.
+WHY THIS ROUTE AND NOT THE ONE-LINE FIX.
 
-`LPT-022-L1` lives INSIDE `KIND:GENERAL`. Once that scope is closed by a
-`SELFTEST FAIL`, the gate holds the test's own post on the closed permit,
-which sets `v_q`; `v_q IS NOT NULL` means the lead-mirror `ELSIF` is
-never reached, so the test reports `mirrors=0` and fails - which keeps
-the scope closed. The test can then never pass again on its own.
+The minimal correction is to widen PART F inside
+`fn_person_board_content_gate` so it names `fn_lpt_run_scope` as well as
+`fn_leader_promise_run` (see `fix_partf_and_reopen.py`). That needs
+`CREATE OR REPLACE FUNCTION` in schema `staging_ai`, and the writable
+credential available here is `ops_admin`, which gets
+`permission denied for schema staging_ai`. The schema's functions are
+owned by `mcp_dbhub`, whose only connection here is pinned
+`transaction_read_only = on`. So the one-line fix cannot be applied from
+this machine at all.
 
-`fn_person_board_content_gate` already contains the escape (PART F): a
-`SELFTEST FAIL%` closure is NOT applied when `lpt_running` is `on` and
-the call stack holds `fn_leader_promise_run(`. The daily 05:30 bank runs
-through **`fn_lpt_run_scope`**, which that regex cannot match, so the
-escape never engages and the closure latches.
+This route needs no DDL. `fn_leader_promise_run` runs the whole bank
+through the one runner PART F already recognises, so `LPT-022-L1` passes
+(proved 2026-12-04 12:28: `SENT mirrors=1`). Recording that makes every
+`KIND:GENERAL` test read PASS at a common `last_run_at`, which is exactly
+what `fn_job_send_permit_own_tests_reopen` requires before it will open a
+scope.
 
-`fn_leader_promise_run(p_reason)` IS the function PART F names. Running
-the bank through it should let the test see an unheld post, reach the
-mirror branch, and pass - reopening the scope through the engine's own
-`send_permit_own_tests_reopen_scopes` rule.
+THE COLLATERAL, which is the whole reason this script exists.
 
-COST AND LOCKS, because this is not free. `fn_leader_promise_run` runs
-the FULL bank - 281 tests, over nine minutes - and its
-`fn_lpt_setup_evidence('INDEX')` step TRUNCATEs
-`staging_ai.listing_sku_index`, taking an ACCESS EXCLUSIVE lock on that
-table for the whole transaction. A first attempt died on the default
-120s `statement_timeout` inside exactly that TRUNCATE. The 05:30
-schedule does this same work daily in about ten minutes, so the
-footprint is routine at that hour and intrusive at any other. Prefer a
-quiet moment.
+`fn_leader_promise_run` also CLOSES every scope guarded by a test that
+failed in the same run. 22 of 316 tests fail, in unrelated scopes, and at
+least one of them guards `JOB:NLED_LISTING_PACK`, which is OPEN today.
+Committing therefore stops another team's delivery as a side effect of
+restoring PH's. That is the engine behaving as designed - it is recording
+a real failure - but it is not a decision to take by accident.
 
-The scoped runner `fn_lpt_run_scope` is cheap by comparison - it skips
-the INDEX setup entirely - but PART F cannot see it, so every GENERAL
-test's post would be held by the closed permit and recorded FAIL. That
-is why this script uses the full bank and not the scoped runner.
+So this script diffs `send_permit` across the run and prints every
+OPEN -> CLOSED transition. `--commit` refuses unless each one is named in
+`--accept-collateral`. Nothing is forced open, no approval record is
+written, and the test posts are rolled back by the bank's own
+`LPT_ROLLBACK`.
 
-WHAT THIS DOES NOT DO. No DDL. It does not UPDATE `send_permit` or
-`leader_promise_test` itself, does not force any scope OPEN, and writes
-no approval record: every change is whatever the engine's own self-test
-run decides, which is the same thing the 05:30 schedule does daily. The
-test posts are rolled back by the function's own `LPT_ROLLBACK`.
-
-Without `--commit` the whole transaction is rolled back, so the run is a
-true preview: it shows whether the theory holds while persisting
-nothing. With `--commit` it still refuses to commit unless `LPT-022-L1`
-actually passed AND `KIND:GENERAL` actually reads OPEN - a worse state is
-never persisted on purpose.
+COST. 281 tests, over nine minutes, and the INDEX setup TRUNCATEs
+`staging_ai.listing_sku_index`, holding ACCESS EXCLUSIVE on it for the
+whole transaction. The 05:30 schedule does this daily, so the footprint
+is routine at that hour and intrusive at any other.
 """
 
 from __future__ import annotations
@@ -60,11 +54,19 @@ import pathlib
 TEST_ID = "LPT-022-L1"
 SCOPE = "KIND:GENERAL"
 
-STATE = """
-SELECT (SELECT last_got  FROM staging_ai.leader_promise_test WHERE test_id = %s),
-       (SELECT last_run_at FROM staging_ai.leader_promise_test WHERE test_id = %s),
-       (SELECT state     FROM staging_ai.send_permit WHERE scope = %s),
-       (SELECT left(coalesce(reason,''), 160) FROM staging_ai.send_permit WHERE scope = %s)
+PERMITS = "SELECT scope, state FROM staging_ai.send_permit"
+
+TESTSTATE = """
+SELECT last_result, left(coalesce(last_got,''),72), last_run_at
+  FROM staging_ai.leader_promise_test WHERE test_id = %s
+"""
+
+GENERAL_FAILS = """
+SELECT t.test_id, left(coalesce(t.last_got,''),80)
+  FROM staging_ai.leader_promise_test t
+ WHERE %s = ANY (t.scopes) AND t.runner <> 'MANUAL'
+   AND t.last_result IS DISTINCT FROM 'PASS'
+ ORDER BY t.test_id
 """
 
 
@@ -75,33 +77,25 @@ def dsn() -> str:
     return json.loads(p.read_text(encoding="utf-8"))["dsn"]
 
 
-def show(cur, label: str) -> tuple:
-    cur.execute(STATE, (TEST_ID, TEST_ID, SCOPE, SCOPE))
-    got, at, state, reason = cur.fetchone()
-    print(f"  {label}")
-    print(f"    {TEST_ID:<12} {str(got)[:88]}")
-    print(f"    {'last run':<12} {at}")
-    print(f"    {SCOPE:<12} {state}")
-    print(f"    {'reason':<12} {str(reason)[:120]}")
-    return got, state
+def permits(cur) -> dict:
+    cur.execute(PERMITS)
+    return dict(cur.fetchall())
 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--i-am-the-database-owner", action="store_true",
-                    dest="owner")
-    ap.add_argument("--commit", action="store_true",
-                    help="persist the self-test run's own decisions")
-    ap.add_argument("--reason", default="RECOVER_LATCH_PARTF")
-    ap.add_argument("--statement-timeout", default="20min",
-                    help="the full bank is 281 tests and its INDEX setup "
-                         "rebuilds listing_sku_index; the default 120s is "
-                         "not enough (default: 20min)")
+    ap.add_argument("--i-am-the-database-owner", action="store_true", dest="owner")
+    ap.add_argument("--commit", action="store_true")
+    ap.add_argument("--accept-collateral", default="",
+                    help="comma-separated scopes you accept being CLOSED")
+    ap.add_argument("--reason", default="RECOVER_PH_DELIVERY")
+    ap.add_argument("--statement-timeout", default="20min")
     args = ap.parse_args(argv)
     if not args.owner:
         print(__doc__)
         print("REFUSED: pass --i-am-the-database-owner to run it.")
         return 2
+    accepted = {s.strip() for s in args.accept_collateral.split(",") if s.strip()}
 
     try:
         import psycopg
@@ -122,50 +116,71 @@ def main(argv=None) -> int:
         cur.execute("SELECT current_user, current_setting('transaction_read_only')")
         user, ro = cur.fetchone()
         print(f"connected as {user}, transaction_read_only={ro}")
-        print(f"mode {'COMMIT IF IT WORKS' if args.commit else 'PREVIEW (always rolled back)'}\n")
+        print(f"mode {'COMMIT IF ACCEPTED' if args.commit else 'PREVIEW (always rolled back)'}\n")
         if ro == "on":
             print("REFUSED: read-only session. Nothing was written.")
             return 3
-
-        before_got, before_state = show(cur, "BEFORE")
-        print()
-
-        #: The INDEX setup TRUNCATEs staging_ai.listing_sku_index, which takes
-        #: an ACCESS EXCLUSIVE lock for as long as this transaction lives -
-        #: minutes. lock_timeout keeps us from queueing behind another writer
-        #: forever; it does not shorten the lock we take ourselves. The 05:30
-        #: schedule performs this same operation daily in about ten minutes,
-        #: so the footprint is routine at that hour and intrusive at others.
-        #: set_config, not SET: `SET LOCAL x = %s` is a syntax error because
-        #: SET does not take bound parameters. is_local=true scopes both to
-        #: this transaction, which is what SET LOCAL would have done.
         cur.execute("SELECT set_config('statement_timeout', %s, true)",
                     (args.statement_timeout,))
         cur.execute("SELECT set_config('lock_timeout', '30s', true)")
-        print(f"  statement_timeout={args.statement_timeout}, lock_timeout=30s")
-        print(f"  running staging_ai.fn_leader_promise_run({args.reason!r}) ...")
-        print("  (281 tests; expect several minutes)")
+
+        before_p = permits(cur)
+        cur.execute(TESTSTATE, (TEST_ID,))
+        print(f"  BEFORE  {TEST_ID} {cur.fetchone()}")
+        print(f"          {SCOPE} = {before_p.get(SCOPE)}")
+
+        print(f"\n  running fn_leader_promise_run({args.reason!r}) "
+              f"- 281 tests, several minutes ...")
         cur.execute("SELECT staging_ai.fn_leader_promise_run(%s)", (args.reason,))
-        verdict = cur.fetchone()[0]
-        print(f"    returned: {str(verdict)[:400]}\n")
+        res = cur.fetchone()[0]
+        print(f"    total={res.get('total')} pass={res.get('pass')} fail={res.get('fail')}")
 
-        after_got, after_state = show(cur, "AFTER (uncommitted)")
+        cur.execute(GENERAL_FAILS, (SCOPE,))
+        gfails = cur.fetchall()
+        print(f"\n  {SCOPE} tests not PASS after the run: {len(gfails)}")
+        for tid, got in gfails[:10]:
+            print(f"      {tid}: {got}")
 
-        passed = after_got is not None and "mirrors=1" in str(after_got)
-        opened = after_state == "OPEN"
-        print(f"\n  {TEST_ID} shows mirrors=1 : {passed}")
-        print(f"  {SCOPE} reads OPEN     : {opened}")
+        print("\n  running fn_job_send_permit_own_tests_reopen() ...")
+        cur.execute("SELECT staging_ai.fn_job_send_permit_own_tests_reopen()")
+        print(f"    {cur.fetchone()[0]}")
+
+        after_p = permits(cur)
+        closed = sorted(s for s, st in after_p.items()
+                        if st != "OPEN" and before_p.get(s) == "OPEN")
+        opened = sorted(s for s, st in after_p.items()
+                        if st == "OPEN" and before_p.get(s) != "OPEN")
+
+        cur.execute(TESTSTATE, (TEST_ID,))
+        tstate = cur.fetchone()
+        print(f"\n  AFTER   {TEST_ID} {tstate}")
+        print(f"          {SCOPE} = {after_p.get(SCOPE)}")
+        print(f"\n  scopes OPENED  ({len(opened)}): {', '.join(opened) or 'none'}")
+        print(f"  scopes CLOSED  ({len(closed)}): {', '.join(closed) or 'none'}")
+
+        target_ok = after_p.get(SCOPE) == "OPEN" and tstate and tstate[0] == "PASS"
+        unaccepted = [s for s in closed if s not in accepted]
+        print(f"\n  {TEST_ID} PASS and {SCOPE} OPEN : {target_ok}")
+        print(f"  collateral not accepted          : "
+              f"{', '.join(unaccepted) or 'none'}")
 
         if not args.commit:
-            print("\nPREVIEW: rolling back. Re-run with --commit to keep it.")
-        elif passed and opened:
+            print("\nPREVIEW: rolling back. To keep it, re-run with --commit "
+                  "and name every scope above in --accept-collateral.")
+        elif target_ok and not unaccepted:
             conn.commit()
             committed = True
-            print("\nCOMMITTED: the self-test run's own decisions are persisted.")
+            print("\nCOMMITTED.")
+            cur.execute(TESTSTATE, (TEST_ID,))
+            print(f"  re-read after commit: {TEST_ID} {cur.fetchone()}")
+            print(f"  re-read after commit: {SCOPE} = {permits(cur).get(SCOPE)}")
+        elif unaccepted:
+            print("\nNOT COMMITTING: the run would close scopes you have not "
+                  "named in --accept-collateral.")
         else:
-            print("\nNOT COMMITTING: the run did not both pass the test and "
-                  "open the scope, so a worse state is not persisted.")
-        return 0 if (passed and opened) else 1
+            print(f"\nNOT COMMITTING: {TEST_ID} or {SCOPE} did not reach the "
+                  f"required state.")
+        return 0 if target_ok else 1
     finally:
         if not committed:
             conn.rollback()
