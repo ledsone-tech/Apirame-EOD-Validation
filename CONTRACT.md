@@ -1,6 +1,6 @@
 # CONTRACT.md — Yarl PH EOD Validation System
 
-Version 1.24.0 · 2026-12-04 · repository `ledsone-tech/Apirame-EOD-Validation`
+Version 1.25.0 · 2026-12-04 · repository `ledsone-tech/Apirame-EOD-Validation`
 
 > **1.14.0** adds §1.16 and **corrects two statements in §1.15**. v3
 > delivery is **not broken**: `PERSON_SHEET_FEED` rebuilds both feeds
@@ -2162,6 +2162,85 @@ not this repository's. Then either approval for `--live`, or whoever
 owns the 17:45 pass runs it. The two rows keep their `PENDING_SYNC` and
 their idempotency keys meanwhile, so nothing is lost by waiting and
 nothing will be submitted twice.
+
+### 1.25 LPT-022-L1: one false FAIL is holding every GENERAL task
+
+Read-only investigation 2026-12-04, after asking what that failure is.
+Nothing was written anywhere.
+
+#### What the test is
+
+`LPT = Leader Promise Test`, `staging_ai.leader_promise_test`. Each row
+turns a sentence a leader actually said into an executable check.
+
+| field | value |
+|---|---|
+| `test_id` | `LPT-022-L1`, item 22, `LEGIT`, runner `SQL` |
+| `leader_words` | "It would be better to pull current data and assign tasks from that." |
+| `what_it_checks` | the current holder of the ASIN gets the task **via the lead** - R-092: the task lands on the member's sheet at once AND the lead's APPROVE line is created, so the lead can still see and override it |
+| `expect_rx` | `^(SENT\|LEAD_REVIEW) mirrors=1` |
+| `last_got` | **`SENT mirrors=0`** |
+| `last_run_at` | 2026-12-04 05:40:04, `DAILY_0530` |
+
+So the task was sent; the **lead's APPROVE line was not created**.
+
+#### The case it builds
+
+Its SQL picks the first Amazon UK ASIN whose holder has a reviewer at
+`TL`/`STL`. Run read-only, that is `B01B1J1YL2`, **holder staff 79**,
+**reviewer staff 139**, level `STL`. It then calls
+`staging_ai.fn_lpt_case`, which INSERTs a post and counts
+`source_ref ~ '^LEADREV:(.*,)?<post_id>(,|$)'`.
+
+The mirror is made by the `BEFORE INSERT` trigger
+`trg_board_post_content_gate` -> `fn_person_board_content_gate`
+(36 KB). Its mirror branch needs `quality_lead_review = on` (it is),
+reviewer at `TL`/`STL` (it is), `NOT v_direct`,
+`(NOT v_leadtask_ok OR v_lockdown)`, and the member not listed in
+`self_approve_staff` (`110,135,136,139` - 79 is not). It also
+**batches**, appending to an existing open same-day `APPROVE for <name>:`
+post for that reviewer while under `lead_review_batch_max = 20`.
+
+#### Why this is a FALSE failure
+
+**Production creates that exact mirror, for that exact pair.** At
+06:43:01 today - an hour AFTER the test failed at 05:40 - post `712827`
+went to member **79** and mirror `712828` went to lead **139** with
+`source_ref LEADREV:712827`, at **zero lag**, same second. Four more the
+same today (members 96, 163, 198, 114 to leads 139, 93, 110, 153).
+
+And it is **1 failure out of 70**: every one of the other 69 tests
+guarding `KIND:GENERAL` passes, including twelve that demand
+`mirrors=1` and get it.
+
+So the promise is being kept. What differs is the test's own
+construction: `fn_lpt_run_scope` runs each case in a block it
+deliberately rolls back (`RAISE EXCEPTION 'LPT_ROLLBACK'`) and sets
+`staging_ai.lpt_running`, and `fn_lpt_case` INSERTs directly rather than
+going through the path the bots use. Which of `v_direct` or
+`v_leadtask_ok` diverges cannot be pinned without RUNNING the gate,
+which is a write, so it was not done. A reviewer being a self-approver
+is **not** the cause: Jubista (110) is in `self_approve_staff` and the
+tests whose lead line lands on her still report `mirrors=1`.
+
+#### Why it matters far beyond one test
+
+`KIND:GENERAL` is `CLOSED` on this single FAIL, and that scope holds
+**every GENERAL task** - which is why `TMP-22-0006` and `TMP-22-0007`
+would be swallowed today (§1.24), and why `TMP-22-0001` -> `BP-690381`
+was created and closed in the same second on 12-01.
+
+#### The good news about reopening
+
+`KIND:GENERAL` is listed in
+`engine_config.send_permit_own_tests_reopen_scopes`, so it **reopens by
+itself** once its own tests pass - no human, and no full 281-test bank
+run needed. `fn_lpt_run_scope('KIND:GENERAL')` re-runs just these 70.
+
+One test is the whole blocker. It belongs to Prime/Tech, not to this
+repository, and fixing it means either correcting how `LPT-022-L1`
+builds its case or making the mirror observable inside the rolled-back
+transaction.
 
 ### 1.21 MATCH is reachable, and my "no employee types a BP ref" was wrong
 
