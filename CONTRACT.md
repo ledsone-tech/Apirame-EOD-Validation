@@ -1,6 +1,6 @@
 # CONTRACT.md — Yarl PH EOD Validation System
 
-Version 1.26.0 · 2026-12-04 · repository `ledsone-tech/Apirame-EOD-Validation`
+Version 1.27.0 · 2026-12-04 · repository `ledsone-tech/Apirame-EOD-Validation`
 
 > **1.14.0** adds §1.16 and **corrects two statements in §1.15**. v3
 > delivery is **not broken**: `PERSON_SHEET_FEED` rebuilds both feeds
@@ -2349,6 +2349,102 @@ would be held today.
 Not one of the final criteria is satisfied, and none can be from here:
 the fix needs a gate execution and an owner's approval. Reporting this
 as RESOLVED would be false.
+
+### 1.27 Team 23's real blocker is a TITLE PREFIX, and one hypothesis is disproved
+
+2026-12-04. Approval was given to proceed, with the condition that the
+`dbhub_mcp` / Prime database owner confirms before any production write.
+**I have no channel to that owner** - no mail, no ticket, no board I can
+post to - so every write-gated step stays blocked and nothing was
+written. What follows is read only, and it finishes the one item that
+needed no write at all.
+
+#### Team 23: the tasks are MISCLASSIFIED, not content-gated
+
+The provenance gate is narrower than it looks:
+
+    IF NEW.closed_at IS NULL
+       AND (NEW.detail ILIKE '%CONTENT_TO_PUBLISH%'
+            OR NEW.text ILIKE '[Listing content]%')
+       AND NOT EXISTS (SELECT 1 FROM listing_generator.channel_listing_content c
+                        WHERE c.claude_review_status='PASS'
+                          AND COALESCE(NEW.detail,'') ~ ('content_id\s+'||c.content_id||'\M'))
+    THEN hold
+
+Measured on the two held posts:
+
+| | BP-712902 (Dilani, 96) | BP-712903 (Theepana, 79) |
+|---|---|---|
+| title starts `[Listing content]` | **true** | **true** |
+| detail has `CONTENT_TO_PUBLISH` | false | false |
+| detail cites a `content_id` | false | false |
+| what the detail actually is | `Assigned eBay IDs: ... Review the sales performance of all 5` | same |
+
+So these carry **no generated content whatsoever**. They are ordinary
+"review five eBay IDs" tasks for a person. The ONLY thing that held them
+is the literal `[Listing content]` prefix on the Task Title, which trips
+a gate built for AI-written listing copy awaiting review.
+
+**The correct resolution is to remove that prefix from the Task Title in
+the team 23 Central Task Queue row.** Then the gate's first condition is
+false and the provenance check never runs. That is not bypassing the
+gate - requirement 6 is respected - because the gate genuinely does not
+apply to a task that publishes no content. Nothing in THIS repository
+adds that prefix (checked: zero occurrences outside documentation), so
+it was typed into the queue, and correcting it is the lead's edit on the
+lead's own intake tab.
+
+Reopening `KIND:GENERAL` would not have helped these two: their kind
+resolves to `LISTING_CONTENT`, which is explicitly outside that scope.
+
+#### One hypothesis DISPROVED, before it reaches the owner
+
+A diagnosis written for the database owner at 11:08 today
+(`09_Documentation/LPT-022-L1_DIAGNOSIS_FOR_DB_OWNER.md`, by a
+concurrent session, uncommitted) concludes that the failing runs take
+the **new-row `INSERT`** branch - because at 05:40 no same-day APPROVE
+row exists yet - and the passing runs take batch-append, so the INSERT
+branch "is the branch to look at".
+
+The data contradicts that. Mirrors whose `source_ref` holds a SINGLE id
+are by definition the new-row INSERT branch, and that branch succeeds
+repeatedly, **including for reviewer 139**:
+
+| mirror | reviewer | `source_ref` | when |
+|---|---|---|---|
+| `BP-710442` | 110 | `LEADREV:710441` | 12-03 06:11:02 |
+| `BP-710560` | 93 | `LEADREV:710559` | 12-03 06:39:01 |
+| `BP-710570` | 136 | `LEADREV:710569` | 12-03 06:39:01 |
+| `BP-711099` | 24 | `LEADREV:711055` | 12-03 09:16:02 |
+| `BP-712828` | **139** | `LEADREV:712827` | 12-04 06:43:01 |
+
+So the branch is not the differentiator and the owner should not spend
+the instrumented run on it. That doc's groundwork is otherwise sound and
+worth keeping - its ruled-out table matches mine independently, and it
+adds two facts I had not established: the reviewer chain is 79 -> 139
+(STL) -> 29 (TL), and the function contains **no `EXCEPTION` block at
+all**, so a failing mirror INSERT could not have been swallowed; it
+would have aborted the statement. That section needs correcting before
+the doc goes to the owner. I did not edit it: another session has it
+open and uncommitted.
+
+#### What the remaining asymmetry actually is
+
+Every mirror that exists in production was created by a real sender job.
+`fn_lpt_case` is the only caller that INSERTs into `person_board_post`
+directly. The gate wraps its own mirror INSERT in
+`set_config('staging_ai.gate_caller', ..., true)` and restores the
+previous token afterwards, so `gate_caller` - not the branch - is the
+one input that differs between a job-originated insert and the
+self-test's raw one. That is where the instrumented run should look.
+
+#### Status against the nine steps
+
+Steps 1-4 and 8-9 need the owner's confirmation and a gate execution:
+blocked, untouched. Step 5 is **done and diagnosed** above. Steps 6 and
+7 are respected: no gate bypassed, and no HELD reference republished.
+**Not SUCCESS** - neither employee's My Work Sheet shows a task, and
+saying otherwise would be false.
 
 ### 1.21 MATCH is reachable, and my "no employee types a BP ref" was wrong
 
