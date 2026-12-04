@@ -146,6 +146,15 @@ def main(argv=None) -> int:
             print("  CAUSE FOUND: one of the runner's two session settings")
             print("  suppresses the mirror. Re-run setting them one at a")
             print("  time to say which. The fix belongs in the HARNESS.")
+        elif "SEND_PERMIT CLOSED" in plain:
+            print("  THE LATCH. LPT-022-L1 is itself inside KIND:GENERAL, so")
+            print("  once that scope closed, the gate holds the test's own")
+            print("  post on the closed permit. That sets v_q, and a non-null")
+            print("  v_q means the mirror ELSIF is never reached - mirrors=0,")
+            print("  fail, scope stays closed. PART F is the designed escape")
+            print("  but names only fn_leader_promise_run, while the daily")
+            print("  bank runs through fn_lpt_run_scope. Next:")
+            print("  automation/recover_kind_general.py")
         elif "mirrors=0" in plain:
             print("  Reproduced OUTSIDE the runner, so session settings are")
             print("  not the cause. The mirror branch is being skipped even")
