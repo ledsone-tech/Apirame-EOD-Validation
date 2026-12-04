@@ -24,15 +24,29 @@ script says so rather than implying a fix is one command away.
 
 from __future__ import annotations
 
+import argparse
+import datetime
+import io
 import json
+import os
 import pathlib
 import sys
+import zoneinfo
 
 for _s in (sys.stdout, sys.stderr):
     try:
         _s.reconfigure(encoding="utf-8", errors="replace")
     except (AttributeError, ValueError):
         pass
+
+SL = zoneinfo.ZoneInfo("Asia/Colombo")
+
+#: Where an unattended run leaves its evidence. Beside the checkpoint log
+#: this project already keeps, so there is one place to look after a
+#: morning nobody watched. A trigger firing is not evidence that anything
+#: was checked; this file is.
+DEFAULT_LOG = pathlib.Path(
+    os.environ.get("LOCALAPPDATA", pathlib.Path.home())) / "kind_general_watch.log"
 
 from psycopg import connect                            # noqa: E402
 
@@ -144,5 +158,43 @@ def main() -> int:
     return 1
 
 
+def run_and_log(argv=None) -> int:
+    """`main` plus an appended, timestamped copy for an unattended run."""
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--log", nargs="?", const=str(DEFAULT_LOG), default=None,
+                    help=f"also append the report here (default "
+                         f"{DEFAULT_LOG})")
+    args = ap.parse_args(argv)
+
+    if args.log is None:
+        return main()
+
+    #: Captured rather than tee'd so a failure to write the log cannot
+    #: lose the report itself - it still goes to stdout either way.
+    buf = io.StringIO()
+    real = sys.stdout
+    try:
+        sys.stdout = buf
+        rc = main()
+    finally:
+        sys.stdout = real
+    body = buf.getvalue()
+    print(body, end="")
+
+    stamp = datetime.datetime.now(SL).strftime("%Y-%m-%d %H:%M:%S %Z")
+    verdict = {0: "OPEN", 1: "CLOSED"}.get(rc, "UNREADABLE")
+    try:
+        path = pathlib.Path(args.log)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as fh:
+            fh.write(f"\n===== {stamp}  KIND:GENERAL {verdict}  "
+                     f"(exit {rc}) =====\n{body}")
+        print(f"appended to {path}")
+    except OSError as exc:
+        #: Reported, not raised: the check succeeded, only the copy failed.
+        print(f"could not write {args.log}: {exc}")
+    return rc
+
+
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(run_and_log())

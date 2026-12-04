@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Read-only morning watch on send_permit scope KIND:GENERAL.
+
+  The self-test LPT-022-L1 runs at 05:40 and closes the scope when it
+  fails, which stops GENERAL task delivery for every team. Nothing
+  announces that today: the queue publisher simply refuses later on. This
+  runs at 06:00, twenty minutes after the test, and appends a timestamped
+  report to %LOCALAPPDATA%\kind_general_watch.log.
+
+  It READS ONLY. It opens a READ ONLY transaction, attempts no recovery,
+  and changes no permit, config or task - deliberately, because the only
+  recovery available is the full 281-test bank, which also closes
+  JOB:NLED_LISTING_PACK, and that is not permitted unattended.
+
+  Exit code: 0 scope OPEN, 1 CLOSED, 2 unreadable.
+
+  Register (not registered by this file):
+    schtasks /create /xml "automation\scheduled_tasks\KIND_GENERAL_Morning_Watch.xml" /tn "KIND_GENERAL_Morning_Watch"
+  Read the result:
+    type "%LOCALAPPDATA%\kind_general_watch.log"
+
+  InteractiveToken + LeastPrivilege, matching this project's other jobs:
+  no stored password, no S4U, no elevation.
+-->
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo>
+    <Description>Read-only check of send_permit KIND:GENERAL at 06:00, twenty minutes after the 05:40 LPT-022-L1 self-test. Appends to %LOCALAPPDATA%\kind_general_watch.log. Attempts no recovery.</Description>
+    <URI>\KIND_GENERAL_Morning_Watch</URI>
+  </RegistrationInfo>
+  <Triggers>
+    <CalendarTrigger>
+      <StartBoundary>2026-12-05T06:00:00</StartBoundary>
+      <Enabled>true</Enabled>
+      <ScheduleByDay>
+        <DaysInterval>1</DaysInterval>
+      </ScheduleByDay>
+    </CalendarTrigger>
+  </Triggers>
+  <Principals>
+    <Principal id="Author">
+      <LogonType>InteractiveToken</LogonType>
+      <RunLevel>LeastPrivilege</RunLevel>
+    </Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <AllowHardTerminate>true</AllowHardTerminate>
+    <StartWhenAvailable>true</StartWhenAvailable>
+    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>
+    <IdleSettings>
+      <StopOnIdleEnd>false</StopOnIdleEnd>
+      <RestartOnIdle>false</RestartOnIdle>
+    </IdleSettings>
+    <AllowStartOnDemand>true</AllowStartOnDemand>
+    <Enabled>true</Enabled>
+    <Hidden>false</Hidden>
+    <RunOnlyIfIdle>false</RunOnlyIfIdle>
+    <WakeToRun>false</WakeToRun>
+    <ExecutionTimeLimit>PT10M</ExecutionTimeLimit>
+    <Priority>7</Priority>
+    <RestartOnFailure>
+      <Interval>PT5M</Interval>
+      <Count>2</Count>
+    </RestartOnFailure>
+  </Settings>
+  <Actions Context="Author">
+    <Exec>
+      <Command>C:\Program Files\Python313\python.exe</Command>
+      <Arguments>06_QA\check_kind_general.py --log</Arguments>
+      <WorkingDirectory>C:\Users\LED 222\Peries-EOD-Validation-Team-Configurable</WorkingDirectory>
+    </Exec>
+  </Actions>
+</Task>
