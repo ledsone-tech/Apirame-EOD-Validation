@@ -206,3 +206,113 @@ SELECT scope, state, reason FROM staging_ai.send_permit WHERE scope = 'KIND:GENE
 ```
 
 No `UPDATE` on `send_permit` is required, and none should be made.
+
+---
+
+# 11. The gate's decision logic is EXONERATED (2026-12-04, later)
+
+Every term of the mirror `ELSIF` has now been measured against live
+config and the live person view for staff 79. The complete condition is:
+
+```sql
+ELSIF NOT v_direct
+      AND (v_cfg->>'quality_lead_review') = 'on'
+      AND v_rev_id IS NOT NULL AND v_rev_lvl IN ('TL','STL')
+      AND (NOT v_leadtask_ok OR v_lockdown)
+      AND NOT (NEW.staff_id::text = ANY (string_to_array(
+                 <self_approve_staff>, ','))) THEN
+```
+
+| term | value for staff 79 | source |
+|---|---|---|
+| `NOT v_direct` | **true** — dept `Portfolio Holders`; `direct_assign_departments` is `Development Team\|Workflow Automation Team\|Technical Team` | `v_person_canonical` + `engine_config` |
+| `quality_lead_review = 'on'` | **true** | `engine_config` |
+| `v_rev_id IS NOT NULL` | **true** — 139 | `v_person_canonical` |
+| `v_rev_lvl IN ('TL','STL')` | **true** — `STL` | `v_person_canonical` |
+| `NOT v_leadtask_ok` | **true** — the test passes `p_source_ref := NULL`, so it cannot match `^LEADTASK:MSG:[0-9]+$` | `fn_lpt_case` args |
+| not a self-approver | **true** — `self_approve_staff` is `110,135,136,139`; the holder is **79** | `engine_config` |
+
+**All six pass, so the gate should create the mirror.** The defect is
+therefore *not* in the trigger's decision logic. That matters for the
+original requirement 5 ("the smallest correction in the responsible code
+or self-test harness"): the evidence now points at the **harness**, where
+a correction is far safer than one inside a `BEFORE INSERT` trigger that
+routes work for ~50 people.
+
+The test's holder was also confirmed by running its own selection CTE:
+`ref_id B01B1J1YL2`, holder **79 (Theepana)**, reviewer **139 STL** —
+matching the brief exactly, and *not* one of the four self-approvers.
+
+## 11.1 The one asymmetry visible in the harness
+
+`fn_lpt_case` inserts nine columns:
+
+```sql
+INSERT INTO staging_ai.person_board_post
+  (staff_id, priority, text, detail, due_on, created_by, author_llm, owner_bot, source_ref)
+VALUES (p_staff, p_priority, p_text, p_detail, p_due, p_created_by, 'CLAUDE', p_owner_bot, p_source_ref)
+RETURNING post_id, closed_at, close_note INTO v_id, v_closed, v_note;
+```
+
+It does **not** set `value_gbp_week` or `value_kind` — yet the gate's
+mirror INSERT propagates exactly those two columns
+(`..., NEW.value_gbp_week, NEW.value_kind`). A real `fn_task_submit`
+post carries them (they are the MD-094 Prime-gate value fields); this
+test post leaves both NULL. That is the **only** input difference between
+the two paths that is visible in source.
+
+It is offered as the first thing to test, not as a diagnosis: a NULL
+there should not suppress the mirror on any reading of the condition
+above, so if it does, that is itself the bug.
+
+## 11.2 What the owner runs — three statements, nothing permanent
+
+```sql
+-- (1) does the case pass outside the LPT runner's context?
+BEGIN;
+  SELECT staging_ai.fn_lpt_case(
+    79, 'TASK', 'Update the title for B01B1J1YL2 on Amazon UK',
+    'Found in this week''s check: this item is blocking work until it is '
+    'fixed, and it sits in your area of work so you are the right person. '
+    'NOT_MEASURED.', NULL, 'Prime promise-test', 'PH', NULL) AS got;
+ROLLBACK;
+```
+
+* `SENT mirrors=1` → the gate and harness are both fine in a plain
+  session, and the cause is in `fn_lpt_run_scope`'s context. Go to (2).
+* `SENT mirrors=0` → reproduced outside the runner. Go to (3).
+
+```sql
+-- (2) same case, with the runner's two session settings applied
+BEGIN;
+  SELECT set_config('staging_ai.acting_bot','Prime',true);
+  SELECT set_config('staging_ai.lpt_running','on',true);
+  SELECT staging_ai.fn_lpt_case( ... same arguments ... ) AS got;
+ROLLBACK;
+```
+
+Whichever of the two settings flips the result names the cause outright.
+
+```sql
+-- (3) one RAISE NOTICE immediately above the mirror ELSIF, then re-run (1)
+RAISE NOTICE 'q=% direct=% rev=%/% leadtask=% exempt=% bt=% value=%/%',
+  v_q, v_direct, v_rev_id, v_rev_lvl, v_leadtask_ok, v_exempt,
+  v_bt.post_id, NEW.value_gbp_week, NEW.value_kind;
+```
+
+Everything else is already eliminated, so these three steps are expected
+to end the investigation rather than narrow it again.
+
+## 11.3 The access blocker, stated precisely
+
+I hold **read-only** credentials on `staging_ai`
+(`order_management_copy`, 178.18.248.100:5435). Step (1) alone needs
+`INSERT` on `staging_ai.person_board_post` — even though it is rolled
+back, the statement must be permitted — and step (3) needs
+`CREATE OR REPLACE FUNCTION` on
+`staging_ai.fn_person_board_content_gate`.
+
+**I also have no channel of any kind to the `dbhub_mcp` / Prime owner**:
+no mail, chat or ticket tool reaches them from this session, and the only
+approved path is the user relaying this file. Authorisation from the user
+does not substitute, because the user is not the database owner.
