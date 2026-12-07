@@ -1,0 +1,47 @@
+{
+  "_what_this_is": "A PREPARED, NOT APPLIED change to the source application's export filter. Nothing was written to Firestore. This file records the current configuration, the proposed one, the validation done, and what is still required before anyone applies it.",
+
+  "status": "PREPARED - NOT APPLIED - OWNER APPROVAL REQUIRED",
+  "prepared_on": "2026-12-07",
+  "target_document": "eod_tasks/settings_app",
+
+  "previous_configuration_preserved": {
+    "sheetSkipTypes": ["Note", "Team Related Tasks"],
+    "sheetSkipTeams": ["ppcteam", "inventory"],
+    "sheetSkipStatus": "see 03_Data/firestore_capture_2026-12-07T1350.json",
+    "_read_at": "2026-12-07T13:50:56+05:30",
+    "_note": "Captured from the live document before any change was considered, so a rollback has an exact target."
+  },
+
+  "proposed_configuration": {
+    "sheetSkipTypes": [],
+    "sheetSkipTeams": ["ppcteam", "inventory"],
+    "_rationale": "Removing Note and Team Related Tasks from sheetSkipTypes would end the 7.4% blind spot in AH EOD validation. The Inventory and PPC team exclusions are RETAINED unchanged - they were not part of this request and removing them would push two other teams' rows into the Amazon Register."
+  },
+
+  "authorisation": {
+    "our_app_role": "admin",
+    "our_app_role_source": "eod_tasks/settings_access, users entry for the supplied login",
+    "our_app_role_teams": ["amazon", "inventory", "ppcteam"],
+    "_but": "A client-side role is not write authority. The real gate is the Firestore security rules, which this account cannot read, so whether an admin may write settings_app is NOT VERIFIED. No write was attempted to find out: a failed probe against a production configuration document is not a safe way to answer the question.",
+    "owner_identity": "the one account with role 'super' in settings_access",
+    "owner_approval": "NOT OBTAINED. The deployment authorisation of 2026-12-07 approved the schedulers and queue preparation; it did not approve changing the source application's configuration, and Task D itself asks for owner approval separately."
+  },
+
+  "validation_done_without_applying_it": {
+    "duplicate_export_risk": "LOW. The export rewrites a whole person-day block rather than appending rows, which was proven on 2026-12-07 when all ten of one employee's 12-04 rows took the same 'Last saved' value. A block rewrite replaces what is there, so re-exporting a block cannot duplicate its rows.",
+    "historical_backfill_behaviour": "NO BACKFILL. The push happens on save. A person-day that is never re-saved after the change keeps whatever the Register already holds, so removing the filter would NOT retrospectively add Note and Team Related Tasks rows to past dates. Coverage would improve only from the change forward, plus any older block an employee happens to re-save.",
+    "mirror_effect": "registry.sheet_sync_log shows a FULL RELOAD twice daily, so rows_last would step up as new rows appear. A count jump after the change is expected and is not a synchronisation fault.",
+    "measured_size_of_the_gap": "16 of 215 Firestore task rows on closed dates to 2026-12-04 = 7.4%. Worst single employee-day: 5 of 22 rows.",
+    "comparison_against_firestore_evidence": "The ids are known: 15 Note rows (AN00x) and 3 Team Related Tasks rows (TRT00x). After any change, re-running automation/compare_three_sources.py must show those ids present in the Register, and the FILTERED_EXPORT category must fall to zero."
+  },
+
+  "required_before_applying": [
+    "owner (role 'super') approval, in writing",
+    "confirmation that an app admin may write settings_app under the Firestore security rules",
+    "a re-read of settings_app immediately before the change, in case the configuration moved",
+    "a post-change comparison against Firestore evidence as described above"
+  ],
+
+  "if_it_stays_excluded": "The validation coverage is PARTIAL and must be labelled so on every tab and in every report: Note and Team Related Tasks rows are real work that this pipeline cannot see. They are not absent work and must never be counted as zero."
+}

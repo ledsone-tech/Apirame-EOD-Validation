@@ -67,3 +67,18 @@ config/*.bak_*
 # Declared Central Task Queue assignee spellings: carries staff names.
 # Committed template: config/queue_assignee_aliases.example.json
 config/queue_assignee_aliases.json
+
+# Amazon Team (AH) EOD validation, added 2026-12-07. Real spreadsheet ids and
+# the Firestore project id (which embeds a staff name); template is
+# config/ah_sheets.example.json.
+config/ah_sheets.json
+# AH captures, snapshots and run logs: staff names and employees' own task text.
+03_Data/ah_*
+03_Data/sheetpg_capture_*.json
+03_Data/firestore_capture_*.json
+03_Data/three_source_comparison_*.json
+03_Data/pg_evidence_*.json
+03_Data/snapshots/
+03_Data/tab0*_*.csv
+03_Data/AH_EOD_Workbook_*.xlsx
+09_Logs/

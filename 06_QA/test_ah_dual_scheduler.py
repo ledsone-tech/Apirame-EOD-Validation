@@ -1,0 +1,335 @@
+"""Task F: the sixteen required scenarios, as regression tests.
+
+QA is kept separate from development: this file tests the shipped modules
+through their public functions and asserts on observed facts, never on
+whatever the code happens to print today.
+
+Four of the sixteen (12, 13, 14 and part of 10) are about Central Task Queue
+publishing, which is BLOCKED. Their tests assert that the block actually
+holds - that a publish cannot happen by accident - because that is the only
+honest thing to verify while no AH task source, publisher approval or My Work
+registry exists.
+
+Run:  python -m pytest 06_QA/test_ah_dual_scheduler.py -q
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+
+PROJECT = Path(__file__).resolve().parent.parent
+AUTOMATION = PROJECT / "automation"
+PERIES = Path(r"C:\Users\LED 222\Peries-EOD-Validation-Team-Configurable")
+sys.path.insert(0, str(AUTOMATION))
+
+import collect_ah_1750 as c1750                              # noqa: E402
+import compare_ah_snapshots as cmpsnap                       # noqa: E402
+import run_ah_0900 as runner                                 # noqa: E402
+import sheet_pg_source as src                                # noqa: E402
+
+SL = timezone(timedelta(hours=5, minutes=30))
+
+
+def _doc(person, date, rows, last_saved="2026-12-07 18:00", hash_="h1"):
+    return {f"{date}_{person}": {
+        "_name": f"{date}_{person}", "_updateTime": None,
+        "date": date, "person": person, "_block_hash": hash_,
+        "_last_saved_seen": last_saved, "_source_mode": "sheet+postgres",
+        "s_type": [dict(tid=t, id="", name="n", account="a", asins="",
+                        remarks=r.get("remarks", ""), status=r["status"],
+                        at="10:00", priority="", imgs=[],
+                        cf={"__hours__": "1", "__other__": ""})
+                   for t, r in rows.items()]}}
+
+
+def _cap(docs, pg=None, skip=("Note", "Team Related Tasks")):
+    return {"_source": {"mode": "sheet+postgres",
+                        "captured_at": "2026-12-08T09:00:00+05:30",
+                        "excluded_task_types": list(skip)},
+            "documents": docs,
+            "_postgres": pg if pg is not None else {"_available": True,
+                                                    "by_day": {}}}
+
+
+# ---------------------------------------------------------------- 1, 2, 3
+
+def test_1_same_day_1750_collection_uses_today():
+    """17:50 collects the CURRENT work date, not the previous one."""
+    thu = datetime(2026, 12, 3, 17, 50, tzinfo=SL)
+    assert c1750.working_day(thu) == "2026-12-03"
+
+
+def test_2_next_working_day_0900_reads_the_previous_working_day():
+    mon = datetime(2026, 12, 7, 9, 0, tzinfo=SL)
+    assert runner.previous_working_day(mon) == "2026-12-04"
+
+
+@pytest.mark.parametrize("stamp,expected", [
+    (datetime(2026, 12, 5, 17, 50, tzinfo=SL), "2026-12-05"),   # Friday
+    (datetime(2026, 12, 6, 17, 50, tzinfo=SL), None),           # Saturday
+    (datetime(2026, 12, 7, 17, 50, tzinfo=SL), None),           # Sunday
+])
+def test_3a_the_1750_run_skips_the_weekend(stamp, expected):
+    # 2026-12-05 is a Saturday and 2026-12-07 a Monday in this calendar;
+    # resolve the real weekday rather than trusting the comment.
+    want = None if stamp.weekday() >= 5 else stamp.strftime("%Y-%m-%d")
+    assert c1750.working_day(stamp) == want
+
+
+def test_3b_monday_0900_reaches_back_to_friday():
+    """Friday-to-Monday: the Monday run must not reconcile Sunday."""
+    for day in range(1, 32):
+        stamp = datetime(2026, 12, day, 9, 0, tzinfo=SL)
+        if stamp.weekday() != 0:          # Mondays only
+            continue
+        prev = runner.previous_working_day(stamp)
+        assert datetime.strptime(prev, "%Y-%m-%d").weekday() == 4, prev
+
+
+# ------------------------------------------------------------- 4, 5, 6, 7
+
+def test_4_status_changed_at_1830_is_detected():
+    before = _doc("staff 176", "2026-12-07", {"AH001": {"status": "progress"}})
+    after = _doc("staff 176", "2026-12-07", {"AH001": {"status": "done"}})
+    out = cmpsnap.compare({"documents": before}, _cap(after), "2026-12-07")
+    hit = [f for f in out if f["task_id"] == "AH001"][0]
+    assert hit["category"] == "STATUS_CHANGED"
+    assert hit["status_at_1750"] == "progress" and hit["status_now"] == "done"
+
+
+def test_5_a_task_added_after_1750_is_new_not_missing():
+    before = _doc("staff 176", "2026-12-07", {"AH001": {"status": "done"}})
+    after = _doc("staff 176", "2026-12-07", {"AH001": {"status": "done"},
+                                           "AH002": {"status": "done"}})
+    out = cmpsnap.compare({"documents": before}, _cap(after), "2026-12-07")
+    cats = {f["task_id"]: f["category"] for f in out}
+    assert cats["AH002"] == "NEW_AFTER_1750"
+    assert cats["AH001"] == "UNCHANGED"
+
+
+def test_6_a_proof_link_changed_overnight_is_detected():
+    before = _doc("staff 27", "2026-12-07",
+                  {"ML001": {"status": "done", "remarks": "no link yet"}})
+    after = _doc("staff 27", "2026-12-07",
+                 {"ML001": {"status": "done",
+                            "remarks": "Image 1: https://drive.google.com/x"}})
+    out = cmpsnap.compare({"documents": before}, _cap(after), "2026-12-07")
+    hit = [f for f in out if f["task_id"] == "ML001"][0]
+    assert hit["category"] == "EVIDENCE_CHANGED"
+
+
+def test_6b_a_row_removed_from_the_register_is_reported():
+    before = _doc("staff 30", "2026-12-07", {"MS001": {"status": "done"}})
+    out = cmpsnap.compare({"documents": before}, _cap({}), "2026-12-07")
+    hit = [f for f in out if f["task_id"] == "MS001"][0]
+    assert hit["category"] == "REMOVED_FROM_SOURCE"
+
+
+def test_7_a_backdated_edit_on_an_older_date_is_found_by_block_hash():
+    """The 17:50 snapshot of one date says nothing about another, so older
+    dates are checked against the revision ledger instead."""
+    docs = _doc("staff 176", "2026-12-04", {"AH001": {"status": "done"}},
+                hash_="new-hash")
+    ledger = {"documents": {"2026-12-04_staff 176":
+                            {"update_time": "old-hash", "rows": 1}}}
+    out = cmpsnap.backdated(ledger, _cap(docs), "2026-12-07")
+    assert len(out) == 1
+    assert out[0]["document"] == "2026-12-04_staff 176"
+    assert out[0]["hash_was"] == "old-hash"[:12]
+
+
+def test_7b_an_unchanged_older_date_is_not_reported_as_edited():
+    docs = _doc("staff 176", "2026-12-04", {"AH001": {"status": "done"}},
+                hash_="same")
+    ledger = {"documents": {"2026-12-04_staff 176":
+                            {"update_time": "same", "rows": 1}}}
+    assert cmpsnap.backdated(ledger, _cap(docs), "2026-12-07") == []
+
+
+# ------------------------------------------------------------------- 8, 9
+
+def test_8_a_filtered_task_type_is_reported_as_coverage_not_absence():
+    out = cmpsnap.compare({"documents": {}}, _cap({}), "2026-12-07")
+    f = [x for x in out if x["category"] == "FILTERED_EXPORT"][0]
+    assert "Note" in f["why"] and "Team Related Tasks" in f["why"]
+    assert "not an" in f["why"] and "absence of work" in f["why"]
+
+
+def test_8b_with_no_filter_configured_nothing_is_claimed_filtered():
+    out = cmpsnap.compare({"documents": {}}, _cap({}, skip=()), "2026-12-07")
+    assert not [x for x in out if x["category"] == "FILTERED_EXPORT"]
+
+
+def test_9_mirror_lag_is_late_mirror_not_a_sync_error():
+    docs = _doc("staff 176", "2026-12-07", {"AH001": {"status": "done"}},
+                last_saved="2026-12-07 18:00")
+    pg = {"_available": True, "last_synced_at": "2026-12-06 20:00",
+          "by_day": {}}
+    out = cmpsnap.compare({"documents": docs}, _cap(docs, pg), "2026-12-07")
+    hit = [f for f in out if f["task_id"] == "AH001"][0]
+    assert hit["mirror"].startswith("LATE_MIRROR")
+
+
+def test_9b_an_unreadable_mirror_is_not_verified_not_zero():
+    docs = _doc("staff 176", "2026-12-07", {"AH001": {"status": "done"}})
+    pg = {"_available": False, "_reason": "credential gate shut", "by_day": {}}
+    out = cmpsnap.compare({"documents": docs}, _cap(docs, pg), "2026-12-07")
+    hit = [f for f in out if f["task_id"] == "AH001"][0]
+    assert hit["mirror"].startswith("NOT_VERIFIED")
+    assert "credential gate shut" in hit["mirror"]
+
+
+# ------------------------------------------------- 10, 11 identity and refs
+
+def test_10_a_duplicate_temp_ref_cannot_be_minted_twice():
+    """Duplicate BP Ref: the namespace formats one ref per sequence number,
+    and a malformed one is refused."""
+    sys.path.insert(0, str(PERIES / "04_Build"))
+    from collector import task_identity as ti
+    one = ti.format_temp_ref(ti.team_token("AH"), 1)
+    assert one == "TMP-AH-0001"
+    assert ti.format_temp_ref(ti.team_token("AH"), 1) == one   # deterministic
+    assert ti.format_temp_ref(ti.team_token("AH"), 2) != one
+    assert ti.is_temp_ref("TMP-AH-0001") is True
+    assert ti.is_temp_ref("TMP-AH-1") is False                 # too short
+
+
+def test_10b_no_ah_ref_has_ever_been_published():
+    """Duplicate prevention starts from a verified zero: if a TMP-AH- or
+    AH-QUEUE- ref already existed on the board, a new publisher could
+    re-issue it. Observed 2026-12-07: none exist in 26,587 posts."""
+    evidence = PROJECT / "03_Data" / "ah_queue_readiness_2026-12-07.json"
+    if not evidence.is_file():
+        pytest.skip("readiness evidence not captured")
+    ev = json.loads(evidence.read_text(encoding="utf-8"))
+    assert ev["refs_on_board"]["TMP-AH%"] == 0
+    assert ev["refs_on_board"]["AH-QUEUE%"] == 0
+
+
+def test_11_staff_mapping_comes_from_the_authoritative_directory():
+    """Incorrect staff mapping: the five ids are not hard-coded guesses -
+    they are the ids v_staff_directory gives for department='Amazon'."""
+    assert sorted(src.AH_STAFF) == [27, 30, 37, 164, 176]
+    code = (AUTOMATION / "sheet_pg_source.py").read_text(encoding="utf-8")
+    assert "v_staff_directory" in code
+    assert "department = 'Amazon'" in code
+
+
+def test_11b_the_directory_is_recorded_with_the_ids():
+    """The five ids must come back from the directory as a set, and the names
+    are deliberately NOT asserted here: CLAUDE.md forbids committing staff
+    names, so this file holds ids only and checks that each id resolves to a
+    non-empty name in the git-ignored evidence."""
+    evidence = PROJECT / "03_Data" / "ah_queue_readiness_2026-12-07.json"
+    if not evidence.is_file():
+        pytest.skip("readiness evidence not captured")
+    ev = json.loads(evidence.read_text(encoding="utf-8"))
+    got = {d["staff_id"]: d["name"] for d in ev["staff_directory"]}
+    assert sorted(got) == [27, 30, 37, 164, 176]
+    assert all(isinstance(n, str) and n.strip() for n in got.values())
+
+
+# -------------------------------------- 12, 13, 14 publishing stays blocked
+
+def test_12_the_engine_still_does_not_know_the_ah_team():
+    """Central Queue publication: AH is absent from the engine's profiles,
+    so a publish cannot be attempted for it even by mistake."""
+    sys.path.insert(0, str(PERIES / "04_Build"))
+    from collector import publish_profile as pp
+    from collector import task_id_namespace as tn
+    keys = [p.team_key for p in pp._PROFILES]
+    assert "ah" not in keys
+    assert len(keys) == 7
+    assert "ah" not in list(tn.declared_namespaces())
+
+
+def test_12b_asking_for_the_ah_namespace_raises():
+    sys.path.insert(0, str(PERIES / "04_Build"))
+    from collector import task_id_namespace as tn
+    with pytest.raises(Exception):
+        tn.namespace("ah")
+
+
+def test_13_no_ah_my_work_registry_exists():
+    """Employee My Work delivery cannot be verified: there is no AH sources
+    file, and registry.team_directory holds no Amazon row to bridge an
+    email to a staff id."""
+    assert not (PROJECT / "config" / "ah_mywork_sources.json").is_file()
+    assert not (Path.home() / ".eod_secrets" / "ah_delivery.json").is_file()
+
+
+def test_14_no_ah_publisher_is_approved():
+    """Publishing retry idempotence cannot be exercised while no identity is
+    authorised to publish. The absence is the test."""
+    assert not (Path.home() / ".eod_secrets" / "ah_publishers.json").is_file()
+
+
+def test_14b_the_shipped_queue_tab_carries_no_task_row():
+    csvp = PROJECT / "03_Data" / "tab03_eod_validation_sheetpg.csv"
+    assert csvp.is_file()
+    code = (AUTOMATION / "publish_ah_workbook.py").read_text(encoding="utf-8")
+    assert "tab2_note()" in code          # the note, never a task row
+
+
+# ------------------------------------------------------------------ 15, 16
+
+def test_15_a_failing_phase_cannot_fail_the_shared_task():
+    """Scheduler failure and recovery: both wrappers exit 0 so a bad AH run
+    cannot make a good PH morning look failed. This is not a style choice -
+    the first supervised test DID fail rc=6 and the wrapper still exited 0."""
+    for name in ("run_ah_sheetpg_0900.cmd", "run_ah_1750.cmd"):
+        text = (AUTOMATION / name).read_text(encoding="utf-8")
+        assert "exit /b 0" in text, name
+        # Both files MENTION --allow-dev-pg in a comment explaining that they
+        # never pass it. Check the executable lines, not the prose.
+        live = [l for l in text.splitlines()
+                if l.strip() and not l.strip().lower().startswith("rem")]
+        assert not any("--allow-dev-pg" in l for l in live), name
+        assert any("python " in l for l in live), name
+
+
+def test_15b_recovery_is_possible_because_snapshots_are_never_overwritten():
+    code = (AUTOMATION / "collect_ah_1750.py").read_text(encoding="utf-8")
+    assert "Never overwrite a snapshot" in code
+    assert "_r{n}" in code
+
+
+def test_15c_a_snapshot_on_disk_is_read_only():
+    snaps = sorted((PROJECT / "03_Data" / "snapshots").glob("ah_1750_*.json"))
+    if not snaps:
+        pytest.skip("no snapshot collected yet")
+    assert not os.access(snaps[-1], os.W_OK)
+
+
+def test_16_the_ph_action_is_untouched_and_runs_first():
+    """PH teams remain unaffected: the backup taken before the change still
+    matches the first action of the live task."""
+    backup = (PROJECT / "10_Deployment"
+              / "Team18_Daily_0900_Validation_BACKUP_2026-12-07.xml")
+    assert backup.is_file()
+    # Export-ScheduledTask | Out-File -Encoding utf8 writes UTF-8; older
+    # exports in this project are UTF-16. Try both rather than guessing.
+    xml = ""
+    for enc in ("utf-8", "utf-16", "utf-8-sig"):
+        try:
+            xml = backup.read_text(encoding=enc, errors="replace")
+        except (UnicodeError, ValueError):
+            continue
+        if "run_all_teams_0900_hidden.vbs" in xml:
+            break
+    assert "run_all_teams_0900_hidden.vbs" in xml
+    # and the AH phase was NOT in the backup - it is the new, last action
+    assert "run_ah_sheetpg_hidden.vbs" not in xml
+
+
+def test_16b_the_1750_task_is_separate_from_the_ph_task():
+    """17:50 is an AH-only checkpoint; it must not share the PH task."""
+    text = (AUTOMATION / "run_ah_1750.cmd").read_text(encoding="utf-8")
+    assert "OWN scheduled task" in text
+    assert "run_all_teams_0900" not in text

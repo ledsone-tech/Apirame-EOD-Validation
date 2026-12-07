@@ -1,0 +1,52 @@
+{
+  "_what_this_is": "An explicit, auditable exception to the PostgreSQL credential gate in automation/pg_credential_gate.py. The gate is NOT removed and NOT edited to ignore the problem: it reads this file, and it refuses unless every field below is present and valid. Delete this file and the production path closes again immediately.",
+
+  "exception_id": "AH-PG-EXC-001",
+  "granted_on": "2026-12-07",
+  "granted_by": "the requester, in the written deployment authorisation of 2026-12-07 titled 'APPROVED DEPLOYMENT - Amazon Team EOD 09:00 Automation'",
+  "granted_scope": "Use the existing ops_admin credential for the Amazon AH EOD 09:00 scheduled refresh, without waiting for the password rotation.",
+  "expires_on": "2027-01-07",
+  "_why_an_expiry": "An exception without an end date becomes permanent by accident. On this date the gate closes again and the scheduled phase will refuse until the exception is renewed or the password is rotated. Rotation is the fix; this is the stopgap.",
+
+  "risk_accepted": {
+    "status": "ACCEPTED FOR NOW - NOT RESOLVED",
+    "what": "The ops_admin password was printed to a console on 2026-12-07 while its file structure was being inspected, by a mask pattern that expected 'key: value' where the file uses 'key - value'. It must be treated as compromised.",
+    "blast_radius": "ops_admin can log in and SELECT across roughly 45 schemas of order_management_copy, not only the EOD tables. The exposure is far wider than this project.",
+    "mitigations_actually_in_force": [
+      "every session sets SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY, verified by `show transaction_read_only` = on at each run",
+      "ops_admin holds no INSERT, UPDATE or DELETE on registry.team_eod; the server refuses writes (proven: CREATE TABLE and INSERT both return ReadOnlySqlTransaction)",
+      "the credential is read from ~/.eod_secrets/ah_omc.json, outside every repository, and is never printed, logged or committed",
+      "this exception expires, and the risk is restated in the output of every run"
+    ],
+    "the_real_fix": "Rotate the ops_admin password, then issue a credential for one of the dedicated read-only roles below and delete this exception."
+  },
+
+  "preferred_alternative_not_available_yet": {
+    "_note": "Task 1.8 asks for a dedicated read-only role in preference to ops_admin. Several exist on this server and would be the better identity for an unattended job. None could be used today because no credential for any of them is available here, and obtaining one needs the database administrator - which would have delayed deployment.",
+    "candidates_observed": ["sync_ro", "local_read", "engine_backup", "common", "grok_wake_ro"],
+    "what_to_ask_for": "a login for a read-only role with SELECT on registry.team_eod, registry.team_eod_daily, registry.team_eod_source, registry.sheet_sync_log and staging_ai.v_staff_directory - nothing else",
+    "why_it_is_better": "it narrows the blast radius from ~45 schemas to five objects, and it is not a shared operations account"
+  },
+
+  "narrow_scope": {
+    "user": "ops_admin",
+    "database": "order_management_copy",
+    "allowed_purpose": "scheduled_refresh",
+    "_allowed_purpose_note": "The gate only honours this exception for this purpose. The development path's purpose string ('integration_testing') is separate and still cannot be used by an unattended run.",
+    "session_must_be_read_only": true,
+    "tables_read": [
+      "registry.team_eod",
+      "registry.team_eod_daily",
+      "registry.team_eod_source",
+      "registry.sheet_sync_log",
+      "staging_ai.v_staff_directory"
+    ],
+    "writes_permitted": "none, anywhere, ever"
+  },
+
+  "review": {
+    "owner": "whoever administers the order_management_copy host",
+    "action_required": "rotate ops_admin, then replace this exception with a dedicated read-only login",
+    "review_by": "2027-01-07"
+  }
+}
