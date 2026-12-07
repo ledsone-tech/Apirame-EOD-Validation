@@ -600,8 +600,10 @@ def test_no_ah_staff_id_appears_in_another_teams_mywork_sources():
 def test_nothing_in_this_project_can_reach_a_my_work_sheet_id():
     """Requirement 8/9, enforced by reach rather than by intent.
 
-    One module now READS config/ah_mywork_sources.json - the queue creator,
-    for its Assigned To dropdown. Reading employee labels is harmless; what
+    TWO modules now READ config/ah_mywork_sources.json - the queue creator
+    for its Assigned To dropdown, and the My Work block to turn a staff_id
+    into the name a reader recognises. Reading employee labels is harmless;
+    what
     must stay impossible is getting hold of a My Work *sheet id*, because
     that is the only way a write could land on an employee's columns A, J or
     K. So the rule is: no module may take sheet_id out of that file.
@@ -618,8 +620,11 @@ def test_nothing_in_this_project_can_reach_a_my_work_sheet_id():
                 f"{p.name} reads the My Work registry AND takes sheet_id "
                 f"out of it ({len(hits)} occurrence(s))")
         assert "v_person_links" not in code, f"{p.name} resolves My Work links"
-    # exactly one reader today, and it only wants names
-    assert readers == ["create_ah_queue_workbook.py"], readers
+    # The allowlist is deliberately exact: a new reader has to be added
+    # here on purpose, which is the moment to ask whether it wants names or
+    # whether it is reaching for a sheet id. Both of these want names.
+    assert sorted(readers) == ["ah_queue_mywork_block.py",
+                               "create_ah_queue_workbook.py"], readers
     # and no module writes a completion status into anybody's row
     # Executable code only: a comment that NAMES "DONE" - the styler has one,
     # recording which values the preserved conditional formats colour - is
@@ -839,3 +844,50 @@ def test_the_styler_writes_no_cell_value_and_preserves_meaning():
     assert "keep = ORIGINAL_CF.get(name, have)" in code
     assert "range(max(0, have - keep))" in code
     assert "preserving" in code
+
+
+def test_the_my_work_block_cannot_reach_the_leads_entry_rows():
+    """TAB 02 is written now - but only row 53 and below.
+
+    The lead's rows are protected by construction rather than by care:
+    every range ah_queue_mywork_block writes goes through reserved(), which
+    raises when the range starts above RESERVED_FIRST_ROW. That guard has
+    already earned its place - it refused 'O53:P202' while the boundary was
+    set one row too high, which is how the off-by-one was found instead of
+    shipped.
+    """
+    import importlib.util
+    path = AUTOMATION / "ah_queue_mywork_block.py"
+    spec = importlib.util.spec_from_file_location("ah_blk", path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["ah_blk"] = mod
+    spec.loader.exec_module(mod)
+
+    assert mod.LEAD_LAST_ROW == 52
+    assert mod.RESERVED_FIRST_ROW == 53
+    # the band row, the header row, and every one of the lead's entry rows
+    for rng in ("A1", "A2", "A3", "A3:U52", "O52:P52", "A52"):
+        with pytest.raises(ValueError, match="REFUSED"):
+            mod.reserved(rng)
+    # the reserved zone is reachable
+    for rng in ("A53", "A54", "O53:P202", "A56:J202"):
+        assert mod.TAB in mod.reserved(rng)
+    # a range naming no row is refused, not guessed at
+    with pytest.raises(ValueError, match="names no row"):
+        mod.reserved("A:U")
+
+    # both schedulers refresh it
+    for name in ("collect_ah_1750.py", "run_ah_0900.py"):
+        src = (AUTOMATION / name).read_text(encoding="utf-8")
+        assert "ah_queue_mywork_block.py" in src, f"{name} does not refresh it"
+
+    code = path.read_text(encoding="utf-8")
+    # it says what each row IS, so a reminder is never shown as assigned work
+    assert '"EOD-MISS:": "EOD REMINDER - not assigned work"' in code
+    assert '"LEADTASK:": "LEAD NAG - not assigned work"' in code
+    # It publishes nothing, and reuses the project's existing read.
+    # Executable code only: the module's docstring explains that it does NOT
+    # call fn_task_submit, and a raw scan matches that sentence. This is the
+    # fourth test in this project to make that mistake - hence the helper.
+    assert "fn_task_submit" not in _executable_source(path)
+    assert "read_board_tasks" in code

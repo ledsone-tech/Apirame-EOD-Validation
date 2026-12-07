@@ -226,8 +226,26 @@ def main() -> int:
         print(proc.stderr.strip()[-800:])
         return 6
     print("  refresh     : done - TAB 01, TAB 03 and 04 ASSIGNMENT "
-          "MIRROR rewritten, values only. TAB 02 CENTRAL TASK QUEUE "
-          "is the lead's and was NOT touched.")
+          "MIRROR rewritten, values only. The lead's TAB 02 entry rows "
+          "3-52 were NOT touched.")
+
+    # TAB 02's read-only zone: what each member's My Work sheet holds today.
+    # A SEPARATE script, not a tab in the refresh above, because it may only
+    # write row 53 and below - its own `reserved()` raises on anything
+    # higher, so the lead's entry rows cannot be reached from here even by
+    # mistake. A failure here is reported but does not fail the collection:
+    # the snapshot and the three data tabs are the checkpoint's real output,
+    # and a stale report block is better than a run that looks failed.
+    blk = subprocess.run(
+        [sys.executable, str(HERE / "ah_queue_mywork_block.py"),
+         "--apply", "--workbook", a.workbook, "--date", work_date],
+        cwd=str(HERE.parent), text=True, capture_output=True, timeout=600)
+    tail = (blk.stdout or "").strip().splitlines()
+    print("  my work     : " + (tail[-1] if tail else "(no output)"))
+    if blk.returncode != 0:
+        print(f"  my work     : FAILED rc={blk.returncode} - the read-only "
+              f"block on TAB 02 may be stale. The rest of this run stands.")
+        print((blk.stderr or "").strip()[-500:])
     return 0
 
 

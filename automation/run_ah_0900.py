@@ -432,6 +432,22 @@ def main() -> int:
               f"{refresh.stderr[-1200:]}")
         return 6
 
+    # TAB 02's read-only zone, refreshed at 09:00 as well: overnight the
+    # board moves, and a block still showing yesterday evening's open tasks
+    # is worse than no block, because it reads as current. Confined to row
+    # 53 and below by the module's own guard, so the lead's entry rows 3-52
+    # are out of reach from here. A failure is reported, not fatal: the
+    # morning reconciliation is this phase's real output.
+    blk = subprocess.run(
+        [sys.executable, str(HERE / "ah_queue_mywork_block.py"),
+         "--apply", "--workbook", a.workbook], capture_output=True,
+        text=True, cwd=str(PROJECT_DIR))
+    _tail = (blk.stdout or "").strip().splitlines()
+    print("my work block  : " + (_tail[-1] if _tail else "(no output)"))
+    if blk.returncode:
+        print(f"my work block  : FAILED rc={blk.returncode} - TAB 02's "
+              f"read-only zone may be stale; the rest of this phase stands.")
+
     # ---- read-back verification (B.10 for the sheet half)
     r = session.get(f"{SHEETS_API}/{a.workbook}/values:batchGet"
                     f"?ranges={'&ranges='.join(f'%27{t}%27!A1:A200' for t in tabs)}",
