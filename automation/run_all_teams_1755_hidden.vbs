@@ -1,5 +1,6 @@
-' Launch the 17:55 PH evening EOD run (all approved teams) with no console
-' window.
+' Launch the PH evening EOD run (all approved teams) with no console window.
+' The minute is configuration - reconciliation_checkpoint.run_at, 17:15 since
+' 2026-12-04 - and `1755` here is a name, not a clock reading.
 '
 ' WHY THIS EXISTS
 ' ---------------
@@ -22,8 +23,8 @@
 ' DM dashboard EOD has therefore been missing for three consecutive working
 ' days, and the 09:00 run of 2026-12-03 abandoned phase 2 for every team.
 '
-' An evening job is the MOST exposed of all: 17:55 is when somebody is most
-' likely to close a window or log off for the day. So this run uses the hidden
+' An evening job is the MOST exposed of all: the end of the working day is
+' when somebody is most likely to close a window or log off. So this run uses the hidden
 ' launcher from the first day rather than earning the incident first. The
 ' pattern is already here three times - run_all_teams_0900_hidden.vbs,
 ' run_live_checkpoint_hidden.vbs and publish_request_worker_hidden.vbs.

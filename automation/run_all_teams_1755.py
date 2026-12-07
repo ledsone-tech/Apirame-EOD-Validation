@@ -1,4 +1,11 @@
-"""The ONE 17:55 PH evening EOD validation, for every approved team.
+"""The ONE PH evening EOD validation, for every approved team.
+
+The minute is CONFIGURATION, never this file's name: it is each team's own
+`reconciliation_checkpoint.run_at` - 17:55 from 2026-12-03, **17:15** from
+2026-12-04. The filename and the Windows task keep `1755` because in this
+repo such a label is a NAME and not a time (`Settings.cutoff_for` says
+exactly that of `0900` and `1745`), and because renaming a registered task
+would discard its run history to buy nothing.
 
     python automation/run_all_teams_1755.py            # dry run
     python automation/run_all_teams_1755.py --live
@@ -8,7 +15,9 @@ WHY THIS EXISTS
 ---------------
 Requested 2026-12-03: *"ph odathu all team members odathum eod validate
 panrathu 17.55 ku run aagaanum"* - every team's EOD validated the same
-evening, not the next morning.
+evening, not the next morning. Re-requested 2026-12-04: *"ph oda all team
+sheet um eod vanthu 17.15 ku eod script run aaganum"* - the same run, 40
+minutes earlier.
 
 Until now the only PH EOD validation on this machine was phases A and A2
 of `run_all_teams_0900.py`, which read the **previous** working day:
@@ -21,25 +30,49 @@ So Wednesday's EOD was first validated on Thursday morning. A lead who
 looked on Wednesday evening saw Tuesday's figures. This run does A and A2
 for **today**, so the day is validated on the day.
 
-WHY 17:55 IS THE RIGHT MINUTE, AND NOT AN ARBITRARY ONE
--------------------------------------------------------
-This is NOT a new business time. It is the already-approved `1745`
-checkpoint - the assigned-task vs PH-register reconciliation - run at the
-minute `collector.checkpoints` already documents for it:
+WHERE THE MINUTE COMES FROM, AND WHY THE CUTOFF MOVED WITH IT
+-------------------------------------------------------------
+This is still the already-approved `1745` checkpoint - the assigned-task
+vs PH-register reconciliation - run at the minute its own config names:
 
-  * the **cutoff** is each team's own approved `reconciliation_cutoff`
-    (17:45, approved by Apirame per team: team18 2026-11-25, team19/22/23
-    2026-11-30, team20 2026-12-02). `cutoff_for('1745')` REFUSES on a team
-    whose config records no `approved_by`/`approved_at`, so this run can
-    never invent a cutoff for a team that has not approved one;
-  * the **scheduler** fires at 17:55, ten minutes later, because
-    `Team18_Central_Queue_Publisher_1745` already reads Google Sheets at
-    17:45 and the Sheets quota counts requests per minute per user. The
-    comment on `Settings.reconciliation_run_at` says exactly this.
+  * the **cutoff** is each team's `reconciliation_cutoff`, **17:15** since
+    2026-12-04 on the requesting user's written instruction (17:45 before
+    that, approved by Apirame: team18 2026-11-25, team19/22/23 2026-11-30,
+    team20 2026-12-02). `cutoff_for('1745')` REFUSES on a team whose
+    config records no `approved_by`/`approved_at`, so this run can never
+    invent a cutoff for a team that has not approved one;
+  * the **scheduler** fires at `run_at`, also **17:15**.
 
-Because 17:55 is AFTER the 17:45 cutoff, no `--force` is needed and
-nothing is read early: `run_three_source_checkpoint.py` refuses a 1500 or
-1745 checkpoint before its cutoff, and that guard stays armed here.
+The cutoff was NOT moved for tidiness. Two guards made it unavoidable:
+`checkpoints.load` refuses a `run_at` earlier than its cutoff ("a run
+cannot pin a snapshot to a time it has not reached"), and
+`run_three_source_checkpoint.py` refuses a 1500 or 1745 checkpoint before
+its cutoff unless `--force`. So a 17:15 trigger against a 17:45 cutoff
+could only have been bought with `--force`, which would read the day
+early and silently call it a 17:45 reading. Moving both, and recording who
+asked, is the honest form of the same request. Both guards stay armed.
+
+WHAT THE EARLIER CUTOFF COSTS
+-----------------------------
+An EOD filed between 17:15 and 17:45 is no longer in that evening's
+reconciliation. It is not lost: the next working day's 09:00 run reads the
+same work date as its phase A and `history_block.merge` REPLACES that
+date's block, so the late filing lands the following morning. The 15:00
+`eod_deadline` is untouched, so no timeliness verdict moved.
+
+The quota risk is real but did NOT materialise, and the measurement is
+what says so: `Team18_Central_Queue_Publisher_1745` and
+`DM_Dashboard_EOD_1755` each carry a SECOND trigger at 17:25, and the
+first 17:15 run went 17:15:01 -> 17:21:38 - **6m37s** for five teams,
+58-65s each, all ten phases PASS on attempt 1, no 429. So it finishes
+about three minutes clear of 17:25. (An estimate of ~13 minutes made
+before the run was wrong; it extrapolated from the 09:00 run, which also
+carries phase B.) The margin is thin: one more team, or one phase that
+retries, puts the tail into 17:25. The bounded backoff in
+`config/ph_morning_run.json` (20s, 40s, then skip that phase and carry on)
+is what absorbs a 429 if it does. If the overlap starts costing phases,
+the fix is a different trigger minute for one of the three jobs - an
+approval decision, not a quieter report.
 
 WHAT IT RUNS, PER TEAM
 ----------------------
@@ -142,12 +175,20 @@ def main(argv=None) -> int:
     pacing = cfg.get("pacing") or {}
     gap = int(pacing.get("min_seconds_between_team_phases") or 22)
 
-    tz = checkpoints.settings(team="team18", reload=True).tz
+    s18 = checkpoints.settings(team="team18", reload=True)
+    tz = s18.tz
     today = datetime.now(tz).date().isoformat()
     eod_date = args.date or today
 
-    log("PH evening EOD run   %s  (trigger 17:55 %s)"
-        % (eod_date, cfg.get("timezone")))
+    #: The trigger minute is READ, never printed from a literal. It was
+    #: 17:55 until 2026-12-04 and is 17:15 from it, and a log line that
+    #: still said 17:55 would be the only wrong statement in an otherwise
+    #: honest report. `run_at` falls back to the cutoff by design.
+    _trig = s18.reconciliation_run_at or s18.reconciliation_cutoff
+    trigger_hhmm = _trig.strftime("%H:%M") if _trig else "UNCONFIGURED"
+
+    log("PH evening EOD run   %s  (trigger %s %s)"
+        % (eod_date, trigger_hhmm, cfg.get("timezone")))
     log("teams                %s" % ", ".join(teams))
     log("EOD work date        %s%s"
         % (eod_date, "  (TODAY)" if eod_date == today else "  (--date)"))
@@ -275,9 +316,25 @@ def main(argv=None) -> int:
     # A SEPARATE file from the one the .cmd wrapper redirects into: writing
     # the path the wrapper holds open raised PermissionError on Windows and
     # turned an all-PASS morning run into rc=1. Same trap, same remedy.
-    base = Path(__import__("os").environ.get("LOCALAPPDATA") or Path.home())
+    #
+    # A TEST MUST NEVER APPEND TO THIS FILE. This suite calls main() nine
+    # times with `run_phase` mocked, so every pytest run used to append a
+    # block of fabricated `PASS` rows with `elapsed 0.0s` to the
+    # production evidence log. Measured 2026-12-04: blocks stamped
+    # 16:47:29 and 17:15:42 each claimed all five teams PASS for today
+    # while no run had happened - and 17:15:42 landed in the middle of a
+    # real run, so a reader comparing the two files would have believed
+    # the evening finished in 0 seconds. Nothing is written under pytest
+    # unless a test names its own directory in PH_RUN_SUMMARY_DIR.
+    _env = __import__("os").environ
+    _dir = _env.get("PH_RUN_SUMMARY_DIR")
+    _under_pytest = bool(_env.get("PYTEST_CURRENT_TEST")) and not _dir
+    base = Path(_dir or _env.get("LOCALAPPDATA") or Path.home())
     logfile = base / "ph_all_teams_1755_summary.log"
     try:
+        if _under_pytest:
+            raise RuntimeError(
+                "running under pytest; set PH_RUN_SUMMARY_DIR to capture it")
         with logfile.open("a", encoding="utf-8") as fh:
             fh.write("=" * 60 + "\n")
             fh.write("\n".join(lines) + "\n")

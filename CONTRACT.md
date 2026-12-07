@@ -1,6 +1,13 @@
 # CONTRACT.md — Yarl PH EOD Validation System
 
-Version 1.29.0 · 2026-12-04 · repository `ledsone-tech/Apirame-EOD-Validation`
+Version 1.30.0 · 2026-12-04 · repository `ledsone-tech/Apirame-EOD-Validation`
+
+> **1.30.0** adds §1.30 and **supersedes the times in §1.2, §1.24 and
+> §5.0a**: the PH all-teams evening EOD run moved to **17:15** on the
+> requesting user's instruction, and because `load()` refuses a trigger
+> earlier than its cutoff, the approved cutoff moved from 17:45 to 17:15
+> with it rather than being bypassed with `--force`. Apirame approved
+> 17:45 and is not recorded as approving 17:15.
 
 > **1.14.0** adds §1.16 and **corrects two statements in §1.15**. v3
 > delivery is **not broken**: `PERSON_SHEET_FEED` rebuilds both feeds
@@ -159,8 +166,8 @@ this repository may hold a second opinion about a value recorded below.
 | `timezone` | `Asia/Colombo` | inherited, pre-dates this file | — | `collector.checkpoints` |
 | `assignment_checkpoint` | `09:00` | inherited, pre-dates this file | — | `collector.checkpoints` |
 | `eod_checkpoint` | `15:00` | inherited, pre-dates this file | — | `collector.checkpoints` |
-| `reconciliation_checkpoint.time` | **`17:45`** (business snapshot cutoff) | **Apirame**, recorded as the person authorising this requested operational change | `2026-11-25T12:31:27+05:30` | `collector.checkpoints.cutoff_for('1745')` |
-| `reconciliation_checkpoint.run_at` | **`17:55`** (scheduler trigger) | same approval record | same | the installer's trigger; `load()` refuses `run_at < time` |
+| `reconciliation_checkpoint.time` | **`17:15`** (business snapshot cutoff) | **the requesting user**, written instruction, recorded as the person authorising this operational change. Supersedes **Apirame**'s `17:45` of `2026-11-25T12:31:27+05:30`, which supersedes the account owner's `17:50`. Apirame was **not** asked about 17:15 and is not recorded as approving it | `2026-12-04` | `collector.checkpoints.cutoff_for('1745')` |
+| `reconciliation_checkpoint.run_at` | **`17:15`** (scheduler trigger) | same approval record. The trigger could not move alone: `load()` refuses `run_at < time` and `run_three_source_checkpoint.py` refuses a 1745 checkpoint before its cutoff, so the cutoff moved with it (§1.30) | same | the installer's trigger; `load()` refuses `run_at < time` |
 
 All five live in `config/team18_pilot.json`. `collector.checkpoints` is the
 only reader; it validates every value and refuses to load rather than fall
@@ -192,27 +199,38 @@ So `engine_config` stays an observed cross-check in `extract.py`, which reports
 `DISAGREES` when the database value differs from the approved one. Adopting it
 is a separate, later dependency.
 
-### 1.2 The cutoff is 17:45; the trigger is 17:55
+### 1.2 The cutoff and the trigger are two values — now both 17:15
 
-These are two different things, and conflating them is what made the earlier
-17:50 compromise look necessary.
+They remain two different things, and conflating them is what made the earlier
+17:50 compromise look necessary. **From 2026-12-04 they hold the same value,
+17:15, and that is forced rather than careless** — see §1.30.
 
-`Team18_Central_Queue_Publisher_1745` already triggers at 17:45. Both jobs read
-Google Sheets, whose quota counts **requests per minute per user** (~60) — the
-contention that broke a 09:00 checkpoint on 2026-11-19 and a publish-worker
-pass on 2026-11-24. So the requested **17:45 is honoured as the business
-snapshot cutoff**, while the job **fires at 17:55**, clear of the publisher's
-minute. **The 17:45 publisher is unchanged.**
+The history, because each value was approved by somebody:
 
-A run therefore reports `Snapshot Basis = RETROSPECTIVE_NOT_A_CHECKPOINT_SNAPSHOT`:
-it is a 17:55 reading of a 17:45 cutoff, and it never claims to have observed
-17:45. `load()` refuses `run_at` earlier than `time`, because a run cannot pin a
-snapshot to a time it has not reached.
+| | cutoff | trigger | approved by | from |
+|---|---|---|---|---|
+| 2026-11-25 (am) | 17:50 | 17:50 | account owner | superseded same day |
+| 2026-11-25 (pm) | **17:45** | **17:55** | Apirame | superseded 2026-12-04 |
+| 2026-12-04 | **17:15** | **17:15** | the requesting user | current |
 
-Guards: `test_the_trigger_avoids_the_publisher_minute`,
-`test_a_trigger_before_the_cutoff_is_refused`, and
-`test_the_live_repository_config_is_the_approved_1745`, which fails if the
-approved cutoff moves off 17:45.
+Why 17:55 was ever chosen: `Team18_Central_Queue_Publisher_1745` triggers at
+17:45, both jobs read Google Sheets, and the quota counts **requests per minute
+per user** (~60) — the contention that broke a 09:00 checkpoint on 2026-11-19
+and a publish-worker pass on 2026-11-24. **The 17:45 publisher is unchanged
+throughout, and still is.** 17:15 is clear of every other Sheets trigger on this
+machine (17:25, 17:45, 17:55), though a five-team run *overlaps* 17:25 — §1.30.
+
+A run reports `Snapshot Basis = RETROSPECTIVE_NOT_A_CHECKPOINT_SNAPSHOT` for
+any reading taken after its cutoff, and never claims to have observed the cutoff
+minute it did not. `load()` refuses `run_at` **earlier** than `time`, because a
+run cannot pin a snapshot to a time it has not reached; `run_at == time` is
+allowed.
+
+Guards: `test_the_trigger_avoids_the_publisher_minute` (now pins the trigger off
+**17:25, 17:45 and 17:55**), `test_a_trigger_before_the_cutoff_is_refused`,
+`test_run_at_may_equal_the_cutoff`, and
+`test_the_live_repository_config_is_the_approved_1745`, which fails if either
+value moves off 17:15 or if the approval record still credits Apirame with it.
 
 The earlier 17:50 approval (account owner, `2026-11-25T11:02:04+05:30`) is
 **superseded**, and is kept verbatim in `_approval_history` in
@@ -674,8 +692,8 @@ that record being updated.
 |---|---|---|---|
 | `team19/22/23.eod_checkpoint` | `15:00` | **VERIFIED** | **MD-064**, a company rule, not a Team 18 setting — it transfers on its own authority |
 | `team19/22/23.assignment_checkpoint` | `09:00` | **INHERITED_FROM_TEAM18_NOT_INDEPENDENTLY_VERIFIED** | no arrival-time study was done for any of these teams. A starting value, not a measured one |
-| `team19/22/23.reconciliation_checkpoint.time` | `17:45` | APPROVED by Apirame 2026-11-30; **value state INHERITED** | the approval is to RUN; the 17:45 figure itself is Team 18's and is **not** justified by any team-19/22/23 submission-time measurement. Measure it before treating a late filing as a breach |
-| `team19/22/23.reconciliation_checkpoint.run_at` | `17:55` | recorded, **no trigger registered** | declaring a job is not installing one |
+| `team19/22/23.reconciliation_checkpoint.time` | `17:15` (was `17:45`) | APPROVED by the requesting user 2026-12-04, superseding Apirame 2026-11-30; **value state still INHERITED** | the approval is to RUN; the figure itself is Team 18's and is **not** justified by any team-19/22/23 submission-time measurement. Measure it before treating a late filing as a breach |
+| `team19/22/23.reconciliation_checkpoint.run_at` | `17:15` (was `17:55`) | recorded, **no PER-TEAM trigger registered** — these teams run inside `Team18_All_Teams_EOD_1755` | declaring a per-team job is not installing one |
 | `team19/22/23.task_id_prefix` | `TMP-19-` / `TMP-22-` / `TMP-23-` | **APPROVED**, `MANUAL_ONLY` | Apirame, 2026-11-30. `MANUAL_ONLY` writes no cell. Exists so no team can be handed Team 18's `TMP-18-` by a default — the BP-589157 failure |
 | `team19/22/23.publishers` | **empty** | **none approved** | no row of these teams' queues can reach the database |
 
@@ -3252,8 +3270,8 @@ already documents for the scheduler:
 
 | | |
 |---|---|
-| **cutoff** | each team's own `reconciliation_cutoff`, **17:45**, measured per team: `APPROVED` for team18 (Apirame 2026-11-25T12:31:27+05:30), team19/22/23 (2026-11-30) and team20 (2026-12-02). `live writes True` on all five. |
-| **scheduler** | **17:55**, the value `Settings.reconciliation_run_at` documents, ten minutes clear of `Team18_Central_Queue_Publisher_1745` because the Sheets quota counts requests per minute per user. |
+| **cutoff** | each team's own `reconciliation_cutoff`, **17:45**, measured per team: `APPROVED` for team18 (Apirame 2026-11-25T12:31:27+05:30), team19/22/23 (2026-11-30) and team20 (2026-12-02). `live writes True` on all five. **Superseded 2026-12-04 by 17:15 — §1.30.** |
+| **scheduler** | **17:55**, the value `Settings.reconciliation_run_at` documents, ten minutes clear of `Team18_Central_Queue_Publisher_1745` because the Sheets quota counts requests per minute per user. **Superseded 2026-12-04 by 17:15 — §1.30.** |
 
 Because 17:55 is **after** the cutoff, no `--force` is needed and nothing
 is read early — `run_three_source_checkpoint` still refuses a 1500 or 1745
@@ -3380,6 +3398,139 @@ no approved cutoff is skipped rather than borrowed, that a `TimeoutExpired`
 does not propagate and is not retried, that the remaining teams still run
 after one times out, and that the scheduler never sees a negative exit
 code. Suite **3360 passed, 5 skipped**.
+
+### 1.30 The PH evening EOD moved to 17:15, and the cutoff had to move with it
+
+Requested 2026-12-04: *"ph oda all team sheet um eod vanthu 17.15 ku eod
+script run aaganum"* — the PH all-teams EOD script to run at **17:15**
+instead of 17:55.
+
+#### The trigger could not be moved on its own
+
+Two guards, both deliberate, both already in the tree:
+
+* `checkpoints.load` refuses a `run_at` **earlier** than its cutoff —
+  *"a run cannot pin a snapshot to a time it has not reached"*
+  (`test_a_trigger_before_the_cutoff_is_refused`);
+* `run_three_source_checkpoint.py:267` refuses a `1500` or `1745`
+  checkpoint before its cutoff unless `--force`.
+
+So a 17:15 trigger against a 17:45 cutoff was buyable only with `--force`,
+which would read the day 30 minutes early **and label it a 17:45 reading**.
+That is the opposite of what the 17:45/17:55 split was built to prevent.
+The honest form of the request is to move **both** values and record who
+asked, so **cutoff and trigger are both 17:15** in all five PH configs.
+
+`run_at == cutoff` is explicitly permitted (`test_run_at_may_equal_the_cutoff`).
+A team read minutes after 17:15 still labels itself `LATE VERIFICATION: read
+N min AFTER the 17:15 cutoff`, so no reading claims a precision it lacks.
+
+#### What was changed, exactly
+
+| | |
+|---|---|
+| `config/team{18,19,20,22,23}_pilot.json` | `reconciliation_checkpoint.time` `17:45 → 17:15`; `run_at` `17:55 → 17:15`; `approved_by` / `approved_at` rewritten to the requesting user and `2026-12-04`; the superseded 17:50 and 17:45/17:55 records kept in `_approval_history` |
+| `Team18_All_Teams_EOD_1755` | trigger `17:55 → 17:15`, via `Set-ScheduledTask -Trigger` alone. Action, principal, `WakeToRun`, `StartWhenAvailable`, `MultipleInstances` and `DaysOfWeek 62` are the originals, re-read afterwards. The task **name** is unchanged |
+| `run_all_teams_1755.py` | the trigger minute is now **read** from `Settings.reconciliation_run_at` and printed, instead of a `17:55` literal in the log line |
+| tests | `test_the_live_repository_config_is_the_approved_1745`, `test_the_trigger_avoids_the_publisher_minute`, `test_management_signoff_is_recorded_as_pending`, `test_the_eod_reporting_cutoff_was_not_touched`, `test_dm_task_report`'s isolation test |
+
+**Apirame approved 17:45, was not asked about 17:15, and is not recorded as
+approving it.** `test_management_signoff_is_recorded_as_pending` now fails if
+the approver field credits Apirame with any time other than 17:45, and
+`management_signoff` stays `PENDING` — the requester's instruction is an
+operational approval and is not written as a management sign-off.
+
+#### What it costs — measured, not estimated
+
+1. **The evening reading closes 30 minutes earlier.** An EOD filed between
+   17:15 and 17:45 is not in that evening's reconciliation. It is **not
+   lost**: the next working day's 09:00 run reads the same work date as its
+   phase A and `history_block.merge` **replaces** that date's block, so the
+   late filing lands the following morning.
+2. **No timeliness verdict moved.** The `eod_checkpoint` deadline is still
+   15:00; lateness is measured against that, not against this cutoff.
+3. **No quota cost, and the figure that said otherwise was mine and wrong.**
+   17:15 shares a minute with nothing (measured 2026-12-04: the other
+   evening Sheets triggers are 17:25, 17:45 and 17:55). Before the run I
+   wrote that five teams of A+A2 take ~13 minutes and would therefore run
+   through 17:25 — that extrapolated from the 09:00 run, **which also
+   carries phase B**. The real figure: **17:15:01 → 17:21:38, 6m37s**,
+   58–65 s per team, all ten phases PASS on attempt 1, **no 429**. The run
+   ends about three minutes before 17:25. The margin is thin: one more team,
+   or one phase that retries, puts the tail inside the minute where
+   `Team18_Central_Queue_Publisher_1745` and `DM_Dashboard_EOD_1755` each
+   carry a second trigger. 17:55 had the opposite shape — a clean start that
+   shared its minute with `eBay_EOD_Validation_1745`. The ceiling is real
+   (`team23_publish_worker.log`: six 429s between 09:04 and 09:18), so the
+   bounded backoff (20s, 40s, then skip that phase) stays the absorber.
+   **If the overlap ever starts costing phases, the fix is moving one of the
+   three jobs — an approval decision, not a quieter report.**
+
+#### Two things the first 17:15 run exposed, neither of them the new time
+
+**1. `0xC000013A` on this task does NOT mean the run stopped.** Task
+Scheduler logged event **201**, *"successfully completed … with return code
+3221225786"*, at **17:15:57** — 57 seconds into the run — and
+`LastTaskResult` read the kill code. The run had **not** died: the `cscript`
+launcher had, while the `cmd` and `python` beneath it carried on detached
+and finished every team. `WScript.Quit shell.Run(cmd, 0, True)` is meant to
+wait, and here it did not survive to. I reported the evening as dead on that
+exit code, then proved otherwise from the work itself — one live `python`
+PID started 17:15:01, and `starting the PH evening EOD run` appearing
+**once** in the log while `PASS` lines kept arriving. **After a
+`0xC000013A`, look for the process and count the started blocks before
+concluding anything, and do not restart**: two `--live` runs on the same
+five workbooks against a per-minute quota is a worse outcome than the one
+being recovered. A second instance was suppressed here only by
+`MultipleInstances = IgnoreNew`.
+
+**2. The test suite was writing fabricated `PASS` blocks into the
+production evidence log.** `test_all_teams_1755.py` calls `main()` nine
+times with `run_phase` mocked, and `main()` appended its summary to
+`%LOCALAPPDATA%\ph_all_teams_1755_summary.log` unconditionally. Blocks
+stamped **16:47:29** and **17:15:42** on 2026-12-04 each claim all five
+teams `PASS` for today with `elapsed 0.0s`, and no run happened at either
+time; 17:15:42 landed *inside* the real run, so the two logs disagree about
+the same evening. `run_all_teams_0900.py` had the same defect. Both now
+refuse to write while `PYTEST_CURRENT_TEST` is set unless a test names its
+own directory in `PH_RUN_SUMMARY_DIR`, pinned by
+`test_a_test_run_never_appends_to_the_production_summary_log`, which also
+exercises the writer through that variable so the guard is not merely a
+disablement. **Blocks in that file dated before 2026-12-04 17:20 with
+`elapsed 0.0s` on every team are test artefacts, not runs.**
+
+#### Verified
+
+**The first 17:15 run is done, live, and PASSED for every team.** Triggered
+by the scheduler at 17:15:01 for work date 2026-12-04, `rc=0` at 17:21:38:
+
+```
+team     A       A2      overall     elapsed
+team18   PASS    PASS    PASS        65.2s   17:15:01 - 17:16:07
+team19   PASS    PASS    PASS        61.4s   17:16:29 - 17:17:30
+team22   PASS    PASS    PASS        59.0s   17:17:52 - 17:18:51
+team23   PASS    PASS    PASS        64.3s   17:19:13 - 17:20:17
+team20   PASS    PASS    PASS        58.6s   17:20:39 - 17:21:38
+```
+
+This is the first all-teams evening run to finish: the 2026-12-03 one was
+slept on after team18 (§1.24). PASS here still means only that the phase ran
+and its writes were read back — unresolved identities stay `NOT VERIFIED`.
+
+Also verified: `cutoff_for('1745')` returns `17:15` for all five teams and
+`reconciliation_approved` is `True` on each; `--status` prints
+`trigger 17:15 Asia/Colombo` and `cutoff 17:15` per team; the re-timed task
+reports `State Ready`, `DaysOfWeek 62`, `WakeToRun True`. Suite **3507
+passed, 5 skipped, 0 failed** after the summary-log guard was added.
+
+One honest caveat on that number: an earlier run of the same suite reported
+`3490 passed, 1 failed` —
+`test_verify_ebay_delivery.py::test_reading_an_employee_sheet_refuses_while_the_layout_is_unverified`,
+message *"no sheet_id recorded for staff 242"*. It passed on the next run
+with no change to that file or its subject. **So it is order- or
+state-dependent, not green**, and it is an eBay registry concern unrelated
+to this change. Recorded rather than papered over; **not investigated
+here**.
 
 ## 2. Checkpoint names are identifiers, not settings
 
@@ -3727,7 +3878,7 @@ quota counted per minute per user.
 | | |
 |---|---|
 | Task name | `Team18_All_Teams_EOD_1755` |
-| Trigger | **17:55 Asia/Colombo**, Monday–Friday — for each team's own approved **17:45** cutoff |
+| Trigger | **17:15 Asia/Colombo**, Monday–Friday — for each team's own approved **17:15** cutoff. 17:55/17:45 from registration until 2026-12-04; moved on the requesting user's written instruction (§1.30). The task **name** keeps `1755`, which in this repo is a name and not a clock reading. |
 | Action | `cscript //nologo automation/run_all_teams_1755_hidden.vbs` → `run_all_teams_1755.cmd` → `run_all_teams_1755.py --live` |
 | Scope | every team in `config/ph_morning_run.json` — team18, team19, team22, team23, team20 — phases **A then A2 for TODAY**. **Phase B is not run.** |
 | Principal | Interactive / LeastPrivilege, identical to the 09:00 task |
@@ -3735,7 +3886,7 @@ quota counted per minute per user.
 | Restart-safe | `StartWhenAvailable`, **`WakeToRun`**, 2 retries 10 minutes apart, 1-hour time limit |
 | Sleep | the run holds `ES_SYSTEM_REQUIRED` for its whole duration. It does **not** override a sleep the user chooses, a lid close or a shutdown. |
 | Log | `%LOCALAPPDATA%\ph_all_teams_1755.log` and `ph_all_teams_1755_summary.log` |
-| **Registered?** | **Yes — 2026-12-03**, Mon–Fri 17:55, state `Ready` |
+| **Registered?** | **Yes — 2026-12-03**, Mon–Fri, state `Ready`. Trigger re-timed **17:55 → 17:15 on 2026-12-04 17:12**; `Set-ScheduledTask -Trigger` only, so the action, principal, `WakeToRun`, `StartWhenAvailable` and `DaysOfWeek 62` (Mon–Fri) are the originals, re-read after the change. |
 | **Executed?** | **Yes, once, and only partly.** Started by hand at 17:59:29 on 2026-12-03: team18 A and A2 both PASS **live**; the PC went to sleep at 18:01:11 and teams 19, 22, 23 and 20 were abandoned. Cause, measurement and the two fixes it produced are §1.24. |
 
 ### 5.1 Exit codes

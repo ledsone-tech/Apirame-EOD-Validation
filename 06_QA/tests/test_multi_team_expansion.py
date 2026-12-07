@@ -260,7 +260,10 @@ def test_set_team_refuses_an_unknown_team():
 def test_each_new_team_has_its_own_task_id_namespace():
     from collector import task_id_namespace as tin
 
-    spaces = tin.all_namespaces(reload=True)
+    # DECLARED, not approved-only: a team registered with a PROPOSED
+    # namespace (eBay, 2026-12-04) must still be covered by the collision
+    # check, and `all_namespaces` raises for it by design.
+    spaces = tin.declared_namespaces(reload=True)
     tokens = {k: v.prefix for k, v in spaces.items()}
     assert len(set(tokens.values())) == len(tokens), f"prefix collision: {tokens}"
     for key in NEW_TEAMS:

@@ -176,9 +176,79 @@ def test_a_shared_token_is_refused(monkeypatch):
         team_key="dm", prefix="TMP-18-", token="18",
         issuing=tin.MANUAL_ONLY, state=tin.APPROVED, approved_by="x",
         approved_at="y", management_signoff="PENDING")
-    monkeypatch.setattr(tin, "all_namespaces",
+    # `assert_isolated` reads DECLARED namespaces, so that an unapproved
+    # team is checked for collision too; patch the function it calls.
+    monkeypatch.setattr(tin, "declared_namespaces",
                         lambda **kw: {"team18": tin.namespace("team18"),
                                       "dm": clash})
+    with pytest.raises(tin.TaskIdNamespaceError,
+                       match="indistinguishable"):
+        tin.assert_isolated()
+
+
+def test_an_unapproved_team_does_not_blind_the_collision_check(monkeypatch):
+    """A PROPOSED namespace used to make isolation raise for every team.
+
+    That made the check blind exactly when a team was being added, which
+    is the only moment a collision can be introduced.
+
+    This asserted the real registry while eBay was PROPOSED. eBay was
+    approved on 2026-12-04, leaving NO unapproved team to point at, so it
+    now injects one: the property under test is about any unapproved
+    team, and tying it to whichever team happens to be unapproved is what
+    made it go stale.
+    """
+    real = tin.declared_namespaces(reload=True)
+    assert set(real) >= {"team18", "dm", "ebay"}
+
+    pending = tin.Namespace(
+        team_key="newteam", prefix="TMP-NEW-", token="NEW",
+        issuing=tin.MANUAL_ONLY, state=tin.PROPOSED, approved_by="",
+        approved_at="", management_signoff="PENDING")
+    monkeypatch.setattr(tin, "declared_namespaces",
+                        lambda **kw: {**real, "newteam": pending})
+    spaces = tin.assert_isolated()
+    assert spaces["newteam"].state == tin.PROPOSED
+    assert set(spaces) >= {"team18", "dm", "ebay", "newteam"}
+
+
+def test_an_unapproved_namespace_still_cannot_issue_anything(
+        tmp_path, monkeypatch):
+    """Reading a declared prefix is not permission to use it.
+
+    Proved against a COPY of a real config with its state forced back to
+    PROPOSED; the real files are never written by a test.
+    """
+    original = tin.tp.get_profile
+    raw = json.loads(original("ebay").config_file.read_text("utf-8"))
+    raw["task_id_prefix"]["state"] = tin.PROPOSED
+    raw["task_id_prefix"]["approved_by"] = None
+    raw["task_id_prefix"]["approved_at"] = None
+    copy = tmp_path / "pilot_proposed.json"
+    copy.write_text(json.dumps(raw), encoding="utf-8")
+
+    class _Stand:
+        key = "ebay"
+        config_file = copy
+
+    monkeypatch.setattr(tin.tp, "get_profile", lambda k=None: _Stand)
+    assert tin.declared_namespaces(reload=True)["ebay"].prefix == "TMP-EBAY-"
+    with pytest.raises(tin.TaskIdNamespaceError, match="PROPOSED"):
+        tin.namespace("ebay", reload=True)
+
+    monkeypatch.setattr(tin.tp, "get_profile", original)
+    assert tin.namespace("ebay", reload=True).state == tin.APPROVED
+
+
+def test_a_colliding_prefix_is_caught_while_still_unapproved(monkeypatch):
+    """The case the old behaviour could not see at all."""
+    clash = tin.Namespace(
+        team_key="ebay", prefix="TMP-18-", token="18",
+        issuing=tin.MANUAL_ONLY, state=tin.PROPOSED, approved_by="",
+        approved_at="", management_signoff="PENDING")
+    monkeypatch.setattr(tin, "declared_namespaces",
+                        lambda **kw: {"team18": tin.namespace("team18"),
+                                      "ebay": clash})
     with pytest.raises(tin.TaskIdNamespaceError,
                        match="indistinguishable"):
         tin.assert_isolated()

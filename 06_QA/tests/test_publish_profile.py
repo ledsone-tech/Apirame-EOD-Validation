@@ -80,7 +80,12 @@ def test_the_dm_queue_builder_is_strict_where_it_matters():
 # Isolation
 # ---------------------------------------------------------------------------
 
-ISOLATED = ("queue_ref_prefix", "bot", "task_id_prefix", "log_name",
+#: `declared_task_id_prefix`, not `task_id_prefix`: the approved-only
+#: property RAISES for a team whose namespace is still PROPOSED, so one
+#: such team would stop this check from covering any of the others. The
+#: declaration is what must be unique; approval is enforced where an id is
+#: issued.
+ISOLATED = ("queue_ref_prefix", "bot", "declared_task_id_prefix", "log_name",
             "heartbeat_name", "log_env", "heartbeat_env")
 
 
@@ -88,6 +93,49 @@ ISOLATED = ("queue_ref_prefix", "bot", "task_id_prefix", "log_name",
 def test_no_two_teams_share(field):
     values = [getattr(p, field) for p in pp.load_profiles().values()]
     assert len(set(values)) == len(values)
+
+
+def test_an_unapproved_namespace_does_not_blind_the_prefix_check(
+        tmp_path, monkeypatch):
+    """`task_id_prefix` raises for an unapproved namespace, so reading that
+    property in the uniqueness check above would turn a seven-team check
+    into an error that covers nobody. `declared_task_id_prefix` reads the
+    declaration instead, and approval stays enforced where an id is issued.
+
+    This used eBay, which was PROPOSED until it was approved on
+    2026-12-04. It now forces a copy of a real config back to PROPOSED, so
+    the property is tested rather than whichever team is unapproved today.
+    """
+    import json
+
+    from collector import task_id_namespace as tin
+
+    original = tin.tp.get_profile
+    raw = json.loads(original("ebay").config_file.read_text("utf-8"))
+    raw["task_id_prefix"]["state"] = "PROPOSED"
+    raw["task_id_prefix"]["approved_by"] = None
+    raw["task_id_prefix"]["approved_at"] = None
+    copy = tmp_path / "pilot_proposed.json"
+    copy.write_text(json.dumps(raw), encoding="utf-8")
+
+    class _Stand:
+        key = "ebay"
+        config_file = copy
+
+    monkeypatch.setattr(tin.tp, "get_profile", lambda k=None: _Stand)
+    prof = pp.get_profile("ebay")
+    with pytest.raises(Exception):
+        tin.namespace("ebay", reload=True)
+    assert prof.declared_task_id_prefix == "TMP-EBAY-"
+
+    monkeypatch.setattr(tin.tp, "get_profile", original)
+    tin.namespace("ebay", reload=True)
+    assert prof.task_id_prefix == "TMP-EBAY-"
+
+
+def test_every_profile_declares_a_prefix_the_check_can_read():
+    for prof in pp.load_profiles().values():
+        assert prof.declared_task_id_prefix.strip()
 
 
 def test_no_prefix_is_a_prefix_of_another():

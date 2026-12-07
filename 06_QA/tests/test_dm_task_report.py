@@ -422,10 +422,11 @@ def test_team18_is_unaffected_by_the_dm_sweep():
     t18 = checkpoints.settings(team="team18", reload=True)
     assert t18.dashboard_eod_cutoff is None
     assert t18.dashboard_eod_approved is False
-    assert t18.cutoff_for("1745").strftime("%H:%M") == "17:45"
-    # The trigger is NOT the cutoff, and the DM sweep must not have
-    # disturbed either of them.
-    assert t18.reconciliation_run_at.strftime("%H:%M") == "17:55"
+    assert t18.cutoff_for("1745").strftime("%H:%M") == "17:15"
+    # The DM sweep must not have disturbed the PH reconciliation. Both PH
+    # values became 17:15 on 2026-12-04; the DM sweep stayed at 17:55,
+    # which is what the two assertions above and this one together pin.
+    assert t18.reconciliation_run_at.strftime("%H:%M") == "17:15"
 
 
 def test_each_reader_facing_tab_has_its_own_shape():

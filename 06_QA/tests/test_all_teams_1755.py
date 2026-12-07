@@ -21,6 +21,7 @@ database, writes a sheet or runs a real phase.
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from datetime import datetime
@@ -95,10 +96,46 @@ def _fake_runner(monkeypatch, rc_by, out_by=None):
     return calls
 
 
+def test_a_test_run_never_appends_to_the_production_summary_log(
+        monkeypatch, tmp_path, capsys):
+    """THE evidence pin, and it is here because it already went wrong.
+
+    This file calls `main()` nine times with `run_phase` mocked. Until
+    2026-12-04 each of those appended a block of fabricated `PASS` rows
+    with `elapsed 0.0s` to `%LOCALAPPDATA%\\ph_all_teams_1755_summary.log`
+    - the file a human reads to find out whether an evening run happened.
+    Blocks stamped 16:47:29 and 17:15:42 that day claimed all five teams
+    PASS while no run had taken place, and 17:15:42 landed inside a real
+    run, so the two logs disagreed about the same evening.
+
+    A fabricated PASS in an evidence file is worse than no file.
+    """
+    _fake_runner(monkeypatch, {})
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.delenv("PH_RUN_SUMMARY_DIR", raising=False)
+    #: pytest sets this itself; asserted so the guard cannot be vacuous.
+    assert os.environ.get("PYTEST_CURRENT_TEST")
+
+    evening.main(["--allow-weekend"])
+
+    assert not (tmp_path / "ph_all_teams_1755_summary.log").exists()
+    assert "under pytest" in capsys.readouterr().out
+
+    #: ...and a test that WANTS the file says so, so the writer itself is
+    #: still covered rather than merely disabled.
+    out = tmp_path / "captured"
+    out.mkdir()
+    monkeypatch.setenv("PH_RUN_SUMMARY_DIR", str(out))
+    evening.main(["--allow-weekend"])
+    written = (out / "ph_all_teams_1755_summary.log")
+    assert written.exists()
+    assert "CONSOLIDATED SUMMARY" in written.read_text(encoding="utf-8")
+
+
 def test_phase_b_is_never_run_in_the_evening(monkeypatch):
-    """B is the 09:00 assignment snapshot. Re-reading it at 17:55 would
-    either relabel an evening reading as 09:00 or add a second snapshot
-    nobody approved."""
+    """B is the 09:00 assignment snapshot. Re-reading it in the evening
+    would either relabel an evening reading as 09:00 or add a second
+    snapshot nobody approved."""
     calls = _fake_runner(monkeypatch, {})
     rc = evening.main(["--allow-weekend"])
     assert rc == 0

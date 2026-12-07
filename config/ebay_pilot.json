@@ -1,0 +1,227 @@
+{
+  "_status": "NOT OPERATIONAL. Registration-only configuration for the eBay Team, created 2026-12-04 so the existing PH queue/publish engine can address eBay without a second system being built. NOTHING HERE AUTHORISES A PUBLISH: task_id_prefix.state is PROPOSED, publishers.entries is empty, every roster mapping is unconfirmed and no privileged_role_authorisation exists. No Windows task is registered for this team and this team is deliberately absent from config/ph_morning_run.json, so no scheduled run touches it.",
+  "_provenance": {
+    "created_on": "2026-12-04",
+    "created_because": "The eBay Team asked for the PH Central Task Queue / publish / My Work capability rather than a separate task system. The requester chose the PostgreSQL + My Work delivery rail (option B) on 2026-12-04 after being shown that the eBay Dashboard is already a working delivery rail and that two rails risk duplicate active assignments.",
+    "modelled_on": "config/dm_pilot.json, because Digital Marketing is the existing precedent for a team that is a DEPARTMENT rather than a PH allocation team.",
+    "companion_document": "The eBay-side investigation and plan is docs/EBAY_PH_QUEUE_INTEGRATION_PLAN.md and docs/EBAY_TASK_QUEUE_PHASE1.md in the ebay_eod_validation project.",
+    "_NAME_COLLISION_WARNING": "A DIFFERENT file with the SAME NAME exists in the other project: ebay_eod_validation/config/ebay_pilot.json. That one holds the eBay EOD reporting project's approved business times (eod_reporting_cutoff 17:55, task_deadline, eod_submission_deadline, checkpoints) and is read by collector.settings there. THIS file is the PH queue engine's team profile and is read by collector.team_profile / collector.task_id_namespace / collector.checkpoints here. They share a filename, a team and nothing else. Neither is a copy of the other and neither may be used in place of the other. Both are named by the local convention of their own repository (<team_key>_pilot.json here), so neither was renamed."
+  },
+  "team_id": null,
+  "_team_id_note": "VERIFIED ABSENT 2026-12-04. ph_dashboard.ph_allocation_team holds exactly five teams (18, 19, 20, 22, 23) and none is eBay; config/teams.json carries those same five. eBay is a DEPARTMENT in staging_ai.v_staff_directory ('EBay'), not a PH allocation team, so it has no team id and must never be given one of the five. Equally important: staging_ai.ph_holder_staff_map holds 24 rows in total, NONE of them for any of the eight eBay staff ids, so the PH staffUserId bridge that collector.identity_bridge uses does not reach eBay at all. An eBay member therefore cannot be declared with alloc_emp_id / staff_user_id the way config/teams.json declares a PH member.",
+  "team_key": "ebay",
+  "team_name": "eBay Team",
+  "timezone": "Asia/Colombo",
+  "task_id_prefix": {
+    "_note": "The Task ID namespace this team's Central Task Queue would issue. Read by collector.task_id_namespace and by nothing else, so changing the namespace is a change to this file and not to code. The module REFUSES while state is PROPOSED, and also while state is APPROVED with either approved_by or approved_at blank - so clearing either field withdraws the approval with no code change. TMP-EBAY- was checked against collector.task_identity on 2026-12-04: team_token('EBAY') canonicalises to 'EBAY' and TMP-EBAY-0001 is recognised as a task id, so this prefix cannot repeat the TMP-DM- defect where a declared prefix was invalid to its own validator.",
+    "value": "TMP-EBAY-",
+    "issuing": "MANUAL_ONLY",
+    "state": "APPROVED",
+    "approved_by": "Account owner (Yarl PH operator), written instruction 2026-12-04: 'APPROVED - eBay Task ID Namespace. I approve the TMP-EBAY- Task ID namespace for the eBay pilot, effective 2026-12-04.'",
+    "approved_at": "2026-12-04T00:00:00+05:30",
+    "management_signoff": "PENDING",
+    "_state_note": "APPROVED 2026-12-04 by the requester, in the same form the Digital Marketing namespace was approved on 2026-11-27. Clearing approved_by or approved_at withdraws it with no code change, which is why they are separate fields and not a boolean.",
+    "_what_unblocks_it": "One written instruction from the requester naming the prefix and the issuing mode, recorded here as approved_by / approved_at.",
+    "what_was_approved": "Department-based Task IDs for the eBay Team in the form TMP-EBAY-0001, typed by a human on the Central Task Queue tab. MANUAL_ONLY means issue_task_ids.py reads, validates and reports and WRITES NO CELL.",
+    "_issuing_note": "MANUAL_ONLY. The written instruction named the PREFIX and not the issuing mode, so what was approved is the namespace exactly as it was declared when the instruction was given - and MANUAL_ONLY is the weaker of the two modes: issue_task_ids.py reads, validates and reports the eBay tab and WRITES NO CELL. Every eBay Task ID is therefore typed by a person. Promoting to AUTOMATIC would be a separate decision and is NOT taken here.",
+    "_collision_check": "Verified 2026-12-04 before the approval was recorded, four ways plus the live table. Declared prefixes: TMP-18-, TMP-19-, TMP-20-, TMP-22-, TMP-23-, TMP-DM-, TMP-EBAY-. No exact duplicate; no prefix is a prefix of another (the silent case - TMP-2- would have matched three teams); task_id_namespace.assert_isolated() PASS; publish_profile.load_profiles() PASS on its 8-field uniqueness. In staging_ai.person_board_post: 0 rows mention TMP-EBAY-, 0 carry an EBAY-QUEUE- source_ref and 0 carry owner_bot EBAY_QUEUE, so the namespace is unused as well as unique.",
+    "_management_signoff_note": "PENDING. An operational approval from the requester is not a management sign-off and neither is written as the other. No management sign-off exists for this namespace."
+  },
+  "assignment_checkpoint": "11:30",
+  "_assignment_checkpoint_note": "11:30, NOT the 09:00 that PH teams use. This is the eBay system's own approved morning baseline, recorded in the ebay_eod_validation project's config/ebay_pilot.json as checkpoints.morning_baseline, and the live eBay workbook's own column headers already state it ('Task State at 11:30', '11:30 Snapshot At', '11:30 Assigned?'). It must not be silently aligned to 09:00: the eBay baseline is written once and never rewritten, so freezing it earlier would reclassify every task assigned between 09:00 and 11:30 as a late addition. Measured on 2026-12-04: a 10:16 capture held 54 tasks and the 11:30 baseline froze 60, so an early freeze would have mislabelled 6 of 60. Whether eBay moves to 09:00 is an open question for the requester (blocker B1) and is NOT decided here.",
+  "eod_checkpoint": "15:00",
+  "_eod_checkpoint_note": "The COMPANY EOD filing deadline, not an eBay reporting cutoff. Independently documented in the database as staging_ai.engine_config.eod_deadline_sl = '15:00' (also eod_time_task_cutoff) under authority MD-064, with eod_deadline_departments including 'EBay'. Preserved and attributed here, never restated as this project's own rule. The eBay reporting cutoff is a DIFFERENT value and lives in reconciliation_checkpoint below.",
+  "reconciliation_checkpoint": {
+    "_note": "The eBay EOD reporting cutoff. `time` is the business SNAPSHOT CUTOFF - the moment the evening reconciliation treats as end of day when it asks whether a task was finished in time to be reported. `run_at` is the scheduler trigger. These are three different things from the task deadline, which is each task's own `due_at` (17:00 Asia/Colombo for every eBay task observed so far) and which travels with the task and is never read from a config file.",
+    "time": "17:55",
+    "run_at": "17:55",
+    "_run_at_note": "The live Windows trigger in the eBay project fires at 17:55:25, a few seconds after the cutoff, so the job starts after the line it reports against. The seconds are a property of the trigger, not a business value.",
+    "approved_by": "requesting user, written instruction 2026-12-04 ('APPROVED - Update eBay EOD Reporting Cutoff to 17:55')",
+    "approved_at": "2026-12-04",
+    "approval_role": "requester of the eBay integration, recorded as the authorising person at their own written instruction",
+    "supersedes": "A 17:50 value that was put straight into Python earlier on 2026-12-04 on a verbal instruction. It was a hard-coded business value in the path of a PASS/LATE verdict, which D7 forbids, and it was never approved in writing. Requirement 2 of the approval removed it.",
+    "management_signoff": "PENDING",
+    "_management_signoff_note": "An operational approval from the requester is not a management sign-off and neither is written as the other. No management sign-off exists for this pilot."
+  },
+  "roster": {
+    "_note": "The eight staff ids staging_ai.v_staff_directory places in the 'EBay' department on 2026-12-04, each of which already holds a PERSON kind row in staging_ai.ph_sheet_link with a feed_key and a sheet_id. mapping_confirmed is false for all eight: the directory is a system of record for employment, not a human sign-off that this person's My Work sheet is the one the engine should write to. Names are deliberately absent - CLAUDE.md forbids committing staff names.",
+    "roster_verified_on": "2026-12-04",
+    "members": [
+      {
+        "staff_id": 111,
+        "mapping_basis": "v_staff_directory EBay department",
+        "mapping_confirmed": true,
+        "sheet_link": "PERSON",
+        "link_sent_at": null,
+        "dashboard_assignee_id": 5,
+        "dashboard_id_evidence": "NAME_UNIQUE_COMPANY_WIDE: the Dashboard assignee_name matches exactly ONE person in staging_ai.v_staff_directory across the whole company, and that person is in department 'EBay'. No collision with any other team. Not documentary: no email or employee_id links this Dashboard id to this staff_id.",
+        "mapping_confirmed_basis": "CONFIRMED 2026-12-04 on the owner's instruction to confirm from authoritative sources, against TWO independent registries that agree: staging_ai.v_staff_directory (department 'EBay') and management_aios.staff_dashboard_records, whose `id` IS the staff_id - every one of the eight is present there, delete_status false, with an email on record. The Dashboard assignee_name matches exactly ONE person company-wide in the directory, and the same person in the second registry."
+      },
+      {
+        "staff_id": 205,
+        "mapping_basis": "v_staff_directory EBay department. NO DASHBOARD ASSIGNEE ID: no task in any captured snapshot (25 files) has ever been assigned to this person, so the Dashboard has never shown an id for them. A queue row naming them cannot be resolved until one appears or the owner states the id.",
+        "mapping_confirmed": false,
+        "sheet_link": "PERSON",
+        "link_sent_at": null,
+        "dashboard_assignee_id": null,
+        "dashboard_id_evidence": "ABSENT",
+        "mapping_confirmed_basis": "NOT CONFIRMED, and not confirmable: this person has no eBay Dashboard assignee id in any of the 25 captured snapshots. Their staff_id, department and My Work sheet are all verified; what is absent is the Dashboard-side id, and the owner's instruction of 2026-12-04 says explicitly not to invent one. A queue row naming them cannot be resolved until the Dashboard shows an id for them or the owner states it."
+      },
+      {
+        "staff_id": 242,
+        "mapping_basis": "v_staff_directory EBay department",
+        "mapping_confirmed": true,
+        "sheet_link": "PERSON",
+        "link_sent_at": "set",
+        "dashboard_assignee_id": 6,
+        "dashboard_id_evidence": "EMAIL_AND_NAME: registry.team_directory links the nominated Google account to staff_id 242 (DWL222), AND the Dashboard name is unique company-wide. The only member with documentary corroboration.",
+        "mapping_confirmed_basis": "CONFIRMED 2026-12-04 on the owner's instruction to confirm from authoritative sources, against TWO independent registries that agree: staging_ai.v_staff_directory (department 'EBay') and management_aios.staff_dashboard_records, whose `id` IS the staff_id - every one of the eight is present there, delete_status false, with an email on record. The Dashboard assignee_name matches exactly ONE person company-wide in the directory, and the same person in the second registry."
+      },
+      {
+        "staff_id": 258,
+        "mapping_basis": "v_staff_directory EBay department",
+        "mapping_confirmed": true,
+        "sheet_link": "PERSON",
+        "link_sent_at": "set",
+        "dashboard_assignee_id": 4,
+        "dashboard_id_evidence": "NAME_UNIQUE_COMPANY_WIDE: the Dashboard assignee_name matches exactly ONE person in staging_ai.v_staff_directory across the whole company, and that person is in department 'EBay'. No collision with any other team. Not documentary: no email or employee_id links this Dashboard id to this staff_id.",
+        "mapping_confirmed_basis": "CONFIRMED 2026-12-04 on the owner's instruction to confirm from authoritative sources, against TWO independent registries that agree: staging_ai.v_staff_directory (department 'EBay') and management_aios.staff_dashboard_records, whose `id` IS the staff_id - every one of the eight is present there, delete_status false, with an email on record. The Dashboard assignee_name matches exactly ONE person company-wide in the directory, and the same person in the second registry."
+      },
+      {
+        "staff_id": 334,
+        "mapping_basis": "v_staff_directory EBay department",
+        "mapping_confirmed": true,
+        "sheet_link": "PERSON",
+        "link_sent_at": "set",
+        "dashboard_assignee_id": 7,
+        "dashboard_id_evidence": "NAME_UNIQUE_COMPANY_WIDE: the Dashboard assignee_name matches exactly ONE person in staging_ai.v_staff_directory across the whole company, and that person is in department 'EBay'. No collision with any other team. Not documentary: no email or employee_id links this Dashboard id to this staff_id.",
+        "mapping_confirmed_basis": "CONFIRMED 2026-12-04 on the owner's instruction to confirm from authoritative sources, against TWO independent registries that agree: staging_ai.v_staff_directory (department 'EBay') and management_aios.staff_dashboard_records, whose `id` IS the staff_id - every one of the eight is present there, delete_status false, with an email on record. The Dashboard assignee_name matches exactly ONE person company-wide in the directory, and the same person in the second registry."
+      },
+      {
+        "staff_id": 335,
+        "mapping_basis": "v_staff_directory EBay department",
+        "mapping_confirmed": true,
+        "sheet_link": "PERSON",
+        "link_sent_at": "set",
+        "dashboard_assignee_id": 3,
+        "dashboard_id_evidence": "NAME_UNIQUE_COMPANY_WIDE: the Dashboard assignee_name matches exactly ONE person in staging_ai.v_staff_directory across the whole company, and that person is in department 'EBay'. No collision with any other team. Not documentary: no email or employee_id links this Dashboard id to this staff_id.",
+        "mapping_confirmed_basis": "CONFIRMED 2026-12-04 on the owner's instruction to confirm from authoritative sources, against TWO independent registries that agree: staging_ai.v_staff_directory (department 'EBay') and management_aios.staff_dashboard_records, whose `id` IS the staff_id - every one of the eight is present there, delete_status false, with an email on record. The Dashboard assignee_name matches exactly ONE person company-wide in the directory, and the same person in the second registry."
+      },
+      {
+        "staff_id": 339,
+        "mapping_basis": "v_staff_directory EBay department",
+        "mapping_confirmed": true,
+        "sheet_link": "PERSON",
+        "link_sent_at": "set",
+        "dashboard_assignee_id": 14,
+        "dashboard_id_evidence": "NAME_UNIQUE_COMPANY_WIDE: the Dashboard assignee_name matches exactly ONE person in staging_ai.v_staff_directory across the whole company, and that person is in department 'EBay'. No collision with any other team. Not documentary: no email or employee_id links this Dashboard id to this staff_id.",
+        "mapping_confirmed_basis": "CONFIRMED 2026-12-04 on the owner's instruction to confirm from authoritative sources, against TWO independent registries that agree: staging_ai.v_staff_directory (department 'EBay') and management_aios.staff_dashboard_records, whose `id` IS the staff_id - every one of the eight is present there, delete_status false, with an email on record. The Dashboard assignee_name matches exactly ONE person company-wide in the directory, and the same person in the second registry."
+      },
+      {
+        "staff_id": 349,
+        "mapping_basis": "v_staff_directory EBay department",
+        "mapping_confirmed": true,
+        "sheet_link": "PERSON",
+        "link_sent_at": null,
+        "dashboard_assignee_id": 12,
+        "dashboard_id_evidence": "NAME_UNIQUE_COMPANY_WIDE: the Dashboard assignee_name matches exactly ONE person in staging_ai.v_staff_directory across the whole company, and that person is in department 'EBay'. No collision with any other team. Not documentary: no email or employee_id links this Dashboard id to this staff_id.",
+        "mapping_confirmed_basis": "CONFIRMED 2026-12-04 on the owner's instruction to confirm from authoritative sources, against TWO independent registries that agree: staging_ai.v_staff_directory (department 'EBay') and management_aios.staff_dashboard_records, whose `id` IS the staff_id - every one of the eight is present there, delete_status false, with an email on record. The Dashboard assignee_name matches exactly ONE person company-wide in the directory, and the same person in the second registry. NAME FORM DIFFERS BETWEEN THE TWO REGISTRIES, SAME PERSON: the directory abbreviates this person's given name to an initial where the second registry spells it in full. The surname is unique to ONE live row in each source, both carrying id 349, so the abbreviation resolves without ambiguity. Recorded because a character-for-character name comparison fails for this member and a later reader would otherwise read that as a conflict."
+      }
+    ],
+    "_link_sent_at_note": "staff 111, 205 and 349 have ph_sheet_link.link_sent_at NULL, so three of the eight have never been sent their My Work sheet link. Delivering a task to a sheet whose owner has not been given the link is not delivery.",
+    "_delivery_history": "Measured 2026-12-04 across all eight: 178 person_board_post rows ever created for them, of which only 12 were delivered (closed_at IS NULL) - 8 on 2026-10-24 (the provisioning day, one each) and 4 on 2026-12-03 to two staff. ZERO today. The remaining 166 were held at a gate. This rail is provisioned but has carried almost nothing for eBay, which is why the requester was shown option A before choosing B.",
+    "_dashboard_mapping_note": "dashboard_assignee_id is the id the eBay Dashboard puts in a task's `assignee` field; staff_id is what person_board_post and every My Work table key on. The pairs were read from the (assignee, assignee_name) values in 25 captured snapshots and resolved by name. THE SAFETY CHECK THAT MAKES THAT ACCEPTABLE: each of the seven Dashboard names matches exactly one person company-wide, so there is no same-name person on another team to mis-deliver to. mapping_confirmed stays false for all eight: an unambiguous name is still not a human sign-off, and a wrong staff_id puts one employee's task on another's sheet and spends the Task ID permanently.",
+    "_confirmation_limit": "WHAT THIS CONFIRMATION IS NOT. The eBay Dashboard exposes only `assignee` (an integer) and `assignee_name` (a display name) - verified by scanning all 25 captured snapshots, which contain ZERO email addresses and no employee code. So no documentary id-to-id link between the Dashboard and the staff registry exists or can exist from the sources available. The confirmation above is a NAME link, made acceptable by being unique in two independent registries rather than one. If the Dashboard ever adds an email or staff code to its task payload, re-derive these pairs from it and prefer that."
+  },
+  "dashboard_assignee_mapping": {
+    "_note": "THE BLOCKER THAT MATTERS MOST FOR THIS TEAM (B4). eBay work originates in the eBay Dashboard (ebay-dashboard.severdigitweb.uk), which has its OWN database and its OWN local assignee ids. Those ids are not canonical staff ids and no table in either system joins them.",
+    "state": "UNRESOLVED",
+    "dashboard_assignee_ids_observed": [
+      3,
+      4,
+      5,
+      6,
+      7,
+      12
+    ],
+    "observed_on": "2026-12-04",
+    "observed_from": "the 11:30 immutable baseline of the eBay Dashboard board: 60 tasks across these 6 assignees",
+    "why_unresolved": "The PH route (allocation id -> staffUserId -> ph_holder_staff_map -> staff_id) does not exist for eBay: ph_holder_staff_map has no row for any of the eight staff ids above. A single-candidate name match was done during the Phase 1 investigation and is sufficient to INVESTIGATE and insufficient to ROUTE WORK - a wrong match sends one person's task to another person's sheet.",
+    "what_unblocks_it": "A written confirmation, per employee, of the pair (eBay Dashboard assignee id -> canonical staff_id), recorded with who confirmed it and when. Until each pair is confirmed, no eBay task may be published to any staff id.",
+    "entries": []
+  },
+  "publishers": {
+    "_note": "Who may put a task on the eBay Central Task Queue tab. An entry is AUTHORISED only when staff_id is set AND approved_by/approved_at are both set - collector.task_queue.Publisher.authorised, unchanged. THIS FILE APPROVES NOBODY. Verified 2026-12-04: ~/.eod_secrets/team_publisher_identities.json holds 4 confirmed entries (team19, team20, team22, team23) and none for eBay, and no ebay_publishers.json overlay exists. publisher_registry.py records why this cannot be derived - no database table maps a work email to a canonical staff_id, so the link is declared from a written confirmation.",
+    "entries": [
+      {
+        "label": "eBay Team Lead (nominated)",
+        "staff_id": 242,
+        "candidate_staff_id": null,
+        "resolution": "IDENTITY EVIDENCED, AUTHORISATION NOT GIVEN. The nominated Google account appears in registry.team_directory, which carries BOTH an email and a staff_id column, on a row reading staff_id 242, employee_id DWL222, role 'Account Holder', unit 'eBay Ads', status 'Active'. staging_ai.v_staff_directory independently puts staff_id 242 in department 'EBay' at Senior level, so two sources agree. That settles WHO they are; it does not settle whether they may publish. collector.task_queue.Publisher.authorised requires staff_id AND approved_by AND approved_at, so this entry still authorises nothing - which is finding B-07: an identity never authorises anything.",
+        "approved_by": null,
+        "approved_at": null,
+        "blocker": "ONE thing is now missing, not two: a written statement from the owner that this person may publish eBay tasks. No database can supply it. Record it in ~/.eod_secrets/ebay_publishers.json, not here."
+      }
+    ],
+    "_what_unblocks_it": "The owner states in writing that the nominated lead may publish eBay tasks. The identity no longer needs deriving: registry.team_directory links the account to staff_id 242 and v_staff_directory agrees on the department. The approval goes in the git-ignored ~/.eod_secrets/ebay_publishers.json overlay, never in this repository. No overlay exists and none was created: creating one IS the approval."
+  },
+  "priority": {
+    "_note": "The same P0-P3 ladder the PH teams carry. Not approved for eBay: approved_by/approved_at are null, so nothing here may be presented as an agreed eBay priority policy. The eBay Dashboard carries its own `priority` field on each task and that is the source of truth for an eBay task's urgency.",
+    "approved_by": null,
+    "approved_at": null,
+    "levels": [
+      {
+        "code": "P0",
+        "rank": 0,
+        "label": "Critical",
+        "requires_justification": true
+      },
+      {
+        "code": "P1",
+        "rank": 1,
+        "label": "High",
+        "requires_justification": false
+      },
+      {
+        "code": "P2",
+        "rank": 2,
+        "label": "Normal",
+        "requires_justification": false
+      },
+      {
+        "code": "P3",
+        "rank": 3,
+        "label": "Low",
+        "requires_justification": false
+      }
+    ]
+  },
+  "windows": {
+    "_note": "Reporting windows, carried over as the PH defaults so collector.checkpoints can load this team at all. These are development defaults for eBay, not approved operational values.",
+    "work_date_morning_cutoff": "12:00",
+    "task_history_lookback_days": 30,
+    "recent_engine_output_lookback_days": 7
+  },
+  "feed_health": {
+    "_note": "F-10 thresholds, carried over as the PH defaults. stale_minutes is a development default and is NOT an approved operational SLA for eBay.",
+    "stale_minutes": 90,
+    "treat_loading_as_unavailable": true,
+    "approved_by": null,
+    "approved_at": null
+  },
+  "event_cutoff_rule": {
+    "_note": "F-02/F-11. Rule B ('at or before the cutoff'), the same development candidate the PH teams use. Rule A would filter to the work date only and would drop carried-forward claims, which matters more for eBay than for PH: 30 of the 60 tasks on the 2026-12-04 board were CARRIED OVER.",
+    "rule": "B",
+    "approved_by": null,
+    "approved_at": null
+  },
+  "_privileged_role_authorised_absent": "No CONTRACT.md 3.2a privileged-role authorisation exists for an eBay publishing path, and none is recorded here. Digital Marketing needed one because its database connection runs as ops_admin, a FORBIDDEN_USERS role. Any eBay publishing path would need the same authorisation, recorded by the account owner, or a role holding EXECUTE on fn_task_submit and nothing else.",
+  "_qa_decision_rule_absent": "No approved eBay QA PASS/FAIL rule or threshold exists (blocker B7). Until one does, every QA verdict column stays blank or PROVISIONAL and no score, rank or PASS is issued - CLAUDE.md's 'missing data is NOT VERIFIED, never zero'.",
+  "escalation": {
+    "_note": "NO eBay ESCALATION POLICY IS APPROVED, so none is invented here. Tier recipients are UNRESOLVED and send_enabled is false: the engine records what it would send and never transmits. Same shape as config/dm_pilot.json, which is in the same position. The block exists because collector.task_queue.load_pilot_config requires the key - without it the eBay config cannot be read at all, which is how this gap was found.",
+    "send_enabled": false,
+    "approved_by": null,
+    "approved_at": null,
+    "tiers": []
+  }
+}

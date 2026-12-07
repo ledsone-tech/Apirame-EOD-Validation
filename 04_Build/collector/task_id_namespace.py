@@ -177,7 +177,21 @@ def _token_of(prefix: str) -> str:
     return canonical
 
 
-def _read(team_key: str) -> Namespace:
+def _read(team_key: str, *, require_approval: bool = True) -> Namespace:
+    """The team's namespace as its configuration declares it.
+
+    `require_approval=False` reads the DECLARED prefix without insisting
+    the namespace is approved. It exists for `assert_isolated`, which asks
+    a different question from `namespace()`: not "may this team issue ids"
+    but "would two teams' ids be indistinguishable". A prefix collides
+    whether or not anybody has approved it, and before 2026-12-04 a single
+    unapproved team made the collision check raise for every approved team
+    as well - so the check was blind exactly when a new team was being
+    added, which is the only time a collision can be introduced.
+
+    It is never a way to publish under an unapproved namespace: `namespace`
+    and `_cached` keep the gate, and nothing else calls this with False.
+    """
     profile = tp.get_profile(team_key)
     path = profile.config_file
     if not path.is_file():
@@ -201,12 +215,12 @@ def _read(team_key: str) -> Namespace:
 
     approved_by = str(block.get("approved_by") or "").strip()
     approved_at = str(block.get("approved_at") or "").strip()
-    if state == PROPOSED:
+    if state == PROPOSED and require_approval:
         raise TaskIdNamespaceError(
             f"{path.name}: {CONFIG_KEY} is PROPOSED, not approved. Nothing "
             f"issues, validates against or publishes under an unapproved "
             f"Task ID namespace")
-    if state == APPROVED and not (approved_by and approved_at):
+    if state == APPROVED and require_approval and not (approved_by and approved_at):
         raise TaskIdNamespaceError(
             f"{path.name}: {CONFIG_KEY} claims APPROVED with approved_by="
             f"{approved_by!r} and approved_at={approved_at!r}; both must "
@@ -234,6 +248,11 @@ def _cached(team_key: str) -> Namespace:
     return _read(team_key)
 
 
+@lru_cache(maxsize=None)
+def _cached_declared(team_key: str) -> Namespace:
+    return _read(team_key, require_approval=False)
+
+
 def namespace(team_key: str | None = None, *, reload: bool = False) \
         -> Namespace:
     """The approved namespace for a team, or raise.
@@ -253,6 +272,17 @@ def all_namespaces(*, reload: bool = False) -> dict[str, Namespace]:
     return {p.key: _cached(p.key) for p in tp.load_profiles().values()}
 
 
+def declared_namespaces(*, reload: bool = False) -> dict[str, Namespace]:
+    """Every team's DECLARED namespace, approved or not.
+
+    Use this only to compare prefixes. `Namespace.state` says whether the
+    team may actually issue anything, and `namespace()` is the gate.
+    """
+    if reload:
+        _cached_declared.cache_clear()
+    return {p.key: _cached_declared(p.key) for p in tp.load_profiles().values()}
+
+
 def assert_isolated(*, reload: bool = False) -> dict[str, Namespace]:
     """No two teams share a namespace, and none is a prefix of another.
 
@@ -264,8 +294,15 @@ def assert_isolated(*, reload: bool = False) -> dict[str, Namespace]:
 
     The prefix check matters as well as the equality one: a `startswith`
     lookup for the shorter prefix would find the longer one's ids.
+
+    This reads DECLARED prefixes, so a team whose namespace is still
+    `PROPOSED` is checked for collision too. That is the point: a collision
+    is introduced when a team is ADDED, which is precisely when its
+    namespace has not been approved yet. Approval is still what decides
+    whether a team may issue an id - `namespace()` - and this function
+    grants nothing.
     """
-    spaces = all_namespaces(reload=reload)
+    spaces = declared_namespaces(reload=reload)
     by_token: dict[str, str] = {}
     for key, ns in sorted(spaces.items()):
         if ns.token in by_token:

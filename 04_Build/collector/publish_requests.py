@@ -291,6 +291,34 @@ class Outcome:
         return self.state in (SUBMITTED, RECOVERED, WRITEBACK_PENDING)
 
 
+def with_delivery(outcome: Outcome, delivery) -> Outcome:
+    """`outcome`, with the delivery report appended to its detail.
+
+    Extracted from `publish_request_worker.process_one`, where it was an
+    inline f-string reading `outcome.reason`. `Outcome` has never had a
+    `reason` - it has `detail` - so the expression raised AttributeError,
+    and it did so on the ONE path a dry run never reaches: after a LIVE
+    submission that produced a delivery report. The task was already in
+    `person_board_post` by then, so the request was recorded FAILED and
+    the queue row stamped `SYNC_FAILED` while the task existed.
+
+    Measured on 2026-12-04: team23 TMP-23-0004/0005 at 10:02/10:04 and
+    team20 TMP-20-0004/0005/0006 at 17:24-17:26, three of them on the
+    delivery state `SHEET_REFRESH_PENDING`, whose own text says "This is
+    not a failed delivery". The sheet told the lead to retry a sync that
+    had not failed, and hid the real reason.
+
+    So it lives here, where a test can reach it: a crash in the sentence
+    that EXPLAINS an outcome must never be able to change the outcome.
+    """
+    if delivery is None:
+        return outcome
+    return Outcome(
+        outcome.state,
+        f"{outcome.detail} | {delivery.state}: {delivery.reason}"[:500],
+        outcome.bp_ref, outcome.findings)
+
+
 def outcome_from_sync(result, *, writeback_failed_marker: str) -> Outcome:
     """Translate a `sync_queue_to_board.SyncResult` into a request state.
 

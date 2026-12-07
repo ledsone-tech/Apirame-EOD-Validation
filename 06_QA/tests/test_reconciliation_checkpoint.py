@@ -135,31 +135,50 @@ def test_as_dict_carries_the_approval_state(tmp_path):
 def test_the_live_repository_config_is_the_approved_1745():
     """Guards the shipped file against drift from the recorded approval.
 
-    Apirame approved cutoff 17:45 with the trigger at 17:55 on 2026-11-25,
-    superseding the account owner's earlier 17:50. If somebody edits either
-    value or clears an approval field, this fails.
+    History, because each value here was approved by somebody and the
+    file is the only record: the account owner approved 17:50 on
+    2026-11-25 (superseded); Apirame approved cutoff 17:45 with the
+    trigger at 17:55 later the same day (superseded); the requesting user
+    instructed 17:15 on 2026-12-04, and because `load` refuses a trigger
+    earlier than its cutoff, BOTH moved to 17:15. If somebody edits
+    either value or clears an approval field, this fails.
     """
     cfg = checkpoints.load(
         Path(__file__).resolve().parents[2] / "config" / "team18_pilot.json")
-    assert cfg.reconciliation_cutoff == time(17, 45)
-    assert cfg.reconciliation_run_at == time(17, 55)
+    assert cfg.reconciliation_cutoff == time(17, 15)
+    assert cfg.reconciliation_run_at == time(17, 15)
     assert cfg.reconciliation_approved is True
-    assert cfg.cutoff_for("1745") == time(17, 45)
-    assert "Apirame" in cfg.reconciliation_detail
+    assert cfg.cutoff_for("1745") == time(17, 15)
+    #: Apirame approved 17:45 and was never asked about 17:15, so the
+    #: detail must NOT still credit them with this time.
+    assert "2026-12-04" in cfg.reconciliation_detail
+    assert "Apirame" not in cfg.reconciliation_detail
 
 
 def test_the_trigger_avoids_the_publisher_minute():
-    """The cutoff IS 17:45 by approval. The collision is avoided by the
-    TRIGGER being later, not by moving the business rule.
+    """The trigger must not SHARE A MINUTE with another Sheets job.
 
-    Both this job and Team18_Central_Queue_Publisher_1745 read Google
-    Sheets, whose quota counts requests per minute per user - the
-    contention that broke a 09:00 checkpoint on 2026-11-19.
+    Measured on this machine 2026-12-04: Team18_Central_Queue_Publisher_1745
+    triggers at 17:45 AND 17:25, DM_Dashboard_EOD_1755 at 17:55 and 17:25,
+    eBay_EOD_Validation_1745 at 17:55. The Sheets quota counts requests per
+    minute per user - the contention that broke a 09:00 checkpoint on
+    2026-11-19 - so this trigger is kept clear of all of them.
+
+    What this does NOT assert: that the run never OVERLAPS them. Measured
+    on the first 17:15 run, five teams of A+A2 took 6m37s (17:15:01 ->
+    17:21:38), finishing about three minutes clear of 17:25 - but the
+    margin is thin, and one more team or one retrying phase puts the tail
+    inside it. That cost is recorded in team18_pilot.json
+    `_cost_of_the_earlier_cutoff` and absorbed by the bounded backoff in
+    config/ph_morning_run.json; a test cannot fix a schedule.
     """
     cfg = checkpoints.load(
         Path(__file__).resolve().parents[2] / "config" / "team18_pilot.json")
-    assert cfg.reconciliation_run_at != time(17, 45)
-    assert cfg.reconciliation_run_at > cfg.reconciliation_cutoff
+    assert cfg.reconciliation_run_at not in (
+        time(17, 25), time(17, 45), time(17, 55))
+    #: Equal is allowed and is the current value; EARLIER is refused by
+    #: `load` itself (test_a_trigger_before_the_cutoff_is_refused).
+    assert cfg.reconciliation_run_at >= cfg.reconciliation_cutoff
 
 
 def test_a_trigger_before_the_cutoff_is_refused(tmp_path):
@@ -187,14 +206,29 @@ def test_run_at_is_optional_and_falls_back_to_the_cutoff(tmp_path):
 
 
 def test_management_signoff_is_recorded_as_pending():
-    """Apirame authorised the operational change; Suman has not signed off,
-    and the brief said not to represent one as the other."""
+    """The requester authorised the operational change; Suman has not
+    signed off, and the brief said not to represent one as the other.
+
+    Apirame authorised 17:45/17:55 on 2026-11-25; the requesting user
+    authorised 17:15 on 2026-12-04. Whoever the current approver is, two
+    things must hold: the field names a real person who asked for the
+    current value, and management sign-off is still PENDING.
+    """
     import json
     raw = json.loads((Path(__file__).resolve().parents[2] / "config"
                       / "team18_pilot.json").read_text(encoding="utf-8"))
     recon = raw["reconciliation_checkpoint"]
-    assert recon["approved_by"] == "Apirame"
+    assert recon["approved_by"].strip()
+    assert recon["approved_at"].strip()
     assert recon["management_signoff"] == "PENDING"
+    #: The named approver must not be someone who approved a DIFFERENT
+    #: time. Apirame approved 17:45; crediting them with 17:15 would be
+    #: the one thing the brief forbade.
+    if recon["time"] != "17:45":
+        assert "Apirame" not in recon["approved_by"]
+    #: Every superseded value stays on the record.
+    assert "17:45" in recon["_approval_history"]
+    assert "17:50" in recon["_approval_history"]
 
 
 def test_clearing_an_approval_field_withdraws_it(tmp_path):

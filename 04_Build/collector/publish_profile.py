@@ -107,6 +107,23 @@ class PublishProfile:
         return tin.namespace(self.team_key).prefix
 
     @property
+    def declared_task_id_prefix(self) -> str:
+        """The prefix this team DECLARES, approved or not.
+
+        For the collision check only, never for issuing an id.
+        `task_id_prefix` above raises on an unapproved namespace, which is
+        right at the point of issuing and wrong here: a team whose
+        namespace is still PROPOSED would make the isolation check raise
+        instead of run, and one unapproved team would stop the check from
+        covering the six approved ones. That is exactly the defect
+        `task_id_namespace.declared_namespaces` was added to fix, and the
+        remedy is the same - read the declaration, enforce approval only
+        where an id is actually issued.
+        """
+        from . import task_id_namespace as tin
+        return tin.declared_namespaces()[self.team_key].prefix
+
+    @property
     def config_file(self) -> Path:
         """Where this team's publisher approvals live."""
         return self.team.config_file
@@ -262,8 +279,32 @@ TEAM23 = PublishProfile(
 
 DEFAULT_TEAM_KEY = "team18"
 
+#: The eBay team, added 2026-12-04. Shaped like Digital Marketing and not
+#: like teams 19-23: `ph_allocation_team` holds no eBay row, so there is no
+#: `team_id`, and the namespace token is a word rather than a number.
+#:
+#: REGISTERING THIS GRANTS NOTHING. `task_id_prefix` reads
+#: `config/ebay_pilot.json`, where the namespace is still PROPOSED, so the
+#: property RAISES and no submission can be built. `publishers.entries` is
+#: `[]`, so `task_queue.resolve_publisher` answers nobody. The profile
+#: exists so the worker can IDENTIFY an eBay request instead of refusing it
+#: with `unknown team 'ebay'` - which is what teams 19-23 spent a month
+#: doing, and what left Team 20's `Publish Requests` tab unable to hold a
+#: single row.
+EBAY = PublishProfile(
+    team_key="ebay",
+    queue_ref_prefix="EBAY-QUEUE-",
+    bot="EBAY_QUEUE",
+    log_name="ebay_publish_worker.log",
+    heartbeat_name="ebay_publish_worker_heartbeat.json",
+    log_env="EOD_EBAY_PUBLISH_WORKER_LOG",
+    heartbeat_env="EOD_EBAY_PUBLISH_WORKER_HEARTBEAT",
+    overlay_name="ebay_publishers.json",
+    overlay_env="EOD_EBAY_PUBLISHERS_FILE",
+)
+
 _PROFILES: tuple[PublishProfile, ...] = (TEAM18, DM, TEAM19, TEAM20, TEAM22,
-                                         TEAM23)
+                                         TEAM23, EBAY)
 
 
 def load_profiles() -> dict[str, PublishProfile]:

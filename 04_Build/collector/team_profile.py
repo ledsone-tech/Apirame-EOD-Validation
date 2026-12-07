@@ -214,12 +214,59 @@ TEAM20 = _ph_team(20, "Renuha Team")
 TEAM22 = _ph_team(22, "Jubista Team")
 TEAM23 = _ph_team(23, "Jasmini Team")
 
+#: The eBay Team, added 2026-12-04. Like Digital Marketing and unlike
+#: teams 18-23, this is a DEPARTMENT in `staging_ai.v_staff_directory`
+#: and not a `ph_allocation_team` row, so `_ph_team` cannot build it:
+#: there is no team number to derive the paths from. Every value below is
+#: therefore spelled out, exactly as DM's is.
+#:
+#: TWO DIFFERENCES FROM EVERY OTHER TEAM HERE, both deliberate:
+#:
+#: * the checkpoint names say **1130** and **1755**, not 0900/1500,
+#:   because the eBay system's approved morning baseline is 11:30 and its
+#:   approved EOD reporting cutoff is 17:55 (written approval
+#:   2026-12-04). Naming them 0900/1500 would state times that do not
+#:   govern this team.
+#: * eBay work originates in the eBay Dashboard, which has its own
+#:   database and its own local assignee ids. `ph_holder_staff_map` has
+#:   no row for any eBay staff id, so the `staffUserId` bridge
+#:   `identity_bridge` uses does not reach this team at all.
+#:
+#: DECLARING A JOB IS NOT INSTALLING ONE: no eBay task is registered with
+#: Windows Task Scheduler by this file. This team is also deliberately
+#: absent from `config/ph_morning_run.json`, which is what the all-teams
+#: 09:00 and 17:55 runners read, so adding this profile changes no
+#: scheduled run. Nothing here authorises a publish either - see
+#: `config/ebay_pilot.json`, whose `task_id_prefix.state` is `PROPOSED`
+#: and whose `publishers.entries` is empty.
+EBAY = TeamProfile(
+    key="ebay",
+    display_name="eBay Team",
+    source_scope="staging_ai.v_staff_directory department 'EBay'",
+    config_file=CONFIG_DIR / "ebay_pilot.json",
+    sources_file=CONFIG_DIR / "ebay_mywork_sources.json",
+    ledger_file=DATA_DIR / "ebay_live_runs.json",
+    run_key_prefix="EBAY",
+    delivery_file=SECRETS_DIR / "ebay_delivery.json",
+    delivery_env="EOD_EBAY_DSN_FILE",
+    log_name="ebay_queue_live_checkpoint.log",
+    # `Queue` is in both names on purpose. The eBay EOD REPORTING project
+    # already has two Windows tasks registered on this PC,
+    # `eBay_EOD_Baseline_1130` and `eBay_EOD_Validation_1745` (which fires
+    # at 17:55 - its name is stale). `EBay_EOD_Validation_1755` would sit
+    # one character from that one, in a different system, and Windows task
+    # names are matched case-insensitively. Anyone disabling "the eBay
+    # 1755 job" must not have to guess which system they are stopping.
+    assignment_task_name="EBay_Queue_Assignment_QA_1130",
+    eod_task_name="EBay_Queue_EOD_Validation_1755",
+)
+
 #: The team a run uses when `--team` is not given. Team 18, so every
 #: existing command line keeps meaning exactly what it meant before.
 DEFAULT_TEAM_KEY = "team18"
 
 _PROFILES: tuple[TeamProfile, ...] = (TEAM18, DM, TEAM19, TEAM20, TEAM22,
-                                      TEAM23)
+                                      TEAM23, EBAY)
 
 
 def load_profiles() -> dict[str, TeamProfile]:

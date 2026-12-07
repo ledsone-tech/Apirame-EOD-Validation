@@ -34,6 +34,13 @@ config/team19_mywork_sources.json
 config/team20_mywork_sources.json
 config/team22_mywork_sources.json
 config/team23_mywork_sources.json
+# eBay, added 2026-12-04. Every other team's sources file was listed
+# here and eBay's was not, so creating it would have committed eight
+# staff names on the next `git add`.
+config/ebay_mywork_sources.json
+# Amazon Team (AH), added 2026-12-07 BEFORE the file exists, which is the
+# order that matters: the five AH staff names must never reach a commit.
+config/ah_mywork_sources.json
 
 # Google OAuth token, if ever pointed inside the repo by mistake
 gsheets_token.json
