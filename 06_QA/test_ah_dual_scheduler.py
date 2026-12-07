@@ -324,11 +324,31 @@ def test_14_the_overlay_approves_the_lead_and_cannot_invent_an_identity():
     assert e["management_signoff"] == "PENDING"
 
 
-def test_14b_the_shipped_queue_tab_carries_no_task_row():
-    csvp = PROJECT / "03_Data" / "tab03_eod_validation_sheetpg.csv"
-    assert csvp.is_file()
+def test_14b_the_publisher_cannot_touch_the_leads_queue_tab():
+    """Rewritten 2026-12-07, and this is now the most important test here.
+
+    It used to check that the publisher wrote only a NOTE to TAB 02 and never
+    a task row. That stopped being enough when TAB 02 became the Team Lead's
+    own task-entry surface, because the danger is no longer writing the wrong
+    row - it is writing at all. The refresh writes each tab from A1 and then
+    values:batchClear's everything beneath, to the end of the grid, so a task
+    the lead typed there would be destroyed: overwritten if it sat inside the
+    rewritten block, cleared if it sat below it.
+
+    So the assertion is now the absence of that tab from the write path.
+    """
     code = (AUTOMATION / "publish_ah_workbook.py").read_text(encoding="utf-8")
-    assert "tab2_note()" in code          # the note, never a task row
+    # The mirror goes to its own tab, named by a constant.
+    assert 'MIRROR_TAB = "04 ASSIGNMENT MIRROR"' in code
+    assert "(MIRROR_TAB," in code
+    # And TAB 02 may appear ONLY in prose, never as a write target.
+    for line in code.splitlines():
+        if "02 CENTRAL TASK QUEUE" not in line:
+            continue
+        stripped = line.strip()
+        assert stripped.startswith("#") or stripped.startswith("#:") or             stripped.startswith('"') or stripped.startswith("'"), (
+                f"TAB 02 appears outside a comment, so it may be a write "
+                f"target again: {line!r}")
 
 
 # ------------------------------------------------------------------ 15, 16
@@ -416,12 +436,18 @@ def test_tab02_rows_are_full_width_or_the_merge_swallows_them():
     assert len(rows[0]) == len(pub.TAB2_HEADER) == 18
 
 
-def test_tab02_note_is_written_before_any_assignment_row():
-    import publish_ah_workbook as pub
+def test_the_mirror_note_is_written_before_any_assignment_row():
+    """The merged-row lesson, carried to the tab that now holds the mirror.
+
+    On TAB 02 row 2 was a merged A2:R2 cell, and an 18-cell row written there
+    kept column A and silently lost the other seventeen. The mirror moved to
+    its own tab on 2026-12-07, so the merge no longer applies - but the
+    assembly order does, because the note is what tells a reader these are
+    EXISTING posts rather than queue assignments.
+    """
     code = (AUTOMATION / "publish_ah_workbook.py").read_text(encoding="utf-8")
-    assembly = code.split('("02 CENTRAL TASK QUEUE"')[1][:200]
-    assert "[TAB2_HEADER, tab2_note()] + tab2_rows" in assembly, (
-        "the note must sit in the merged row 2, before the assignments")
+    assembly = code.split("(MIRROR_TAB,")[1][:200]
+    assert "[TAB2_HEADER, mirror_note()] + tab2_rows" in assembly
 
 
 def test_tab02_says_which_fields_the_source_cannot_supply():
@@ -677,7 +703,7 @@ def test_requirement_1_was_a_refusal_and_is_recorded_as_resolved():
 
 # ------------------------------------- the queue workbook and its Apps Script
 
-def test_the_queue_workbook_is_recorded_with_both_tabs():
+def test_the_single_workbook_is_recorded_with_all_five_tabs():
     st = PROJECT / "config" / "ah_queue_workbook.json"
     if not st.is_file():
         pytest.skip("the queue workbook state file is git-ignored")
@@ -685,12 +711,20 @@ def test_the_queue_workbook_is_recorded_with_both_tabs():
     assert len(d["spreadsheet_id"]) == 44
     assert d["task_id_prefix"] == "TMP-AH-"
     assert d["queue_ref_prefix"] == "AH-QUEUE-"
-    assert "Central Task Queue" in d["tabs"]
-    assert "Publish Requests" in d["tabs"]
+    # Five tabs in ONE workbook since the 2026-12-07 correction: the three
+    # EOD tabs, the lead's queue, and the worker's request tab.
+    for tab in ("01 DAILY TASK DETAILS", "02 CENTRAL TASK QUEUE",
+                "03 EOD VALIDATION", "04 ASSIGNMENT MIRROR",
+                "Publish Requests"):
+        assert tab in d["tabs"], tab
     # the row the headers are on is load-bearing: the worker asserts the
     # Publish Requests header on row 1, and a banner above it would break it
     assert "row 1" in d["tabs"]["Publish Requests"]
-    assert "row 2" in d["tabs"]["Central Task Queue"]
+    assert "row 2" in d["tabs"]["02 CENTRAL TASK QUEUE"]
+    # the separate queue workbook must be recorded as retired, not forgotten
+    r = d["_retired_separate_workbook"]
+    assert "RETIRED" in r["status"]
+    assert "explicit approval" in r["not_deleted"]
 
 
 def test_the_apps_script_is_bound_to_ahs_own_workbook():

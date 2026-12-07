@@ -1,53 +1,54 @@
 {
- "_status": "NOT ENABLED. The configuration for the AH 09:00 refresh phase, read by automation/run_ah_0900.py and by nothing else. approved_by and approved_at are null, so the runner REFUSES --live and will only dry-run. Filling them in is the act of operational approval; see _approval_note.",
- "_provenance": "Written 2026-12-07 as part of the AH Firestore automation task. Deliberately mirrors the shape and the refusal discipline of Peries-EOD-Validation-Team-Configurable/config/ph_morning_run.json, which the 09:00 PH run reads and which refuses to run when approved_by/approved_at are blank.",
- "_why_a_separate_file": "AH is NOT added to the PH runner's own ph_morning_run.json, and collector.team_profile / collector.publish_profile are NOT modified. Those are shared, approved, working paths for five PH teams plus Digital Marketing and eBay; run_all_teams_0900.py validates every configured key through team_profile.get_profile(), so adding 'ah' there would require a code change to the shared engine, which Task C.4 permits only after authorisation. This phase therefore runs as its own process with its own configuration, which is additive: with this file absent or unapproved, the existing 09:00 run behaves exactly as it does today.",
- "team_key": "ah",
- "team_name": "Amazon Team (AH)",
- "timezone": "Asia/Colombo",
- "run_at": "09:00",
- "_run_at_note": "The same minute the existing Team18_Daily_0900_Validation already triggers at (verified 2026-12-07: last run 09:00:30, result 0, next run 2026-12-08 09:00:30, action cscript run_all_teams_0900_hidden.vbs). The intention is to add this phase as a SECOND ACTION on that existing task rather than register a new scheduled task - the requester's standing instruction for the PH expansion was to reuse the existing trigger. Nothing has been added yet; see _deployment_note.",
- "reads": "previous working day",
- "_reads_note": "The previous working day is read rather than the open day, because the open day lags: on 2026-12-07 the sheet copy and registry.team_eod were hours behind Firestore. But a previous day is NOT frozen - B-20, observed live: the 2026-12-04 document was rewritten at 11:35 SL on 2026-12-07, gaining two task rows stamped with that day's clock. That is why revision detection below is mandatory and not optional.",
- "approved_by": "the requester, written deployment authorisation of 2026-12-07: 'APPROVED DEPLOYMENT - Amazon Team EOD 09:00 Automation'",
- "approved_at": "2026-12-07",
- "_approval_note": "THREE separate approvals are required and none has been given. (1) ACCESS: a read-only Firestore service account, B-13 - automation/firestore_reader.py prints the exact IAM action and exits 3 without it. (2) OPERATIONAL: whoever owns the 09:00 schedule agreeing that AH joins it, recorded in approved_by/approved_at here. (3) DEPLOYMENT: adding the action to the Windows scheduled task, which is a change to a job five other teams depend on. A dry run proves none of these.",
- "management_signoff": null,
- "_management_signoff_note": "No management sign-off exists for AH EOD validation scope. The 15:00 deadline under MD-064 covers My Work items for the Amazon department; it is not an approval of this automation.",
- "_blos_state": "NOT_BLOS_BACKED",
- "_blos_note": "This file is a repository value, NOT BLOS compliance, and must never be presented as such. D7: nine keys must exist in BLOS before a scheduled run, listed at the end of 02_Discovery/SOURCE_TO_FIELD_MAPPING.md; three of them (the AH register filing deadline, the AH PASS/FAIL rule and the AH priority ladder) have no value at all today.",
- "workbook": {
-  "_note": "The workbook the phase refreshes. It was created by automation/publish_ah_workbook.py on 2026-12-07 and is owned by the Google account that consented to the OAuth token. The spreadsheet id is NOT recorded in this file: CLAUDE.md forbids committing spreadsheet ids, and this file is inside a project directory. The runner takes it as --workbook on the command line, or from $AH_WORKBOOK_ID.",
-  "spreadsheet_id": null,
-  "expected_tabs": [
-   "01 DAILY TASK DETAILS",
-   "02 CENTRAL TASK QUEUE",
-   "03 EOD VALIDATION"
-  ],
-  "refresh_mode": "values_only",
-  "_refresh_mode_note": "values:batchUpdate against the three tab ranges only. It rewrites cell VALUES and touches no cell format, so frozen rows, header fills, column widths, filters, conditional formats and data-validation rules all survive. It never clears a range, never deletes or adds a tab, and refuses outright if the target's tab titles are not exactly expected_tabs - so it cannot be aimed at the AH EOD Register or at an employee's My Work sheet."
- },
- "source": {
-  "store": "Firestore <firestore-project, in the git-ignored config> / eod_tasks",
-  "authoritative": true,
-  "include_all_task_types": true,
-  "_include_all_note": "Task B.4. The Google Sheet export drops the task types in eod_tasks/settings_app.sheetSkipTypes - 'Note' and 'Team Related Tasks' - for every person on every date (B-15). This phase reads Firestore, so those rows ARE included, and each row carries a diagnostic column saying whether the sheet has it."
- },
- "revision_detection": {
-  "_note": "Task B.6 and B.7. Every day document's Firestore server _updateTime is recorded in 03_Data/ah_revision_ledger.json. On each run, a date whose _updateTime has moved since the last run is reported as a REVISION, with the row-count and status deltas, and appended to 03_Data/ah_revision_audit.jsonl. A revision is never applied silently and an earlier reading is never deleted.",
-  "ledger": "03_Data/ah_revision_ledger.json",
-  "audit": "03_Data/ah_revision_audit.jsonl",
-  "retain_snapshots": true,
-  "_retain_note": "Each run's capture is kept as its own timestamped file. Nothing is overwritten, so any reported figure can be reproduced from the snapshot it came from."
- },
- "_deployment_note": "NOT DEPLOYED. No Windows scheduled task was created or modified, and no action was added to Team18_Daily_0900_Validation. automation/install_ah_0900_action.ps1 PRINTS the command an administrator would run and performs no registration. Task B.10 - verifying an actual scheduled execution and its sheet read-back - is therefore NOT DONE and cannot be done until all three approvals above exist.",
- "pacing": {
-  "_note": "Operational limits, not business rules. The AH phase makes far fewer Sheets calls than a PH team's B phase: one read of three tab titles, one values:batchUpdate, one read-back. The Firestore read does not touch the Sheets quota at all.",
-  "sheets_calls_per_run": 3,
-  "min_seconds_after_last_ph_phase": 22,
-  "_min_seconds_note": "The PH run paces its teams 22s apart because three back-to-back teams raised APIError 429 on 2026-11-30. If this phase is appended to that trigger it must respect the same gap."
- },
- "source_mode": "sheet+postgres",
- "_approval_scope": "Covers the scheduled 09:00 refresh of the AH validation workbook from the Google EOD Register plus registry.team_eod. Does NOT cover Central Task Queue publishing, which remains outside this approval and disabled.",
- "_pg_exception": "AH-PG-EXC-001, expires 2027-01-07"
+  "_status": "NOT ENABLED. The configuration for the AH 09:00 refresh phase, read by automation/run_ah_0900.py and by nothing else. approved_by and approved_at are null, so the runner REFUSES --live and will only dry-run. Filling them in is the act of operational approval; see _approval_note.",
+  "_provenance": "Written 2026-12-07 as part of the AH Firestore automation task. Deliberately mirrors the shape and the refusal discipline of Peries-EOD-Validation-Team-Configurable/config/ph_morning_run.json, which the 09:00 PH run reads and which refuses to run when approved_by/approved_at are blank.",
+  "_why_a_separate_file": "AH is NOT added to the PH runner's own ph_morning_run.json, and collector.team_profile / collector.publish_profile are NOT modified. Those are shared, approved, working paths for five PH teams plus Digital Marketing and eBay; run_all_teams_0900.py validates every configured key through team_profile.get_profile(), so adding 'ah' there would require a code change to the shared engine, which Task C.4 permits only after authorisation. This phase therefore runs as its own process with its own configuration, which is additive: with this file absent or unapproved, the existing 09:00 run behaves exactly as it does today.",
+  "team_key": "ah",
+  "team_name": "Amazon Team (AH)",
+  "timezone": "Asia/Colombo",
+  "run_at": "09:00",
+  "_run_at_note": "The same minute the existing Team18_Daily_0900_Validation already triggers at (verified 2026-12-07: last run 09:00:30, result 0, next run 2026-12-08 09:00:30, action cscript run_all_teams_0900_hidden.vbs). The intention is to add this phase as a SECOND ACTION on that existing task rather than register a new scheduled task - the requester's standing instruction for the PH expansion was to reuse the existing trigger. Nothing has been added yet; see _deployment_note.",
+  "reads": "previous working day",
+  "_reads_note": "The previous working day is read rather than the open day, because the open day lags: on 2026-12-07 the sheet copy and registry.team_eod were hours behind Firestore. But a previous day is NOT frozen - B-20, observed live: the 2026-12-04 document was rewritten at 11:35 SL on 2026-12-07, gaining two task rows stamped with that day's clock. That is why revision detection below is mandatory and not optional.",
+  "approved_by": "the requester, written deployment authorisation of 2026-12-07: 'APPROVED DEPLOYMENT - Amazon Team EOD 09:00 Automation'",
+  "approved_at": "2026-12-07",
+  "_approval_note": "THREE separate approvals are required and none has been given. (1) ACCESS: a read-only Firestore service account, B-13 - automation/firestore_reader.py prints the exact IAM action and exits 3 without it. (2) OPERATIONAL: whoever owns the 09:00 schedule agreeing that AH joins it, recorded in approved_by/approved_at here. (3) DEPLOYMENT: adding the action to the Windows scheduled task, which is a change to a job five other teams depend on. A dry run proves none of these.",
+  "management_signoff": null,
+  "_management_signoff_note": "No management sign-off exists for AH EOD validation scope. The 15:00 deadline under MD-064 covers My Work items for the Amazon department; it is not an approval of this automation.",
+  "_blos_state": "NOT_BLOS_BACKED",
+  "_blos_note": "This file is a repository value, NOT BLOS compliance, and must never be presented as such. D7: nine keys must exist in BLOS before a scheduled run, listed at the end of 02_Discovery/SOURCE_TO_FIELD_MAPPING.md; three of them (the AH register filing deadline, the AH PASS/FAIL rule and the AH priority ladder) have no value at all today.",
+  "workbook": {
+    "_note": "The workbook the phase refreshes. It was created by automation/publish_ah_workbook.py on 2026-12-07 and is owned by the Google account that consented to the OAuth token. The spreadsheet id is NOT recorded in this file: CLAUDE.md forbids committing spreadsheet ids, and this file is inside a project directory. The runner takes it as --workbook on the command line, or from $AH_WORKBOOK_ID.",
+    "spreadsheet_id": null,
+    "expected_tabs": [
+      "01 DAILY TASK DETAILS",
+      "03 EOD VALIDATION",
+      "04 ASSIGNMENT MIRROR"
+    ],
+    "refresh_mode": "values_only",
+    "_refresh_mode_note": "values:batchUpdate against the three tab ranges only. It rewrites cell VALUES and touches no cell format, so frozen rows, header fills, column widths, filters, conditional formats and data-validation rules all survive. It never clears a range, never deletes or adds a tab, and refuses outright if the target's tab titles are not exactly expected_tabs - so it cannot be aimed at the AH EOD Register or at an employee's My Work sheet.",
+    "_expected_tabs_note": "The tabs these phases WRITE, so the target gate can confirm the workbook is ours before rewriting it. Changed 2026-12-07: '02 CENTRAL TASK QUEUE' was removed because the phases no longer write it - it is the Team Lead's own task-entry surface and a refresh would have destroyed anything typed there. '04 ASSIGNMENT MIRROR' took its place as the read-only assignment report. 'Publish Requests' is deliberately NOT listed: the publishing worker owns that tab, not these phases."
+  },
+  "source": {
+    "store": "Firestore <firestore-project, in the git-ignored config> / eod_tasks",
+    "authoritative": true,
+    "include_all_task_types": true,
+    "_include_all_note": "Task B.4. The Google Sheet export drops the task types in eod_tasks/settings_app.sheetSkipTypes - 'Note' and 'Team Related Tasks' - for every person on every date (B-15). This phase reads Firestore, so those rows ARE included, and each row carries a diagnostic column saying whether the sheet has it."
+  },
+  "revision_detection": {
+    "_note": "Task B.6 and B.7. Every day document's Firestore server _updateTime is recorded in 03_Data/ah_revision_ledger.json. On each run, a date whose _updateTime has moved since the last run is reported as a REVISION, with the row-count and status deltas, and appended to 03_Data/ah_revision_audit.jsonl. A revision is never applied silently and an earlier reading is never deleted.",
+    "ledger": "03_Data/ah_revision_ledger.json",
+    "audit": "03_Data/ah_revision_audit.jsonl",
+    "retain_snapshots": true,
+    "_retain_note": "Each run's capture is kept as its own timestamped file. Nothing is overwritten, so any reported figure can be reproduced from the snapshot it came from."
+  },
+  "_deployment_note": "NOT DEPLOYED. No Windows scheduled task was created or modified, and no action was added to Team18_Daily_0900_Validation. automation/install_ah_0900_action.ps1 PRINTS the command an administrator would run and performs no registration. Task B.10 - verifying an actual scheduled execution and its sheet read-back - is therefore NOT DONE and cannot be done until all three approvals above exist.",
+  "pacing": {
+    "_note": "Operational limits, not business rules. The AH phase makes far fewer Sheets calls than a PH team's B phase: one read of three tab titles, one values:batchUpdate, one read-back. The Firestore read does not touch the Sheets quota at all.",
+    "sheets_calls_per_run": 3,
+    "min_seconds_after_last_ph_phase": 22,
+    "_min_seconds_note": "The PH run paces its teams 22s apart because three back-to-back teams raised APIError 429 on 2026-11-30. If this phase is appended to that trigger it must respect the same gap."
+  },
+  "source_mode": "sheet+postgres",
+  "_approval_scope": "Covers the scheduled 09:00 refresh of the AH validation workbook from the Google EOD Register plus registry.team_eod. Does NOT cover Central Task Queue publishing, which remains outside this approval and disabled.",
+  "_pg_exception": "AH-PG-EXC-001, expires 2027-01-07"
 }

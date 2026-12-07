@@ -178,3 +178,103 @@ neither affects a decision:
 
 The two schedulers are untouched: the PH action is still first in the shared
 09:00 task and both AH wrappers still `exit /b 0`.
+
+---
+
+# ADDENDUM — single-workbook correction, 2026-12-07 (later)
+
+The requirement changed to **one Amazon workbook**. Everything moved to the
+existing EOD Validation workbook; the separate queue workbook created earlier
+is **retired, not deleted**.
+
+## The two guards that would have silently broken both schedulers
+
+This is the part worth reading. The single workbook needed two new tabs, and
+**two independent tab guards** compared the workbook's tab list for
+*equality*:
+
+| Guard | Where | Effect of adding a tab |
+|---|---|---|
+| refresh guard | `publish_ah_workbook.py` | `REFUSED: … not the three` — the run dies |
+| TARGET gate | `run_ah_0900.py:target_gate`, shared by **both** phases | gate shut, **nothing written, still exits 0** |
+
+The second is the dangerous one: a **silent no-op refresh**. The 17:50 run
+would have collected its data, written an immutable snapshot, refreshed
+nothing and reported success. Nothing would have looked wrong.
+
+It was caught by running the 17:50 chain **supervised** instead of waiting for
+the 17:50:20 trigger — the first supervised run printed
+`TARGET gate : SHUT … Nothing was written.`
+
+Both guards now require the tabs a phase writes to be **present**, tolerating
+others. What they exist to prevent — rewriting a workbook that is not ours —
+is unchanged, and a workbook missing our tabs is still refused with nothing
+written. `config/ah_morning_run.json`'s `expected_tabs` now names what is
+actually written: `01`, `03`, `04 ASSIGNMENT MIRROR`.
+
+## Requirement 4 — TAB 02 can no longer be overwritten
+
+The risk was real, not theoretical. The refresh writes each tab from `A1` and
+then `values:batchClear`s everything beneath it **to the end of the grid**. A
+task typed into TAB 02 would have been overwritten if it sat in the rewritten
+block and cleared if it sat below.
+
+TAB 02 was removed from the publisher's tab list, and the assignment mirror
+moved to its own read-only tab. A test now fails if `02 CENTRAL TASK QUEUE`
+appears anywhere in that file outside a comment.
+
+**Proven, not argued.** Two sentinel cells were typed into TAB 02 (`E5`, `E6`)
+— deliberately with no Task ID and no Assigned To, so queue validation could
+never accept them and they were unpublishable by construction. The **full
+17:50 chain** was then run, including the `values:batchClear`. Both survived.
+They have since been cleared, so the lead's queue is empty and ready.
+
+## The five tabs
+
+| Tab | Size | Owner |
+|---|---|---|
+| `01 DAILY TASK DETAILS` | 49×25 | the 17:50/09:00 phases |
+| `02 CENTRAL TASK QUEUE` | 202×21, frozen 2 | **the Team Lead.** Nothing in this project writes here |
+| `03 EOD VALIDATION` | 21×28 | the 17:50/09:00 phases |
+| `04 ASSIGNMENT MIRROR` | 400×18 | read-only report; the 9 rows from TAB 02 moved here unchanged |
+| `Publish Requests` | 500×12 | the publishing worker; header row 1, heartbeat `L1` |
+
+Two pieces of formatting had to go, and neither was validation logic: the
+merged `A2:R2` cell (row 2 must hold 21 separate headers) and a **basic
+filter** spanning the old 18-column mirror, which blocked the band-row merge
+with `You can't merge cells that cross the borders of an existing filter`.
+
+## Apps Script — bound to this workbook only
+
+```
+script project id : <SCRIPT-PROJECT-ID>
+title             : Amazon Team Queue
+parentId          : <SCRIPT-PROJECT-ID>   <- the final workbook
+```
+
+48 functions across four files; `onOpen`/`onEdit` in `Code`. The menu is
+**Task Queue**: Validate Selected Task · Validate All Pending Tasks · Test API
+Connection · Check Selected Task (no publish) · **Publish Selected Task** ·
+Clear Validation Highlights · About this validation.
+
+The old project is still bound to the retired workbook. Its id is preserved in
+`~/.eod_secrets/team_apps_script_ids.json` under `_ah_retired_script_project`
+so it can be found and removed by hand; nothing deletes it automatically.
+
+## Schedulers (requirement 14)
+
+| Task | State | Next | Last |
+|---|---|---|---|
+| `Amazon_AH_Daily_1750_Collection` | Ready, 1 action | 2026-12-07 17:50:20 | never run |
+| `Team18_Daily_0900_Validation` | Ready, 2 actions (PH first) | 2026-12-08 09:00:30 | 2026-12-07 09:00:30, **rc=0** |
+
+Neither was modified. The full 17:50 chain was run supervised and completed.
+
+## Still blocked
+
+**One genuine authorised task, end to end.** The queue is empty, and a
+`Publish Requests` row can only be created by the lead's own click — Apps
+Script writes `Session.getActiveUser().getEmail()` into `Requested By`.
+Writing that row myself would forge the only identity the gate accepts.
+Production writes also remain off in `~/.eod_secrets/ah_delivery.json`
+(`enabled` false, no `approved_by`/`approved_at`, null `dsn`).

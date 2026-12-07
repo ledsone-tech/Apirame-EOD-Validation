@@ -59,6 +59,11 @@ def read_csv(name):
 #: carry. Named per row rather than left blank, so a reader is never left
 #: guessing whether a cell is empty because the work has none or because the
 #: source has no such column.
+#: Where the read-only assignment mirror goes. Deliberately NOT
+#: "02 CENTRAL TASK QUEUE": that tab is the Team Lead's task-entry
+#: surface from 2026-12-07, and nothing in this project writes to it.
+MIRROR_TAB = "04 ASSIGNMENT MIRROR"
+
 TAB2_ABSENT = "Deliverable, Acceptance Criteria (no column in the source)"
 
 
@@ -118,7 +123,7 @@ def tab2_rows(cap):
     return rows
 
 
-def tab2_note():
+def mirror_note():
     """The same note the xlsx carries: why the queue has no rows."""
     return [
         "The rows above, if any, are EXISTING assignment records read "
@@ -177,8 +182,19 @@ def main():
         # first assignment row until the merge was found. The assignments
         # therefore start at row 3. Nothing is unmerged: the formatting is
         # the workbook's, not ours to change.
-        ("02 CENTRAL TASK QUEUE",
-         [TAB2_HEADER, tab2_note()] + tab2_rows(newest_capture(tag))),
+        # NOT "02 CENTRAL TASK QUEUE". That tab became the Team Lead's
+        # own task-entry surface on 2026-12-07, and this script must
+        # never write to it again. The reason was a live data-loss
+        # path, not a theoretical one: the refresh writes each tab
+        # from A1 and then values:batchClear removes everything
+        # beneath what it wrote, to the end of the grid. A task the
+        # lead typed into TAB 02 would have been destroyed by the
+        # next 17:50 run - overwritten if it sat inside the rewritten
+        # block, cleared if it sat below. The assignment rows those
+        # cells used to show now live on their own read-only tab, so
+        # reporting and task entry cannot collide.
+        (MIRROR_TAB,
+         [TAB2_HEADER, mirror_note()] + tab2_rows(newest_capture(tag))),
         ("03 EOD VALIDATION",
          read_csv(f"tab03_eod_validation_{tag}.csv")),
     ]
@@ -205,11 +221,22 @@ def main():
                              f"{r.text[:400]}")
         meta = r.json()
         have = [sh["properties"]["title"] for sh in meta["sheets"]]
-        if have != want:
+        # PRESENT, not identical. This was an exact-list comparison until
+        # 2026-12-07, and it would have broken both schedulers the moment a
+        # tab was added: this single Amazon workbook now also carries the
+        # lead's own '02 CENTRAL TASK QUEUE', a 'Publish Requests' tab for
+        # the publishing worker, and the assignment mirror. An exact match
+        # would have refused all of them and the 17:50 run would have died
+        # with "not one of ours". What the guard is for - do not rewrite a
+        # workbook that is not ours - is served by requiring the tabs we
+        # write to be present, and we still write to no other tab.
+        missing = [t for t in want if t not in have]
+        if missing:
             raise SystemExit(
-                "REFUSED: the target workbook's tabs are not the three this "
-                "script produces, so it is not one of ours.\n"
-                f"  expected : {want}\n  found    : {have}\n"
+                "REFUSED: the target workbook does not carry the tabs "
+                "this script writes, so it is not one of ours." "\n"
+                f"  needs    : {want}\n  missing  : {missing}\n"
+                f"  found    : {have}\n"
                 "Nothing was written. Create a fresh workbook with --live "
                 "instead of rewriting somebody else's sheet.")
         # Clear each tab's old VALUES below the new content first.
@@ -283,8 +310,13 @@ def main():
     reqs = []
     for name, rows in tabs:
         gid = ids[name]
-        n_req = {"01 DAILY TASK DETAILS": 17, "02 CENTRAL TASK QUEUE": 18,
-                 "03 EOD VALIDATION": 23}[name]
+        # Derived, not looked up. This was a dict keyed by tab name and it
+        # would have raised KeyError the moment a tab was renamed - which
+        # happened on 2026-12-07 when the assignment mirror moved off
+        # "02 CENTRAL TASK QUEUE". The header row's own width is the honest
+        # answer and cannot go stale.
+        n_req = {"01 DAILY TASK DETAILS": 17,
+                 "03 EOD VALIDATION": 23}.get(name, len(rows[0]))
         reqs += [
             {"repeatCell": {
                 "range": {"sheetId": gid, "startRowIndex": 0,

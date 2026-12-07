@@ -191,10 +191,26 @@ def target_gate(session, book_id: str, expected: list[str]) -> tuple[bool, str]:
                        f"{r.status_code}. {r.text[:200]}")
     meta = r.json()
     have = [s["properties"]["title"] for s in meta["sheets"]]
-    if have != expected:
-        return False, ("the target's tabs are not the three this phase "
-                       f"produces, so it is not ours.\n  expected: {expected}"
-                       f"\n  found   : {have}\nNothing was written.")
+    # PRESENT, not identical. This gate and the one inside
+    # publish_ah_workbook are independent, and BOTH compared the tab list
+    # for equality until 2026-12-07. That mattered more than it looks: the
+    # single Amazon workbook gained a 'Publish Requests' tab and an
+    # assignment mirror, so both the 17:50 and the 09:00 phase would have
+    # collected their data, shut this gate, written NOTHING and still
+    # exited 0 - a silent no-op refresh, which is worse than a failure
+    # because nothing would have looked wrong. Caught by running the 17:50
+    # chain supervised rather than waiting for the trigger.
+    #
+    # What the gate is for is unchanged: never rewrite a workbook that is
+    # not ours. Requiring the tabs this phase writes to be PRESENT serves
+    # that, and the phase still writes to no other tab.
+    missing = [t for t in expected if t not in have]
+    if missing:
+        return False, ("the target does not carry the tabs this phase "
+                       "writes, so it is not ours." "\n"
+                       f"  needs   : {expected}\n"
+                       f"  missing : {missing}\n"
+                       f"  found   : {have}\nNothing was written.")
     return True, meta["properties"]["title"]
 
 

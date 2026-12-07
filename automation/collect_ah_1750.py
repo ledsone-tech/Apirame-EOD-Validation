@@ -225,7 +225,9 @@ def main() -> int:
         print(f"  refresh     : FAILED rc={proc.returncode}")
         print(proc.stderr.strip()[-800:])
         return 6
-    print("  refresh     : done - three tab ranges rewritten, values only")
+    print("  refresh     : done - TAB 01, TAB 03 and 04 ASSIGNMENT "
+          "MIRROR rewritten, values only. TAB 02 CENTRAL TASK QUEUE "
+          "is the lead's and was NOT touched.")
     return 0
 
 

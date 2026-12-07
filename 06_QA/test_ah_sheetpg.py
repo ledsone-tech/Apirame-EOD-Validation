@@ -536,8 +536,24 @@ def test_the_refresh_clears_stale_rows_before_writing():
 
 
 def test_the_refresh_still_refuses_a_workbook_that_is_not_ours():
+    """The guard was RELAXED on 2026-12-07 and must still guard.
+
+    It compared the workbook's tab list to ours for equality. That would have
+    broken both schedulers the moment a tab was added - and two were, to the
+    single Amazon workbook. So it now requires the tabs we write to be
+    PRESENT, tolerating others. The thing it exists to prevent is unchanged:
+    rewriting a workbook that is not ours. A workbook missing our tabs is
+    still refused, and nothing is written when it is.
+    """
     code = (AUTOMATION / "publish_ah_workbook.py").read_text(encoding="utf-8")
-    assert "REFUSED: the target workbook's tabs are not the three" in code
+    assert "missing = [t for t in want if t not in have]" in code
+    assert "if missing:" in code
+    assert "REFUSED: the target workbook does not carry the tabs" in code
+    assert "Nothing was written." in code
+    # and the relaxation must NOT have become "write to anything"
+    assert "if have != want" not in code
+    assert "want = [name for name, _ in tabs]" in code, (
+        "the guard must still be built from the tabs this script writes")
 
 
 def test_the_publisher_picks_the_csv_set_matching_the_source():

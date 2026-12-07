@@ -166,7 +166,12 @@ def test_shipped_config_records_who_approved_it():
 
 #: The three tab titles the target gate requires, in order. A workbook whose
 #: tabs are anything else is not ours and must never be rewritten.
-WANT = ["01 DAILY TASK DETAILS", "02 CENTRAL TASK QUEUE", "03 EOD VALIDATION"]
+#: The tabs the 17:50 and 09:00 phases WRITE, matching
+#: config/ah_morning_run.json. "02 CENTRAL TASK QUEUE" is deliberately
+#: NOT here: it is the Team Lead's task-entry surface and no phase
+#: writes it, so naming it would imply a write that must never happen.
+WANT = ["01 DAILY TASK DETAILS", "03 EOD VALIDATION",
+        "04 ASSIGNMENT MIRROR"]
 
 
 class _FakeSession:
@@ -194,14 +199,36 @@ def test_target_gate_opens_for_our_own_workbook():
 @pytest.mark.parametrize("titles", [
     ["Amazon Team"],                                   # the AH EOD Register
     ["My Work"],                                       # an employee's sheet
-    WANT[:2],                                          # a truncated copy
-    WANT + ["Scratch"],                                # an extra tab
-    list(reversed(WANT)),                              # reordered
+    WANT[:2],                                          # a tab we write is absent
+    [],                                                # nothing at all
 ])
-def test_target_gate_refuses_anything_that_is_not_ours(titles):
+def test_target_gate_refuses_a_workbook_missing_a_tab_we_write(titles):
+    """The gate's purpose, unchanged: never rewrite a workbook that is not
+    ours, and write nothing when refusing."""
     ok, why = runner.target_gate(_FakeSession(titles), "id", WANT)
     assert ok is False
     assert "not ours" in why and "Nothing was written" in why
+
+
+@pytest.mark.parametrize("titles", [
+    WANT + ["Scratch"],                                # an extra tab
+    ["Publish Requests"] + WANT,                       # the worker's own tab
+    list(reversed(WANT)),                              # reordered
+])
+def test_target_gate_tolerates_extra_and_reordered_tabs(titles):
+    """Relaxed deliberately on 2026-12-07, and these two cases used to be
+    REFUSALS. They had to stop being refusals: the single Amazon workbook
+    gained a 'Publish Requests' tab and an assignment mirror, and an
+    equality check would have shut this gate on both the 17:50 and the 09:00
+    phase - which write nothing when it shuts, and still exit 0. That is a
+    silent no-op refresh, and it is worse than a crash because nothing looks
+    wrong.
+
+    Tab ORDER was never a safety property either; it is a property of
+    whoever last dragged a tab.
+    """
+    ok, why = runner.target_gate(_FakeSession(titles), "id", WANT)
+    assert ok is True, why
 
 
 # ------------------------------------------------------------ credential (A)
