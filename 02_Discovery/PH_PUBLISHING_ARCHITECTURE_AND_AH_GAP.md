@@ -91,24 +91,43 @@ nothing may overwrite them, and nothing may write `DONE` into A.
 | **G2** | **No authorised publisher.** | `~/.eod_secrets/ah_publishers.json` absent. Overlays exist for team18, team19, team20, team22, team23, dm, ebay. **Creating that file IS the approval** — it is not ours to create. |
 | **G3** | **No `team_directory` mapping.** | `registry.team_directory`: 24 rows, `Inventory` 4 and `PPC` 20. **0 Amazon rows.** That table is the email→staff_id bridge delivery needs. |
 | **G4** | **AH not registered in the engine.** | `publish_profile._PROFILES`: 7 profiles, no `ah`. `task_id_namespace.declared_namespaces()`: no `ah`. |
-| **G5** | **No delivery config and no known My Work sheet.** | No `ah_delivery.json`. No `ah_mywork_sources.json`. **No AH staff id appears in any of the seven existing teams' sources files.** |
+| **G5** | **No delivery config.** *(Revised 2026-12-07: the My Work sheets DO exist - see below. What is missing is `ah_delivery.json` and the publisher approval, not the sheets.)* | No `ah_delivery.json`. `config/ah_mywork_sources.json` is now written and confirmed from `v_person_links`. |
 
-### On "do Amazon employees already have My Work sheets?"
+### On "do Amazon employees already have My Work sheets?" — ANSWERED
 
-**Not verified either way, and I will not guess.** Three things are true:
+**All five exist, and were verified on 2026-12-07.** My earlier answer here
+said MISSING. That was wrong, and the reason it was wrong is worth keeping:
+I searched Drive, found nothing, and reported the absence. But this account
+sees only what is shared with it, and the sheets are reachable by id without
+appearing in its search results. **The authoritative registry is
+`staging_ai.v_person_links`** (114 rows; `staff_id, name, sheet_url,
+live_page_url, link_sent_at`), and all five AH staff are in it, links sent
+2026-10-26/27. There is no table called `mywork_sheet_state`.
 
-* No AH staff id (27, 30, 37, 164, 176) appears in any of the seven
-  `*_mywork_sources.json` files.
-* A Drive search from this account returned exactly one `My Work - …`
-  spreadsheet, and it belongs to a **PH** team member.
-* **That is not proof of absence.** This account sees only what is shared
-  with it, so an Amazon My Work sheet could exist unshared.
+Every sheet was opened read-only: one tab each, frozen at row 4, header on
+row 4. **Delivery is already working**: every `BP-<n>` ref on a sheet
+resolves to a `person_board_post` row whose `staff_id` matches that
+employee - 8 of 8, no mismatches. Staff 27 and 176 show only `BP-MSG`
+because they have **0 open posts**, not because delivery is broken.
 
-So the status is **MISSING as far as any authoritative record goes**, and
-somebody with Amazon Drive visibility must answer it before a sheet id is
-written anywhere. `config/ah_mywork_sources.example.json` is prepared with
-all five staff ids, every `sheet_id` a placeholder and every
-`mapping_confirmed: false`.
+The sheets pull from a Supabase edge function plus a bound Apps Script web
+app. This project does not push to them, and must not.
+
+#### Two layouts, not one — the hazard this turned up
+
+| | staff 27 | staff 30, 37, 164, 176 |
+|---|---|---|
+| layout | `MY_UPDATE_16COL` (the PH contract) | `MY_ANSWER_11COL` |
+| **Ref** | **C** | **B** |
+| A | MY UPDATE (the employee's) | MY ANSWER (the employee's) |
+| J | MY NOTE | MY FEEDBACK — *proof goes in here* |
+| **K** | **PROOF LINK** | **TEAM LEADER** |
+
+A writer that assumed one layout for the team would put a proof link into
+the **team leader's** column on four of the five sheets. The layout must be
+looked up per employee, never per team. Recorded in
+`config/ah_mywork_sources.json` (git-ignored) with the committed template
+beside it.
 
 ---
 

@@ -257,12 +257,24 @@ def test_12b_asking_for_the_ah_namespace_raises():
         tn.namespace("ah")
 
 
-def test_13_no_ah_my_work_registry_exists():
-    """Employee My Work delivery cannot be verified: there is no AH sources
-    file, and registry.team_directory holds no Amazon row to bridge an
-    email to a staff id."""
-    assert not (PROJECT / "config" / "ah_mywork_sources.json").is_file()
-    assert not (Path.home() / ".eod_secrets" / "ah_delivery.json").is_file()
+def test_13_my_work_sheets_exist_but_publishing_is_still_unapproved():
+    """Scenario 13 rewritten on evidence, 2026-12-07.
+
+    The earlier version asserted that no AH My Work registry existed. That
+    was wrong: staging_ai.v_person_links holds all five, every sheet opened
+    read-only, and each is already fed from person_board_post as BP-<post_id>.
+    So the thing worth protecting is no longer "no sheets" - it is that
+    DELIVERY being proven does not make PUBLISHING approved.
+    """
+    # the mapping now exists and is confirmed
+    real = PROJECT / "config" / "ah_mywork_sources.json"
+    if real.is_file():
+        d = json.loads(real.read_text(encoding="utf-8"))
+        assert len(d["sources"]) == 5
+        assert all(s_["mapping_confirmed"] for s_ in d["sources"])
+    # and publishing is still shut, for reasons the sheets say nothing about
+    assert not (pathlib.Path.home() / ".eod_secrets" / "ah_delivery.json").is_file()
+    assert not (pathlib.Path.home() / ".eod_secrets" / "ah_publishers.json").is_file()
 
 
 def test_14_no_ah_publisher_is_approved():
@@ -401,22 +413,62 @@ def test_the_1750_collector_writes_the_capture_it_built_from():
 PERIES_CONFIG = PERIES / "config"
 
 
-def test_the_ah_mywork_template_is_prepared_but_unusable():
-    """Every entry must be a placeholder with the mapping unconfirmed.
-
-    A real sheet id here, or mapping_confirmed true, would mean something
-    claimed a destination nobody has verified.
-    """
-    p = PROJECT / "config" / "ah_mywork_sources.example.json"
-    assert p.is_file()
+def test_all_five_mywork_mappings_are_verified():
+    """All five sheets were found and opened on 2026-12-07, so the real
+    config must carry five confirmed mappings - not placeholders."""
+    p = PROJECT / "config" / "ah_mywork_sources.json"
+    if not p.is_file():
+        pytest.skip("the real (git-ignored) mapping file is not on this machine")
     d = json.loads(p.read_text(encoding="utf-8"))
     assert [s["staff_id"] for s in d["sources"]] == [27, 30, 37, 164, 176]
-    for s in d["sources"]:
-        assert s["sheet_id"] == "PASTE_SHEET_ID_HERE", s
-        assert s["mapping_confirmed"] is False, s
-    assert len(d["_blocked_by"]) >= 5
-    # the real file must NOT exist yet
-    assert not (PROJECT / "config" / "ah_mywork_sources.json").is_file()
+    for s_ in d["sources"]:
+        assert s_["mapping_confirmed"] is True, s_
+        assert len(s_["sheet_id"]) == 44, s_["staff_id"]
+        assert s_["access"] == "VERIFIED", s_
+
+
+def test_the_committed_template_still_carries_no_real_id_or_name():
+    p = PROJECT / "config" / "ah_mywork_sources.example.json"
+    d = json.loads(p.read_text(encoding="utf-8"))
+    for s_ in d["sources"]:
+        assert s_["sheet_id"] == "PASTE_SHEET_ID_HERE", s_
+        assert s_["employee"] == f"staff {s_['staff_id']}", s_
+    # The forbidden names are read from the GIT-IGNORED real file, so this
+    # test can enforce "no staff name is committed" without containing one.
+    blob = json.dumps(d)
+    real = PROJECT / "config" / "ah_mywork_sources.json"
+    if not real.is_file():
+        pytest.skip("the real mapping file is not on this machine")
+    for s_ in json.loads(real.read_text(encoding="utf-8"))["sources"]:
+        name = s_["employee"]
+        if name.startswith("staff "):
+            continue
+        assert name not in blob, f"a real staff name reached the template"
+        assert s_["sheet_id"] not in blob, "a real sheet id reached the template"
+
+
+def test_ah_has_two_layouts_and_they_are_not_interchangeable():
+    """The hazard this discovery turned up.
+
+    Staff 27 uses the PH 16-column contract (Ref in C, PROOF LINK in K).
+    The other four use an 11-column layout where Ref is in B and K is
+    TEAM LEADER. A writer that assumed one layout for the team would put a
+    proof link into the team leader's column.
+    """
+    d = json.loads((PROJECT / "config" / "ah_mywork_sources.example.json")
+                   .read_text(encoding="utf-8"))
+    lay = {s_["staff_id"]: s_["layout"] for s_ in d["sources"]}
+    assert lay[27] == "MY_UPDATE_16COL"
+    assert {lay[k] for k in (30, 37, 164, 176)} == {"MY_ANSWER_11COL"}
+    a = d["layouts"]["MY_UPDATE_16COL"]
+    b = d["layouts"]["MY_ANSWER_11COL"]
+    assert a["ref_column"] == "C" and b["ref_column"] == "B"
+    assert "PROOF LINK" in a["employee_owned_columns"]["K"]
+    assert "TEAM LEADER" in b["employee_owned_columns"]["K"]
+    assert "overwrites the team leader" in b["_warning"]
+    # A is the employee's in both, and DONE must never be written to it
+    for l_ in (a, b):
+        assert "never DONE" in l_["employee_owned_columns"]["A"]
 
 
 def test_the_ah_template_keeps_the_ph_column_contract():
@@ -424,12 +476,14 @@ def test_the_ah_template_keeps_the_ph_column_contract():
     through unchanged, or a future writer could overwrite them."""
     d = json.loads((PROJECT / "config" / "ah_mywork_sources.example.json")
                    .read_text(encoding="utf-8"))
-    cols = d["layout"]["columns"]
-    assert d["layout"]["header_row"] == 4
-    assert "the only column that counts as the employee speaking" in cols["A"].lower()
-    assert cols["J"].startswith("MY NOTE")
-    assert cols["K"].startswith("PROOF LINK")
-    assert "NOT the employee's claim" in cols["I"]
+    lay = d["layouts"]["MY_UPDATE_16COL"]
+    cols = {k: v for k, v in lay["columns"].items()}
+    assert lay["header_row"] == 4
+    assert "MY UPDATE" in cols["A"]
+    assert "MY NOTE" in cols["J"]
+    assert "PROOF LINK" in cols["K"]
+    assert cols["I"] == "Status"
+    assert cols["C"] == "Ref"
 
 
 def test_no_ah_staff_id_appears_in_another_teams_mywork_sources():
