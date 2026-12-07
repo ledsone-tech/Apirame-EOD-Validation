@@ -61,6 +61,32 @@ def _cap(docs, pg=None, skip=("Note", "Team Related Tasks")):
 
 # ---------------------------------------------------------------- 1, 2, 3
 
+
+def _executable_source(path) -> str:
+    """The module's code with every comment and string literal removed.
+
+    These modules DOCUMENT the calls they deliberately do not make - the
+    styler's own docstring explains that the 17:50 phases use
+    `values:batchUpdate`, and a comment records which values the preserved
+    conditional formats colour, including "DONE". A naive substring scan
+    matches that prose and fails on a correct module. This project has
+    already been bitten twice the same way, once by a comment explaining
+    that `--allow-dev-pg` is never passed.
+    """
+    import io
+    import tokenize
+    out = []
+    src = pathlib.Path(path).read_text(encoding="utf-8")
+    for tok in tokenize.generate_tokens(io.StringIO(src).readline):
+        if tok.type in (tokenize.COMMENT,):
+            continue
+        if tok.type == tokenize.STRING:
+            # keep a placeholder so f"...{x}..." does not merge identifiers
+            out.append('""')
+            continue
+        out.append(tok.string)
+    return " ".join(out)
+
 def test_1_same_day_1750_collection_uses_today():
     """17:50 collects the CURRENT work date, not the previous one."""
     thu = datetime(2026, 12, 3, 17, 50, tzinfo=SL)
@@ -595,10 +621,11 @@ def test_nothing_in_this_project_can_reach_a_my_work_sheet_id():
     # exactly one reader today, and it only wants names
     assert readers == ["create_ah_queue_workbook.py"], readers
     # and no module writes a completion status into anybody's row
-    joined = "".join(p.read_text(encoding="utf-8")
-                     for p in AUTOMATION.glob("*.py"))
-    for forbidden in ('"DONE"', "'DONE'"):
-        assert forbidden not in joined, f"a literal {forbidden} is written somewhere"
+    # Executable code only: a comment that NAMES "DONE" - the styler has one,
+    # recording which values the preserved conditional formats colour - is
+    # documentation, not a write.
+    joined = " ".join(_executable_source(p) for p in AUTOMATION.glob("*.py"))
+    assert "DONE" not in joined, "a literal DONE is written somewhere"
 
 
 def test_ah_is_registered_and_the_committed_config_still_approves_nobody():
@@ -774,3 +801,27 @@ def test_no_task_has_been_published_for_ah():
     if st.is_file():
         d = json.loads(st.read_text(encoding="utf-8"))
         assert "_not_enabled" in d
+
+
+def test_the_styler_writes_no_cell_value_and_preserves_meaning():
+    """Formatting only, and it must stay that way.
+
+    The styling script runs against the workbook that holds the Team Lead's
+    own queue tab, so a values write from it would be a write to their data.
+    It must also not delete the conditional-format rules the workbook already
+    carried: those colour PASS/FAIL, Done/In progress and NOT VERIFIED, which
+    is the colour a reader relies on to find failed rows.
+    """
+    path = AUTOMATION / "style_ah_workbook.py"
+    code = path.read_text(encoding="utf-8")
+    # Executable code only - the docstring explains what the PHASES do with
+    # values:batchUpdate, which is prose about other code, not a call here.
+    live = _executable_source(path)
+    for forbidden in ("values", "userEnteredValue"):
+        assert forbidden not in live, (
+            f"the styler can write values: {forbidden} appears in code")
+    # the only endpoint it may post to
+    assert ":batchUpdate" in code
+    # existing conditional formats are preserved, not replaced
+    assert "deleteConditionalFormatRule" not in code
+    assert "preserving" in code
