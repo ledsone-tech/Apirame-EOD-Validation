@@ -64,6 +64,7 @@ TAB = "02 CENTRAL TASK QUEUE"
 #: guard doing its job; the boundary was wrong, not the rule.
 RESERVED_FIRST_ROW = 53
 LEAD_LAST_ROW = 52
+LEGEND_ROW = 53
 BANNER_ROW = 54
 SUBHEAD_ROW = 55
 DATA_FIRST_ROW = 56
@@ -249,16 +250,37 @@ def main() -> int:
 
     s_sess = pub.session()
     grid = s_sess.get(f"{API}/{book}?fields=sheets(properties(title,"
-                 f"gridProperties(rowCount)))", timeout=60).json()
-    last = next(sh["properties"]["gridProperties"]["rowCount"]
-                for sh in grid["sheets"]
-                if sh["properties"]["title"] == TAB)
+                      f"gridProperties(rowCount)),merges)", timeout=60).json()
+    sh_meta = next(sh for sh in grid["sheets"]
+                   if sh["properties"]["title"] == TAB)
+    last = sh_meta["properties"]["gridProperties"]["rowCount"]
 
     # Row 55 must BE row 2, not merely resemble it. The headings come from
     # the queue contract, and then the live row 2 is read and compared: if
     # the workbook's own header row ever differs from the contract, the two
     # halves of this tab would carry the same letters with different
     # meanings, which is worse than refusing.
+    pad = lambda r: (r + [""] * 21)[:21]
+
+    # A merge anywhere in the lead's zone is a fault, and a silent one: a
+    # write to a cell swallowed by a merge returns HTTP 200 with the range
+    # it was asked for, and reads back EMPTY. That is what a stray B3:U3
+    # merge did here - it looked exactly like something deleting the lead's
+    # first row on every run, and cost a long hunt through innocent code.
+    # Refuse loudly instead of writing a report above a broken row.
+    merged = [m for m in (sh_meta.get("merges") or [])
+              if 1 <= m.get("startRowIndex", 0) <= LEAD_LAST_ROW - 1]
+    if merged:
+        print("REFUSED: the Team Lead's zone contains a merged range, so "
+              "cells inside it silently swallow writes.")
+        for m in merged:
+            print(f"  rows {m['startRowIndex']+1}-{m['endRowIndex']}, "
+                  f"cols {m['startColumnIndex']+1}-{m['endColumnIndex']}")
+        print("Run automation/repair_ah_queue_lead_zone.py --apply, which "
+              "unmerges it and rebuilds the formulas and dropdowns from the "
+              "contract. Nothing was written.")
+        return 4
+
     want = canonical_headings()
     live_q = urllib.parse.quote(f"'{TAB}'!A2:U2")
     live = s_sess.get(f"{API}/{book}/values/{live_q}",
@@ -276,10 +298,26 @@ def main() -> int:
     # goes in B: column A is FROZEN on this tab, and Sheets refuses to merge
     # across a frozen boundary ("You can't merge frozen and non-frozen
     # columns"), so the merged banner has to start at B.
-    pad = lambda r: (r + [""] * 21)[:21]
     body = [pad(["TODAY", banner(posts, names, stamp)]),
             want] + (data or [pad(["", "(nothing open on any My Work sheet "
                                    "today - not an error: see the banner)"])])
+    # The legend goes on the spacer row, between the two zones, so the two
+    # row colours explain themselves where both can be seen at once. Written
+    # from here rather than typed into the sheet, so it cannot drift from
+    # the rules in style_ah_workbook that actually paint them.
+    legend = ("ROW COLOUR:  green = assigned by the Team Lead (their own "
+              "rows above, and anything published from this tab)   |   "
+              "blue = assigned by a producer bot, not by a person   |   "
+              "the Sync Status cell keeps its own colour and says what the "
+              "row IS")
+    lg = s_sess.put(
+        f"{API}/{book}/values/"
+        f"{urllib.parse.quote(reserved(f'A{LEGEND_ROW}'))}"
+        f"?valueInputOption=RAW",
+        json={"values": [pad([legend])]}, timeout=60)
+    if lg.status_code >= 300:
+        print(f"legend write FAILED: HTTP {lg.status_code}")
+
     first = reserved(f"A{BANNER_ROW}")
     clear_from = BANNER_ROW + len(body)
     print(f"writes {first} ({len(body)} rows x 21), then clears "

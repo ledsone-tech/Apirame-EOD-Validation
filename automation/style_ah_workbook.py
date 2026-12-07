@@ -80,6 +80,13 @@ RED = rgb("#FEE2E2")
 RED_INK = rgb("#991B1B")
 SYS = rgb("#F1F5F9")         # columns a person must not type in
 
+#: Who assigned the row, as a full-row tint. Two colours only, because the
+#: question a reader is asking is binary: did a person give me this, or did
+#: a bot? Kept pale so 21 columns of text stay readable on top of them, and
+#: so the status chips still stand out against them.
+BY_BOT = rgb("#E3EDF9")      # a producer bot: Grok, Nelliyadi Office, Amazon
+BY_LEAD = rgb("#E6F4EA")     # a human: the Team Lead
+
 TAB_COLOURS = {
     QUEUE: rgb("#16A34A"), TAB01: rgb("#2563EB"), TAB03: rgb("#2563EB"),
     MIRROR: rgb("#64748B"), REQUESTS: rgb("#F59E0B"),
@@ -148,6 +155,22 @@ DX = "(dx)"
 #: every rule, and a run that simply cleared them all would throw away the
 #: colour that tells a reader which rows failed.
 ORIGINAL_CF = {TAB01: 3, TAB03: 3, QUEUE: 2, MIRROR: 0, REQUESTS: 0}
+
+#: TAB 02's two zones. Must agree with ah_queue_mywork_block, which writes
+#: the report half and refuses any range above RESERVED_FIRST_ROW.
+LEAD_FIRST_ROW = 3
+LEAD_LAST_ROW = 52
+DATA_FIRST_ROW = 56
+
+
+def _a1col(i: int) -> str:
+    """0-based column index to its A1 letter(s)."""
+    out = ""
+    i += 1
+    while i:
+        i, r = divmod(i - 1, 26)
+        out = chr(65 + r) + out
+    return out
 
 #: How many leading columns stay on screen when scrolling right.
 FREEZE_COLS = {TAB01: 2, TAB03: 2, MIRROR: 3, REQUESTS: 2, QUEUE: 1}
@@ -222,6 +245,28 @@ def zebra(gid, first_row, ncols, last_row):
                   "endRowIndex": last_row, "startColumnIndex": 0,
                   "endColumnIndex": ncols},
         "rowProperties": {"firstBandColor": WHITE, "secondBandColor": ZEBRA}}}}
+
+
+def row_colour(gid, first_row, last_row, ncols, formula, bg):
+    """Tint a WHOLE row, by a formula over that row.
+
+    Added BEFORE the cell chips in the request list, which is what puts it
+    AFTER them in the sheet: every rule here goes in at index 0, so each new
+    one pushes the previous down, and the final order is the reverse of the
+    order added. Sheets applies the FIRST matching rule to a cell, so the
+    narrow chips on Priority, Sync Status and the rest must sit above this -
+    otherwise a row tint would swallow them and the status colour that tells
+    a reader what a row IS would disappear.
+    """
+    return [{"addConditionalFormatRule": {"rule": {
+        "ranges": [{"sheetId": gid, "startRowIndex": first_row - 1,
+                    "endRowIndex": last_row, "startColumnIndex": 0,
+                    "endColumnIndex": ncols}],
+        "booleanRule": {
+            "condition": {"type": "CUSTOM_FORMULA",
+                          "values": [{"userEnteredValue": formula}]},
+            "format": {"backgroundColor": bg}}},
+        "index": 0}}]
 
 
 def chips(gid, col, first_row, last_row, pairs):
@@ -360,6 +405,27 @@ def main() -> int:
                                "fontFamily": BODY_FONT,
                                "foregroundColor": INK_SOFT}}},
             "fields": "userEnteredFormat(backgroundColor,textFormat)"}})
+    # ---- who assigned it, as a full-row tint (added first, so it ends up
+    # BELOW the chips and cannot swallow them)
+    src = _a1col(tmpl.index_of("Task Source"))
+    # In the REPORT zone a row published through this tab carries an
+    # AH-QUEUE- source_ref; anything else came from a producer bot.
+    reqs += row_colour(
+        gid, DATA_FIRST_ROW, last, ncols,
+        f'=AND($A{DATA_FIRST_ROW}<>"", '
+        f'REGEXMATCH(${src}{DATA_FIRST_ROW}&"", "AH-QUEUE-"))', BY_LEAD)
+    reqs += row_colour(
+        gid, DATA_FIRST_ROW, last, ncols,
+        f'=AND($A{DATA_FIRST_ROW}<>"", '
+        f'NOT(REGEXMATCH(${src}{DATA_FIRST_ROW}&"", "AH-QUEUE-")))', BY_BOT)
+    # In the LEAD zone every filled row is the lead's by definition - it is
+    # their entry surface and nothing else writes there. The tint appears
+    # only once they type, so an empty row still shows the grey SYSTEM
+    # columns that tell them which columns are not theirs to fill.
+    reqs += row_colour(
+        gid, LEAD_FIRST_ROW, LEAD_LAST_ROW, ncols,
+        f'=COUNTA($A{LEAD_FIRST_ROW}:$U{LEAD_FIRST_ROW})>0', BY_LEAD)
+
     reqs += chips(gid, tmpl.index_of("Required Fields"), 3, last, [
         ("OK", GREEN, GREEN_INK), ("INCOMPLETE", AMBER, AMBER_INK),
         ("MIRROR", SYS, INK_SOFT)])
@@ -368,8 +434,17 @@ def main() -> int:
         ("DUE SOON", AMBER, AMBER_INK), ("P1", AMBER, AMBER_INK),
         ("NEEDS TO BE DONE", AMBER, AMBER_INK),
         ("LATER", GREEN, GREEN_INK), ("P3", GREEN, GREEN_INK)])
+    # Sync Status carries two different vocabularies, and both need chips.
+    # In the lead's zone it is the publish state; in the report zone it is
+    # what the row IS. These were added by hand once and then vanished -
+    # correctly - when this script next ran and cleaned its own rules down
+    # to the originals. Rules only live if they live HERE.
     reqs += chips(gid, tmpl.index_of("Sync Status"), 3, last, [
-        ("SYNCED", GREEN, GREEN_INK), ("FAILED", RED, RED_INK)])
+        ("SYNCED", GREEN, GREEN_INK), ("FAILED", RED, RED_INK),
+        ("EOD REMINDER", AMBER, AMBER_INK),
+        ("LEAD NAG", AMBER, AMBER_INK),
+        ("existing assigned task", GREEN, GREEN_INK),
+        ("published from this tab", GREEN, GREEN_INK)])
     reqs += chips(gid, tmpl.index_of("BP Ref (Phase 2)"), 3, last,
                   [("BP-", GREEN, GREEN_INK)])
 

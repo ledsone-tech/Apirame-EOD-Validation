@@ -921,3 +921,78 @@ def test_the_my_work_block_cannot_reach_the_leads_entry_rows():
     # fourth test in this project to make that mistake - hence the helper.
     assert "fn_task_submit" not in _executable_source(path)
     assert "read_board_tasks" in code
+
+
+def test_row_colour_says_who_assigned_the_work():
+    """A whole-row tint: green if a person assigned it, blue if a bot did.
+
+    Two things have to hold, and the second is the one that broke first.
+    """
+    code = (AUTOMATION / "style_ah_workbook.py").read_text(encoding="utf-8")
+
+    assert 'BY_BOT = rgb("#E3EDF9")' in code
+    assert 'BY_LEAD = rgb("#E6F4EA")' in code
+
+    # The report zone splits on the source_ref, which is the only honest
+    # signal: a row published through this tab carries AH-QUEUE-.
+    assert 'REGEXMATCH(${src}{DATA_FIRST_ROW}&"", "AH-QUEUE-")' in code
+    assert 'NOT(REGEXMATCH(' in code
+    # The lead's zone needs no test of origin - it is their surface, so any
+    # filled row is theirs.
+    assert 'COUNTA($A{LEAD_FIRST_ROW}:$U{LEAD_FIRST_ROW})>0' in code
+
+    # ORDER. Every rule goes in at index 0, so each new one pushes the last
+    # down and the final order is the REVERSE of the order added. The
+    # whole-row tints must therefore be added BEFORE the narrow chips, or
+    # they end up on top and swallow them - Sheets applies only the first
+    # matching rule to a cell. Proven in the live sheet: a bot row shows 18
+    # of 21 cells tinted, the other three being the BP Ref, Required Fields
+    # and Sync Status chips sitting correctly above it.
+    assert code.index("reqs += row_colour(") < code.index("reqs += chips("), (
+        "the row tints are added after the chips, so they will cover them")
+
+    # Sync Status chips must live in THIS file. Added by hand to the sheet
+    # once, they vanished the next time this script ran - correctly, since
+    # it cleans its own rules back to the originals. A rule only survives if
+    # it is declared here.
+    for label in ("EOD REMINDER", "LEAD NAG", "existing assigned task",
+                  "published from this tab"):
+        assert f'("{label}", ' in code, f"no Sync Status chip for {label}"
+
+    # and the legend that explains the two colours is written by the block,
+    # not typed into the sheet where it could drift from the rules above
+    blk = (AUTOMATION / "ah_queue_mywork_block.py").read_text(encoding="utf-8")
+    assert "ROW COLOUR:" in blk
+    assert "LEGEND_ROW = 53" in blk
+
+
+def test_a_merge_in_the_leads_zone_is_refused_not_written_over():
+    """A merge inside rows 3-52 must stop the report being written.
+
+    This guard exists because of a real fault that was very hard to read: a
+    stray B3:U3 merge made writes to C3, D3 and E3 return HTTP 200 with the
+    range they asked for, and read back EMPTY. It looked exactly like a
+    script deleting the lead's first row on every run. publish_ah_workbook
+    was suspected and run in isolation to clear it - it was innocent, and
+    its clear ranges never leave its own three tabs.
+
+    So the module now reads the tab's merges first and refuses, naming the
+    repair, rather than writing a report above a row that silently eats
+    input.
+    """
+    code = (AUTOMATION / "ah_queue_mywork_block.py").read_text(encoding="utf-8")
+    assert 'merged = [m for m in (sh_meta.get("merges") or [])' in code
+    assert "1 <= m.get(\"startRowIndex\", 0) <= LEAD_LAST_ROW - 1" in code
+    assert "REFUSED: the Team Lead's zone contains a merged range" in code
+    assert "repair_ah_queue_lead_zone.py --apply" in code
+    assert "return 4" in code
+
+    # and the repair rebuilds from the contract, never by hand
+    rep = (AUTOMATION / "repair_ah_queue_lead_zone.py").read_text(encoding="utf-8")
+    assert "unmergeCells" in rep
+    assert "tmpl.required_fields_formula(row)" in rep
+    assert "tmpl.missing_fields_formula(row)" in rep
+    assert "valueInputOption=USER_ENTERED" in rep, (
+        "formulas written as RAW would land as text, not formulas")
+    # it must not touch the report zone
+    assert "FIRST, LAST = 3, 52" in rep
