@@ -279,3 +279,52 @@ def test_as_row_matches_the_column_order():
 def test_the_detail_is_truncated_so_one_row_cannot_blow_the_cell_limit():
     r = req(detail="x" * 5000)
     assert len(r.as_row()[pr.COLUMNS.index("Detail")]) <= 500
+
+
+# -- the delivery merge, which used to crash on the live path only --------
+
+class _FakeDelivery:
+    def __init__(self, state, reason):
+        self.state, self.reason = state, reason
+
+
+def test_outcome_has_detail_and_has_never_had_reason():
+    """The attribute the worker read for weeks does not exist.
+
+    `Outcome.reason` was read in `process_one` AFTER a live submission had
+    already created the task, so the AttributeError turned a real
+    submission into FAILED / SYNC_FAILED. Pinning the shape itself means a
+    future rename cannot reintroduce it silently.
+    """
+    o = pr.Outcome(pr.SUBMITTED, "submitted", "BP-1")
+    assert o.detail == "submitted"
+    assert not hasattr(o, "reason")
+
+
+def test_with_delivery_keeps_the_outcome_and_appends_the_report():
+    """SHEET_REFRESH_PENDING says in its own words that it is NOT a failed
+    delivery, so it must not be able to change SUBMITTED into anything."""
+    o = pr.Outcome(pr.SUBMITTED, "submitted", "BP-715105",
+                   [{"rule": "Q5", "detail": "x"}])
+    d = _FakeDelivery("SHEET_REFRESH_PENDING",
+                      "BP-715105 was not on staff 144's sheet within 6 reads")
+    merged = pr.with_delivery(o, d)
+    assert merged.state == pr.SUBMITTED
+    assert merged.bp_ref == "BP-715105"
+    assert merged.findings == o.findings
+    assert "submitted" in merged.detail
+    assert "SHEET_REFRESH_PENDING" in merged.detail
+    assert "staff 144" in merged.detail
+    assert merged.task_exists is True
+
+
+def test_with_delivery_is_a_no_op_without_a_report():
+    o = pr.Outcome(pr.RECOVERED, "recovered", "BP-2")
+    assert pr.with_delivery(o, None) is o
+
+
+def test_with_delivery_truncates_rather_than_losing_the_state():
+    o = pr.Outcome(pr.SUBMITTED, "x" * 400, "BP-3")
+    merged = pr.with_delivery(o, _FakeDelivery("DELIVERY_FAILED", "y" * 400))
+    assert len(merged.detail) == 500
+    assert merged.state == pr.SUBMITTED

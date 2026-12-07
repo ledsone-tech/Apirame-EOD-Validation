@@ -1,0 +1,90 @@
+{
+  "_status": "TEMPLATE. Copy to config/ebay_mywork_sources.json and fill in employee and sheet_id for each staff id. That file is git-ignored: CLAUDE.md forbids committing spreadsheet ids or staff names.",
+  "_why_this_file_exists": "Found missing on 2026-12-04 while checking whether the controlled end-to-end delivery test could run. Every other team has one; eBay had neither the real file nor this template, so the delivery worker had no way to resolve a staff id to a My Work spreadsheet.",
+  "_provenance": {
+    "written_on": "2026-12-04",
+    "roster_source": "staging_ai.v_staff_directory WHERE department = 'EBay' (8 rows, read-only, 2026-12-04), cross-checked against management_aios.staff_dashboard_records where id = staff_id (8 of 8 present, delete_status false).",
+    "sheet_source": "NOT YET READ. staging_ai.mywork_confirm holds a sheet_url and staging_ai.mywork_sheet_state a sheet_id for all eight staff ids, with last_read_status OK, so the ids can be filled from there. They were deliberately NOT copied into this template: it is committed, and a spreadsheet id must not be.",
+    "verified": "NOTHING WAS OPENED. No eBay employee's My Work spreadsheet has been read by this project. The DM template records that all 16 of its sheets were opened read-only before it was filled; the equivalent step is still owed here and needs authorisation, because these are restricted employee sheets.",
+    "rule": "A link being readable is not an approval. No mapping here is human-confirmed for the purpose of WRITING. These mappings may be used for READING a sheet; they may NOT authorise a write, a notification or any identity-dependent action until the eBay lead confirms them."
+  },
+  "team_key": "ebay",
+  "team_name": "eBay Team",
+  "timezone": "Asia/Colombo",
+  "assignment_cutoff": "11:30",
+  "eod_cutoff": "15:00",
+  "_cutoff_note": "These two mirror config/ebay_pilot.json for a human reading this file. collector.checkpoints reads ebay_pilot.json, never this file, so a value changed here changes nothing. The 11:30 assignment baseline is the eBay project's own; it is NOT the PH 09:00.",
+  "layout": {
+    "_note": "NOT VERIFIED FOR eBay. There are THREE different My Work sheet layouts in use across the teams, so the Team 18 / DM shape must not be assumed here. Fill this in only after reading at least one eBay employee's sheet read-only, with authorisation, and record which layout was found.",
+    "header_row": null,
+    "columns": {}
+  },
+  "_list_key_note": "The list MUST be called `sources`: that is what GoogleQueueReader._roster() reads (raw.get('sources', [])). It was called `employees` here until 2026-12-04, which no code reads - the names would have been ignored in silence and every Assigned To cell would have resolved to no staff id.",
+  "sources": [
+    {
+      "staff_id": 111,
+      "dashboard_assignee_id": 5,
+      "employee": null,
+      "sheet_id": null,
+      "mapping_basis": null,
+      "mapping_confirmed": false
+    },
+    {
+      "staff_id": 205,
+      "dashboard_assignee_id": null,
+      "employee": null,
+      "sheet_id": null,
+      "_note": "No eBay Dashboard assignee id exists for this person in any captured snapshot. Do not invent one.",
+      "mapping_basis": null,
+      "mapping_confirmed": false
+    },
+    {
+      "staff_id": 242,
+      "dashboard_assignee_id": 6,
+      "employee": null,
+      "sheet_id": null,
+      "mapping_basis": null,
+      "mapping_confirmed": false
+    },
+    {
+      "staff_id": 258,
+      "dashboard_assignee_id": 4,
+      "employee": null,
+      "sheet_id": null,
+      "mapping_basis": null,
+      "mapping_confirmed": false
+    },
+    {
+      "staff_id": 334,
+      "dashboard_assignee_id": 7,
+      "employee": null,
+      "sheet_id": null,
+      "mapping_basis": null,
+      "mapping_confirmed": false
+    },
+    {
+      "staff_id": 335,
+      "dashboard_assignee_id": 3,
+      "employee": null,
+      "sheet_id": null,
+      "mapping_basis": null,
+      "mapping_confirmed": false
+    },
+    {
+      "staff_id": 339,
+      "dashboard_assignee_id": 14,
+      "employee": null,
+      "sheet_id": null,
+      "mapping_basis": null,
+      "mapping_confirmed": false
+    },
+    {
+      "staff_id": 349,
+      "dashboard_assignee_id": 12,
+      "employee": null,
+      "sheet_id": null,
+      "mapping_basis": null,
+      "mapping_confirmed": false
+    }
+  ]
+}

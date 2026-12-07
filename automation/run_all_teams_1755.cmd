@@ -1,18 +1,20 @@
 @echo off
 REM ---------------------------------------------------------------------------
-REM  The ONE 17:55 Asia/Colombo PH EVENING EOD validation, for every approved
-REM  team. Requested 2026-12-03: every team's EOD validated the same evening,
-REM  not the next morning.
+REM  The ONE PH EVENING EOD validation, for every approved team. Requested
+REM  2026-12-03: every team's EOD validated the same evening, not the next
+REM  morning. Re-requested 2026-12-04 at 17:15 Asia/Colombo.
 REM
 REM  This runs phases A and A2 for TODAY. It does NOT run phase B - B is the
-REM  09:00 assignment snapshot, and a 17:55 reading of it would either be
+REM  09:00 assignment snapshot, and an evening reading of it would either be
 REM  relabelled 09:00 or become a second snapshot nobody approved.
 REM
-REM  17:55 is not a new business time: the cutoff is each team's already
-REM  approved `reconciliation_checkpoint` (17:45), and 17:55 is the minute
-REM  collector/checkpoints.py already documents for the scheduler, ten
-REM  minutes clear of Team18_Central_Queue_Publisher_1745 because the Sheets
-REM  quota counts requests per minute per user.
+REM  THE MINUTE IS NOT IN THIS FILE. It is each team's own
+REM  `reconciliation_checkpoint.run_at` - 17:55 until 2026-12-04, 17:15
+REM  from it - and the run prints the value it read, so the log never
+REM  states a minute this file believes. `1755` in the names of this file,
+REM  of run_all_teams_1755.py and of the Windows task is a NAME, the way
+REM  `0900` and `1745` are names in collector/checkpoints.py, not a claim
+REM  about the clock.
 REM
 REM  All orchestration - the team list, the quota pacing, the bounded backoff,
 REM  per-team isolation and the consolidated summary - lives in
@@ -40,7 +42,7 @@ set "REPO=%~dp0.."
 set "PYTHONIOENCODING=utf-8"
 
 echo ============================================================ >> "%LOG%"
-echo [%DATE% %TIME%] starting the 17:55 PH evening EOD run (all approved teams) >> "%LOG%"
+echo [%DATE% %TIME%] starting the PH evening EOD run (all approved teams) >> "%LOG%"
 
 pushd "%REPO%"
 python "%~dp0run_all_teams_1755.py" --live >> "%LOG%" 2>&1

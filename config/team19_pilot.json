@@ -33,16 +33,16 @@
     }
   },
   "reconciliation_checkpoint": {
-    "_note": "The assigned-task vs PH Dashboard EOD reconciliation. `time` (17:45) is the business SNAPSHOT CUTOFF; `run_at` (17:55) would be a scheduler trigger. NO TRIGGER IS REGISTERED for this team.",
-    "time": "17:45",
-    "run_at": "17:55",
-    "approved_by": "Apirame, written instruction 2026-11-30 (requester of this expansion)",
-    "approved_at": "2026-11-30",
+    "_note": "The assigned-task vs PH Dashboard EOD reconciliation. `time` (17:15) is the business SNAPSHOT CUTOFF and `run_at` (17:15) is the scheduler trigger. No PER-TEAM trigger is registered: this team is run by the one Team18_All_Teams_EOD_1755 task, together with every other approved team. The two values share a minute because checkpoints.load refuses a run_at earlier than its cutoff, so the trigger could not be moved to the requested 17:15 on its own - the cutoff had to move with it.",
+    "time": "17:15",
+    "run_at": "17:15",
+    "approved_by": "requesting user, written instruction 2026-12-04: 'ph oda all team sheet um eod vanthu 17.15 ku eod script run aaganum'",
+    "approved_at": "2026-12-04",
     "approval_role": "requester of this expansion, recorded as the authorising person at their own instruction",
     "management_signoff": "PENDING",
     "_management_signoff_note": "Suman has NOT signed this off. The authority above permits the team's EOD reconciliation to RUN and REPORT; it does not substitute for a management sign-off where policy requires one.",
     "value_state": "INHERITED_FROM_TEAM18_NOT_INDEPENDENTLY_VERIFIED",
-    "_value_note": "17:45/17:55 are Team 18's approved values, carried over on the requester's instruction. No team-19 submission-time measurement was taken, so the cutoff is not independently justified. Measure it before treating a late filing as a breach.",
+    "_value_note": "17:15/17:15 are Team 18's approved values (17:45/17:55 until 2026-12-04; see team18_pilot.json _approval_history and _cost_of_the_earlier_cutoff), carried over on the requester's instruction. No team-19 submission-time measurement was taken, so the cutoff is not independently justified. Measure it before treating a late filing as a breach.",
     "_blos_note": "No BLOS API exists in this repository (CONTRACT.md 1.1); the approved repository file is the store. staging_ai.engine_config holds no key for 17:45."
   },
   "windows": {

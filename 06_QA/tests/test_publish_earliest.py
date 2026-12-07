@@ -62,15 +62,18 @@ def test_the_morning_pass_has_no_cutoff_at_all():
 
 @pytest.mark.parametrize("team", CHANGED)
 def test_the_eod_reporting_cutoff_was_not_touched(team):
-    #: Requirement 9 of the 2026-12-04 approval: the 17:45 snapshot and the
-    #: 17:55 trigger are the eBay EOD REPORTING rule, a different thing
-    #: from when a task may be published. Changing one must never move the
-    #: other, so the pair is pinned here beside the change that could.
+    #: Requirement 9 of the 2026-12-04 approval: the EOD REPORTING snapshot
+    #: and its trigger are a different thing from when a task may be
+    #: published. Changing one must never move the other, so the pair is
+    #: pinned here beside the change that could.
+    #: Both became 17:15 on 2026-12-04 at the requesting user's written
+    #: instruction (17:45/17:55 before that); the publish schedules did
+    #: not move, which is the whole point of this test.
     raw = json.loads(
         (ROOT / "config" / f"{team}_pilot.json").read_text(encoding="utf-8"))
     rc = raw["reconciliation_checkpoint"]
-    assert rc["time"] == "17:45"
-    assert rc["run_at"] == "17:55"
+    assert rc["time"] == "17:15"
+    assert rc["run_at"] == "17:15"
 
 
 @pytest.mark.parametrize("bad", [

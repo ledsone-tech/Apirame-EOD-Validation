@@ -465,11 +465,11 @@ def process_one(req: pr.Request, *, tab, queue, board, sheets, pilot,
         result, writeback_failed_marker=sync.WRITEBACK_FAILED)
     if delivery is not None:
         log(f"    delivery {delivery.state}: {delivery.reason}")
-        outcome = pr.Outcome(
-            outcome.state,
-            f"{outcome.reason} | {delivery.state}: {delivery.reason}"[:500],
-            outcome.bp_ref, outcome.findings)
-    return outcome
+    #: The merge lives in `publish_requests` so a test can reach it. It used
+    #: to be an inline f-string here reading `outcome.reason`, an attribute
+    #: `Outcome` does not have, on the one path a dry run never reaches.
+    #: See `pr.with_delivery` for what that cost.
+    return pr.with_delivery(outcome, delivery)
 
 
 def _refresh_bound(env_name: str, key: str, explicit):

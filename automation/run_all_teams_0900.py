@@ -577,9 +577,24 @@ def main(argv=None) -> int:
     # change the outcome of the work. Everything here is already on stdout,
     # which the wrapper captures, so the file is a convenience and not the
     # record of truth.
-    base = Path(__import__("os").environ.get("LOCALAPPDATA") or Path.home())
+    #
+    # A TEST MUST NEVER APPEND TO THIS FILE. The suite calls main() with
+    # run_phase mocked, so every pytest run used to append a block of
+    # fabricated `PASS` rows with `elapsed 0.0s` to the production
+    # evidence log - measured on 2026-12-04, where blocks timestamped
+    # 16:47:29 and 17:15:42 claimed all five teams PASS while no run had
+    # happened. A reader cannot tell those from a real run, which makes
+    # the whole file untrustworthy. So: under pytest, nothing is written
+    # unless a test names its own directory in PH_RUN_SUMMARY_DIR.
+    _env = __import__("os").environ
+    _dir = _env.get("PH_RUN_SUMMARY_DIR")
+    _under_pytest = bool(_env.get("PYTEST_CURRENT_TEST")) and not _dir
+    base = Path(_dir or _env.get("LOCALAPPDATA") or Path.home())
     logfile = base / "ph_all_teams_0900_summary.log"
     try:
+        if _under_pytest:
+            raise RuntimeError(
+                "running under pytest; set PH_RUN_SUMMARY_DIR to capture it")
         with logfile.open("a", encoding="utf-8") as fh:
             fh.write("=" * 60 + "\n")
             fh.write("\n".join(lines) + "\n")

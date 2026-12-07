@@ -1,7 +1,11 @@
 @echo off
 REM ---------------------------------------------------------------------------
 REM  Launcher for the Team 18 EOD reconciliation checkpoint:
-REM  a 17:45 Asia/Colombo business cutoff, fired by a 17:55 trigger.
+REM  the business cutoff is read from config (`reconciliation_checkpoint.time`,
+REM  17:45 until 2026-12-04 and 17:15 from it), and the trigger is its
+REM  `run_at`. Neither is a literal here. The task this launcher belongs to,
+REM  `Team18_EOD_Reconciliation`, is DISABLED and superseded by the all-teams
+REM  evening run; see CONTRACT.md 5.0a and 1.30.
 REM
 REM  Task Scheduler runs this, not python directly, so that every run leaves
 REM  an execution log with its exit code. A trigger that exists is not a run;

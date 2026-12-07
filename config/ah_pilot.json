@@ -1,0 +1,200 @@
+{
+  "_status": "NOT OPERATIONAL. Registration-only configuration for the Amazon Team (AH), written 2026-12-07. AH is NOT registered in collector.publish_profile or collector.team_profile - both are explicit tuples in code - so this file is inert: nothing loads it on a schedule and nothing publishes from it. It exists so that the verified facts about AH live in the engine's own configuration format instead of in prose, and so that the Task ID namespace and the publisher list are declared as UNAPPROVED rather than left undefined. Modelled on config/ebay_pilot.json, which is in the same position.",
+  "_provenance": "Every VERIFIED value below was read read-only on 2026-12-07 and its source query is recorded in Amazon_Team_EOD_Validation/03_Data/evidence_pack_2026-12-07.json or firestore_evidence_2026-12-07.json. Values marked PROPOSED were chosen by the pilot and approved by nobody. Fields that have no source are null with a note saying so; nothing here is inferred from another team.",
+  "team_id": null,
+  "_team_id_note": "AH is a DEPARTMENT, not a PH allocation team, so it has no team_id. Verified: staging_ai.v_staff_directory gives department = 'Amazon' for all five members and no PH team id; registry.team_directory holds no Amazon row at all. Same position as config/dm_pilot.json. Any code path that needs an int team_id must not be given one for AH.",
+  "team_key": "ah",
+  "team_name": "Amazon Team (AH)",
+  "timezone": "Asia/Colombo",
+  "source_of_record": {
+    "_note": "VERIFIED 2026-12-07. This is the correction that matters most about AH: the Google Sheet is NOT the origin. Evidence: Amazon_Team_EOD_Validation/02_Discovery/PHASE_A2_WEBSITE_FINDINGS.md.",
+    "application": "Amazon Team EOD Review System",
+    "url": "https://amazonaitool6-sketch.github.io/Amazon-Team-EOD-Review-System/",
+    "hosting": "GitHub Pages, static single-page app, no server of its own",
+    "authoritative_store": {
+      "kind": "google_firestore",
+      "project": "nivarnan-86f44",
+      "collection": "eod_tasks",
+      "day_document_key": "<YYYY-MM-DD>_<personId>",
+      "read_api": "Firestore REST API v1, GET only, Firebase Auth id token",
+      "credential": null,
+      "_credential_note": "BLOCKER B-13. No service credential exists. The 2026-12-07 read used a person's email and password supplied by the requester; that is not acceptable for a scheduled run. A Firebase service account scoped read-only to eod_tasks must be issued and kept in ~/.eod_secrets/. Until then this source cannot be read by any job."
+    },
+    "downstream_copies": [
+      {
+        "kind": "google_sheet",
+        "name": "EOD Register",
+        "tab": "Amazon Team",
+        "spreadsheet_id": null,
+        "_spreadsheet_id_note": "Deliberately absent. CLAUDE.md forbids committing spreadsheet ids. The id is in config/ah_mywork_sources.json, which is git-ignored and does not exist yet.",
+        "written_by": "a Google Apps Script web app, POSTed from the employee's browser with mode:'no-cors'",
+        "complete": false,
+        "_completeness_note": "BLOCKERS B-15 and B-16. eod_tasks/settings_app.sheetSkipTypes = ['Note','Team Related Tasks'], so those two task types never reach this sheet for anybody on any date - demonstrated on 2026-12-03 for one member: 10 rows in Firestore, 9 in the sheet. Leave, task priority, the stable per-task id and the server write timestamp are dropped too. And because the POST is mode:'no-cors' the website cannot read the response, so a failed append is undetectable and is never retried."
+      },
+      {
+        "kind": "postgres_mirror",
+        "tables": [
+          "registry.team_eod",
+          "registry.team_eod_daily"
+        ],
+        "loader_job": "TEAM_EOD_AMAZON",
+        "lag": "hours; loader runs off this PC, observed 16:00 then 20:00 from 2026-12-04",
+        "_note": "BLOCKER B-12, the loader is an unknown dependency. registry.team_eod.account is NULL on every Amazon row, so the account/marketplace dimension does not survive this hop either."
+      }
+    ],
+    "status_vocabulary": {
+      "_note": "VERIFIED from the application source, not merely observed in data. These three are the only values an employee can record.",
+      "pending": "To do",
+      "progress": "In progress",
+      "done": "Done",
+      "blocked": null,
+      "_blocked_note": "THERE IS NO BLOCKED STATUS. An AH employee cannot express 'blocked' at all, so a blocked count is permanently 0 and must be reported as 'the value does not exist', never as 'nobody was blocked'."
+    },
+    "submission_event": null,
+    "_submission_event_note": "BLOCKER B-05. The application has no submit button and records no submission. It autosaves on a debounce. The only clocks are the per-task 'at' (HH:MM, client clock) and the Firestore document _updateTime (a real server timestamp, but of the LAST write). 'EOD submitted at' therefore cannot be read from any layer; it can only be defined by management as a rule."
+  },
+  "task_id_prefix": {
+    "_note": "The Task ID namespace an AH Central Task Queue would issue. Read by collector.task_id_namespace and by nothing else. The module REFUSES while state is PROPOSED, which is the intended behaviour here: no AH namespace has been approved by anybody. Collision check done 2026-12-07 against the namespaces already declared - TMP-18-, TMP-DM-, TMP-19-, TMP-20-, TMP-22-, TMP-23-, TMP-EBAY- - and TMP-AH- clashes with none of them. NOT checked against collector.task_identity.team_token('AH'); do that before approving, so TMP-AH- cannot repeat the TMP-DM- defect where a declared prefix was invalid to its own validator.",
+    "value": "TMP-AH-",
+    "issuing": "MANUAL_ONLY",
+    "state": "PROPOSED",
+    "approved_by": null,
+    "approved_at": null,
+    "management_signoff": null,
+    "_do_not_confuse_with": "The codes in the AH register (AH, ML, LF, RK, FPC, KR, TRT, MIU, PC, PI, RC, BG, MS, AAH, RR, PW, GW, TD, YV, YTV) are the application's own task-TYPE codes from eod_tasks/settings_task_types, and the number after one is a per-person, per-day counter within that type. They are NOT task identities and they are NOT in this namespace. The stable per-task identity is the Firestore field 'id' (e.g. mxcp7h9i5mf), which the Google Sheet drops."
+  },
+  "assignment_checkpoint": null,
+  "_assignment_checkpoint_note": "BLOCKER B-03. There is no AH assignment source anywhere: registry.team_assigned_tasks holds 15 rows, all team = 'CPPC', and the application records no assignment event of any kind - settings_task_types defines task TYPES, not assignments. So Assigned Date, Due Date and Assigned Tasks have no source and stay NOT VERIFIED.",
+  "eod_checkpoint": "15:00",
+  "_eod_checkpoint_note": "VERIFIED as the MY WORK ITEM deadline only: staging_ai.engine_config.eod_deadline_sl = '15:00' under MD-064, and 'Amazon' is explicitly listed in eod_deadline_departments (MDI-20261027-39). This is NOT a register-filing deadline - BLOCKER B-04, no approved AH filing deadline exists. It is also NOT the 17:50/17:55 value used by Team 23 and the eBay pilot; that is a different team's number and must not be copied here.",
+  "reconciliation_checkpoint": null,
+  "_reconciliation_checkpoint_note": "PROPOSED, not approved: 09:00 Asia/Colombo reading the PREVIOUS working day, joining the existing shared Team18_Daily_0900_Validation schedule rather than creating a new one. A previous day is closed and fully synced, which avoids the open-day lag. Blocked by B-08 (AH is not in collector.publish_profile), B-12 (the loader) and B-13 (no Firestore credential).",
+  "roster": {
+    "_note": "VERIFIED on 2026-12-07 by three sources that agree: staging_ai.v_staff_directory (department 'Amazon'), management_aios.staff_dashboard_records, and the application's own eod_tasks/settings_access. NAMES AND EMPLOYEE IDS ARE DELIBERATELY ABSENT, as in config/ebay_pilot.json: CLAUDE.md forbids committing staff names, and this file is in the tracked config/*_pilot.json class. The Firestore person key for each staff_id belongs in config/ah_mywork_sources.json, which is git-ignored (listed in .gitignore on 2026-12-07, before any such file was created) and does not exist yet. mapping_confirmed is false for every member: BLOCKER B-02, nobody has signed off the person-key to staff_id mapping.",
+    "members": [
+      {
+        "staff_id": 27,
+        "firestore_person_key": null,
+        "_firestore_person_key_note": "Held in the git-ignored config/ah_mywork_sources.json, not here.",
+        "role": "team_lead",
+        "app_role": "admin",
+        "app_teams": [
+          "amazon",
+          "inventory",
+          "ppcteam"
+        ],
+        "mapping_basis": "name match across v_staff_directory and staff_dashboard_records; owns the EOD Register spreadsheet under the same work account",
+        "mapping_confirmed": false
+      },
+      {
+        "staff_id": 30,
+        "firestore_person_key": null,
+        "_firestore_person_key_note": "Held in the git-ignored config/ah_mywork_sources.json, not here.",
+        "role": "member",
+        "app_role": "admin",
+        "app_teams": [
+          "amazon"
+        ],
+        "mapping_basis": "name match across both registries",
+        "mapping_confirmed": false
+      },
+      {
+        "staff_id": 37,
+        "firestore_person_key": null,
+        "_firestore_person_key_note": "Held in the git-ignored config/ah_mywork_sources.json, not here.",
+        "role": "member",
+        "app_role": null,
+        "app_teams": [],
+        "mapping_basis": "name match across both registries",
+        "mapping_confirmed": false,
+        "_no_login_note": "BLOCKER B-17. This member has NO entry in eod_tasks/settings_access, so cannot file their own EOD, yet day documents exist under their person key - somebody else writes them. Either issue an account or record formally who files on their behalf."
+      },
+      {
+        "staff_id": 164,
+        "firestore_person_key": null,
+        "_firestore_person_key_note": "Held in the git-ignored config/ah_mywork_sources.json, not here.",
+        "role": "member",
+        "app_role": "admin",
+        "app_teams": [
+          "amazon"
+        ],
+        "mapping_basis": "name match across both registries",
+        "mapping_confirmed": false
+      },
+      {
+        "staff_id": 176,
+        "firestore_person_key": null,
+        "_firestore_person_key_note": "Held in the git-ignored config/ah_mywork_sources.json, not here.",
+        "role": "member",
+        "app_role": "admin",
+        "app_teams": [
+          "amazon"
+        ],
+        "mapping_basis": "name match across both registries",
+        "mapping_confirmed": false
+      }
+    ],
+    "non_roster_accounts_with_amazon_access": [
+      {
+        "label": "super user",
+        "app_role": "super",
+        "staff_id": null,
+        "_note": "Holds the highest role in the application and set the sheet-export filter on 2026-12-05. Not resolvable to a staff_id from any registry."
+      },
+      {
+        "label": "an admin account not on the Amazon roster",
+        "app_role": "admin",
+        "staff_id": null,
+        "_note": "Has Amazon access in the application but is NOT on the Amazon roster in staging_ai.v_staff_directory, and files no day documents. Unresolved. The account is named in Amazon_Team_EOD_Validation/03_Data/firestore_evidence_2026-12-07.json, which is git-ignored."
+      }
+    ],
+    "_privilege_note": "BLOCKER B-18. Of six active accounts, five are 'admin' and one is 'super'; the application's least-privilege 'user' role is used by nobody. Every admin can read and write every Amazon employee's records, which is why one person's rows were last saved by a different account. Authorisation in this app is CLIENT-SIDE only; the real gate is the Firestore security rules, which are unreadable from here (B-14)."
+  },
+  "dashboard_assignee_mapping": {
+    "_note": "No PH Dashboard assignee ids apply to AH: it is not a PH allocation team and its work does not arrive through the PH Dashboard. The application's own person keys are the roster's firestore_person_key values above. Nothing to map until a Central Task Queue is approved.",
+    "entries": []
+  },
+  "publishers": {
+    "_note": "Who may put a task on an AH Central Task Queue tab. An entry is AUTHORISED only when staff_id is set AND approved_by/approved_at are both set - collector.task_queue.Publisher.authorised, unchanged. THIS FILE APPROVES NOBODY, and the list is empty rather than nominal so that no name here can be mistaken for an approval. Verified 2026-12-07: no ~/.eod_secrets/ah_publishers.json overlay exists, and creating that file IS the act of approval - BLOCKER B-07.",
+    "entries": []
+  },
+  "priority": {
+    "_note": "The application records a per-task priority of High / Medium / Low (Firestore field 'priority'; every row read on 2026-12-07 was 'Medium'), and the Google Sheet export drops it. That is the SOURCE vocabulary, observed. It is NOT an approved AH priority ladder, and it is not the 8-key PRIORITY_MAP the Team 18 queue uses - a label outside that map publishes as TASK. No AH ladder is approved; this block states the observed values and approves none.",
+    "observed_source_values": [
+      "High",
+      "Medium",
+      "Low"
+    ],
+    "approved_ladder": null,
+    "approved_by": null,
+    "approved_at": null
+  },
+  "windows": {
+    "_note": "Reporting windows, carried over as the PH defaults so collector.checkpoints could load this team at all if it were ever registered. These are development defaults for AH, not approved operational values.",
+    "work_date_morning_cutoff": "12:00",
+    "task_history_lookback_days": 30,
+    "recent_engine_output_lookback_days": 7
+  },
+  "feed_health": {
+    "_note": "PH defaults, NOT an approved AH SLA. Note that the AH chain has three hops and the riskiest one is unmonitorable: the browser-to-sheet POST is mode:'no-cors' (B-16), so a staleness threshold on the sheet cannot distinguish 'nobody worked' from 'the export silently failed'. Reading Firestore directly removes that ambiguity.",
+    "stale_minutes": 90,
+    "treat_loading_as_unavailable": true,
+    "approved_by": null,
+    "approved_at": null
+  },
+  "event_cutoff_rule": {
+    "_note": "Rule B ('at or before the cutoff'), the same development candidate the PH teams use. Carrying it over is a development default, not a verified AH choice. Carry-over for AH is computable from the stable Firestore task 'id' (B-03 update 2026-12-07) but the RULE for it is unapproved, so no carry-over figure is published.",
+    "rule": "B",
+    "approved_by": null,
+    "approved_at": null
+  },
+  "_privileged_role_authorised_absent": "No AH privileged role is authorised. Nothing in this configuration grants anybody a write path, and AH is absent from collector.publish_profile, so there is no identity under which an AH publish could occur.",
+  "_qa_decision_rule_absent": "BLOCKER B-09. No management-approved AH scoring or PASS/FAIL rule exists, so the pilot issues no PASS, no FAIL, no score and no rank anywhere. A green 'done' toggle in the application is a CLAIM by the employee and is reported as 'Claimed Completed'. Verified Completed, Evidence Verified, On-Time/Late and Validation Result all stay NOT VERIFIED.",
+  "escalation": {
+    "_note": "NO AH ESCALATION POLICY IS APPROVED, so none is invented here. Tier recipients are UNRESOLVED and send_enabled is false: the engine would record what it would send and transmit nothing. The block exists because collector.task_queue.load_pilot_config requires the key - without it this config cannot be read at all.",
+    "send_enabled": false,
+    "approved_by": null,
+    "approved_at": null,
+    "tiers": []
+  }
+}

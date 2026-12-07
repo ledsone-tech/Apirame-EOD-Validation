@@ -3,7 +3,100 @@
 **Last updated:** 2026-12-04 (Asia/Colombo). Overwrite this file at every checkpoint. A fuller handoff for a new session:
 `memory/handoff-2026-11-11.md` (older but still valid for background).
 
-## Update 2026-12-04, afternoon (latest) — teams 22/23 delivered; DOOR 0 added
+## Update 2026-12-04, 17:22 (latest) - PH all-teams evening EOD moved to 17:15, and it RAN
+
+Suite **3507 passed, 5 skipped**. Not committed. Detail: `CONTRACT.md` §1.30.
+
+- **Requested:** *"ph oda all team sheet um eod vanthu 17.15 ku eod script
+  run aaganum"*. Done, and **it ran live at 17:15:01 → 17:21:38, rc=0, all
+  five teams A+A2 PASS** (team18 65.2s, team19 61.4s, team22 59.0s, team23
+  64.3s, team20 58.6s). First all-teams evening run ever to finish - the
+  2026-12-03 one was slept on after team18.
+- **The cutoff had to move with the trigger, 17:45 → 17:15.** `load()`
+  refuses `run_at < cutoff` and `run_three_source_checkpoint` refuses a 1745
+  checkpoint before its cutoff without `--force`, so a 17:15 trigger on a
+  17:45 cutoff was only reachable by bypassing a guard. Both moved in all
+  five PH configs; `approved_by` is now the requesting user, **Apirame is
+  not credited with 17:15**, `management_signoff` stays `PENDING`, and 17:50
+  + 17:45/17:55 are kept in `_approval_history`.
+- **Cost:** an EOD filed 17:15-17:45 misses that evening's reading and is
+  picked up by the next 09:00 run (idempotent `history_block.merge`). The
+  15:00 deadline did not move. No 429: the run ends ~3 min before the 17:25
+  second triggers of the queue publisher and the DM sweep.
+- **Two defects found and fixed, neither caused by the new time:**
+  (a) `0xC000013A` on this task does **not** mean the run stopped - the
+  `cscript` launcher died at 17:15:57 while `cmd`+`python` finished
+  detached; count started blocks and look for the PID before restarting,
+  or two `--live` runs hit the same workbooks. (b) **the test suite was
+  appending fabricated all-`PASS` blocks (`elapsed 0.0s`) to the production
+  summary logs** - both runners now refuse to write under
+  `PYTEST_CURRENT_TEST` unless `PH_RUN_SUMMARY_DIR` is set. Blocks in those
+  files before 2026-12-04 17:20 showing `elapsed 0.0s` are test artefacts.
+- **Flaky, not investigated:** `test_verify_ebay_delivery.py::test_reading_an_employee_sheet_refuses_while_the_layout_is_unverified`
+  failed once (*"no sheet_id recorded for staff 242"*) then passed with no
+  change - order- or state-dependent.
+
+## Update 2026-12-04, 17:12 - eBay queue dropdowns fixed LIVE
+
+Suite **3506 passed, 5 skipped**; eBay repo 310; Node 79+112+96. Not committed.
+
+- **The live `Central Task Queue` had no `Assigned To` and no `Publisher`
+  dropdown.** Added, rows 5-500, strict, by
+  `automation/repair_ebay_queue_dropdowns.py` (dry run default; `--live`
+  backs up to `~/.eod_secrets/ebay_queue_backups/` first). Values come from
+  `_roster()` and the authorised publishers at run time, so sheet and
+  resolver cannot drift. Priority/Status/Sync/Objective were already correct
+  at rows 5-500 - an earlier "rows 5-60" note was my own read-window artefact.
+- **`config/ebay_mywork_sources.json` created** (git-ignored; the gitignore
+  line was missing, which would have committed 8 staff names). It supplies
+  the names `_roster()` needs - without it no eBay task can resolve an
+  assignee. `sheet_id` left null: no employee sheet has been opened.
+- Three key bugs fixed: the template and `verify_ebay_delivery.py` both read
+  `employees` where the code reads `sources`; `POSITION_SQL` compared a
+  bigint `post_id` to a text `item_id` holding `BP-<n>`.
+- **Still blocked, unchanged:** `dsn`, `approved_by`, `enabled`. Plus
+  authorisation to open employee My Work sheets, the lead's confirmation of
+  the 7 Dashboard pairs, and who the LEADREV reviewer is.
+
+## Update 2026-12-04, evening — eBay Apps Script derived and executed
+
+Suite **3437 passed, 5 skipped**. Not committed. Detail:
+`memory/sessions/2026-12-04.md`. Report:
+`09_Documentation/EBAY_APPS_SCRIPT_VERIFICATION.md`.
+
+- **eBay registered as a seventh publish profile**: `EBAY-QUEUE-` /
+  `EBAY_QUEUE`, own log, heartbeat and overlay. Grants nothing:
+  `task_id_prefix` raises while the namespace is PROPOSED, and no publisher
+  is authorised. The worker can now IDENTIFY an eBay request instead of
+  answering `unknown team 'ebay'`.
+- **`automation/generate_ebay_apps_script.py`** derives four `.gs` files from
+  the Team 18 source by a declared substitution table (eBay is DM-shaped:
+  no `team_id`, word-shaped token, so it is not the numeric generator's).
+  `test_ebay_apps_script.py` regenerates and compares — 38 tests.
+- **The generated code was EXECUTED**, not just diffed:
+  `06_QA/tests/gs/test_ebay_queue_validation_gs.js`, 78 checks, 0 failed,
+  covering all eight functions the brief names. Add/Edit write no cell
+  value; one click appends exactly one request row with an empty BP Ref; a
+  second click, an INVALID row and a declined confirmation all append
+  nothing.
+- **Priority conflict resolved, and the sheet was the wrong side.**
+  `PRIORITY_MAP` has eight keys (four bands + P0-P3) and
+  `.get(label, "TASK")`, so a task marked plain `URGENT` from PH's dropdown
+  publishes as an ordinary TASK. The eBay workbook now carries the approved
+  eight. PH's own sheet was NOT changed.
+- **Defect fixed in shared code**: `test_publish_profile.py` read
+  `task_id_prefix`, which raises for an unapproved namespace — so one
+  PROPOSED team turned a seven-team uniqueness check into an error that
+  checked nobody. Added `declared_task_id_prefix`. Second instance of this
+  class; the first was `assert_isolated`.
+- **Still BLOCKED on three approvals**, none of them mine: the `TMP-EBAY-`
+  namespace (PROPOSED), an authorised publisher (candidate staff_id 242
+  from a NAME match only — `resolve_publisher` says a name match authorises
+  nothing), and the per-employee Dashboard-id -> staff_id mapping
+  (UNRESOLVED; `public.auth_user` holds no row for the nominated account).
+  Nothing is installed and nothing was published.
+
+## Update 2026-12-04, afternoon — teams 22/23 delivered; DOOR 0 added
 
 Suite **3397 passed, 5 skipped**. Committed, `0a1207c`. Detail:
 `memory/sessions/2026-12-04.md`.
