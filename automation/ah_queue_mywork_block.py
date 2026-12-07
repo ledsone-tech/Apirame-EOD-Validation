@@ -68,14 +68,28 @@ BANNER_ROW = 54
 SUBHEAD_ROW = 55
 DATA_FIRST_ROW = 56
 
-COLS = ["Ref", "Employee", "Kind", "Task", "Priority", "Due",
-        "Created", "Source", "Owner", "Post ID"]
+#: The report uses the SAME 21 columns as the lead's rows above it, read
+#: from the queue contract rather than retyped, so row 55 cannot drift from
+#: row 2. A second schema for the same tab would make two column meanings
+#: for one column letter.
+def canonical_headings() -> list[str]:
+    sys.path.insert(0, r"C:/Users/LED 222/Peries-EOD-Validation-Team-Configurable/04_Build")
+    from collector import dm_queue as tmpl
+    return [c.heading for c in tmpl.COLUMNS]
+
+
+#: What the source genuinely has no column for. Worded as 04 ASSIGNMENT
+#: MIRROR already words it, so the same absence reads the same way on both
+#: tabs - and never as a blank, which would look like nobody filled it in.
+ABSENT = "not recorded in the source"
+NOT_READ = "not selected by the source read"
 
 #: Only these two shapes of source_ref are not assigned work.
 NOT_AN_ASSIGNMENT = {
     "EOD-MISS:": "EOD REMINDER - not assigned work",
     "LEADTASK:": "LEAD NAG - not assigned work",
 }
+ASSIGNED = "existing assigned task, read-only"
 
 def reserved(a1: str) -> str:
     """A1 range inside the reserved zone, or a refusal.
@@ -109,7 +123,7 @@ def kind_of(source_ref: str) -> str:
             return label
     if (source_ref or "").startswith("AH-QUEUE-"):
         return "AH QUEUE - published from this tab"
-    return "ASSIGNED TASK"
+    return ASSIGNED
 
 
 def fetch(work_date: str) -> tuple[list[dict], str]:
@@ -134,27 +148,65 @@ def fetch(work_date: str) -> tuple[list[dict], str]:
 
 
 def rows_for(posts: list[dict], names: dict[int, str]) -> list[list[str]]:
+    """One board task per row, mapped onto the 21 canonical columns.
+
+    Three mappings are deliberate, and all three are places where guessing
+    would have put a wrong fact in a column that looks authoritative:
+
+    * `Publisher` is left as a classification, NOT `owner_bot`. TAB 04
+      ASSIGNMENT MIRROR does put owner_bot there ("Grok Bot"), and that is
+      the mapping this module was told not to repeat: owner_bot is the
+      producer that created the record, while Publisher means the person who
+      published it through this tab. Nobody did. owner_bot goes to
+      `Task Source`, where provenance belongs.
+    * `Current Status` records only what the source knows - that the row is
+      open. It is NOT an employee's completion: nothing in
+      person_board_post is the employee saying they finished, and only their
+      own My Work column A is that.
+    * `Created At` is the database creation time, which is not the same fact
+      as the employee doing anything.
+
+    `BP Ref (Phase 2)` is `BP-<post_id>`, the ref the employee actually sees
+    on their My Work sheet - verified earlier, 8 of 8 refs resolving to the
+    right staff id. TAB 04 puts `source_ref` in that column instead, which
+    is a different thing; this module does not copy that, and TAB 04 has not
+    been changed on the quiet either.
+    """
     out = []
     for p in posts:
         text = " ".join(str(p.get("text") or "").split())
-        out.append([
-            f"BP-{p['post_id']}",
-            names.get(p["staff_id"], f"staff {p['staff_id']}"),
-            kind_of(p.get("source_ref") or ""),
-            text[:300],
-            str(p.get("priority") or ""),
-            str(p.get("due_on") or "no due date"),
-            str(p.get("created_at") or "")[:10],
-            str(p.get("source_ref") or ""),
-            str(p.get("owner_bot") or ""),
-            str(p["post_id"]),
-        ])
+        detail = " ".join(str(p.get("detail") or "").split())
+        kind = kind_of(p.get("source_ref") or "")
+        row = [""] * 21
+        row[0] = str(p["post_id"])                      # Task ID
+        row[1] = f"BP-{p['post_id']}"                   # BP Ref (Phase 2)
+        row[2] = names.get(p["staff_id"], f"staff {p['staff_id']}")
+        row[3] = "n/a - not published from this tab"    # Publisher
+        row[4] = text[:300]                             # Task Title
+        row[5] = (detail or text)[:400]                 # Instructions
+        row[6] = ABSENT                                 # Deliverable
+        row[7] = ABSENT                                 # Acceptance Criteria
+        row[8] = str(p.get("priority") or "")           # Priority
+        row[9] = str(p.get("created_at") or "")[:10]    # Assignment Date
+        row[10] = str(p.get("due_on") or "no due date")  # Deadline
+        row[11] = "OPEN - no employee completion in this source"
+        row[12] = str(p.get("created_at") or "")[:16]   # Created At
+        row[13] = f"MIRROR - {kind}"                    # Sync Status
+        row[14] = "MIRROR"                              # Required Fields
+        row[15] = "Deliverable, Acceptance Criteria (no column in the source)"
+        row[16] = str(p.get("objective") or "")         # Objective
+        row[17] = NOT_READ                              # Objective How
+        row[18] = NOT_READ                              # Value GBP/week
+        row[19] = (f"{p.get('owner_bot') or '(none)'} via "
+                   f"staging_ai.person_board_post")     # Task Source
+        row[20] = str(p.get("created_by") or "")        # Authority Ref
+        out.append(row)
     return out
 
 
 def banner(posts: list[dict], names: dict[int, str], stamp: str) -> str:
     real = sum(1 for p in posts
-               if kind_of(p.get("source_ref") or "") == "ASSIGNED TASK")
+               if kind_of(p.get("source_ref") or "") == ASSIGNED)
     other = len(posts) - real
     with_work = {p["staff_id"] for p in posts}
     idle = sorted(n for i, n in names.items() if i not in with_work)
@@ -187,45 +239,69 @@ def main() -> int:
     data = rows_for(posts, names)
 
     print(f"open posts for the roster : {len(posts)}")
+    # Preview the columns a reader checks: ref, who, what kind of row it is,
+    # the deadline, and the start of the title.
     for r in data:
-        print(f"   {r[0]:>10s} {r[1]:<10s} {r[2]:<34s} {r[5]:<12s} {r[3][:48]}")
+        print(f"   {r[1]:<11s} {r[2]:<10s} {r[13]:<46s} "
+              f"{r[10]:<12s} {r[4][:44]}")
     if not data:
         print("   (none - the block will show that, not a blank)")
 
-    s = pub.session()
-    grid = s.get(f"{API}/{book}?fields=sheets(properties(title,"
+    s_sess = pub.session()
+    grid = s_sess.get(f"{API}/{book}?fields=sheets(properties(title,"
                  f"gridProperties(rowCount)))", timeout=60).json()
     last = next(sh["properties"]["gridProperties"]["rowCount"]
                 for sh in grid["sheets"]
                 if sh["properties"]["title"] == TAB)
 
-    # Column A of the banner row carries a short tag, and the long banner
+    # Row 55 must BE row 2, not merely resemble it. The headings come from
+    # the queue contract, and then the live row 2 is read and compared: if
+    # the workbook's own header row ever differs from the contract, the two
+    # halves of this tab would carry the same letters with different
+    # meanings, which is worse than refusing.
+    want = canonical_headings()
+    live_q = urllib.parse.quote(f"'{TAB}'!A2:U2")
+    live = s_sess.get(f"{API}/{book}/values/{live_q}",
+                      timeout=60).json().get("values", [[]])[0]
+    if [h.strip() for h in live] != [h.strip() for h in want]:
+        print("REFUSED: row 2 does not match the queue contract, so the "
+              "report cannot be written under the same headers.")
+        print(f"  row 2    : {live}")
+        print(f"  contract : {want}")
+        print("Nothing was written.")
+        return 3
+    print(f"headers   : row 55 will carry row 2's {len(want)} columns exactly")
+
+    # Column A of the banner row carries a short tag and the long banner
     # goes in B: column A is FROZEN on this tab, and Sheets refuses to merge
     # across a frozen boundary ("You can't merge frozen and non-frozen
     # columns"), so the merged banner has to start at B.
-    body = [["TODAY", banner(posts, names, stamp)] + [""] * (len(COLS) - 2),
-            COLS] + (data or [["(nothing open on any My Work sheet today)"]
-                              + [""] * (len(COLS) - 1)])
+    pad = lambda r: (r + [""] * 21)[:21]
+    body = [pad(["TODAY", banner(posts, names, stamp)]),
+            want] + (data or [pad(["", "(nothing open on any My Work sheet "
+                                   "today - not an error: see the banner)"])])
     first = reserved(f"A{BANNER_ROW}")
     clear_from = BANNER_ROW + len(body)
-    print(f"\nwrites {first} ({len(body)} rows), then clears "
-          f"A{clear_from}:J{last}")
+    print(f"writes {first} ({len(body)} rows x 21), then clears "
+          f"A{clear_from}:U{last}")
     if not a.apply:
         print("PLAN ONLY. Re-run with --apply.")
         return 0
 
-    r = s.put(f"{API}/{book}/values/{urllib.parse.quote(first)}"
-              f"?valueInputOption=RAW",
-              json={"values": body}, timeout=120)
+    r = s_sess.put(f"{API}/{book}/values/{urllib.parse.quote(first)}"
+                   f"?valueInputOption=RAW",
+                   json={"values": body}, timeout=120)
     if r.status_code >= 300:
-        print(f"write FAILED: HTTP {r.status_code}\n{r.text[:400]}")
+        print(f"write FAILED: HTTP {r.status_code}")
+        print(r.text[:400])
         return 2
     if clear_from <= last:
-        rng = reserved(f"A{clear_from}:J{last}")
-        c = s.post(f"{API}/{book}/values:batchClear",
-                   json={"ranges": [rng]}, timeout=120)
+        rng = reserved(f"A{clear_from}:U{last}")
+        c = s_sess.post(f"{API}/{book}/values:batchClear",
+                        json={"ranges": [rng]}, timeout=120)
         if c.status_code >= 300:
-            print(f"clear FAILED: HTTP {c.status_code}\n{c.text[:400]}")
+            print(f"clear FAILED: HTTP {c.status_code}")
+            print(c.text[:400])
             return 2
     print(f"block written. Rows 3-{LEAD_LAST_ROW} were not touched.")
     return 0

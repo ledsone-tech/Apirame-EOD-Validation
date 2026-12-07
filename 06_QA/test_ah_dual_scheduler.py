@@ -876,8 +876,13 @@ def test_the_my_work_block_cannot_reach_the_leads_entry_rows():
     with pytest.raises(ValueError, match="names no row"):
         mod.reserved("A:U")
 
-    # both schedulers refresh it
-    for name in ("collect_ah_1750.py", "run_ah_0900.py"):
+    # Both scheduled paths refresh it. run_ah_sheetpg.py is in this list
+    # because it, not run_ah_0900.py, is what the 09:00 task actually runs:
+    # action 2 of Team18_Daily_0900_Validation is run_ah_sheetpg_hidden.vbs.
+    # run_ah_0900.py's sheet+postgres mode returns before its own refresh and
+    # delegates here, so a hook only there would never run in the morning.
+    for name in ("collect_ah_1750.py", "run_ah_0900.py",
+                 "run_ah_sheetpg.py"):
         src = (AUTOMATION / name).read_text(encoding="utf-8")
         assert "ah_queue_mywork_block.py" in src, f"{name} does not refresh it"
 
@@ -885,6 +890,31 @@ def test_the_my_work_block_cannot_reach_the_leads_entry_rows():
     # it says what each row IS, so a reminder is never shown as assigned work
     assert '"EOD-MISS:": "EOD REMINDER - not assigned work"' in code
     assert '"LEADTASK:": "LEAD NAG - not assigned work"' in code
+
+    # ONE schema for the tab: the report's headers are the lead's headers,
+    # taken from the queue contract rather than retyped, and the live row 2
+    # is compared before anything is written. Two schemas on one tab would
+    # give one column letter two meanings.
+    assert "def canonical_headings()" in code
+    assert "c.heading for c in tmpl.COLUMNS" in code
+    assert "if [h.strip() for h in live] != [h.strip() for h in want]:" in code
+    assert "REFUSED: row 2 does not match the queue contract" in code
+    assert len(mod.canonical_headings()) == 21
+    # the old 10-column report schema is gone
+    assert '"Ref", "Employee", "Kind"' not in code
+    assert "COLS = [" not in code
+    # rows are 21 wide, and the clear covers all 21 columns
+    assert 'row = [""] * 21' in code
+    assert 'f"A{clear_from}:U{last}"' in code
+
+    # Publisher is NOT owner_bot, and status is NOT a completion claim.
+    assert '"n/a - not published from this tab"' in code
+    assert '"OPEN - no employee completion in this source"' in code
+    assert "row[19]" in code and "owner_bot" in code, (
+        "owner_bot must still reach Task Source, column 19")
+    assert "staging_ai.person_board_post" in code
+    # and it must NOT be the Publisher, which is what TAB 04 does
+    assert 'row[3] = "n/a - not published from this tab"' in code
     # It publishes nothing, and reuses the project's existing read.
     # Executable code only: the module's docstring explains that it does NOT
     # call fn_task_submit, and a raw scan matches that sentence. This is the

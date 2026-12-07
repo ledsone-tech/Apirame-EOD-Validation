@@ -212,6 +212,22 @@ def main() -> int:
         print(proc.stderr.strip()[-1200:])
         return 6
     print("  refresh     : done - three tab ranges rewritten, values only")
+
+    # TAB 02's read-only zone. THIS is the module the 09:00 scheduled action
+    # actually runs - action 2 of Team18_Daily_0900_Validation is
+    # run_ah_sheetpg_hidden.vbs, not run_ah_0900.py, whose sheet+postgres
+    # mode returns before its own refresh and delegates here. A hook placed
+    # only there would never have run in the morning, and the block would
+    # have quietly shown the previous evening's tasks every day.
+    blk = subprocess.run(
+        [sys.executable, str(HERE / "ah_queue_mywork_block.py"),
+         "--apply", "--workbook", a.workbook], capture_output=True,
+        text=True, cwd=str(HERE.parent), timeout=600)
+    _tail = (blk.stdout or "").strip().splitlines()
+    print("  my work     : " + (_tail[-1] if _tail else "(no output)"))
+    if blk.returncode:
+        print(f"  my work     : FAILED rc={blk.returncode} - TAB 02's "
+              f"read-only zone may be stale; the refresh above stands.")
     return 0
 
 
