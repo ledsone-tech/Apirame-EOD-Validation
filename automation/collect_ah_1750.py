@@ -76,6 +76,15 @@ def write_immutable(payload: dict, path: Path) -> Path:
 
 def collect(work_date: str, allow_dev: bool) -> dict:
     cap = src.capture(REGISTER, [work_date], allow_dev)
+    # Write the capture to disk as well as the snapshot. The tab builder and
+    # the publisher both read the NEWEST capture file, so without this the
+    # 17:50 run would collect fresh data and then build the tabs from
+    # whatever capture happened to be lying there - which is exactly what it
+    # did until this was found: the queue tab stayed empty because the stale
+    # capture had no board data in it.
+    cap_path = base.DATA / f"sheetpg_capture_{datetime.now(base.SL):%Y-%m-%dT%H%M}.json"
+    cap_path.write_text(json.dumps(cap, ensure_ascii=False, indent=1),
+                        encoding="utf-8")
     board = src.read_board_tasks(work_date, allow_dev)
     pg = cap["_postgres"]
 
@@ -95,6 +104,7 @@ def collect(work_date: str, allow_dev: bool) -> dict:
                                "against this to find what changed after 17:50",
         },
         "_sources": {
+            "capture_file": cap_path.name,
             "register": {"read_at": cap["_source"]["captured_at"],
                          "person_days_for_this_date": len(docs),
                          "task_rows_for_this_date": rows,
@@ -170,6 +180,7 @@ def main() -> int:
     print(f"  quality     : {payload['_quality']['employee_work_quality']} "
           f"- no approved AH PASS rule (B-09)")
 
+    print(f"  capture     : {payload['_sources']['capture_file']}")
     out = write_immutable(payload, SNAPSHOTS /
                           f"ah_1750_{work_date}_{stamp:%Y-%m-%dT%H%M}.json")
     writable = os.access(out, os.W_OK)

@@ -333,3 +333,63 @@ def test_16b_the_1750_task_is_separate_from_the_ph_task():
     text = (AUTOMATION / "run_ah_1750.cmd").read_text(encoding="utf-8")
     assert "OWN scheduled task" in text
     assert "run_all_teams_0900" not in text
+
+
+# ------------------------------------------------ TAB 02: assignment records
+
+def _board_cap(available=True):
+    return {"_board": {
+        "_available": available,
+        "_reason": "" if available else "gate shut",
+        "by_staff": {"27": [{"post_id": 1, "source_ref": "X-1", "priority": "TASK",
+                             "text": "t", "detail": "d", "due_on": "2026-12-07",
+                             "created_at": "2026-12-07 10:00", "created_by": "c",
+                             "owner_bot": "Amazon", "closed_at": None,
+                             "objective": "OBJ-1", "value_gbp_week": None}]}}}
+
+
+def test_tab02_rows_are_full_width_or_the_merge_swallows_them():
+    """Every queue row must carry all 18 cells.
+
+    Row 2 of this tab is a merged A2:R2 cell in the template. A row written
+    there keeps column A only - which silently lost 17 cells on the first
+    assignment row until the merge was found. The note owns that row now and
+    the assignments start at row 3.
+    """
+    import publish_ah_workbook as pub
+    rows = pub.tab2_rows(_board_cap())
+    assert len(rows) == 1
+    assert len(rows[0]) == len(pub.TAB2_HEADER) == 18
+
+
+def test_tab02_note_is_written_before_any_assignment_row():
+    import publish_ah_workbook as pub
+    code = (AUTOMATION / "publish_ah_workbook.py").read_text(encoding="utf-8")
+    assembly = code.split('("02 CENTRAL TASK QUEUE"')[1][:200]
+    assert "[TAB2_HEADER, tab2_note()] + tab2_rows" in assembly, (
+        "the note must sit in the merged row 2, before the assignments")
+
+
+def test_tab02_says_which_fields_the_source_cannot_supply():
+    import publish_ah_workbook as pub
+    row = pub.tab2_rows(_board_cap())[0]
+    assert row[6] == "not recorded in the source"      # Deliverable
+    assert row[7] == "not recorded in the source"      # Acceptance Criteria
+    assert "no column in the source" in row[14]
+    assert "NOT published by this tool" in row[13]
+
+
+def test_tab02_is_empty_when_the_board_cannot_be_read():
+    """No board, no invented rows."""
+    import publish_ah_workbook as pub
+    assert pub.tab2_rows(_board_cap(available=False)) == []
+    assert pub.tab2_rows({}) == []
+
+
+def test_the_1750_collector_writes_the_capture_it_built_from():
+    """The builder and publisher both read the NEWEST capture file, so the
+    collector must write its own or the tabs come from a stale one - which is
+    why the queue tab was empty at first."""
+    code = (AUTOMATION / "collect_ah_1750.py").read_text(encoding="utf-8")
+    assert "sheetpg_capture_" in code
+    assert "cap_path.write_text" in code

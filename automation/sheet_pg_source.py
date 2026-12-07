@@ -338,7 +338,12 @@ def capture(sheet_id: str, dates: list[str],
     snap = read_register(sheet_id)
     docs, labels, hours_ids, col_names = documents_from_register(snap)
     pg = read_postgres(dates, allow_dev_pg)
+    # The assignment records that actually exist for this roster. Read-only:
+    # showing them is reporting, not publishing, and the queue tab says so.
+    board = read_board_tasks(dates[0], allow_dev_pg) if dates else {
+        "_available": False, "_reason": "no date given", "by_staff": {}}
     return {
+        "_board": board,
         "_source": {
             "mode": "sheet+postgres",
             "store": "Google Sheet 'EOD Register' tab 'Amazon Team'"

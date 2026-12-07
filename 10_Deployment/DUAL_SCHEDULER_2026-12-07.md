@@ -155,6 +155,35 @@ Recorded in `config/ah_sheetskiptypes_change.json`.
 
 ## 6. Task E — the workbook
 
+### TAB 02 now carries the assignment records that exist
+
+It held only a note before. It now shows the AH roster's real rows from
+`staging_ai.person_board_post` - the same table the PH queue writes to - so
+**assigned work and EOD-reported work are separately identifiable**:
+assignments on TAB 02, what employees reported on TAB 01 and 03.
+
+Read-only: showing an existing record is reporting, not publishing. Nothing
+was written to the board, and a field the source has no column for says
+`not recorded in the source` rather than being left blank. Live read-back:
+**9 assignment rows, 18 cells each**, for staff 27, 30, 37 and 164.
+
+Two defects were found and fixed doing this, both of which had been silently
+wrong:
+
+* **The 17:50 collector never wrote its own capture.** The tab builder and
+  the publisher both read the *newest capture file*, so the 17:50 run
+  collected fresh data and then built the tabs from whichever capture
+  happened to be on disk. The queue tab staying empty is what exposed it.
+* **Row 2 of TAB 02 is a merged `A2:R2` cell** in the template. An 18-cell
+  row written there keeps column A and loses the other seventeen - the first
+  assignment row read back as a single cell. The note owns that merged row
+  now and the assignments start at row 3. **Nothing was unmerged**: the
+  formatting is the workbook's, not ours to change.
+
+Both are pinned by tests.
+
+
+
 All five roster members present, including those who filed nothing. Read back
 after refresh: `01 DAILY TASK DETAILS` 17 rows × 25, `02 CENTRAL TASK QUEUE`
 1 row × 18 (the note, no task row), `03 EOD VALIDATION` 5 rows × 28, frozen
@@ -170,8 +199,9 @@ is approved.
 
 ## 7. Task F — regression tests
 
-**107 passed, 1 skipped** (`python -m pytest 06_QA/ -q`), of which 30 are the
-new `06_QA/test_ah_dual_scheduler.py` covering all sixteen named scenarios.
+**112 passed, 1 skipped** (`python -m pytest 06_QA/ -q`), of which 35 are the
+new `06_QA/test_ah_dual_scheduler.py`: the sixteen named scenarios plus the
+TAB 02 regressions above.
 
 Scenarios 12, 13, 14 and part of 10 assert that **publishing cannot happen**
 — the engine still lists 7 profiles with `ah` absent, `namespace("ah")`

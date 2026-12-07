@@ -55,10 +55,76 @@ def read_csv(name):
         return [r for r in csv.reader(fh)]
 
 
+#: Fields the spec wants on a queue row that person_board_post does not
+#: carry. Named per row rather than left blank, so a reader is never left
+#: guessing whether a cell is empty because the work has none or because the
+#: source has no such column.
+TAB2_ABSENT = "Deliverable, Acceptance Criteria (no column in the source)"
+
+
+def newest_capture(tag):
+    """The newest capture on disk, or None.
+
+    The queue rows come from the same capture the other two tabs were built
+    from, so the tab cannot show assignments from a different moment than the
+    EOD rows beside it. None means the tab falls back to the note alone.
+    """
+    import glob
+    import json
+    import pathlib
+    stem = "sheetpg_capture_*.json" if tag == "sheetpg" else "firestore_capture_*.json"
+    hits = sorted(glob.glob(str(pathlib.Path(DATA) / stem)))
+    if not hits:
+        return None
+    return json.loads(pathlib.Path(hits[-1]).read_text(encoding="utf-8"))
+
+
+def tab2_rows(cap):
+    """Verified assignment records for the AH roster, READ-ONLY.
+
+    These are real rows from `staging_ai.person_board_post` - the same table
+    the PH queue writes to - shown so that assigned work can be compared with
+    EOD-reported work. Nothing here was published by this tool, and no row is
+    invented: a field the source does not carry says so.
+    """
+    board = (cap or {}).get("_board") or {}
+    if not board.get("_available"):
+        return []
+    rows = []
+    for staff_id, posts in sorted((board.get("by_staff") or {}).items(),
+                                  key=lambda kv: int(kv[0])):
+        for t in posts:
+            closed = bool(t.get("closed_at"))
+            rows.append([
+                str(t.get("post_id") or ""),
+                str(t.get("source_ref") or "(none in the source)"),
+                f"staff {staff_id}",
+                str(t.get("owner_bot") or t.get("created_by") or "(unknown)"),
+                (t.get("text") or "")[:120],
+                (t.get("detail") or "")[:200],
+                "not recorded in the source",
+                "not recorded in the source",
+                str(t.get("priority") or ""),
+                str(t.get("created_at") or "")[:10],
+                str(t.get("due_on") or ""),
+                "CLOSED" if closed else "OPEN",
+                str(t.get("created_at") or "")[:16],
+                "read-only record - NOT published by this tool",
+                TAB2_ABSENT,
+                (t.get("objective") or "")[:120],
+                str(t.get("value_gbp_week") or ""),
+                "staging_ai.person_board_post (SELECT on a READ ONLY session)",
+            ])
+    return rows
+
+
 def tab2_note():
     """The same note the xlsx carries: why the queue has no rows."""
     return [
-        "TAB 02 is a TEMPLATE ONLY - 0 task rows. Four gates are shut: "
+        "The rows above, if any, are EXISTING assignment records read "
+        "from staging_ai.person_board_post for the AH roster - shown so "
+        "assigned work can be compared with EOD-reported work. NOTHING "
+        "was published by this tool. Publishing stays shut: "
         "(1) the TMP-AH- Task ID namespace is PROPOSED in "
         "config/ah_pilot.json and collector.task_id_namespace refuses a "
         "PROPOSED state; (2) no authorised publisher exists - "
@@ -104,7 +170,15 @@ def main():
     tabs = [
         ("01 DAILY TASK DETAILS",
          read_csv(f"tab01_daily_task_details_{tag}.csv")),
-        ("02 CENTRAL TASK QUEUE", [TAB2_HEADER, tab2_note()]),
+        # The note goes FIRST, directly under the header, because row 2 of
+        # this tab is a single merged cell spanning A2:R2 in the template. A
+        # normal 18-cell row written there keeps only column A and silently
+        # loses the other seventeen - which is exactly what happened to the
+        # first assignment row until the merge was found. The assignments
+        # therefore start at row 3. Nothing is unmerged: the formatting is
+        # the workbook's, not ours to change.
+        ("02 CENTRAL TASK QUEUE",
+         [TAB2_HEADER, tab2_note()] + tab2_rows(newest_capture(tag))),
         ("03 EOD VALIDATION",
          read_csv(f"tab03_eod_validation_{tag}.csv")),
     ]
