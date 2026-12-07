@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import os
+import pathlib
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -393,3 +394,96 @@ def test_the_1750_collector_writes_the_capture_it_built_from():
     code = (AUTOMATION / "collect_ah_1750.py").read_text(encoding="utf-8")
     assert "sheetpg_capture_" in code
     assert "cap_path.write_text" in code
+
+
+# ------------------------------------------- My Work publishing: the AH gaps
+
+PERIES_CONFIG = PERIES / "config"
+
+
+def test_the_ah_mywork_template_is_prepared_but_unusable():
+    """Every entry must be a placeholder with the mapping unconfirmed.
+
+    A real sheet id here, or mapping_confirmed true, would mean something
+    claimed a destination nobody has verified.
+    """
+    p = PROJECT / "config" / "ah_mywork_sources.example.json"
+    assert p.is_file()
+    d = json.loads(p.read_text(encoding="utf-8"))
+    assert [s["staff_id"] for s in d["sources"]] == [27, 30, 37, 164, 176]
+    for s in d["sources"]:
+        assert s["sheet_id"] == "PASTE_SHEET_ID_HERE", s
+        assert s["mapping_confirmed"] is False, s
+    assert len(d["_blocked_by"]) >= 5
+    # the real file must NOT exist yet
+    assert not (PROJECT / "config" / "ah_mywork_sources.json").is_file()
+
+
+def test_the_ah_template_keeps_the_ph_column_contract():
+    """Columns A, J and K are the employee's. The contract must carry them
+    through unchanged, or a future writer could overwrite them."""
+    d = json.loads((PROJECT / "config" / "ah_mywork_sources.example.json")
+                   .read_text(encoding="utf-8"))
+    cols = d["layout"]["columns"]
+    assert d["layout"]["header_row"] == 4
+    assert "the only column that counts as the employee speaking" in cols["A"].lower()
+    assert cols["J"].startswith("MY NOTE")
+    assert cols["K"].startswith("PROOF LINK")
+    assert "NOT the employee's claim" in cols["I"]
+
+
+def test_no_ah_staff_id_appears_in_another_teams_mywork_sources():
+    """If an AH staff id were listed under another team, a publish for that
+    team could deliver an Amazon task to the wrong sheet."""
+    import glob
+    files = glob.glob(str(PERIES_CONFIG / "*mywork_sources*.json"))
+    if not files:
+        pytest.skip("no sources files on this machine")
+    ah = {27, 30, 37, 164, 176}
+    for f in files:
+        d = json.loads(pathlib.Path(f).read_text(encoding="utf-8"))
+        # Compare numerically. A substring check matches "staff_id": 272
+        # inside "staff_id": 27 and reports a clash that is not there.
+        ids = {s.get("staff_id") for s in (d.get("sources") or [])
+               if isinstance(s, dict)}
+        clash = ids & ah
+        assert not clash, f"{pathlib.Path(f).name} lists AH staff {sorted(clash)}"
+
+
+def test_nothing_in_this_project_writes_to_a_my_work_sheet():
+    """Requirement 9, enforced by absence: no code here opens a My Work
+    sheet, so employee columns A, J and K cannot be touched and DONE cannot
+    be written by this project."""
+    for p in AUTOMATION.glob("*.py"):
+        code = p.read_text(encoding="utf-8")
+        # The real invariant: nothing here LOADS a My Work sheet registry, so
+        # no My Work sheet id is ever in reach of a write call.
+        assert "mywork_sources" not in code, f"{p.name} reads a My Work registry"
+        assert "v_person_links" not in code, f"{p.name} resolves My Work links"
+    # And no code writes a completion status into anybody's row.
+    joined = "\n".join(p.read_text(encoding="utf-8")
+                        for p in AUTOMATION.glob("*.py"))
+    for forbidden in ('"DONE"', "'DONE'"):
+        assert forbidden not in joined, f"a literal {forbidden} is written somewhere"
+
+
+def test_ah_is_still_absent_from_the_publishing_engine():
+    """The gate stays shut until a human registers AH deliberately."""
+    sys.path.insert(0, str(PERIES / "04_Build"))
+    from collector import publish_profile as pp
+    from collector import task_id_namespace as tn
+    assert "ah" not in [p.team_key for p in pp._PROFILES]
+    assert "ah" not in list(tn.declared_namespaces())
+    assert not (pathlib.Path.home() / ".eod_secrets" / "ah_publishers.json").is_file()
+
+
+def test_the_ah_queue_source_ref_scheme_is_documented_and_unused():
+    """AH-QUEUE- is the idempotency key AH would use. Nothing may have used
+    it yet, or duplicate prevention would not start from zero."""
+    doc = (PROJECT / "02_Discovery"
+           / "PH_PUBLISHING_ARCHITECTURE_AND_AH_GAP.md").read_text(encoding="utf-8")
+    assert "AH-QUEUE-TMP-AH-0001" in doc
+    assert "fn_task_submit" in doc
+    ev = PROJECT / "03_Data" / "ah_queue_readiness_2026-12-07.json"
+    if ev.is_file():
+        assert json.loads(ev.read_text(encoding="utf-8"))["refs_on_board"]["AH-QUEUE%"] == 0

@@ -1,0 +1,85 @@
+{
+  "_status": "TEMPLATE, AND NOT YET USABLE. Copy to config/ah_mywork_sources.json and fill in sheet_id for each person. That file is git-ignored: CLAUDE.md forbids committing spreadsheet ids. Filling it in is NOT sufficient to publish - see _blocked_by.",
+  "_provenance": {
+    "written_on": "2026-12-07",
+    "supplied_by": "the Amazon My Work publishing request of 2026-12-07",
+    "derived_from": "config/team18_mywork_sources.example.json - the same layout contract, so the existing reader works unchanged",
+    "verified": "the five staff ids come from staging_ai.v_staff_directory where department = 'Amazon', read 2026-12-07. NO Amazon My Work sheet has been located: none appears in any team's sources file, and a Drive search from this account returned no Amazon sheet. That is not proof of absence - this account sees only what is shared with it - so each entry below is mapping_confirmed false and sheet_id empty until somebody names the real sheet.",
+    "rule": "A link is only recorded here once the sheet has been opened and its header row matched. An unconfirmed mapping must never be published to."
+  },
+  "_blocked_by": [
+    "No authoritative Amazon task-assignment source exists. The PH rail is a lead-filled 'Central Task Queue' tab plus a 'Publish Requests' tab in the team workbook; the AH EOD Register has ONE tab ('Amazon Team') and no queue tab exists anywhere for AH. EOD records and LEADTASK reminders are explicitly NOT assignment sources.",
+    "No authorised AH publisher. ~/.eod_secrets/ah_publishers.json is absent, and creating that file IS the approval - it is not ours to create.",
+    "registry.team_directory holds 0 Amazon rows, so no email -> staff_id bridge exists for delivery.",
+    "AH is not registered in collector.publish_profile (7 profiles, no 'ah') nor in collector.task_id_namespace.",
+    "No ah_delivery.json."
+  ],
+  "team_id": "AH",
+  "timezone": "Asia/Colombo",
+  "assignment_cutoff": "09:00",
+  "eod_cutoff": "NOT VERIFIED - no management-approved AH EOD cutoff exists (B-04). The 17:50 collection time is a collection checkpoint, not an approved employee deadline.",
+  "layout": {
+    "_note": "Verified against all four readable sheets on 2026-11-16. The reader re-checks this on every read and refuses the sheet if a required column has gone.",
+    "header_row": 4,
+    "columns": {
+      "A": "MY UPDATE - the employee's own status. The only column that counts as the employee speaking.",
+      "B": "Updated - the FEED REFRESH time, one value for the whole sheet. NOT a per-task event timestamp.",
+      "C": "Ref - BP-<n>, the stable task identity.",
+      "D": "Colour - priority band.",
+      "E": "No",
+      "F": "What to do - task description.",
+      "G": "Details & data - link to the task.",
+      "H": "When - due information.",
+      "I": "Status - system-computed, NOT the employee's claim.",
+      "J": "MY NOTE - the employee's note.",
+      "K": "PROOF LINK - the employee's evidence.",
+      "L": "TEAM LEADER",
+      "M": "SUB-TEAM LEADER",
+      "N": "MANAGEMENT",
+      "O": "WAS THIS TASK RIGHT?",
+      "P": "BLOCKED BY"
+    }
+  },
+  "sources": [
+    {
+      "staff_id": 27,
+      "employee": "staff 27",
+      "sheet_title": "",
+      "sheet_id": "PASTE_SHEET_ID_HERE",
+      "mapping_basis": "staff_id from staging_ai.v_staff_directory where department = 'Amazon'",
+      "mapping_confirmed": false
+    },
+    {
+      "staff_id": 30,
+      "employee": "staff 30",
+      "sheet_title": "",
+      "sheet_id": "PASTE_SHEET_ID_HERE",
+      "mapping_basis": "staff_id from staging_ai.v_staff_directory where department = 'Amazon'",
+      "mapping_confirmed": false
+    },
+    {
+      "staff_id": 37,
+      "employee": "staff 37",
+      "sheet_title": "",
+      "sheet_id": "PASTE_SHEET_ID_HERE",
+      "mapping_basis": "staff_id from staging_ai.v_staff_directory where department = 'Amazon'",
+      "mapping_confirmed": false
+    },
+    {
+      "staff_id": 164,
+      "employee": "staff 164",
+      "sheet_title": "",
+      "sheet_id": "PASTE_SHEET_ID_HERE",
+      "mapping_basis": "staff_id from staging_ai.v_staff_directory where department = 'Amazon'",
+      "mapping_confirmed": false
+    },
+    {
+      "staff_id": 176,
+      "employee": "staff 176",
+      "sheet_title": "",
+      "sheet_id": "PASTE_SHEET_ID_HERE",
+      "mapping_basis": "staff_id from staging_ai.v_staff_directory where department = 'Amazon'",
+      "mapping_confirmed": false
+    }
+  ]
+}
