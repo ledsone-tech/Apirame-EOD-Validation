@@ -916,14 +916,27 @@ def test_the_my_work_block_cannot_reach_the_leads_entry_rows():
     assert 'row = [""] * 21' in code
     assert 'f"A{clear_from}:U{REPORT_LAST_ROW}"' in code
 
-    # Publisher is NOT owner_bot, and status is NOT a completion claim.
-    assert '"n/a - not published from this tab"' in code
+    # PUBLISHER names who published it, and that is legitimately a bot or
+    # a person - the producer bot for a board row, the Team Lead for a row
+    # published from this tab. An earlier version wrote
+    # "n/a - not published from this tab" into every one of them, which was
+    # too cautious: it threw away a fact the source does hold.
+    # Executable code only: the comment above the mapping quotes the old
+    # string to explain why it went. Fifth time in this project.
+    assert "n/a - not published from this tab" not in _executable_source(path)
+    assert 'p.get("created_by")' in code and 'p.get("owner_bot")' in code
+    assert "row[3] = (str(p.get(" in code
+    # Task Source is provenance, not the publisher repeated
+    assert 'row[19] = "staging_ai.person_board_post' in code
+
+    # Status is still NOT a completion claim - that part was right.
     assert '"OPEN - no employee completion in this source"' in code
-    assert "row[19]" in code and "owner_bot" in code, (
-        "owner_bot must still reach Task Source, column 19")
-    assert "staging_ai.person_board_post" in code
-    # and it must NOT be the Publisher, which is what TAB 04 does
-    assert 'row[3] = "n/a - not published from this tab"' in code
+
+    # A row published from this tab keeps its real queue Task ID; a board
+    # row gets the template's BOT- marker. Column A therefore tells the two
+    # apart on its own, which is what the row colour tests.
+    assert 'ref[len(QUEUE_REF_PREFIX):] if from_queue' in code
+    assert 'else f"BOT-{p[' in code
     # It publishes nothing, and reuses the project's existing read.
     # Executable code only: the module's docstring explains that it does NOT
     # call fn_task_submit, and a raw scan matches that sentence. This is the
@@ -942,10 +955,12 @@ def test_row_colour_says_who_assigned_the_work():
     assert 'BY_BOT = rgb("#E3EDF9")' in code
     assert 'BY_LEAD = rgb("#E6F4EA")' in code
 
-    # The report zone splits on the source_ref, which is the only honest
-    # signal: a row published through this tab carries AH-QUEUE-.
-    assert 'REGEXMATCH(${src}{DATA_FIRST_ROW}&"", "AH-QUEUE-")' in code
-    assert 'NOT(REGEXMATCH(' in code
+    # The report zone splits on column A: a board row carries the
+    # template's BOT- marker, a row published from this tab carries its
+    # real queue Task ID. Task Source cannot be the test any more - it now
+    # holds the table name, because owner_bot moved to Publisher.
+    assert 'LEFT($A{DATA_FIRST_ROW},4)="BOT-"' in code
+    assert 'LEFT($A{DATA_FIRST_ROW},4)<>"BOT-"' in code
     # The lead's zone needs no test of origin - it is their surface, so any
     # filled row is theirs.
     # The lead tint must test the TEMPLATE's idea of a filled row, not

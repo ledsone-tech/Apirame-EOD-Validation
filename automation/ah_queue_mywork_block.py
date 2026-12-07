@@ -108,6 +108,7 @@ NOT_AN_ASSIGNMENT = {
     "LEADTASK:": "LEAD NAG - not assigned work",
 }
 ASSIGNED = "existing assigned task, read-only"
+QUEUE_REF_PREFIX = "AH-QUEUE-"
 
 def reserved(a1: str) -> str:
     """A1 range inside the reserved zone, or a refusal.
@@ -144,7 +145,7 @@ def kind_of(source_ref: str) -> str:
     for prefix, label in NOT_AN_ASSIGNMENT.items():
         if (source_ref or "").startswith(prefix):
             return label
-    if (source_ref or "").startswith("AH-QUEUE-"):
+    if (source_ref or "").startswith(QUEUE_REF_PREFIX):
         return "AH QUEUE - published from this tab"
     return ASSIGNED
 
@@ -201,10 +202,23 @@ def rows_for(posts: list[dict], names: dict[int, str]) -> list[list[str]]:
         detail = " ".join(str(p.get("detail") or "").split())
         kind = kind_of(p.get("source_ref") or "")
         row = [""] * 21
-        row[0] = f"BOT-{p['post_id']}"                   # Task ID
+        ref = p.get("source_ref") or ""
+        from_queue = ref.startswith(QUEUE_REF_PREFIX)
+        # A row published from this tab keeps its real queue Task ID; a bot
+        # row gets the template's BOT- marker, which its Required Fields
+        # formula reads as MIRROR. So the two kinds stay tellable apart by
+        # column A alone, which is also what the row colour tests.
+        row[0] = (ref[len(QUEUE_REF_PREFIX):] if from_queue
+                  else f"BOT-{p['post_id']}")
         row[1] = f"BP-{p['post_id']}"                   # BP Ref (Phase 2)
         row[2] = names.get(p["staff_id"], f"staff {p['staff_id']}")
-        row[3] = "n/a - not published from this tab"    # Publisher
+        # Publisher names WHO published it, and that is legitimately a bot
+        # or a person: the producer bot for a board row, the Team Lead for
+        # anything published from this tab. An earlier version put
+        # "n/a - not published from this tab" in every one of these, which
+        # was too cautious - it threw away a fact the source does hold.
+        row[3] = (str(p.get("created_by") or "Amazon Team Lead") if from_queue
+                  else str(p.get("owner_bot") or "not recorded in the source"))
         row[4] = text[:300]                             # Task Title
         row[5] = (detail or text)[:400]                 # Instructions
         row[6] = ABSENT                                 # Deliverable
@@ -220,8 +234,10 @@ def rows_for(posts: list[dict], names: dict[int, str]) -> list[list[str]]:
         row[16] = str(p.get("objective") or "")         # Objective
         row[17] = NOT_READ                              # Objective How
         row[18] = NOT_READ                              # Value GBP/week
-        row[19] = (f"{p.get('owner_bot') or '(none)'} via "
-                   f"staging_ai.person_board_post")     # Task Source
+        # Task Source is provenance, not the publisher again - owner_bot
+        # has moved to Publisher where it belongs. Worded as 04 ASSIGNMENT
+        # MIRROR words it.
+        row[19] = "staging_ai.person_board_post (SELECT, READ ONLY session)"
         row[20] = str(p.get("created_by") or "")        # Authority Ref
         out.append(row)
     return out

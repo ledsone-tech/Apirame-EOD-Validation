@@ -456,17 +456,19 @@ def main() -> int:
 
     # ---- who assigned it, as a full-row tint (added first, so it ends up
     # BELOW the chips and cannot swallow them)
-    src = _a1col(tmpl.index_of("Task Source"))
-    # In the REPORT zone a row published through this tab carries an
-    # AH-QUEUE- source_ref; anything else came from a producer bot.
+    # The report band splits on column A, not on Task Source: Task Source
+    # now carries the table name, because owner_bot moved to Publisher
+    # where it belongs. Column A is the better test anyway - it uses the
+    # template's own BOT- marker, the same one its Required Fields formula
+    # reads as MIRROR.
     reqs += row_colour(
         gid, DATA_FIRST_ROW, REPORT_LAST_ROW, ncols,
         f'=AND($A{DATA_FIRST_ROW}<>"", '
-        f'REGEXMATCH(${src}{DATA_FIRST_ROW}&"", "AH-QUEUE-"))', BY_LEAD)
+        f'LEFT($A{DATA_FIRST_ROW},4)="BOT-")', BY_BOT)
     reqs += row_colour(
         gid, DATA_FIRST_ROW, REPORT_LAST_ROW, ncols,
         f'=AND($A{DATA_FIRST_ROW}<>"", '
-        f'NOT(REGEXMATCH(${src}{DATA_FIRST_ROW}&"", "AH-QUEUE-")))', BY_BOT)
+        f'LEFT($A{DATA_FIRST_ROW},4)<>"BOT-")', BY_LEAD)
     # In the LEAD zone every filled row is the lead's by definition - it is
     # their entry surface and nothing else writes there. The tint appears
     # only once they type, so an empty row still shows the grey SYSTEM
