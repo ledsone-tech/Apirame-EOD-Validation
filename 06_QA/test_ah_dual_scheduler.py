@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import re
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -504,19 +505,32 @@ def test_no_ah_staff_id_appears_in_another_teams_mywork_sources():
         assert not clash, f"{pathlib.Path(f).name} lists AH staff {sorted(clash)}"
 
 
-def test_nothing_in_this_project_writes_to_a_my_work_sheet():
-    """Requirement 9, enforced by absence: no code here opens a My Work
-    sheet, so employee columns A, J and K cannot be touched and DONE cannot
-    be written by this project."""
+def test_nothing_in_this_project_can_reach_a_my_work_sheet_id():
+    """Requirement 8/9, enforced by reach rather than by intent.
+
+    One module now READS config/ah_mywork_sources.json - the queue creator,
+    for its Assigned To dropdown. Reading employee labels is harmless; what
+    must stay impossible is getting hold of a My Work *sheet id*, because
+    that is the only way a write could land on an employee's columns A, J or
+    K. So the rule is: no module may take sheet_id out of that file.
+    """
+    readers = []
     for p in AUTOMATION.glob("*.py"):
         code = p.read_text(encoding="utf-8")
-        # The real invariant: nothing here LOADS a My Work sheet registry, so
-        # no My Work sheet id is ever in reach of a write call.
-        assert "mywork_sources" not in code, f"{p.name} reads a My Work registry"
+        if "ah_mywork_sources" in code:
+            readers.append(p.name)
+            # A boundary, or this matches "spreadsheet_id" - the queue
+            # workbook's OWN id, which is fine and is not a My Work sheet.
+            hits = re.findall(r"(?<![A-Za-z_])sheet_id", code)
+            assert not hits, (
+                f"{p.name} reads the My Work registry AND takes sheet_id "
+                f"out of it ({len(hits)} occurrence(s))")
         assert "v_person_links" not in code, f"{p.name} resolves My Work links"
-    # And no code writes a completion status into anybody's row.
-    joined = "\n".join(p.read_text(encoding="utf-8")
-                        for p in AUTOMATION.glob("*.py"))
+    # exactly one reader today, and it only wants names
+    assert readers == ["create_ah_queue_workbook.py"], readers
+    # and no module writes a completion status into anybody's row
+    joined = "".join(p.read_text(encoding="utf-8")
+                     for p in AUTOMATION.glob("*.py"))
     for forbidden in ('"DONE"', "'DONE'"):
         assert forbidden not in joined, f"a literal {forbidden} is written somewhere"
 
@@ -541,3 +555,56 @@ def test_the_ah_queue_source_ref_scheme_is_documented_and_unused():
     ev = PROJECT / "03_Data" / "ah_queue_readiness_2026-12-07.json"
     if ev.is_file():
         assert json.loads(ev.read_text(encoding="utf-8"))["refs_on_board"]["AH-QUEUE%"] == 0
+
+
+# ------------------------------------------- the AH queue workbook + publisher
+
+def test_the_queue_workbook_uses_the_ph_contract_not_a_retyped_copy():
+    """Requirement 5 of the earlier spec, still binding: reuse, do not rebuild.
+
+    The creator must take its columns from collector.dm_queue, so AH cannot
+    drift from PH without the PH definition changing first.
+    """
+    code = (AUTOMATION / "create_ah_queue_workbook.py").read_text(encoding="utf-8")
+    assert "from collector import dm_queue as tmpl" in code
+    assert "tmpl.COLUMNS" in code
+    assert "tmpl.required_fields_formula" in code
+    assert "tmpl.band_spans()" in code
+    # the two AH-only tokens
+    assert 'TASK_ID_PREFIX = "TMP-AH-"' in code
+    assert 'QUEUE_REF_PREFIX = "AH-QUEUE-"' in code
+
+
+def test_the_queue_creator_refuses_to_make_a_second_workbook():
+    code = (AUTOMATION / "create_ah_queue_workbook.py").read_text(encoding="utf-8")
+    assert "ALREADY EXISTS" in code
+    assert "second opinion about what Amazon has been asked" in code
+
+
+def test_the_roster_dropdown_comes_from_the_verified_mappings():
+    """A name typed into this script could disagree with delivery."""
+    code = (AUTOMATION / "create_ah_queue_workbook.py").read_text(encoding="utf-8")
+    assert "ah_mywork_sources.json" in code
+    assert 'd["sources"]' in code
+
+
+def test_the_publisher_proposal_is_not_the_live_grant():
+    """Requirement 5: prepare for sign-off, do not self-grant."""
+    p = PROJECT / "config" / "ah_publishers.PROPOSED.json"
+    assert p.is_file()
+    d = json.loads(p.read_text(encoding="utf-8"))
+    assert "NOT GRANTED" in d["_status"]
+    assert d["proposed_publisher"]["confirmed_by"].startswith("MUST BE SET")
+    # the live file must still not exist - creating it IS the authorisation
+    assert not (pathlib.Path.home() / ".eod_secrets" / "ah_publishers.json").is_file()
+
+
+def test_requirement_1_is_recorded_as_a_refusal():
+    """Knowing the lead's email establishes nothing, and the record says so."""
+    d = json.loads((PROJECT / "config" / "ah_publishers.PROPOSED.json")
+                   .read_text(encoding="utf-8"))
+    f = d["_blocking_finding_requirement_1"]
+    assert f["answer"] == "NO."
+    assert f["decision_code_today"] == "EMAIL_NOT_IN_IDENTITY_REGISTRY"
+    # and no email literal is committed here
+    assert "@" not in json.dumps(d).replace("email", "")
