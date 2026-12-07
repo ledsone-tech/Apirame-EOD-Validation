@@ -1,14 +1,14 @@
 """Show, on TAB 02, what each Amazon member's My Work sheet holds today.
 
-TAB 02 now has two zones, and the split is the whole point of this module:
+TAB 02 has two zones, and the split is the whole point of this module:
 
-      row 1        the band strip          )
-      row 2        the 21 column headers   )  the Team Lead's
-      rows 3-52    the lead TYPES here     )  50 entry rows, formulas
-                                              and dropdowns intact
-      row 54       a banner
-      row 55       a sub-header
-      rows 56-202  READ-ONLY. What the board holds for the roster today.
+      row 1        the band strip
+      row 2        the 21 headings - the only header row on the tab
+      rows 3-32    READ-ONLY. What the board holds for the roster today,
+                   directly under the headings, because that is what a
+                   person opening the tab needs to see first.
+      row 33       one line: counts, the colour key, where to type
+      rows 35-84   the Team Lead TYPES here, formulas and dropdowns intact
 
 Nothing here can reach the lead's rows, and that is enforced rather than
 intended: every range this module writes is built by `reserved(a1)`, which
@@ -55,19 +55,36 @@ import publish_ah_workbook as pub                     # noqa: E402
 API = "https://sheets.googleapis.com/v4/spreadsheets"
 TAB = "02 CENTRAL TASK QUEUE"
 
-#: The first row this module may touch. Rows 3-52 belong to the Team Lead.
 #: Changing this number is the only way to move the boundary, and
 #: `reserved()` refuses anything above it.
-#: Row 53 is the blank spacer between the two zones and belongs to the
-#: reserved side, not the lead's - its template formulas have to be
-#: clearable. The guard refused `O53:P202` when this said 54, which is the
-#: guard doing its job; the boundary was wrong, not the rule.
-RESERVED_FIRST_ROW = 53
-LEAD_LAST_ROW = 52
-LEGEND_ROW = 53
-BANNER_ROW = 54
-SUBHEAD_ROW = 55
-DATA_FIRST_ROW = 56
+#: THE LAYOUT, reversed on 2026-12-07 after seeing it on screen.
+#:
+#:   row 1        the band strip
+#:   row 2        the 21 headings - the ONLY header row on this tab now
+#:   rows 3-32    the READ-ONLY report: what each member's My Work sheet
+#:                holds today. Directly under the headings, because that is
+#:                what a person opening the tab needs to see first.
+#:   row 33       one line: the counts, the colour key, and where to type
+#:   rows 35-84   the Team Lead's entry rows
+#:
+#: It used to be the other way round - 50 empty entry rows, then a banner,
+#: then a SECOND copy of the headings, then the data far below the fold.
+#: Opening the tab showed a blank green field and nothing else.
+#:
+#: The report rows carry Task ID "BOT-<post_id>", which is not decoration:
+#: the template's own Required Fields formula reads
+#: IF(LEFT(A3,4)="BOT-","MIRROR",...), so the contract already expects
+#: mirrored rows to sit in the same grid as typed ones and marks them.
+REPORT_FIRST_ROW = 3
+REPORT_LAST_ROW = 32
+SEPARATOR_ROW = 33
+LEAD_FIRST_ROW = 35
+LEAD_LAST_ROW = 84
+
+#: The rows this module may write. Everything else on the tab - the band,
+#: the headings, and every one of the lead's entry rows - is refused.
+RESERVED_FIRST_ROW = REPORT_FIRST_ROW
+RESERVED_LAST_ROW = SEPARATOR_ROW
 
 #: The report uses the SAME 21 columns as the lead's rows above it, read
 #: from the queue contract rather than retyped, so row 55 cannot drift from
@@ -104,11 +121,16 @@ def reserved(a1: str) -> str:
     if not digits:
         raise ValueError(f"REFUSED: {a1!r} names no row, so it cannot be "
                          f"checked against the lead's rows.")
-    if int(digits) < RESERVED_FIRST_ROW:
+    row = int(digits)
+    end = body.split(":")[-1]
+    end_digits = "".join(c for c in end if c.isdigit())
+    last_row = int(end_digits) if end_digits else row
+    if row < RESERVED_FIRST_ROW or last_row > RESERVED_LAST_ROW:
         raise ValueError(
-            f"REFUSED: {a1!r} starts at row {digits}, inside the Team "
-            f"Lead's entry rows 3-{LEAD_LAST_ROW}. This module may only "
-            f"write row {RESERVED_FIRST_ROW} and below. Nothing was written.")
+            f"REFUSED: {a1!r} covers rows {row}-{last_row}. This module may "
+            f"only write rows {RESERVED_FIRST_ROW}-{RESERVED_LAST_ROW}: the "
+            f"band and headings are above it and the Team Lead's entry rows "
+            f"{LEAD_FIRST_ROW}-{LEAD_LAST_ROW} are below. Nothing written.")
     return f"'{TAB}'!{body}"
 
 
@@ -179,7 +201,7 @@ def rows_for(posts: list[dict], names: dict[int, str]) -> list[list[str]]:
         detail = " ".join(str(p.get("detail") or "").split())
         kind = kind_of(p.get("source_ref") or "")
         row = [""] * 21
-        row[0] = str(p["post_id"])                      # Task ID
+        row[0] = f"BOT-{p['post_id']}"                   # Task ID
         row[1] = f"BP-{p['post_id']}"                   # BP Ref (Phase 2)
         row[2] = names.get(p["staff_id"], f"staff {p['staff_id']}")
         row[3] = "n/a - not published from this tab"    # Publisher
@@ -205,21 +227,25 @@ def rows_for(posts: list[dict], names: dict[int, str]) -> list[list[str]]:
     return out
 
 
-def banner(posts: list[dict], names: dict[int, str], stamp: str) -> str:
+def separator(posts: list[dict], names: dict[int, str], stamp: str) -> str:
+    """One line, not a paragraph.
+
+    The old banner was four clauses of prose across a merged row and it
+    read as clutter. Everything a person needs is short: how many of each
+    kind are above, what the two row colours mean, and where to type.
+    """
     real = sum(1 for p in posts
                if kind_of(p.get("source_ref") or "") == ASSIGNED)
     other = len(posts) - real
     with_work = {p["staff_id"] for p in posts}
     idle = sorted(n for i, n in names.items() if i not in with_work)
-    bits = [f"OPEN ON MY WORK TODAY - READ ONLY, refreshed {stamp}",
-            f"{real} assigned task(s)",
-            f"{other} reminder(s) that are not assigned work"]
+    bits = [f"ABOVE = {real} assigned task(s) + {other} reminder(s), "
+            f"read-only, refreshed {stamp}",
+            "GREEN = assigned by the Team Lead   BLUE = assigned by a bot"]
     if idle:
-        bits.append("nothing open for: " + ", ".join(idle))
-    bits.append(f"Type your own tasks in rows 3-{LEAD_LAST_ROW} above. "
-                f"This block is rewritten at 17:50 and 09:00 and is not "
-                f"yours to edit.")
-    return "  |  ".join(bits)
+        bits.append("nothing open for " + ", ".join(idle))
+    bits.append(f"TYPE YOUR NEW TASKS FROM ROW {LEAD_FIRST_ROW} DOWN")
+    return "   |   ".join(bits)
 
 
 def main() -> int:
@@ -269,7 +295,8 @@ def main() -> int:
     # first row on every run, and cost a long hunt through innocent code.
     # Refuse loudly instead of writing a report above a broken row.
     merged = [m for m in (sh_meta.get("merges") or [])
-              if 1 <= m.get("startRowIndex", 0) <= LEAD_LAST_ROW - 1]
+              if LEAD_FIRST_ROW - 1 <= m.get("startRowIndex", 0)
+              <= LEAD_LAST_ROW - 1]
     if merged:
         print("REFUSED: the Team Lead's zone contains a merged range, so "
               "cells inside it silently swallow writes.")
@@ -292,36 +319,25 @@ def main() -> int:
         print(f"  contract : {want}")
         print("Nothing was written.")
         return 3
-    print(f"headers   : row 55 will carry row 2's {len(want)} columns exactly")
+    print(f"headers   : the report sits directly under row 2's "
+          f"{len(want)} headings - no second header row")
 
-    # Column A of the banner row carries a short tag and the long banner
-    # goes in B: column A is FROZEN on this tab, and Sheets refuses to merge
-    # across a frozen boundary ("You can't merge frozen and non-frozen
-    # columns"), so the merged banner has to start at B.
-    body = [pad(["TODAY", banner(posts, names, stamp)]),
-            want] + (data or [pad(["", "(nothing open on any My Work sheet "
-                                   "today - not an error: see the banner)"])])
-    # The legend goes on the spacer row, between the two zones, so the two
-    # row colours explain themselves where both can be seen at once. Written
-    # from here rather than typed into the sheet, so it cannot drift from
-    # the rules in style_ah_workbook that actually paint them.
-    legend = ("ROW COLOUR:  green = assigned by the Team Lead (their own "
-              "rows above, and anything published from this tab)   |   "
-              "blue = assigned by a producer bot, not by a person   |   "
-              "the Sync Status cell keeps its own colour and says what the "
-              "row IS")
-    lg = s_sess.put(
-        f"{API}/{book}/values/"
-        f"{urllib.parse.quote(reserved(f'A{LEGEND_ROW}'))}"
-        f"?valueInputOption=RAW",
-        json={"values": [pad([legend])]}, timeout=60)
-    if lg.status_code >= 300:
-        print(f"legend write FAILED: HTTP {lg.status_code}")
-
-    first = reserved(f"A{BANNER_ROW}")
-    clear_from = BANNER_ROW + len(body)
-    print(f"writes {first} ({len(body)} rows x 21), then clears "
-          f"A{clear_from}:U{last}")
+    # The data goes straight under the headings. No banner above it and no
+    # repeated header row: row 2 already names these columns, and a second
+    # copy of them was most of what made the tab look cluttered.
+    body = data or [pad(["", "(nothing open on any My Work sheet today - "
+                             "not an error: see the line below)"])]
+    first = reserved(f"A{REPORT_FIRST_ROW}")
+    clear_from = REPORT_FIRST_ROW + len(body)
+    print(f"writes {first} ({len(body)} rows x 21), clears "
+          f"A{clear_from}:U{REPORT_LAST_ROW}, then one line on row "
+          f"{SEPARATOR_ROW}")
+    if len(body) > REPORT_LAST_ROW - REPORT_FIRST_ROW + 1:
+        print(f"REFUSED: {len(body)} rows do not fit the report band "
+              f"{REPORT_FIRST_ROW}-{REPORT_LAST_ROW}. Widen the band in "
+              f"both this module and style_ah_workbook rather than letting "
+              f"it run into the lead's rows. Nothing was written.")
+        return 5
     if not a.apply:
         print("PLAN ONLY. Re-run with --apply.")
         return 0
@@ -333,15 +349,25 @@ def main() -> int:
         print(f"write FAILED: HTTP {r.status_code}")
         print(r.text[:400])
         return 2
-    if clear_from <= last:
-        rng = reserved(f"A{clear_from}:U{last}")
+    if clear_from <= REPORT_LAST_ROW:
+        rng = reserved(f"A{clear_from}:U{REPORT_LAST_ROW}")
         c = s_sess.post(f"{API}/{book}/values:batchClear",
                         json={"ranges": [rng]}, timeout=120)
         if c.status_code >= 300:
             print(f"clear FAILED: HTTP {c.status_code}")
             print(c.text[:400])
             return 2
-    print(f"block written. Rows 3-{LEAD_LAST_ROW} were not touched.")
+
+    # one compact line under the report: counts, colour key, where to type
+    sep = s_sess.put(
+        f"{API}/{book}/values/"
+        f"{urllib.parse.quote(reserved(f'A{SEPARATOR_ROW}'))}"
+        f"?valueInputOption=RAW",
+        json={"values": [pad([separator(posts, names, stamp)])]}, timeout=60)
+    if sep.status_code >= 300:
+        print(f"separator write FAILED: HTTP {sep.status_code}")
+    print(f"block written. The lead's rows "
+          f"{LEAD_FIRST_ROW}-{LEAD_LAST_ROW} were not touched.")
     return 0
 
 

@@ -863,14 +863,23 @@ def test_the_my_work_block_cannot_reach_the_leads_entry_rows():
     sys.modules["ah_blk"] = mod
     spec.loader.exec_module(mod)
 
-    assert mod.LEAD_LAST_ROW == 52
-    assert mod.RESERVED_FIRST_ROW == 53
-    # the band row, the header row, and every one of the lead's entry rows
-    for rng in ("A1", "A2", "A3", "A3:U52", "O52:P52", "A52"):
+    # The 2026-12-07 layout: report under the headings, lead's rows below.
+    assert mod.REPORT_FIRST_ROW == 3
+    assert mod.REPORT_LAST_ROW == 32
+    assert mod.SEPARATOR_ROW == 33
+    assert mod.LEAD_FIRST_ROW == 35
+    assert mod.LEAD_LAST_ROW == 84
+    # the band, the headings and EVERY one of the lead's rows are refused
+    for rng in ("A1", "A2", "A2:U2", "A35", "A35:U84", "A84", "A100"):
         with pytest.raises(ValueError, match="REFUSED"):
             mod.reserved(rng)
-    # the reserved zone is reachable
-    for rng in ("A53", "A54", "O53:P202", "A56:J202"):
+    # a range that starts inside the report but runs into the lead's rows
+    # is refused too - the guard checks both ends, which the first version
+    # did not
+    with pytest.raises(ValueError, match="REFUSED"):
+        mod.reserved("A3:U84")
+    # and the report band plus its summary line are reachable
+    for rng in ("A3", "A3:U32", "A33", "A11:U32"):
         assert mod.TAB in mod.reserved(rng)
     # a range naming no row is refused, not guessed at
     with pytest.raises(ValueError, match="names no row"):
@@ -905,7 +914,7 @@ def test_the_my_work_block_cannot_reach_the_leads_entry_rows():
     assert "COLS = [" not in code
     # rows are 21 wide, and the clear covers all 21 columns
     assert 'row = [""] * 21' in code
-    assert 'f"A{clear_from}:U{last}"' in code
+    assert 'f"A{clear_from}:U{REPORT_LAST_ROW}"' in code
 
     # Publisher is NOT owner_bot, and status is NOT a completion claim.
     assert '"n/a - not published from this tab"' in code
@@ -939,7 +948,18 @@ def test_row_colour_says_who_assigned_the_work():
     assert 'NOT(REGEXMATCH(' in code
     # The lead's zone needs no test of origin - it is their surface, so any
     # filled row is theirs.
-    assert 'COUNTA($A{LEAD_FIRST_ROW}:$U{LEAD_FIRST_ROW})>0' in code
+    # The lead tint must test the TEMPLATE's idea of a filled row, not
+    # COUNTA over the whole row: O and P hold formulas returning "" on an
+    # empty row, and COUNTA counts a formula cell regardless. The first
+    # version did exactly that and painted all fifty empty rows solid
+    # green, so the tab opened on a blank green field with the data far
+    # below it. That is what the screenshot showed.
+    assert 'COUNTA($A{LEAD_FIRST_ROW}:$U{LEAD_FIRST_ROW})' not in code, (
+        "the lead tint counts the formula columns again")
+    assert 'filled = ",".join(' in code
+    assert 'f"=COUNTA({filled})>0"' in code
+    for h in ("Assigned To", "Task Title", "Priority", "Deadline"):
+        assert f'"{h}"' in code
 
     # ORDER. Every rule goes in at index 0, so each new one pushes the last
     # down and the final order is the REVERSE of the order added. The
@@ -962,8 +982,12 @@ def test_row_colour_says_who_assigned_the_work():
     # and the legend that explains the two colours is written by the block,
     # not typed into the sheet where it could drift from the rules above
     blk = (AUTOMATION / "ah_queue_mywork_block.py").read_text(encoding="utf-8")
-    assert "ROW COLOUR:" in blk
-    assert "LEGEND_ROW = 53" in blk
+    # the colour key now rides on the one summary line under the report,
+    # rather than a separate legend row and a four-clause banner
+    assert "GREEN = assigned by the Team Lead" in blk
+    assert "BLUE = assigned by a bot" in blk
+    assert "SEPARATOR_ROW = 33" in blk
+    assert "def separator(" in blk
 
 
 def test_a_merge_in_the_leads_zone_is_refused_not_written_over():
@@ -982,7 +1006,7 @@ def test_a_merge_in_the_leads_zone_is_refused_not_written_over():
     """
     code = (AUTOMATION / "ah_queue_mywork_block.py").read_text(encoding="utf-8")
     assert 'merged = [m for m in (sh_meta.get("merges") or [])' in code
-    assert "1 <= m.get(\"startRowIndex\", 0) <= LEAD_LAST_ROW - 1" in code
+    assert "LEAD_FIRST_ROW - 1 <= m.get(" in code
     assert "REFUSED: the Team Lead's zone contains a merged range" in code
     assert "repair_ah_queue_lead_zone.py --apply" in code
     assert "return 4" in code
@@ -995,4 +1019,5 @@ def test_a_merge_in_the_leads_zone_is_refused_not_written_over():
     assert "valueInputOption=USER_ENTERED" in rep, (
         "formulas written as RAW would land as text, not formulas")
     # it must not touch the report zone
-    assert "FIRST, LAST = 3, 52" in rep
+    assert "FIRST, LAST = 35, 84" in rep
+    assert "REPORT_FIRST, REPORT_LAST, SEPARATOR = 3, 32, 33" in rep

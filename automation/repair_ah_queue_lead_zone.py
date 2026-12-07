@@ -40,7 +40,11 @@ from collector import dm_queue as tmpl                # noqa: E402
 
 API = "https://sheets.googleapis.com/v4/spreadsheets"
 TAB = "02 CENTRAL TASK QUEUE"
-FIRST, LAST = 3, 52
+# The lead's entry rows, AFTER the 2026-12-07 layout flip: the read-only
+# report now sits directly under the headings in rows 3-32, with one
+# summary line on row 33, and the lead types below that.
+REPORT_FIRST, REPORT_LAST, SEPARATOR = 3, 32, 33
+FIRST, LAST = 35, 84
 
 
 def main() -> int:
@@ -60,7 +64,8 @@ def main() -> int:
     #    strip on row 1 is merged by design, the header row is not, and no
     #    data row ever should be.
     strays = [m for m in (sh.get("merges") or [])
-              if m.get("startRowIndex", 0) >= 1]
+              if m.get("startRowIndex", 0) >= 1
+              and m.get("startRowIndex", 0) != SEPARATOR - 1]
     print(f"stray merges below row 1 : {len(strays)}")
     for m in strays:
         print(f"   rows {m['startRowIndex']+1}-{m['endRowIndex']}, "
@@ -70,17 +75,27 @@ def main() -> int:
     for m in strays:
         # only ever inside the lead's zone; the banner and legend merges
         # below row 52 are deliberate and must survive
-        if m["startRowIndex"] + 1 > LAST:
-            print(f"   keeping the merge at row {m['startRowIndex']+1} "
-                  f"- it is the report banner's, below the lead's zone")
-            continue
+        print(f"   unmerging row {m['startRowIndex']+1}")
         reqs.append({"unmergeCells": {"range": {
             "sheetId": gid, "startRowIndex": m["startRowIndex"],
             "endRowIndex": m["endRowIndex"],
             "startColumnIndex": m["startColumnIndex"],
             "endColumnIndex": m["endColumnIndex"]}}})
 
-    # 2. the dropdowns, from the contract
+    # 2a. the report band and its summary line are read-only: no dropdowns
+    #     and no formulas there, or a mirrored row would offer the lead a
+    #     Priority list it cannot use and compute INCOMPLETE against itself.
+    reqs.append({"updateCells": {
+        "range": {"sheetId": gid, "startRowIndex": REPORT_FIRST - 1,
+                  "endRowIndex": FIRST - 1, "startColumnIndex": 0,
+                  "endColumnIndex": 21}, "fields": "dataValidation"}})
+    # one readable line for the summary row
+    reqs.append({"mergeCells": {"range": {
+        "sheetId": gid, "startRowIndex": SEPARATOR - 1, "endRowIndex": SEPARATOR,
+        "startColumnIndex": 1, "endColumnIndex": 21},
+        "mergeType": "MERGE_ROWS"}})
+
+    # 2b. the dropdowns, from the contract
     for i, col in enumerate(tmpl.COLUMNS):
         if not col.choices:
             continue

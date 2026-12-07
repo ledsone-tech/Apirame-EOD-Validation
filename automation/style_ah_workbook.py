@@ -158,9 +158,13 @@ ORIGINAL_CF = {TAB01: 3, TAB03: 3, QUEUE: 2, MIRROR: 0, REQUESTS: 0}
 
 #: TAB 02's two zones. Must agree with ah_queue_mywork_block, which writes
 #: the report half and refuses any range above RESERVED_FIRST_ROW.
-LEAD_FIRST_ROW = 3
-LEAD_LAST_ROW = 52
-DATA_FIRST_ROW = 56
+#: The 2026-12-07 layout: report under the headings, lead's rows below it.
+REPORT_FIRST_ROW = 3
+REPORT_LAST_ROW = 32
+SEPARATOR_ROW = 33
+LEAD_FIRST_ROW = 35
+LEAD_LAST_ROW = 84
+DATA_FIRST_ROW = REPORT_FIRST_ROW
 
 
 def _a1col(i: int) -> str:
@@ -389,7 +393,9 @@ def main() -> int:
               "Acceptance Criteria", "Objective How"):
         i = tmpl.index_of(h)
         reqs.append({"repeatCell": {
-            "range": {"sheetId": gid, "startRowIndex": 2, "endRowIndex": last,
+            "range": {"sheetId": gid,
+                      "startRowIndex": LEAD_FIRST_ROW - 1,
+                      "endRowIndex": LEAD_LAST_ROW,
                       "startColumnIndex": i, "endColumnIndex": i + 1},
             "cell": {"userEnteredFormat": {"wrapStrategy": "WRAP"}},
             "fields": "userEnteredFormat.wrapStrategy"}})
@@ -397,7 +403,9 @@ def main() -> int:
     for _b, lo, hi in [b for b in tmpl.band_spans()
                        if b[0] in (tmpl.BAND_SYSTEM, tmpl.BAND_AUTO)]:
         reqs.append({"repeatCell": {
-            "range": {"sheetId": gid, "startRowIndex": 2, "endRowIndex": last,
+            "range": {"sheetId": gid,
+                      "startRowIndex": LEAD_FIRST_ROW - 1,
+                      "endRowIndex": LEAD_LAST_ROW,
                       "startColumnIndex": lo, "endColumnIndex": hi + 1},
             "cell": {"userEnteredFormat": {
                 "backgroundColor": SYS,
@@ -405,31 +413,83 @@ def main() -> int:
                                "fontFamily": BODY_FONT,
                                "foregroundColor": INK_SOFT}}},
             "fields": "userEnteredFormat(backgroundColor,textFormat)"}})
+    # ---- the two zones, so a reader can see where one ends
+    # the summary line under the report
+    reqs.append({"repeatCell": {
+        "range": {"sheetId": gid, "startRowIndex": SEPARATOR_ROW - 1,
+                  "endRowIndex": SEPARATOR_ROW, "startColumnIndex": 0,
+                  "endColumnIndex": ncols},
+        "cell": {"userEnteredFormat": {
+            "backgroundColor": NAVY_DEEP, "wrapStrategy": "WRAP",
+            "verticalAlignment": "MIDDLE", "horizontalAlignment": "LEFT",
+            "textFormat": {"foregroundColor": WHITE, "bold": True,
+                           "fontSize": 9, "fontFamily": HEAD_FONT}}},
+        "fields": "userEnteredFormat(backgroundColor,wrapStrategy,"
+                  "verticalAlignment,horizontalAlignment,textFormat)"}})
+    reqs.append({"updateDimensionProperties": {
+        "range": {"sheetId": gid, "dimension": "ROWS",
+                  "startIndex": SEPARATOR_ROW - 1, "endIndex": SEPARATOR_ROW},
+        "properties": {"pixelSize": 30}, "fields": "pixelSize"}})
+    # the blank row between the summary and the lead's first row
+    reqs.append({"updateDimensionProperties": {
+        "range": {"sheetId": gid, "dimension": "ROWS",
+                  "startIndex": SEPARATOR_ROW, "endIndex": LEAD_FIRST_ROW - 1},
+        "properties": {"pixelSize": 10}, "fields": "pixelSize"}})
+    # the report rows read as a report: no wrapping, so eight rows stay
+    # eight rows instead of becoming a wall of text
+    reqs.append({"repeatCell": {
+        "range": {"sheetId": gid, "startRowIndex": REPORT_FIRST_ROW - 1,
+                  "endRowIndex": REPORT_LAST_ROW, "startColumnIndex": 0,
+                  "endColumnIndex": ncols},
+        "cell": {"userEnteredFormat": {
+            "wrapStrategy": "CLIP", "verticalAlignment": "MIDDLE",
+            "textFormat": {"fontSize": 10, "fontFamily": BODY_FONT,
+                           "italic": False, "bold": False,
+                           "foregroundColor": INK}}},
+        "fields": "userEnteredFormat(wrapStrategy,verticalAlignment,"
+                  "textFormat)"}})
+    reqs.append({"updateDimensionProperties": {
+        "range": {"sheetId": gid, "dimension": "ROWS",
+                  "startIndex": REPORT_FIRST_ROW - 1,
+                  "endIndex": REPORT_LAST_ROW},
+        "properties": {"pixelSize": 26}, "fields": "pixelSize"}})
+
     # ---- who assigned it, as a full-row tint (added first, so it ends up
     # BELOW the chips and cannot swallow them)
     src = _a1col(tmpl.index_of("Task Source"))
     # In the REPORT zone a row published through this tab carries an
     # AH-QUEUE- source_ref; anything else came from a producer bot.
     reqs += row_colour(
-        gid, DATA_FIRST_ROW, last, ncols,
+        gid, DATA_FIRST_ROW, REPORT_LAST_ROW, ncols,
         f'=AND($A{DATA_FIRST_ROW}<>"", '
         f'REGEXMATCH(${src}{DATA_FIRST_ROW}&"", "AH-QUEUE-"))', BY_LEAD)
     reqs += row_colour(
-        gid, DATA_FIRST_ROW, last, ncols,
+        gid, DATA_FIRST_ROW, REPORT_LAST_ROW, ncols,
         f'=AND($A{DATA_FIRST_ROW}<>"", '
         f'NOT(REGEXMATCH(${src}{DATA_FIRST_ROW}&"", "AH-QUEUE-")))', BY_BOT)
     # In the LEAD zone every filled row is the lead's by definition - it is
     # their entry surface and nothing else writes there. The tint appears
     # only once they type, so an empty row still shows the grey SYSTEM
     # columns that tell them which columns are not theirs to fill.
-    reqs += row_colour(
-        gid, LEAD_FIRST_ROW, LEAD_LAST_ROW, ncols,
-        f'=COUNTA($A{LEAD_FIRST_ROW}:$U{LEAD_FIRST_ROW})>0', BY_LEAD)
+    # The lead's filled rows. The test is the TEMPLATE's own idea of a
+    # filled row, not COUNTA over the whole row: columns O and P hold
+    # formulas that return "" when the row is empty, and COUNTA counts a
+    # formula cell whether or not it returns anything. The first version
+    # used COUNTA($A:$U) and painted all fifty empty rows solid green - the
+    # tab opened on a blank green field with the real data far below it.
+    filled = ",".join(f"${_a1col(tmpl.index_of(h))}{LEAD_FIRST_ROW}"
+                      for h in ("Assigned To", "Publisher", "Task Title",
+                                "Instructions", "Deliverable",
+                                "Acceptance Criteria", "Priority",
+                                "Assignment Date", "Deadline", "Objective",
+                                "Objective How", "Task ID"))
+    reqs += row_colour(gid, LEAD_FIRST_ROW, LEAD_LAST_ROW, ncols,
+                       f"=COUNTA({filled})>0", BY_LEAD)
 
-    reqs += chips(gid, tmpl.index_of("Required Fields"), 3, last, [
+    reqs += chips(gid, tmpl.index_of("Required Fields"), 3, LEAD_LAST_ROW, [
         ("OK", GREEN, GREEN_INK), ("INCOMPLETE", AMBER, AMBER_INK),
         ("MIRROR", SYS, INK_SOFT)])
-    reqs += chips(gid, tmpl.index_of("Priority"), 3, last, [
+    reqs += chips(gid, tmpl.index_of("Priority"), 3, LEAD_LAST_ROW, [
         ("URGENT", RED, RED_INK), ("P0", RED, RED_INK),
         ("DUE SOON", AMBER, AMBER_INK), ("P1", AMBER, AMBER_INK),
         ("NEEDS TO BE DONE", AMBER, AMBER_INK),
@@ -439,13 +499,13 @@ def main() -> int:
     # what the row IS. These were added by hand once and then vanished -
     # correctly - when this script next ran and cleaned its own rules down
     # to the originals. Rules only live if they live HERE.
-    reqs += chips(gid, tmpl.index_of("Sync Status"), 3, last, [
+    reqs += chips(gid, tmpl.index_of("Sync Status"), 3, LEAD_LAST_ROW, [
         ("SYNCED", GREEN, GREEN_INK), ("FAILED", RED, RED_INK),
         ("EOD REMINDER", AMBER, AMBER_INK),
         ("LEAD NAG", AMBER, AMBER_INK),
         ("existing assigned task", GREEN, GREEN_INK),
         ("published from this tab", GREEN, GREEN_INK)])
-    reqs += chips(gid, tmpl.index_of("BP Ref (Phase 2)"), 3, last,
+    reqs += chips(gid, tmpl.index_of("BP Ref (Phase 2)"), 3, LEAD_LAST_ROW,
                   [("BP-", GREEN, GREEN_INK)])
 
     # ----------------------------------------------- the three other tabs
