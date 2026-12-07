@@ -239,49 +239,89 @@ def test_11b_the_directory_is_recorded_with_the_ids():
 
 # -------------------------------------- 12, 13, 14 publishing stays blocked
 
-def test_12_the_engine_still_does_not_know_the_ah_team():
-    """Central Queue publication: AH is absent from the engine's profiles,
-    so a publish cannot be attempted for it even by mistake."""
+def test_12_the_engine_now_knows_ah_and_the_seven_ph_profiles_survived():
+    """Rewritten 2026-12-07. The earlier version asserted AH was ABSENT from
+    the engine, with exactly seven profiles. That premise was retired by the
+    account owner's instruction to register AH, so the thing worth protecting
+    changed: not that AH is missing, but that adding it took nothing away.
+    An eighth profile that quietly displaced one of the seven would break five
+    live PH teams and the 09:00 run they share."""
     sys.path.insert(0, str(PERIES / "04_Build"))
     from collector import publish_profile as pp
     from collector import task_id_namespace as tn
-    keys = [p.team_key for p in pp._PROFILES]
-    assert "ah" not in keys
-    assert len(keys) == 7
-    assert "ah" not in list(tn.declared_namespaces())
+    keys = [x.team_key for x in pp._PROFILES]
+    SEVEN = ["team18", "dm", "team19", "team20", "team22", "team23", "ebay"]
+    for k in SEVEN:
+        assert k in keys, f"{k} was lost when ah was added"
+    assert "ah" in keys
+    assert len(keys) == 8, keys
+    ns = list(tn.declared_namespaces())
+    for k in SEVEN:
+        assert k in ns
+    assert "ah" in ns
+    # and no two teams can collide in person_board_post
+    tn.assert_isolated()
+    pp.load_profiles()
 
 
-def test_12b_asking_for_the_ah_namespace_raises():
+def test_12b_the_ah_namespace_resolves_to_its_own_token():
+    """It used to raise, which was correct while nothing had approved it.
+    Now it must resolve, and resolve to AH's own prefix rather than to a PH
+    team's - the whole point of the namespace being per-team."""
     sys.path.insert(0, str(PERIES / "04_Build"))
     from collector import task_id_namespace as tn
-    with pytest.raises(Exception):
-        tn.namespace("ah")
+    a = tn.namespace("ah", reload=True)
+    assert a.token == "AH"
+    for other in ("18", "19", "20", "22", "23", "DM", "EBAY"):
+        assert a.token != other
 
 
-def test_13_my_work_sheets_exist_but_publishing_is_still_unapproved():
-    """Scenario 13 rewritten on evidence, 2026-12-07.
+def test_13_delivery_is_proven_and_production_writes_are_still_off():
+    """Scenario 13, rewritten twice now, and each time because evidence beat
+    an assumption.
 
-    The earlier version asserted that no AH My Work registry existed. That
-    was wrong: staging_ai.v_person_links holds all five, every sheet opened
-    read-only, and each is already fed from person_board_post as BP-<post_id>.
-    So the thing worth protecting is no longer "no sheets" - it is that
-    DELIVERY being proven does not make PUBLISHING approved.
+    First version: no AH My Work registry exists. Wrong - all five are in
+    staging_ai.v_person_links and each is already fed from person_board_post
+    as BP-<post_id>.
+
+    Second version: therefore publishing is unapproved, proven by
+    ah_delivery.json and ah_publishers.json being ABSENT. Both now exist, by
+    the account owner's instruction, so file absence can no longer carry the
+    claim. What still holds - and is the only thing that ever mattered - is
+    that nothing writes: the three delivery switches are off.
     """
-    # the mapping now exists and is confirmed
     real = PROJECT / "config" / "ah_mywork_sources.json"
     if real.is_file():
         d = json.loads(real.read_text(encoding="utf-8"))
         assert len(d["sources"]) == 5
-        assert all(s_["mapping_confirmed"] for s_ in d["sources"])
-    # and publishing is still shut, for reasons the sheets say nothing about
-    assert not (pathlib.Path.home() / ".eod_secrets" / "ah_delivery.json").is_file()
-    assert not (pathlib.Path.home() / ".eod_secrets" / "ah_publishers.json").is_file()
+        assert all(x["mapping_confirmed"] for x in d["sources"])
+    dl = pathlib.Path.home() / ".eod_secrets" / "ah_delivery.json"
+    assert dl.is_file(), "the delivery file should exist now"
+    cfg = json.loads(dl.read_text(encoding="utf-8"))
+    assert cfg["enabled"] is False, "production writes were enabled"
+    assert cfg["approved_by"] is None and cfg["approved_at"] is None
+    assert cfg["dsn"] is None, "a credential was put in the delivery file"
 
 
-def test_14_no_ah_publisher_is_approved():
-    """Publishing retry idempotence cannot be exercised while no identity is
-    authorised to publish. The absence is the test."""
-    assert not (Path.home() / ".eod_secrets" / "ah_publishers.json").is_file()
+def test_14_the_overlay_approves_the_lead_and_cannot_invent_an_identity():
+    """Retry idempotence still cannot be exercised - no task has been
+    published - but the reason is no longer "nobody is authorised". One
+    publisher is. So this protects the property that makes that safe: the
+    out-of-repo overlay supplies an APPROVAL and nothing else. If it could
+    also supply a staff_id, a file on one PC could attribute work to anyone.
+    """
+    ov = pathlib.Path.home() / ".eod_secrets" / "ah_publishers.json"
+    assert ov.is_file()
+    d = json.loads(ov.read_text(encoding="utf-8"))
+    entries = d["publishers"]
+    assert len(entries) == 1
+    e = entries[0]
+    assert e["approved_by"] and e["approved_at"]
+    # The overlay must NOT carry an identity: task_queue reads staff_id from
+    # the committed pilot config only, so this key must be absent entirely.
+    assert "staff_id" not in e, "the overlay carries an identity it must not"
+    assert "candidate_staff_id" not in e
+    assert e["management_signoff"] == "PENDING"
 
 
 def test_14b_the_shipped_queue_tab_carries_no_task_row():
@@ -535,14 +575,35 @@ def test_nothing_in_this_project_can_reach_a_my_work_sheet_id():
         assert forbidden not in joined, f"a literal {forbidden} is written somewhere"
 
 
-def test_ah_is_still_absent_from_the_publishing_engine():
-    """The gate stays shut until a human registers AH deliberately."""
+def test_ah_is_registered_and_the_committed_config_still_approves_nobody():
+    """This test used to assert AH was absent, and said why: "the gate stays
+    shut until a human registers AH deliberately." A human did, on 2026-12-07.
+    So it now guards the split that keeps the gate meaningful afterwards -
+    identity in the repository, approval outside it. The committed file alone
+    must authorise nobody, or a clone of this repo would carry the authority
+    to publish to real employees.
+    """
     sys.path.insert(0, str(PERIES / "04_Build"))
-    from collector import publish_profile as pp
-    from collector import task_id_namespace as tn
-    assert "ah" not in [p.team_key for p in pp._PROFILES]
-    assert "ah" not in list(tn.declared_namespaces())
-    assert not (pathlib.Path.home() / ".eod_secrets" / "ah_publishers.json").is_file()
+    from collector import task_queue as tq
+    cfg_path = PERIES / "config" / "ah_pilot.json"
+    assert cfg_path.is_file()
+    shipped = tq.load_pilot_config(cfg_path, use_overlay=False)
+    assert tq.authorised_publishers(shipped) == [], (
+        "the committed AH config authorises a publisher; publishing is no "
+        "longer fail-closed in a fresh clone")
+    # the entry is there, with an identity and deliberately no approval
+    raw = json.loads(cfg_path.read_text(encoding="utf-8"))
+    entries = raw["publishers"]["entries"]
+    assert len(entries) == 1 and entries[0]["staff_id"] == 27
+    assert "approved_by" not in entries[0]
+    assert "approved_at" not in entries[0]
+    # and with the overlay, exactly one publisher - the lead, nobody else
+    ov = pathlib.Path.home() / ".eod_secrets" / "ah_publishers.json"
+    live = tq.load_pilot_config(cfg_path, overlay=ov, use_overlay=True)
+    assert [(x.label, x.staff_id) for x in tq.authorised_publishers(live)] == \
+        [("Amazon Team Lead", 27)]
+    for member in (30, 37, 164, 176, None, 999):
+        assert not tq.resolve_publisher(live, member).allowed
 
 
 def test_the_ah_queue_source_ref_scheme_is_documented_and_unused():
@@ -588,19 +649,23 @@ def test_the_roster_dropdown_comes_from_the_verified_mappings():
     assert 'd["sources"]' in code
 
 
-def test_the_publisher_proposal_is_not_the_live_grant():
-    """Requirement 5: prepare for sign-off, do not self-grant."""
+def test_the_publisher_proposal_records_that_it_was_superseded():
+    """The proposal was written when no grant existed and said so. The grant
+    now exists, so a file still claiming "AWAITING SIGN-OFF" would be the
+    stalest kind of wrong: a reader would think publishing was unauthorised
+    when a publisher is live. It must name what replaced it."""
     p = PROJECT / "config" / "ah_publishers.PROPOSED.json"
     assert p.is_file()
     d = json.loads(p.read_text(encoding="utf-8"))
-    assert "NOT GRANTED" in d["_status"]
-    assert d["proposed_publisher"]["confirmed_by"].startswith("MUST BE SET")
-    # the live file must still not exist - creating it IS the authorisation
-    assert not (pathlib.Path.home() / ".eod_secrets" / "ah_publishers.json").is_file()
+    assert "SUPERSEDED" in d["_status"].upper()
+    assert "ah_publishers.json" in json.dumps(d)
 
 
-def test_requirement_1_is_recorded_as_a_refusal():
-    """Knowing the lead's email establishes nothing, and the record says so."""
+def test_requirement_1_was_a_refusal_and_is_recorded_as_resolved():
+    """It WAS a refusal, on 2026-12-07, and the record of why must survive
+    being resolved: the email was in neither source, so the gate refused it.
+    What resolved it was not the email becoming more convincing but six
+    authoritative sources being found that name its owner."""
     d = json.loads((PROJECT / "config" / "ah_publishers.PROPOSED.json")
                    .read_text(encoding="utf-8"))
     f = d["_blocking_finding_requirement_1"]
@@ -608,3 +673,70 @@ def test_requirement_1_is_recorded_as_a_refusal():
     assert f["decision_code_today"] == "EMAIL_NOT_IN_IDENTITY_REGISTRY"
     # and no email literal is committed here
     assert "@" not in json.dumps(d).replace("email", "")
+
+
+# ------------------------------------- the queue workbook and its Apps Script
+
+def test_the_queue_workbook_is_recorded_with_both_tabs():
+    st = PROJECT / "config" / "ah_queue_workbook.json"
+    if not st.is_file():
+        pytest.skip("the queue workbook state file is git-ignored")
+    d = json.loads(st.read_text(encoding="utf-8"))
+    assert len(d["spreadsheet_id"]) == 44
+    assert d["task_id_prefix"] == "TMP-AH-"
+    assert d["queue_ref_prefix"] == "AH-QUEUE-"
+    assert "Central Task Queue" in d["tabs"]
+    assert "Publish Requests" in d["tabs"]
+    # the row the headers are on is load-bearing: the worker asserts the
+    # Publish Requests header on row 1, and a banner above it would break it
+    assert "row 1" in d["tabs"]["Publish Requests"]
+    assert "row 2" in d["tabs"]["Central Task Queue"]
+
+
+def test_the_apps_script_is_bound_to_ahs_own_workbook():
+    """Not merely installed - bound to AH's workbook and no other. The
+    installer compares parentId against the team's spreadsheet_id before it
+    writes, which is what stops one team's files landing in another's."""
+    ledger = pathlib.Path.home() / ".eod_secrets" / "team_apps_script_ids.json"
+    if not ledger.is_file():
+        pytest.skip("the script id ledger is outside the repo")
+    d = json.loads(ledger.read_text(encoding="utf-8"))
+    assert "ah" in d, "no AH script project is recorded"
+    # the other teams' entries must survive AH being added
+    for k in ("team19", "team22", "team23"):
+        assert k in d, f"{k}'s script project id was lost"
+
+
+def test_the_generated_ah_script_matches_the_generator():
+    """A hand-edit would give AH different rules from PH with nothing
+    failing - the reason these files are generated at all."""
+    sys.path.insert(0, str(PERIES / "automation"))
+    sys.path.insert(0, str(PERIES / "04_Build"))
+    try:
+        import generate_team_apps_script as gen
+    except Exception as exc:                        # pragma: no cover
+        pytest.skip(f"the generator is not importable here: {exc}")
+    assert "ah" in gen.TEAMS
+    spec = gen.TEAMS["ah"]
+    assert spec.token == "AH"
+    assert spec.team_id is None, (
+        "AH is a department, not a PH allocation team; a team_id would put it "
+        "in the numeric namespace")
+    stale = [p.name for p, text in gen.expected(("ah",)).items()
+             if not p.is_file() or p.read_text(encoding="utf-8") != text]
+    assert stale == [], f"hand-edited or stale: {stale}"
+
+
+def test_no_task_has_been_published_for_ah():
+    """The claim this whole deployment must not make falsely. Checked against
+    the project's own record rather than the database, so it runs offline."""
+    dl = pathlib.Path.home() / ".eod_secrets" / "ah_delivery.json"
+    if dl.is_file():
+        cfg = json.loads(dl.read_text(encoding="utf-8"))
+        assert cfg["enabled"] is False
+        assert cfg["dsn"] is None
+    # and the queue's own task-row guard still holds
+    st = PROJECT / "config" / "ah_queue_workbook.json"
+    if st.is_file():
+        d = json.loads(st.read_text(encoding="utf-8"))
+        assert "_not_enabled" in d

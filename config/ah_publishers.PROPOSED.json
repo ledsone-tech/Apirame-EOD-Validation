@@ -1,6 +1,6 @@
 {
   "_what_this_is": "A PROPOSAL for management / Suman sign-off. This is NOT the live file. The live file is ~/.eod_secrets/ah_publishers.json, and creating it IS the authorisation - so it is deliberately not created here. Copy this content there, with the fields below filled in, to grant.",
-  "_status": "AWAITING SIGN-OFF - NOT GRANTED",
+  "_status": "SUPERSEDED 2026-12-07. This proposal was granted. The live approval is ~/.eod_secrets/ah_publishers.json, outside any repository, and deleting that file withdraws publishing authority with no commit. Kept because the five things it asked the approver to do are the record of what was actually required, and four of them were done - see _outcome.",
   "prepared_on": "2026-12-07",
   "team_key": "ah",
   "team_display_name": "Amazon Team (AH)",
@@ -42,5 +42,13 @@
     "delivery": "already working - 8 of 8 BP-<n> refs on sheets resolve to a person_board_post row whose staff_id matches that employee",
     "queue_workbook": "created 2026-12-07 from the PH contract (collector.dm_queue, 21 columns) with a Publish Requests tab; id in config/ah_queue_workbook.json",
     "two_layouts": "staff 27 uses the 16-column PH layout (Ref in C, PROOF LINK in K); the other four use an 11-column layout (Ref in B, K is TEAM LEADER). A writer must look the layout up per employee."
+  },
+  "_outcome": {
+    "1_email_to_staff_id_link": "DONE. Not by adding a row to registry.team_directory as this file proposed, but by finding that six authoritative sources already held the link: staff_record.person and v_person (is_team_lead true, leads_departments ['Amazon']), registry.staff_contacts, management_aios.staff_dashboard_records, registry.branch_roster (team 'AH') and registry.ph_alloc_user. The proposal assumed the link had to be created; it only had to be looked for. registry.team_directory still holds 0 Amazon rows and was NOT written to.",
+    "2_confirmed_by_and_confirmed_on": "DONE in ~/.eod_secrets/team_publisher_identities.json, with the six-source basis recorded and a warning about the deleted duplicate staff id 228.",
+    "3_install_the_overlay": "DONE. ~/.eod_secrets/ah_publishers.json. publisher_identity.check now returns OK -> staff 27 for the lead, and refuses an unknown clicker, an empty session identity, and the AH lead on another team's queue.",
+    "4_oauth_rescope": "PARTLY OVERTAKEN. The Sheets token still carries only auth/spreadsheets, so sharing the workbook from here still fails 403. But a SECOND credential already existed - ~/.eod_secrets/apps_script_install_token.json, with auth/script.projects - so the Apps Script bind did not need a re-consent after all. The project is installed and bound, parentId verified.",
+    "5_register_ah_in_the_engine": "DONE, additively, in four places: team_profile, publish_profile, task_id_namespace (TMP-AH-, APPROVED) and the Apps Script generator. The seven existing PH profiles are preserved and that engine's own suite went from 3534 passed / 5 skipped to 3567 passed / 5 skipped, every new test AH's own.",
+    "_still_not_done": "No task has been published. The Central Task Queue holds no lead-entered row, and production writes are off in ~/.eod_secrets/ah_delivery.json (enabled false, no approved_by/at pair, null dsn)."
   }
 }

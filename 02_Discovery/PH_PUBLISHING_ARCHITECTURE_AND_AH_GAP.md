@@ -85,6 +85,26 @@ nothing may overwrite them, and nothing may write `DONE` into A.
 
 ## 2. What AH is missing — the five exact gaps
 
+> **Updated 2026-12-07, later the same day.** Four of these five are now
+> closed, by authorised work recorded in
+> `10_Deployment/AH_QUEUE_PUBLISHING_2026-12-07.md`:
+>
+> | Gap | Then | Now |
+> |---|---|---|
+> | **G1** no assignment source | no queue tab existed | **CLOSED** — the AH queue workbook was created from the PH contract (`collector.dm_queue`, 21 columns) with a `Publish Requests` tab beside it. The EOD Register was not touched. |
+> | **G2** no authorised publisher | `ah_publishers.json` absent | **CLOSED (operational)** — installed; the committed config still authorises nobody and the overlay authorises only staff 27. Management sign-off PENDING. |
+> | **G3** no `team_directory` mapping | 0 Amazon rows | **NOT NEEDED, and that is the finding.** The email→staff_id bridge already existed in six other sources. `registry.team_directory` still holds 0 Amazon rows and was **not** written to. The gap was in where we looked, not in the data. |
+> | **G4** AH not in the engine | 7 profiles, no `ah` | **CLOSED** — registered additively in `team_profile`, `publish_profile`, `task_id_namespace` (`TMP-AH-`, APPROVED) and the Apps Script generator. The seven survived: that suite went 3534 → 3567 passed, 5 skipped, every new test AH's own. |
+> | **G5** no delivery config | absent | **PREPARED, OFF** — `ah_delivery.json` exists with `enabled` false, no `approved_by`/`approved_at` and a null `dsn`. |
+>
+> What is still missing is not on this list: **a task**. The queue tab is
+> empty, and a `Publish Requests` row can only be created by the lead's own
+> click, because Apps Script writes `Session.getActiveUser().getEmail()` into
+> `Requested By`. Writing that row ourselves would forge the one signal the
+> design exists to protect.
+
+### The gaps as first found
+
 | # | Gap | Evidence, read 2026-12-07 |
 |---|---|---|
 | **G1** | **No authoritative assignment source.** | The AH EOD Register has **one tab**, `Amazon Team`. No `Central Task Queue` tab and no `Publish Requests` tab exist for AH in any workbook. The validation workbook's `02 CENTRAL TASK QUEUE` is **my read-only report**, not a lead-entry surface. |
