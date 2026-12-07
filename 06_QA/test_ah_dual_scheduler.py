@@ -817,11 +817,25 @@ def test_the_styler_writes_no_cell_value_and_preserves_meaning():
     # Executable code only - the docstring explains what the PHASES do with
     # values:batchUpdate, which is prose about other code, not a call here.
     live = _executable_source(path)
-    for forbidden in ("values", "userEnteredValue"):
+    # No values WRITE, in any form. The styler does GET values - it reads
+    # each tab's header row to size columns by the text they hold - so the
+    # test has to separate reading from writing rather than ban the word.
+    for forbidden in ("values:batchUpdate", "values:batchClear",
+                      "values:append", "userEnteredValue"):
         assert forbidden not in live, (
             f"the styler can write values: {forbidden} appears in code")
-    # the only endpoint it may post to
-    assert ":batchUpdate" in code
-    # existing conditional formats are preserved, not replaced
-    assert "deleteConditionalFormatRule" not in code
+    # and every values endpoint it touches at all is a read
+    for line in code.splitlines():
+        if "/values/" not in line:
+            continue
+        assert "s.get(" in line, f"a values endpoint is not a read: {line!r}"
+    # The styler DOES delete conditional-format rules now - its own, so a
+    # second run does not stack another copy of all 21. What must hold is
+    # that the deletion is BOUNDED by the eight rules the workbook already
+    # carried, which colour PASS/FAIL, Done/In progress, NOT VERIFIED and
+    # BLOCKED/DONE. An unbounded clear would look like a tidier script and
+    # would silently throw that colour away.
+    assert "ORIGINAL_CF = {TAB01: 3, TAB03: 3, QUEUE: 2," in code
+    assert "keep = ORIGINAL_CF.get(name, have)" in code
+    assert "range(max(0, have - keep))" in code
     assert "preserving" in code

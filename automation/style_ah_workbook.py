@@ -1,24 +1,38 @@
-"""Make the single Amazon workbook look like one deliberate thing.
+"""Give the single Amazon workbook a real design.
 
-FORMATTING ONLY. This script writes no cell VALUE anywhere, and in
-particular it writes nothing to '02 CENTRAL TASK QUEUE' except style - that
-tab is the Team Lead's and its content is theirs. It is safe to re-run: it
-removes the banding and conditional-format rules it added before adding them
-again, so rules never stack up.
+FORMATTING ONLY. This writes no cell VALUE anywhere, and in particular
+nothing to '02 CENTRAL TASK QUEUE' but style - that tab is the Team Lead's
+and its content is theirs.
 
-Why formatting here is durable: the 17:50 and 09:00 phases refresh the data
-tabs with `values:batchUpdate` and `values:batchClear`, both of which touch
-values and leave format, column widths, frozen rows and filters alone. So a
-style applied once survives every refresh.
+Why the first attempt at this changed nothing a person could see, recorded
+so it is not repeated: the workbook's headers were ALREADY navy
+(0.09, 0.18, 0.34) from its original build, so restyling them navy was
+invisible; the zebra was 0.96/0.97/0.98, which against white is no contrast
+at all; and the font, gridlines and column widths - the three things that
+actually decide whether a sheet looks designed - were left alone. Colour on
+its own is not a design.
 
-One palette, used the same way on every tab:
+So this version changes the things that are visible from across a room:
 
-    navy     column headers, white bold text
-    zebra    very light alternating data rows, so a long row stays readable
-    green    something is complete or ready
-    amber    something needs attention
-    red      something failed or is urgent
-    grey     something the system owns and a person should not type in
+    gridlines   hidden on every tab. One change, and the sheet stops
+                looking like a spreadsheet grid and starts looking laid out.
+    type        Montserrat for headings, Inter for data, instead of Arial 10
+                everywhere. Sheets falls back gracefully if either is
+                unavailable.
+    rhythm      header rows 58px with 11pt white bold; data rows a fixed
+                28px, so rows are even instead of jumping with wrapped text.
+    contrast    zebra at 0.933/0.949/0.969 - visible, and still quiet enough
+                to read 25 columns across.
+    accent      a 3px amber rule under every header row, and the key first
+                column in bold ink.
+    width       generous, per-column widths on the reporting tabs, so values
+                stop being clipped mid-word.
+    anchor      the identifying columns frozen as well as the header, so a
+                row still says who and when after scrolling right.
+
+Durable, not cosmetic-until-tomorrow: the 17:50 and 09:00 phases refresh
+with `values:batchUpdate` and `values:batchClear`, which touch values and
+leave format, widths, frozen rows and filters alone.
 """
 
 from __future__ import annotations
@@ -43,77 +57,166 @@ REQUESTS = "Publish Requests"
 TAB01 = "01 DAILY TASK DETAILS"
 TAB03 = "03 EOD VALIDATION"
 
-#: The palette. Kept small on purpose - six colours a reader can learn.
-NAVY = {"red": 0.098, "green": 0.188, "blue": 0.345}
-WHITE = {"red": 1, "green": 1, "blue": 1}
-ZEBRA = {"red": 0.965, "green": 0.973, "blue": 0.980}
-GREEN = {"red": 0.839, "green": 0.937, "blue": 0.859}
-AMBER = {"red": 1.0, "green": 0.937, "blue": 0.812}
-RED = {"red": 0.988, "green": 0.855, "blue": 0.843}
-GREY = {"red": 0.933, "green": 0.933, "blue": 0.933}
-INK = {"red": 0.129, "green": 0.149, "blue": 0.180}
-GREEN_INK = {"red": 0.016, "green": 0.412, "blue": 0.235}
-RED_INK = {"red": 0.659, "green": 0.106, "blue": 0.106}
-AMBER_INK = {"red": 0.561, "green": 0.357, "blue": 0.004}
+HEAD_FONT = "Montserrat"
+BODY_FONT = "Inter"
+
+def rgb(h: str) -> dict:
+    h = h.lstrip("#")
+    return {"red": int(h[0:2], 16) / 255, "green": int(h[2:4], 16) / 255,
+            "blue": int(h[4:6], 16) / 255}
+
+NAVY = rgb("#13315C")        # headers
+NAVY_DEEP = rgb("#0B2545")   # the band strip and the request tab's header
+ACCENT = rgb("#F59E0B")      # the rule under every header
+WHITE = rgb("#FFFFFF")
+ZEBRA = rgb("#EEF2F7")       # visible, unlike the 0.98 it replaces
+INK = rgb("#1F2937")
+INK_SOFT = rgb("#4B5563")
+GREEN = rgb("#D1FAE5")
+GREEN_INK = rgb("#065F46")
+AMBER = rgb("#FEF3C7")
+AMBER_INK = rgb("#92400E")
+RED = rgb("#FEE2E2")
+RED_INK = rgb("#991B1B")
+SYS = rgb("#F1F5F9")         # columns a person must not type in
 
 TAB_COLOURS = {
-    QUEUE:    {"red": 0.20, "green": 0.56, "blue": 0.34},   # the lead's: green
-    TAB01:    {"red": 0.16, "green": 0.33, "blue": 0.56},
-    TAB03:    {"red": 0.16, "green": 0.33, "blue": 0.56},
-    MIRROR:   {"red": 0.50, "green": 0.52, "blue": 0.55},   # system-owned
-    REQUESTS: {"red": 0.85, "green": 0.60, "blue": 0.13},   # the worker's
+    QUEUE: rgb("#16A34A"), TAB01: rgb("#2563EB"), TAB03: rgb("#2563EB"),
+    MIRROR: rgb("#64748B"), REQUESTS: rgb("#F59E0B"),
 }
 
-BORDER = {"style": "SOLID", "width": 1,
-          "color": {"red": 0.85, "green": 0.87, "blue": 0.89}}
+#: Per-tab column widths, by exact header text, read off the live sheet.
+#: An unnamed column keeps whatever width it has.
+WIDTHS = {
+    TAB01: {
+        "Work Date": 92, "Employee Name": 155, "Employee ID": 88,
+        "Amazon Account / Marketplace": 185, "Dashboard Task ID": 120,
+        "Task Category": 130, "Task Description": 340,
+        "ASIN / Product Reference": 155, "Assigned Date": 105,
+        "Due Date / Deadline": 125, "Dashboard Completion Status": 165,
+        "Completion Timestamp": 150, "Remarks / Work Description": 340,
+        "Evidence / Proof Link": 200, "Data Source": 130,
+        "Last Synced At": 150, "Verification Status": 145,
+    },
+    TAB03: {
+        "Work Date": 92, "Employee": 155, "Employee ID": 88,
+        "Amazon Account / Marketplace": 185, "Assigned Tasks": 100,
+        "Carried-Over Tasks": 115, "Claimed Completed": 115,
+        "Verified Completed": 115, "Pending / In Progress": 120,
+        "Blocked": 90, "EOD Submitted - YES/NO/NOT VERIFIED": 175,
+        "EOD Submitted At": 150, "Submission Deadline": 145,
+        "On-Time / Late / NOT VERIFIED": 175, "EOD Work Description": 340,
+        "ASIN / Task References": 175, "Evidence Submitted": 145,
+        "Evidence Verified": 145, "Dashboard vs Task Reconciliation": 205,
+        "Missing Information": 220,
+        "Validation Result - PASS/FAIL/REVIEW/NOT VERIFIED": 205,
+        "Reviewer Notes": 240, "Last Validated At": 150,
+    },
+    MIRROR: {
+        "Task ID": 100, "BP Ref": 110, "Assigned To": 115, "Publisher": 140,
+        "Task Title": 330, "Instructions": 380, "Deliverable": 300,
+        "Acceptance Criteria": 300, "Priority": 150,
+        "Assignment Date": 125, "Deadline": 115, "Current Status": 135,
+        "Created At": 150, "Sync Status": 125,
+        "Required Fields / Missing Fields": 205, "Objective": 115,
+        "Business Value / Expected Benefit": 205, "Task Source": 145,
+    },
+    REQUESTS: {
+        "Request ID": 230, "Task ID": 120, "Requested By": 215,
+        "Requested At": 150, "State": 155, "Attempts": 85, "BP Ref": 110,
+        "Processed At": 150, "Worker Run": 170, "Detail": 420,
+    },
+}
+
+#: Headers beginning with this are diagnostics, not the report. They are
+#: dimmed and narrowed rather than hidden: hiding them would make the sheet
+#: look tidier while quietly removing the evidence a reader needs to tell
+#: "no data" from "not collected".
+DX = "(dx)"
+
+#: How many conditional-format rules each tab carried BEFORE this project
+#: styled anything, counted on the live workbook on 2026-12-07:
+#:
+#:   TAB 01  3  "NOT VERIFIED" red; "In progress" amber; "Done" green
+#:   TAB 02  2  "BLOCKED" red; "DONE" green   (Current Status)
+#:   TAB 03  3  "PASS" green; "FAIL" red; "NOT VERIFIED" amber
+#:
+#: Those eight are kept. Every rule this script adds goes in at index 0, so
+#: the originals sit at the TAIL of each tab's list - which is what makes
+#: "delete from the front until only the originals remain" both idempotent
+#: and non-destructive. Without it a second run would stack another copy of
+#: every rule, and a run that simply cleared them all would throw away the
+#: colour that tells a reader which rows failed.
+ORIGINAL_CF = {TAB01: 3, TAB03: 3, QUEUE: 2, MIRROR: 0, REQUESTS: 0}
+
+#: How many leading columns stay on screen when scrolling right.
+FREEZE_COLS = {TAB01: 2, TAB03: 2, MIRROR: 3, REQUESTS: 2, QUEUE: 1}
 
 
-def header_style(gid, row, ncols, height=44):
-    """One column-header row: navy, white, bold, wrapped, centred."""
+def header_block(gid, row, ncols, bg=None):
+    """A heading row that reads as a heading: tall, large, white, ruled."""
     return [
         {"repeatCell": {
             "range": {"sheetId": gid, "startRowIndex": row - 1,
                       "endRowIndex": row, "startColumnIndex": 0,
                       "endColumnIndex": ncols},
             "cell": {"userEnteredFormat": {
-                "backgroundColor": NAVY,
+                "backgroundColor": bg or NAVY,
                 "horizontalAlignment": "CENTER",
                 "verticalAlignment": "MIDDLE",
                 "wrapStrategy": "WRAP",
+                "padding": {"top": 6, "bottom": 6, "left": 8, "right": 8},
                 "textFormat": {"foregroundColor": WHITE, "bold": True,
-                               "fontSize": 10}}},
+                               "fontSize": 11, "fontFamily": HEAD_FONT}}},
             "fields": "userEnteredFormat(backgroundColor,horizontalAlignment,"
-                      "verticalAlignment,wrapStrategy,textFormat)"}},
+                      "verticalAlignment,wrapStrategy,padding,textFormat)"}},
         {"updateDimensionProperties": {
             "range": {"sheetId": gid, "dimension": "ROWS",
                       "startIndex": row - 1, "endIndex": row},
-            "properties": {"pixelSize": height}, "fields": "pixelSize"}},
+            "properties": {"pixelSize": 58}, "fields": "pixelSize"}},
+        # the accent rule: what makes the header read as a band, not a row
+        {"updateBorders": {
+            "range": {"sheetId": gid, "startRowIndex": row - 1,
+                      "endRowIndex": row, "startColumnIndex": 0,
+                      "endColumnIndex": ncols},
+            "bottom": {"style": "SOLID_THICK", "color": ACCENT}}},
     ]
 
 
-def data_style(gid, first_row, ncols, last_row):
-    """Data rows: top-aligned, wrapped, hairline grid, readable size."""
+def body_block(gid, first_row, ncols, last_row):
+    """Data rows: even height, one typeface, no borders - the zebra does it."""
     return [
         {"repeatCell": {
             "range": {"sheetId": gid, "startRowIndex": first_row - 1,
                       "endRowIndex": last_row, "startColumnIndex": 0,
                       "endColumnIndex": ncols},
             "cell": {"userEnteredFormat": {
-                "verticalAlignment": "TOP",
-                "wrapStrategy": "WRAP",
-                "textFormat": {"fontSize": 10, "foregroundColor": INK}}},
+                "verticalAlignment": "MIDDLE",
+                "wrapStrategy": "CLIP",
+                "padding": {"top": 2, "bottom": 2, "left": 8, "right": 8},
+                "textFormat": {"fontSize": 10, "fontFamily": BODY_FONT,
+                               "foregroundColor": INK, "bold": False,
+                               "italic": False}}},
             "fields": "userEnteredFormat(verticalAlignment,wrapStrategy,"
-                      "textFormat)"}},
-        {"updateBorders": {
+                      "padding,textFormat)"}},
+        {"updateDimensionProperties": {
+            "range": {"sheetId": gid, "dimension": "ROWS",
+                      "startIndex": first_row - 1, "endIndex": last_row},
+            "properties": {"pixelSize": 28}, "fields": "pixelSize"}},
+        # the first column anchors the row
+        {"repeatCell": {
             "range": {"sheetId": gid, "startRowIndex": first_row - 1,
                       "endRowIndex": last_row, "startColumnIndex": 0,
-                      "endColumnIndex": ncols},
-            "innerHorizontal": BORDER, "innerVertical": BORDER,
-            "top": BORDER, "bottom": BORDER, "left": BORDER, "right": BORDER}},
+                      "endColumnIndex": 1},
+            "cell": {"userEnteredFormat": {
+                "textFormat": {"bold": True, "fontSize": 10,
+                               "fontFamily": BODY_FONT,
+                               "foregroundColor": INK}}},
+            "fields": "userEnteredFormat.textFormat"}},
     ]
 
 
-def banding(gid, first_row, ncols, last_row):
+def zebra(gid, first_row, ncols, last_row):
     return {"addBanding": {"bandedRange": {
         "range": {"sheetId": gid, "startRowIndex": first_row - 1,
                   "endRowIndex": last_row, "startColumnIndex": 0,
@@ -121,8 +224,8 @@ def banding(gid, first_row, ncols, last_row):
         "rowProperties": {"firstBandColor": WHITE, "secondBandColor": ZEBRA}}}}
 
 
-def text_rule(gid, col, first_row, last_row, pairs):
-    """One conditional rule per (text, background, ink) triple."""
+def chips(gid, col, first_row, last_row, pairs):
+    """Status values as coloured chips, bold, in their own ink."""
     out = []
     for text, bg, ink in pairs:
         out.append({"addConditionalFormatRule": {"rule": {
@@ -139,12 +242,22 @@ def text_rule(gid, col, first_row, last_row, pairs):
     return out
 
 
+def widths_for(gid, headers, table):
+    out = []
+    for i, h in enumerate(headers):
+        px = table.get(str(h).strip())
+        if px:
+            out.append({"updateDimensionProperties": {
+                "range": {"sheetId": gid, "dimension": "COLUMNS",
+                          "startIndex": i, "endIndex": i + 1},
+                "properties": {"pixelSize": px}, "fields": "pixelSize"}})
+    return out
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--apply", action="store_true",
-                    help="actually style it; without this, prints the plan")
-    ap.add_argument("--rename", default="",
-                    help="optional new spreadsheet title")
+    ap.add_argument("--apply", action="store_true")
+    ap.add_argument("--rename", default="")
     a = ap.parse_args()
 
     state = json.loads((HERE.parent / "config" /
@@ -155,121 +268,169 @@ def main() -> int:
                  "(sheetId,title,gridProperties),bandedRanges,"
                  "conditionalFormats)", timeout=90).json()
     sheets = {sh["properties"]["title"]: sh for sh in meta["sheets"]}
-    print(f"workbook: {meta['properties']['title']}")
-    for t, sh in sheets.items():
-        g = sh["properties"]["gridProperties"]
-        print(f"   {t:24s} {g.get('rowCount'):4d}x{g.get('columnCount'):<3d} "
-              f"banding={len(sh.get('bandedRanges') or [])} "
-              f"cf={len(sh.get('conditionalFormats') or [])}")
+
+    # header texts, to size columns by what they hold
+    heads = {}
+    for name in (TAB01, TAB03, MIRROR, REQUESTS):
+        import urllib.parse
+        q = urllib.parse.quote(f"'{name}'!1:1")
+        heads[name] = s.get(f"{API}/{sid}/values/{q}",
+                            timeout=60).json().get("values", [[]])[0]
 
     reqs: list[dict] = []
-
-    # Banding is replaced: it is pure zebra, carries no meaning, and leaving
-    # the old one underneath a new one just wastes a rule.
     for sh in meta["sheets"]:
         for b in (sh.get("bandedRanges") or []):
             reqs.append({"deleteBanding": {"bandedRangeId": b["bandedRangeId"]}})
 
-    # Conditional formats are NOT replaced, and that is deliberate. The
-    # workbook already carried eight rules from its original build and every
-    # one of them means something a reader relies on:
-    #
-    #   TAB 01  col Q  "NOT VERIFIED" red
-    #           col K  "In progress" amber, "Done" green
-    #   TAB 02  col L  "BLOCKED" red, "DONE" green   (Current Status)
-    #   TAB 03  col U  "PASS" green, "FAIL" red, "NOT VERIFIED" amber
-    #
-    # Deleting them to make this script tidily re-runnable would have thrown
-    # away the colour that tells someone at a glance which rows failed. The
-    # rules added below target DIFFERENT columns, so nothing competes.
-    #
-    # The cost of that choice: running this script twice would stack its own
-    # rules. It is meant to run once per change, and the duplicates would be
-    # harmless anyway - the same condition painting the same colour.
-    preserved = sum(len(sh.get("conditionalFormats") or [])
+    # Drop this script's own earlier rules, keep the originals. See
+    # ORIGINAL_CF for why deleting from the front is the safe direction.
+    dropped = 0
+    for sh in meta["sheets"]:
+        name = sh["properties"]["title"]
+        gid = sh["properties"]["sheetId"]
+        have = len(sh.get("conditionalFormats") or [])
+        keep = ORIGINAL_CF.get(name, have)
+        for _ in range(max(0, have - keep)):
+            reqs.append({"deleteConditionalFormatRule":
+                         {"sheetId": gid, "index": 0}})
+            dropped += 1
+    preserved = sum(min(len(sh.get("conditionalFormats") or []),
+                        ORIGINAL_CF.get(sh["properties"]["title"], 0))
                     for sh in meta["sheets"])
-    print(f"   preserving {preserved} existing conditional-format rule(s)")
+
+    # gridlines off everywhere: the single most visible change here
+    for name, sh in sheets.items():
+        reqs.append({"updateSheetProperties": {
+            "properties": {"sheetId": sh["properties"]["sheetId"],
+                           "gridProperties": {"hideGridlines": True},
+                           "tabColor": TAB_COLOURS[name]},
+            "fields": "gridProperties.hideGridlines,tabColor"}})
 
     # ---------------------------------------------------------------- TAB 02
     q = sheets[QUEUE]
     gid = q["properties"]["sheetId"]
     ncols = len(tmpl.COLUMNS)
     last = q["properties"]["gridProperties"]["rowCount"]
-    # row 1: the three bands keep their PH colours, now centred and bold
+    reqs.append({"repeatCell": {
+        "range": {"sheetId": gid, "startRowIndex": 0, "endRowIndex": 1,
+                  "startColumnIndex": 0, "endColumnIndex": ncols},
+        "cell": {"userEnteredFormat": {
+            "backgroundColor": NAVY_DEEP,
+            "horizontalAlignment": "CENTER",
+            "verticalAlignment": "MIDDLE",
+            "textFormat": {"bold": True, "fontSize": 9,
+                           "fontFamily": HEAD_FONT, "foregroundColor": WHITE}}},
+        "fields": "userEnteredFormat(backgroundColor,horizontalAlignment,"
+                  "verticalAlignment,textFormat)"}})
+    # each band keeps its PH meaning, as a coloured chip on the dark strip
     for band, lo, hi in tmpl.band_spans():
         reqs.append({"repeatCell": {
             "range": {"sheetId": gid, "startRowIndex": 0, "endRowIndex": 1,
                       "startColumnIndex": lo, "endColumnIndex": hi + 1},
             "cell": {"userEnteredFormat": {
                 "backgroundColor": tmpl.BAND_COLOURS[band],
-                "horizontalAlignment": "CENTER",
-                "verticalAlignment": "MIDDLE",
-                "textFormat": {"bold": True, "fontSize": 9,
-                               "foregroundColor": INK}}},
-            "fields": "userEnteredFormat(backgroundColor,horizontalAlignment,"
-                      "verticalAlignment,textFormat)"}})
+                "textFormat": {"foregroundColor": INK, "bold": True,
+                               "fontSize": 9, "fontFamily": HEAD_FONT}}},
+            "fields": "userEnteredFormat(backgroundColor,textFormat)"}})
     reqs.append({"updateDimensionProperties": {
         "range": {"sheetId": gid, "dimension": "ROWS",
                   "startIndex": 0, "endIndex": 1},
-        "properties": {"pixelSize": 26}, "fields": "pixelSize"}})
-    reqs += header_style(gid, 2, ncols, height=52)
-    reqs += data_style(gid, 3, ncols, last)
-    reqs.append(banding(gid, 3, ncols, last))
-    # the SYSTEM and AUTOMATIC columns are not for typing in - say so in grey
-    for _band, lo, hi in [b for b in tmpl.band_spans()
-                          if b[0] in (tmpl.BAND_SYSTEM, tmpl.BAND_AUTO)]:
+        "properties": {"pixelSize": 30}, "fields": "pixelSize"}})
+    reqs += header_block(gid, 2, ncols)
+    reqs += body_block(gid, 3, ncols, last)
+    reqs.append(zebra(gid, 3, ncols, last))
+    # the lead TYPES in these, so they get room and wrap
+    for h in ("Task Title", "Instructions", "Deliverable",
+              "Acceptance Criteria", "Objective How"):
+        i = tmpl.index_of(h)
+        reqs.append({"repeatCell": {
+            "range": {"sheetId": gid, "startRowIndex": 2, "endRowIndex": last,
+                      "startColumnIndex": i, "endColumnIndex": i + 1},
+            "cell": {"userEnteredFormat": {"wrapStrategy": "WRAP"}},
+            "fields": "userEnteredFormat.wrapStrategy"}})
+    # columns the system owns: tinted and italic, so nobody types in them
+    for _b, lo, hi in [b for b in tmpl.band_spans()
+                       if b[0] in (tmpl.BAND_SYSTEM, tmpl.BAND_AUTO)]:
         reqs.append({"repeatCell": {
             "range": {"sheetId": gid, "startRowIndex": 2, "endRowIndex": last,
                       "startColumnIndex": lo, "endColumnIndex": hi + 1},
             "cell": {"userEnteredFormat": {
-                "backgroundColor": GREY,
-                "textFormat": {"italic": True, "fontSize": 9}}},
+                "backgroundColor": SYS,
+                "textFormat": {"italic": True, "fontSize": 9,
+                               "fontFamily": BODY_FONT,
+                               "foregroundColor": INK_SOFT}}},
             "fields": "userEnteredFormat(backgroundColor,textFormat)"}})
-    # Required Fields / Missing, and Priority
-    reqs += text_rule(gid, tmpl.index_of("Required Fields"), 3, last, [
+    reqs += chips(gid, tmpl.index_of("Required Fields"), 3, last, [
         ("OK", GREEN, GREEN_INK), ("INCOMPLETE", AMBER, AMBER_INK),
-        ("MIRROR", GREY, INK)])
-    reqs += text_rule(gid, tmpl.index_of("Priority"), 3, last, [
+        ("MIRROR", SYS, INK_SOFT)])
+    reqs += chips(gid, tmpl.index_of("Priority"), 3, last, [
         ("URGENT", RED, RED_INK), ("P0", RED, RED_INK),
         ("DUE SOON", AMBER, AMBER_INK), ("P1", AMBER, AMBER_INK),
         ("NEEDS TO BE DONE", AMBER, AMBER_INK),
         ("LATER", GREEN, GREEN_INK), ("P3", GREEN, GREEN_INK)])
-    reqs += text_rule(gid, tmpl.index_of("Sync Status"), 3, last, [
-        ("SYNCED", GREEN, GREEN_INK), ("FAILED", RED, RED_INK),
-        ("REJECTED", RED, RED_INK)])
-    reqs += text_rule(gid, tmpl.index_of("BP Ref (Phase 2)"), 3, last, [
-        ("BP-", GREEN, GREEN_INK)])
+    reqs += chips(gid, tmpl.index_of("Sync Status"), 3, last, [
+        ("SYNCED", GREEN, GREEN_INK), ("FAILED", RED, RED_INK)])
+    reqs += chips(gid, tmpl.index_of("BP Ref (Phase 2)"), 3, last,
+                  [("BP-", GREEN, GREEN_INK)])
 
-    # --------------------------------------------- the three reporting tabs
-    for name, header_row in ((TAB01, 1), (TAB03, 1), (MIRROR, 1)):
+    # ----------------------------------------------- the three other tabs
+    for name in (TAB01, TAB03, MIRROR, REQUESTS):
         sh = sheets[name]
         g = sh["properties"]["gridProperties"]
         gi, nc, lr = sh["properties"]["sheetId"], g["columnCount"], g["rowCount"]
-        reqs += header_style(gi, header_row, nc)
-        reqs += data_style(gi, header_row + 1, nc, lr)
-        reqs.append(banding(gi, header_row + 1, nc, lr))
+        reqs += header_block(gi, 1, nc,
+                             bg=NAVY_DEEP if name == REQUESTS else NAVY)
+        reqs += body_block(gi, 2, nc, lr)
+        reqs.append(zebra(gi, 2, nc, lr))
+        reqs += widths_for(gi, heads.get(name, []), WIDTHS.get(name, {}))
+        for i, h in enumerate(heads.get(name, [])):
+            if not str(h).startswith(DX):
+                continue
+            reqs.append({"repeatCell": {
+                "range": {"sheetId": gi, "startRowIndex": 1,
+                          "endRowIndex": lr, "startColumnIndex": i,
+                          "endColumnIndex": i + 1},
+                "cell": {"userEnteredFormat": {
+                    "backgroundColor": SYS,
+                    "textFormat": {"fontSize": 9, "fontFamily": BODY_FONT,
+                                   "italic": True,
+                                   "foregroundColor": INK_SOFT}}},
+                "fields": "userEnteredFormat(backgroundColor,textFormat)"}})
+            reqs.append({"updateDimensionProperties": {
+                "range": {"sheetId": gi, "dimension": "COLUMNS",
+                          "startIndex": i, "endIndex": i + 1},
+                "properties": {"pixelSize": 120}, "fields": "pixelSize"}})
 
-    # the mirror's note row reads as a caption, not as data
+    # freeze the identifying columns too, so a row keeps its subject
+    for name, cols in FREEZE_COLS.items():
+        sh = sheets[name]
+        rows = 2 if name == QUEUE else 1
+        reqs.append({"updateSheetProperties": {
+            "properties": {"sheetId": sh["properties"]["sheetId"],
+                           "gridProperties": {"frozenRowCount": rows,
+                                              "frozenColumnCount": cols}},
+            "fields": "gridProperties(frozenRowCount,frozenColumnCount)"}})
+
+    # the mirror's caption row reads as a caption
     mg = sheets[MIRROR]["properties"]["sheetId"]
     reqs.append({"repeatCell": {
         "range": {"sheetId": mg, "startRowIndex": 1, "endRowIndex": 2,
                   "startColumnIndex": 0, "endColumnIndex": 18},
         "cell": {"userEnteredFormat": {
-            "backgroundColor": AMBER,
-            "wrapStrategy": "WRAP",
+            "backgroundColor": AMBER, "wrapStrategy": "WRAP",
             "textFormat": {"italic": True, "fontSize": 9,
+                           "fontFamily": BODY_FONT,
                            "foregroundColor": AMBER_INK}}},
         "fields": "userEnteredFormat(backgroundColor,wrapStrategy,textFormat)"}})
+    reqs.append({"updateDimensionProperties": {
+        "range": {"sheetId": mg, "dimension": "ROWS",
+                  "startIndex": 1, "endIndex": 2},
+        "properties": {"pixelSize": 34}, "fields": "pixelSize"}})
 
-    # ----------------------------------------------------- Publish Requests
-    pr = sheets[REQUESTS]
-    pg = pr["properties"]["sheetId"]
-    plr = pr["properties"]["gridProperties"]["rowCount"]
-    reqs += header_style(pg, 1, 10)
-    reqs += data_style(pg, 2, 10, plr)
-    reqs.append(banding(pg, 2, 10, plr))
-    # every state the worker can write, coloured by what it means
-    reqs += text_rule(pg, 4, 2, plr, [
+    # every state the publish worker can write, coloured by what it means
+    pg = sheets[REQUESTS]["properties"]["sheetId"]
+    plr = sheets[REQUESTS]["properties"]["gridProperties"]["rowCount"]
+    reqs += chips(pg, 4, 2, plr, [
         ("SUBMITTED", GREEN, GREEN_INK), ("RECOVERED", GREEN, GREEN_INK),
         ("PUBLISH_REQUESTED", AMBER, AMBER_INK),
         ("PROCESSING", AMBER, AMBER_INK),
@@ -279,41 +440,33 @@ def main() -> int:
         "range": {"sheetId": pg, "startRowIndex": 0, "endRowIndex": 1,
                   "startColumnIndex": 10, "endColumnIndex": 12},
         "cell": {"userEnteredFormat": {
-            "backgroundColor": AMBER,
+            "backgroundColor": ACCENT,
             "textFormat": {"bold": True, "fontSize": 9,
-                           "foregroundColor": AMBER_INK}}},
+                           "fontFamily": HEAD_FONT, "foregroundColor": INK}}},
         "fields": "userEnteredFormat(backgroundColor,textFormat)"}})
-
-    # ------------------------------------------------------------ tab strip
-    for name, colour in TAB_COLOURS.items():
-        reqs.append({"updateSheetProperties": {
-            "properties": {"sheetId": sheets[name]["properties"]["sheetId"],
-                           "tabColor": colour},
-            "fields": "tabColor"}})
 
     if a.rename:
         reqs.append({"updateSpreadsheetProperties": {
             "properties": {"title": a.rename}, "fields": "title"}})
 
-    print(f"\n{len(reqs)} formatting request(s) prepared. "
-          f"No cell VALUE is written by any of them.")
+    print(f"workbook : {meta['properties']['title']}")
+    print(f"preserving {preserved} original conditional-format rule(s); "
+          f"replacing {dropped} of this script's own")
+    print(f"{len(reqs)} formatting request(s). No cell VALUE is written.")
     if not a.apply:
         print("PLAN ONLY. Re-run with --apply.")
         return 0
 
-    # Sent in chunks: one 400 on a long list tells you nothing about which
-    # request failed, and a half-styled workbook is harder to reason about
-    # than a failure at a known point.
-    for i in range(0, len(reqs), 60):
-        chunk = reqs[i:i + 60]
+    for i in range(0, len(reqs), 50):
+        chunk = reqs[i:i + 50]
         r = s.post(f"{API}/{sid}:batchUpdate", json={"requests": chunk},
                    timeout=180)
         if r.status_code >= 300:
-            print(f"FAILED on requests {i}-{i + len(chunk) - 1}: "
-                  f"HTTP {r.status_code}\n{r.text[:600]}")
+            print(f"FAILED on {i}-{i + len(chunk) - 1}: HTTP "
+                  f"{r.status_code}\n{r.text[:600]}")
             return 2
         print(f"   applied {i}-{i + len(chunk) - 1}")
-    print("\nstyled. Values untouched; TAB 02's content is still the lead's.")
+    print("\nstyled. Values untouched.")
     return 0
 
 
