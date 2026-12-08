@@ -100,6 +100,20 @@ def ph_utharsika(request):
 
     report = ph_report.build(reading, work_date or None)
 
+    # The same narrowing the board-backed tabs get. Without it a SELF-scope
+    # employee opening their own tab would read the whole team's submission
+    # record, which is the one thing SELF exists to prevent. Only SELF
+    # narrows; DEPARTMENT and ALL were already decided by may_open above.
+    visible = access.filter_rows(scope, report.rows)
+    if len(visible) != len(report.rows):
+        report = replace(
+            report, rows=visible,
+            notes=report.notes + (
+                f"Showing {len(visible)} of {len(report.rows)} people: your "
+                f"access is limited to your own row. That is an access "
+                f"limit, not a statement about the rest of the team.",),
+            roster_absent=())
+
     # Reconciliation, and only reconciliation. A board that cannot be read
     # leaves the Sheet's figures exactly as they are.
     reconciliation = None

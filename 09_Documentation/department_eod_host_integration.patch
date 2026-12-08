@@ -1,0 +1,46 @@
+diff --git a/.gitignore b/.gitignore
+index 09ecf8d..2123657 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -18,3 +18,6 @@ db_config.yaml
+ 
+ # collectstatic output (STATIC_ROOT); build artefact, not source.
+ staticfiles/
++
++# Local staging-preview database (SQLite). Never production data.
++staging_preview.sqlite3
+diff --git a/Django_ROI_App/settings.py b/Django_ROI_App/settings.py
+index 7f79936..5939551 100644
+--- a/Django_ROI_App/settings.py
++++ b/Django_ROI_App/settings.py
+@@ -53,6 +53,9 @@ INSTALLED_APPS = [
+     'apps.predefined_questions',
+     'apps.questions_answers',
+     'apps.eod_format',
++    # Department EOD Validation. Declares no model, so it adds no
++    # migration and `manage.py migrate` has nothing to do for it.
++    'apps.department_eod',
+ ]
+ 
+ MIDDLEWARE = [
+diff --git a/apps/dashboard/templates/dashboard/_nav.html b/apps/dashboard/templates/dashboard/_nav.html
+index 6ac9478..7dcb678 100644
+--- a/apps/dashboard/templates/dashboard/_nav.html
++++ b/apps/dashboard/templates/dashboard/_nav.html
+@@ -21,3 +21,6 @@ request path.
+ <a href="{% url 'eod_format:index' %}" class="{% if section == 'eod_format' %}active{% endif %}">
+     <svg><use href="#icon-report"></use></svg> EOD Format
+ </a>
++<a href="{% url 'department_eod:index' %}" class="{% if section == 'department_eod' %}active{% endif %}">
++    <svg><use href="#icon-report"></use></svg> Department EOD Validation
++</a>
+diff --git a/apps/dashboard/urls.py b/apps/dashboard/urls.py
+index c71c2c1..ed2408d 100644
+--- a/apps/dashboard/urls.py
++++ b/apps/dashboard/urls.py
+@@ -19,4 +19,5 @@ urlpatterns = [
+     path('questions/', include('apps.predefined_questions.urls')),
+     path('answers/', include('apps.questions_answers.urls')),
+     path('eod-format/', include('apps.eod_format.urls')),
++    path('department-eod/', include('apps.department_eod.urls')),
+ ]
