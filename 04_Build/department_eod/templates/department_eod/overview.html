@@ -1,0 +1,91 @@
+{% extends "dashboard/base.html" %}
+{% comment %}
+Department Overview. One row per department the signed-in user may open.
+
+A department that could not be read gets a row saying so, spanning the figure
+columns, in place of its figures - never a row of zeros. That distinction is
+the point of the page, so it is made in the table itself and not only in a
+note underneath it.
+
+Classes are the host's (`table.data.wide`, `.pill`, `.lede`, `.card`), so the
+page inherits the app's styling and this module ships no CSS.
+{% endcomment %}
+
+{% block breadcrumbs %}
+<div class="crumbs"><a href="{% url 'dashboard:index' %}">Dashboard</a> &rsaquo; Department EOD Validation</div>
+{% endblock %}
+
+{% block content %}
+<h1>Department EOD Validation</h1>
+<p class="lede">
+    Read-only. Source: <code>{{ source_name }}</code>, defined by
+    <code>{{ source_view }}</code>. Work date {{ day|date:"D j M Y" }}
+    (Asia/Colombo). Your access scope is <strong>{{ scope.kind }}</strong>
+    &mdash; {{ scope.reason }}.
+</p>
+
+{% include "department_eod/_tabs.html" %}
+{% include "department_eod/_daypicker.html" %}
+{% include "department_eod/_notes.html" %}
+
+<table class="data wide">
+    <thead>
+        <tr>
+            <th>Department</th>
+            <th>Mapping</th>
+            <th>People</th>
+            <th title="Open items carried into the day. NOT work newly assigned that day.">Open backlog</th>
+            <th title="Open items that saw a board event on this day.">Updated</th>
+            <th title="Open items with no board event on this day.">Not updated</th>
+            <th title="Said to be finished, with or without proof.">Claimed done</th>
+            <th title="Of those, the ones carrying a proof event.">Proof recorded</th>
+            <th title="Claimed finished with no proof event.">No proof</th>
+            <th>In progress</th>
+            <th>Blocked</th>
+            <th title="Has a human opened the proof and checked it?">Evidence</th>
+            <th>Validation</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for report in reports %}
+        {% if report.is_available %}
+        <tr>
+            <td><a href="{% url 'department_eod:department' report.slug %}?day={{ day|date:'Y-m-d' }}">{{ report.label }}</a></td>
+            <td><span class="pill pill-off" title="{{ report.mapping_note }}">{{ report.mapping_status }}</span></td>
+            <td>{{ report.totals.people }}</td>
+            <td>{{ report.totals.open_backlog }}</td>
+            <td>{{ report.totals.backlog_items_updated }}</td>
+            <td>{{ report.totals.not_updated }}</td>
+            <td>{{ report.totals.claimed_complete }}</td>
+            <td>{{ report.totals.proof_recorded }}</td>
+            <td>{{ report.totals.claimed_without_proof }}</td>
+            <td>{{ report.totals.in_progress }}</td>
+            <td>{{ report.totals.blocked }}</td>
+            <td><span class="pill pill-off" title="{{ report.totals.evidence_verified.reason }}">{{ report.totals.evidence_verified }}</span></td>
+            <td><span class="pill pill-off" title="{{ report.totals.validation_result.reason }}">{{ report.totals.validation_result }}</span></td>
+        </tr>
+        {% else %}
+        <tr>
+            <td>{{ report.label }}</td>
+            <td><span class="pill pill-off">{{ report.mapping_status }}</span></td>
+            <td colspan="11" class="empty">{{ report.unavailable_reason }}</td>
+        </tr>
+        {% endif %}
+        {% empty %}
+        <tr><td colspan="13" class="empty empty-row">You have access to no department. Access is granted in this module&rsquo;s access file; the default is deny.</td></tr>
+        {% endfor %}
+    </tbody>
+</table>
+
+<div class="card">
+    <p class="lede" style="margin-bottom: 0;">
+        These columns are the source&rsquo;s own and are <strong>not
+        additive</strong>: &ldquo;claimed done&rdquo;, &ldquo;blocked&rdquo;
+        and &ldquo;open backlog&rdquo; are counted over different sets of
+        tasks, so no percentage is shown here and none should be derived from
+        them. &ldquo;Open backlog&rdquo; is work still open on the day, not
+        work newly assigned that day &mdash; a figure that looks high is a
+        carried backlog, not a day&rsquo;s workload.
+    </p>
+</div>
+{% endblock %}

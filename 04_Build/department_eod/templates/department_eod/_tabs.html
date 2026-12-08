@@ -1,0 +1,17 @@
+{% comment %}
+The five tabs, built from the host's own `.actions` / `.button` vocabulary so
+this module needs no stylesheet of its own and cannot drift from the app's
+look. The current tab is `.button`, the rest `.button-secondary`.
+
+Only departments this user may open are listed, so the tab strip is also the
+access boundary made visible - nobody is shown a tab that would 404 for them.
+{% endcomment %}
+<div class="actions" role="navigation" aria-label="Departments">
+    <a href="{% url 'department_eod:index' %}?day={{ day|date:'Y-m-d' }}"
+       class="button {% if current_slug %}button-secondary{% endif %}">Department Overview</a>
+    {% for tab in tabs %}
+    <a href="{% url 'department_eod:department' tab.slug %}?day={{ day|date:'Y-m-d' }}"
+       class="button {% if current_slug != tab.slug %}button-secondary{% endif %}"
+       {% if tab.mapping_status != 'CONFIRMED' %}title="Mapping: {{ tab.mapping_status }}. {{ tab.mapping_note }}"{% endif %}>{{ tab.label }}</a>
+    {% endfor %}
+</div>

@@ -1,0 +1,21 @@
+"""Two routes, namespaced like every other section in the host app.
+
+The host mounts this with one line in `Django_ROI_App/urls.py`:
+
+    path('department-eod/', include('apps.department_eod.urls')),
+
+The namespace is flat and matches the app label, which is the host's own
+convention (`apps/dashboard/urls.py`), so `{% url 'department_eod:index' %}`
+reads the same as `{% url 'eod_format:index' %}` beside it.
+"""
+
+from django.urls import path
+
+from . import views
+
+app_name = 'department_eod'
+
+urlpatterns = [
+    path('', views.index, name='index'),
+    path('<slug:slug>/', views.department, name='department'),
+]

@@ -1,0 +1,15 @@
+{% comment %}
+A reduced stand-in for the host's dashboard/base.html, carrying only the
+blocks this module's templates extend. Deliberately plain: a markup mistake
+in department_eod's own templates must not be hidden by the host's chrome.
+{% endcomment %}<!DOCTYPE html>
+<html lang="en" data-section="{{ section|default:'' }}">
+<head><title>{% block title %}{{ title|default:"Workspace" }}{% endblock %} | {{ site_title|default:"Performance Measure" }}</title></head>
+<body>
+<main class="main">
+{% block breadcrumbs %}{% endblock %}
+{% block content %}{% endblock %}
+</main>
+{% block scripts %}{% endblock %}
+</body>
+</html>
