@@ -1,0 +1,39 @@
+{
+  "_README": [
+    "Copy to config/department_eod_access.json and fill in. That file is",
+    "git-ignored because it names people; this template names nobody.",
+    "Default is DENY: a username absent from 'users' sees no department.",
+    "",
+    "scope: ALL        every department tab",
+    "       DEPARTMENT every row of the departments listed",
+    "       SELF       only this person's own row, and only in those tabs;",
+    "                  requires staff_id, and is DENIED without one",
+    "       NONE       no access (same as being absent)",
+    "",
+    "departments: any of ph-utharsika, amazon-ah, ebay, graphic-designing.",
+    "An unrecognised slug is dropped, not honoured.",
+    "",
+    "permission: optional. A Django permission 'app_label.codename' that is",
+    "ALSO required. Leave it out until a permission exists and has been",
+    "approved: on 2026-12-08 the production auth_permission table held no",
+    "row for any of the host app's labels, so naming one would lock out",
+    "everyone including management. See 04_Build/department_eod/compat.py.",
+    "",
+    "A Django superuser sees every tab regardless of this file."
+  ],
+  "permission": null,
+  "users": {
+    "example-management": {
+      "scope": "ALL"
+    },
+    "example-department-lead": {
+      "scope": "DEPARTMENT",
+      "departments": ["ebay"]
+    },
+    "example-employee": {
+      "scope": "SELF",
+      "departments": ["ebay"],
+      "staff_id": "000"
+    }
+  }
+}

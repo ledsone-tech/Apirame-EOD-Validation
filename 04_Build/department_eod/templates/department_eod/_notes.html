@@ -1,0 +1,11 @@
+{% comment %}
+Statements about the reading itself, in the host's own message styling.
+
+These are not decoration. Several of them say the tables are incomplete, and
+a reader who cannot see them takes the figures at face value.
+{% endcomment %}
+{% if notes %}
+<div class="messages">
+    {% for note in notes %}<div class="message message-warning">{{ note }}</div>{% endfor %}
+</div>
+{% endif %}

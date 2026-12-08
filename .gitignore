@@ -82,3 +82,7 @@ config/ah_sheets.json
 03_Data/tab0*_*.csv
 03_Data/AH_EOD_Workbook_*.xlsx
 09_Logs/
+
+# Department EOD Validation module: carries usernames and staff ids.
+# Template: config/department_eod_access.example.json
+config/department_eod_access.json

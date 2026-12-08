@@ -1,9 +1,45 @@
 # RESUME: read this first
 
-**Last updated:** 2026-12-04 (Asia/Colombo). Overwrite this file at every checkpoint. A fuller handoff for a new session:
+**Last updated:** 2026-12-08 (Asia/Colombo). Overwrite this file at every checkpoint. A fuller handoff for a new session:
 `memory/handoff-2026-11-11.md` (older but still valid for background).
 
-## Update 2026-12-04, 17:22 (latest) - PH all-teams evening EOD moved to 17:15, and it RAN
+## Update 2026-12-08 (latest) - Department EOD Validation module built, read-only, not integrated
+
+Suite **3849 passed, 2 failed, 42 skipped**; the 2 failures are **pre-existing
+on `origin/main`** (reproduced on a clean worktree at `63d6b86` before today's
+code - a git-ignored `config/team18_mywork_sources.json` and a stale pinned
+`EOD Summary` header reference). Branch `feature/all-department-eod-dashboard`.
+Detail: `memory/sessions/2026-12-08.md`; doc:
+`09_Documentation/DEPARTMENT_EOD_MODULE.md`.
+
+- **Built `04_Build/department_eod/`** - the five-tab EOD validation module for
+  Tamilselvan's Django app (`digitweb-eod` branch `prod`,
+  `eod.ledsone.co.uk`): Department Overview, PH / Utharsika, Amazon AH, eBay,
+  Graphic Designing. **184 new tests, all passing.**
+- **It stores nothing.** No model, no migration, no table, no permission row,
+  so `manage.py migrate` has nothing to do for it and it cannot corrupt any
+  state. The numbers already exist - one source,
+  `staging_ai.eod_task_alignment_daily` - and duplicating the collector that
+  makes them was out of scope.
+- **The Django layer is tested for real** against Django 6.0.2 (the host's
+  version) using verbatim copies of the host's `signed_in` / `page_context` in
+  `06_QA/tests/django_host/`; a parity test diffs them against the `prod-wt`
+  checkout and **skips with a reason** when none is present.
+- **Blocked on a GRANT, not on code.** `eod` has no `USAGE` on `staging_ai`
+  and no `SELECT` on the alignment table, so **the module has never read live
+  data** and every tab currently renders `DB_UNAVAILABLE` with its reason. The
+  two-line least-privilege grant is in the doc; an owner must run it.
+- **Nothing ships as CONFIRMED.** `PH / Utharsika` is `UNMAPPED` (PH is a team
+  spread across several source departments, not a department);
+  Amazon/EBay/Design team are `PROVISIONAL` pending each lead's confirmation.
+- **Four columns are permanently NOT VERIFIED / NOT INSPECTED**, each with its
+  reason on the cell - including Validation, because all 113 BLOS keys under
+  `department = 'eod engine'` are still `proposed` with no approval.
+- **Still owed by the owner:** the GRANT, the DSN file, the three mapping
+  confirmations, D1's dated binary rule in the Developer Dashboard, and D2
+  (written by the developer without LLM help).
+
+## Update 2026-12-04, 17:22 - PH all-teams evening EOD moved to 17:15, and it RAN
 
 Suite **3507 passed, 5 skipped**. Not committed. Detail: `CONTRACT.md` §1.30.
 

@@ -1,0 +1,119 @@
+{% extends "dashboard/base.html" %}
+{% comment %}
+One department, one day, one row per person.
+
+The seven states the requester asked to be kept apart each have their own
+column. Four of them read NOT VERIFIED / NOT INSPECTED for every row, and
+they are shown rather than omitted on purpose: a missing column reads as a
+question nobody asked, while a column saying NOT VERIFIED reads as a question
+nobody has answered yet - which is the true state. Each such cell carries its
+reason in a `title`, so the page explains itself without a legend.
+{% endcomment %}
+
+{% block breadcrumbs %}
+<div class="crumbs">
+    <a href="{% url 'dashboard:index' %}">Dashboard</a> &rsaquo;
+    <a href="{% url 'department_eod:index' %}?day={{ day|date:'Y-m-d' }}">Department EOD Validation</a> &rsaquo;
+    {{ report.label }}
+</div>
+{% endblock %}
+
+{% block content %}
+<h1>{{ report.label }} &mdash; EOD Validation</h1>
+<p class="lede">
+    Read-only. Work date {{ day|date:"D j M Y" }} (Asia/Colombo).
+    Source: <code>{{ source_name }}</code>.
+    {% if report.snapshot_at %}Snapshot taken {{ report.snapshot_at }}.{% endif %}
+    Source&rsquo;s newest day: {{ report.source_max_day|default:"NOT VERIFIED" }}{% if staleness %}, {{ staleness }} day(s) behind the date shown{% endif %}.
+</p>
+
+{% include "department_eod/_tabs.html" %}
+{% include "department_eod/_daypicker.html" %}
+{% include "department_eod/_notes.html" %}
+
+{% if not report.is_available %}
+<div class="card">
+    <h2>No figures are shown</h2>
+    <p>{{ report.unavailable_reason }}</p>
+    <p class="lede" style="margin-bottom: 0;">
+        This page shows nothing rather than an empty table on purpose. An
+        empty table cannot be told apart from a day on which no work was
+        recorded, and that is not what happened here.
+    </p>
+</div>
+{% else %}
+<table class="data wide">
+    <thead>
+        <tr>
+            <th>Employee</th>
+            <th>Staff ID</th>
+            <th title="Work newly assigned on this day.">Assigned today</th>
+            <th title="Open items carried into the day, countable.">Open backlog</th>
+            <th title="Open items that saw a board event on this day.">Updated</th>
+            <th title="Open items with no board event on this day.">Not updated</th>
+            <th title="Of those, already past their due date.">Overdue &amp; untouched</th>
+            <th title="Said to be finished, with or without proof.">Claimed done</th>
+            <th title="Of those, carrying a proof event.">Proof recorded</th>
+            <th title="Claimed finished with no proof event.">No proof</th>
+            <th>In progress</th>
+            <th>Blocked</th>
+            <th title="Has a human opened the proof and checked it?">Evidence verified</th>
+            <th title="Did this person file an EOD?">EOD submitted</th>
+            <th>Validation</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for row in report.rows %}
+        <tr>
+            <td>{{ row.name }}</td>
+            <td>{{ row.staff_id }}</td>
+            <td><span class="pill pill-off" title="{{ row.assigned_tasks.reason }}">{{ row.assigned_tasks }}</span></td>
+            <td>{{ row.open_backlog }}</td>
+            <td>{{ row.backlog_items_updated }}</td>
+            <td>{{ row.not_updated }}</td>
+            <td>{{ row.overdue_not_updated }}</td>
+            <td>{{ row.claimed_complete }}</td>
+            <td>{{ row.proof_recorded }}</td>
+            <td>{{ row.claimed_without_proof }}</td>
+            <td>{{ row.in_progress }}</td>
+            <td>{{ row.blocked }}</td>
+            <td><span class="pill pill-off" title="{{ row.evidence_verified.reason }}">{{ row.evidence_verified }}</span></td>
+            <td><span class="pill pill-off" title="{{ row.eod_submission_status.reason }}">{{ row.eod_submission_status }}</span></td>
+            <td><span class="pill pill-off" title="{{ row.validation_result.reason }}">{{ row.validation_result }}</span></td>
+        </tr>
+        {% endfor %}
+    </tbody>
+    <tfoot>
+        <tr>
+            <td><strong>{{ report.totals.people }} {{ report.totals.people|pluralize:"person,people" }}</strong></td>
+            <td></td>
+            <td><span class="pill pill-off">NOT VERIFIED</span></td>
+            <td><strong>{{ report.totals.open_backlog }}</strong></td>
+            <td><strong>{{ report.totals.backlog_items_updated }}</strong></td>
+            <td><strong>{{ report.totals.not_updated }}</strong></td>
+            <td><strong>{{ report.totals.overdue_not_updated }}</strong></td>
+            <td><strong>{{ report.totals.claimed_complete }}</strong></td>
+            <td><strong>{{ report.totals.proof_recorded }}</strong></td>
+            <td><strong>{{ report.totals.claimed_without_proof }}</strong></td>
+            <td><strong>{{ report.totals.in_progress }}</strong></td>
+            <td><strong>{{ report.totals.blocked }}</strong></td>
+            <td><span class="pill pill-off">NOT INSPECTED</span></td>
+            <td><span class="pill pill-off">NOT VERIFIED</span></td>
+            <td><span class="pill pill-off">NOT VERIFIED</span></td>
+        </tr>
+    </tfoot>
+</table>
+
+<div class="card">
+    <p class="lede" style="margin-bottom: 0;">
+        &ldquo;Assigned today&rdquo;, &ldquo;Evidence verified&rdquo;,
+        &ldquo;EOD submitted&rdquo; and &ldquo;Validation&rdquo; read NOT
+        VERIFIED for every row because no approved source or rule exists for
+        them yet &mdash; hover a cell for its reason. They are neither blanks
+        nor zeros. &ldquo;Proof recorded&rdquo; means a proof event was
+        logged, <strong>not</strong> that anyone has opened it and checked
+        what it shows.
+    </p>
+</div>
+{% endif %}
+{% endblock %}
