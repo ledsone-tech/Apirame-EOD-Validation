@@ -58,7 +58,7 @@ from django.http import Http404, HttpResponse                     # noqa: E402
 from django.test import RequestFactory                            # noqa: E402
 from django.urls import include, path                             # noqa: E402
 
-from department_eod import compat, source, views                   # noqa: E402
+from department_eod import compat, contracts, source, views        # noqa: E402
 
 # The host provides `dashboard:index` and `dashboard:login`; the module's
 # templates and the host's decorator both reverse them.
@@ -233,12 +233,40 @@ def test_the_overview_marks_every_mapping_as_provisional(answering_source,
     assert "CONFIRMED" not in body
 
 
+
+
+# --- the roster path, on a department that is not PH ------------------------
+#
+# PH / Utharsika is served by `views.ph_utharsika`, which reads the approved
+# Google Sheet. The board-backed roster behaviour below is still live for any
+# roster department, so it is tested on a synthetic one rather than deleted
+# with the tab that used to exercise it.
+
+ROSTER_DEPT = contracts.Department(
+    slug="fixture-roster", label="Fixture Roster",
+    source_department="Portfolio Holders",
+    source_staff_ids=(85, 122, 136, 325, 356),
+    mapping_status=contracts.PROVISIONAL,
+    mapping_note="a TEAM, not a department, inside Portfolio Holders",
+    mapping_owed="lead confirmation",
+    roster_provenance="fixture capture, captured 2026-11-09")
+
+
+@pytest.fixture
+def roster_registry(monkeypatch):
+    """Make `fixture-roster` resolvable through the registry."""
+    monkeypatch.setitem(contracts.DEPARTMENTS_BY_SLUG,
+                        ROSTER_DEPT.slug, ROSTER_DEPT)
+    monkeypatch.setattr(contracts, "DEPARTMENTS",
+                        contracts.DEPARTMENTS + (ROSTER_DEPT,))
+
+
 def test_a_roster_tab_declares_that_it_is_a_team_and_where_the_list_came_from(
-        answering_source, access_all):
-    """PH is a team inside Portfolio Holders, from a dated capture."""
+        answering_source, access_all, roster_registry):
+    """A roster tab is a team inside a department, from a dated capture."""
     body = views.department(
-        get("/department-eod/ph-utharsika/", User("mgmt")),
-        "ph-utharsika").content.decode()
+        get("/department-eod/fixture-roster/", User("mgmt")),
+        "fixture-roster").content.decode()
 
     assert "TEAM, not a department" in body
     assert "Portfolio Holders" in body
@@ -443,10 +471,11 @@ def ph_four_of_five(monkeypatch):
 
 
 def test_the_page_says_how_many_of_the_roster_are_missing(ph_four_of_five,
-                                                          access_all):
+                                                          access_all,
+                                                          roster_registry):
     body = views.department(
-        get("/department-eod/ph-utharsika/", User("mgmt")),
-        "ph-utharsika").content.decode()
+        get("/department-eod/fixture-roster/", User("mgmt")),
+        "fixture-roster").content.decode()
 
     assert "1 of 5 people on this tab&#x27;s roster" in body \
         or "1 of 5 people on this tab" in body
@@ -455,10 +484,11 @@ def test_the_page_says_how_many_of_the_roster_are_missing(ph_four_of_five,
 
 
 def test_the_missing_person_is_not_rendered_as_a_row_of_zeros(ph_four_of_five,
-                                                              access_all):
+                                                              access_all,
+                                                              roster_registry):
     body = views.department(
-        get("/department-eod/ph-utharsika/", User("mgmt")),
-        "ph-utharsika").content.decode()
+        get("/department-eod/fixture-roster/", User("mgmt")),
+        "fixture-roster").content.decode()
 
     assert "Fixture 356" not in body
     assert "4 people" in body
