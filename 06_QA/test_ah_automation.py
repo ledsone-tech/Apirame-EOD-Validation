@@ -360,7 +360,7 @@ import publish_ah_workbook as pubw         # noqa: E402
 SIX = ["Work Date", "Employee", "Employee ID",
        "Amazon Account / Marketplace", "Assigned Tasks", "EOD Submitted"]
 IDENT = {"by_email": {"mine@x.com": {"staff_id": 30},
-                      "mine@x.com": {"staff_id": 37}}}
+                      "colleague@x.com": {"staff_id": 37}}}
 
 
 def _saved(n, by):
@@ -400,7 +400,7 @@ def test_narrowing_a_tab_clears_the_columns_to_the_RIGHT_as_well():
 
 def test_only_the_employees_own_saved_rows_prove_a_submission():
     v, why, savers, res = b3.eod_submitted(
-        _saved(3, "mine@x.com"), {}, "<EMAIL-REDACTED>", IDENT)
+        _saved(3, "mine@x.com"), {}, "MINE@X.com", IDENT)
     assert v == "YES" and res == "yes"
     assert "own account" in why
     # case must not matter: the source writes the address as the
@@ -412,7 +412,7 @@ def test_a_block_saved_by_someone_else_is_NOT_VERIFIED_not_YES():
     # The real 2026-12-04 case: every staff 30 row carried a saver that
     # registry.staff_contacts does not know. The old rule said YES.
     v, why, savers, res = b3.eod_submitted(
-        _saved(11, "mine@x.com"), {}, "mine@x.com", IDENT)
+        _saved(11, "unknown@x.com"), {}, "mine@x.com", IDENT)
     assert v.startswith("NOT VERIFIED")
     assert "YES" != v and "NO" != v
     assert "not in any canonical identity source" in v
@@ -420,7 +420,7 @@ def test_a_block_saved_by_someone_else_is_NOT_VERIFIED_not_YES():
 
     # a known colleague is also not proof THIS employee filed
     v2, _, _, res2 = b3.eod_submitted(
-        _saved(4, "mine@x.com"), {}, "mine@x.com", IDENT)
+        _saved(4, "colleague@x.com"), {}, "mine@x.com", IDENT)
     assert v2.startswith("NOT VERIFIED") and res2 == "no - another employee"
 
 
@@ -447,7 +447,7 @@ def test_a_confirmed_absence_is_NO_and_an_unanswerable_one_is_not():
                                    source_ok=False)
     assert v2.startswith("NOT VERIFIED")
     # no canonical email for the employee
-    v3, _, _, _ = b3.eod_submitted(_saved(2, "<EMAIL-REDACTED>"), {}, "", IDENT)
+    v3, _, _, _ = b3.eod_submitted(_saved(2, "x@y.com"), {}, "", IDENT)
     assert v3.startswith("NOT VERIFIED")
 
 
