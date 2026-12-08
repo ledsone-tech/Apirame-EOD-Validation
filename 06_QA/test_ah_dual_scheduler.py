@@ -1042,3 +1042,36 @@ def test_a_merge_in_the_leads_zone_is_refused_not_written_over():
     # it must not touch the report zone
     assert "FIRST, LAST = 35, 84" in rep
     assert "REPORT_FIRST, REPORT_LAST, SEPARATOR = 3, 32, 33" in rep
+
+
+def test_tab02_says_what_was_assigned_TODAY_not_just_what_is_open():
+    # The lead could not see today's work on TAB 02, and the reason was
+    # not a missing row: 8 tasks were open and NONE had been assigned
+    # that day - the newest board post for the team was the previous
+    # afternoon. The tab showed 17 November rows at the top with nothing
+    # distinguishing them, so "open" and "assigned today" were
+    # indistinguishable. Two different questions, now answered
+    # separately.
+    import ah_queue_mywork_block as blk
+    old = {"created_at": "2026-11-17 09:00", "post_id": 1, "staff_id": 30}
+    new = {"created_at": "2026-12-08 08:30", "post_id": 2, "staff_id": 30}
+    assert blk.assigned_on(new, "2026-12-08")
+    assert not blk.assigned_on(old, "2026-12-08")
+    assert not blk.assigned_on({}, "2026-12-08")
+
+    # newest first, so today is at the top of the band
+    rows = blk.rows_for([old, new], {}, "2026-12-08")
+    code = (PROJECT / "automation" /
+            "ah_queue_mywork_block.py").read_text(encoding="utf-8")
+    assert "reverse=True" in code
+    i_sync = 13
+    assert "ASSIGNED TODAY" in rows[0][i_sync] or \
+        "ASSIGNED TODAY" in rows[1][i_sync]
+    assert any("CARRIED OVER from 2026-11-17" in r[i_sync] for r in rows)
+
+    # and the summary states the count outright, including zero
+    line = blk.separator([old], {}, "now", "2026-12-08")
+    assert "ASSIGNED TODAY (2026-12-08) = 0" in line
+    assert "CARRIED OVER, still open = 1" in line
+    line2 = blk.separator([old, new], {}, "now", "2026-12-08")
+    assert "ASSIGNED TODAY (2026-12-08) = 1" in line2

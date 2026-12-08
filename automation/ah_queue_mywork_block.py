@@ -166,12 +166,29 @@ def fetch(work_date: str) -> tuple[list[dict], str]:
         return [], f"UNAVAILABLE: {got.get('_reason', 'no database path')}"
     posts = [r for rows in got["by_staff"].values() for r in rows
              if not r.get("closed_at")]
-    posts.sort(key=lambda r: (r["staff_id"], r.get("due_on") or "9999",
-                              r["post_id"]))
+    # Newest assignment first, so what the team was given TODAY is at the
+    # top of the band instead of buried under three-week-old rows. It used
+    # to sort by staff then due date, which put a task assigned on 17
+    # November above one assigned this morning and left the lead unable to
+    # see today's work at a glance.
+    posts.sort(key=lambda r: (str(r.get("created_at") or ""),
+                              r["post_id"]), reverse=True)
     return posts, got.get("_path", "unknown")
 
 
-def rows_for(posts: list[dict], names: dict[int, str]) -> list[list[str]]:
+def assigned_on(post: dict, work_date: str) -> bool:
+    """Was this task put on the board ON the work date?
+
+    created_at is the board's own creation clock. This is NOT the same
+    question as "is it open today" - 8 of these are open and none was
+    assigned today - and the two were indistinguishable on the tab until
+    the rows started saying which they are.
+    """
+    return str(post.get("created_at") or "")[:10] == work_date
+
+
+def rows_for(posts: list[dict], names: dict[int, str],
+             work_date: str = "") -> list[list[str]]:
     """One board task per row, mapped onto the 21 canonical columns.
 
     Three mappings are deliberate, and all three are places where guessing
@@ -228,7 +245,12 @@ def rows_for(posts: list[dict], names: dict[int, str]) -> list[list[str]]:
         row[10] = str(p.get("due_on") or "no due date")  # Deadline
         row[11] = "OPEN - no employee completion in this source"
         row[12] = str(p.get("created_at") or "")[:16]   # Created At
-        row[13] = f"MIRROR - {kind}"                    # Sync Status
+        # Sync Status carries the one fact the lead was missing: whether
+        # this was assigned TODAY or carried over, and how old it is.
+        when = "ASSIGNED TODAY" if assigned_on(p, work_date) else (
+            f"CARRIED OVER from {str(p.get('created_at') or '')[:10]}"
+            if p.get("created_at") else "CARRIED OVER")
+        row[13] = f"{when} - MIRROR - {kind}"          # Sync Status
         row[14] = "MIRROR"                              # Required Fields
         row[15] = "Deliverable, Acceptance Criteria (no column in the source)"
         row[16] = str(p.get("objective") or "")         # Objective
@@ -243,7 +265,8 @@ def rows_for(posts: list[dict], names: dict[int, str]) -> list[list[str]]:
     return out
 
 
-def separator(posts: list[dict], names: dict[int, str], stamp: str) -> str:
+def separator(posts: list[dict], names: dict[int, str], stamp: str,
+              work_date: str = "") -> str:
     """One line, not a paragraph.
 
     The old banner was four clauses of prose across a merged row and it
@@ -255,7 +278,18 @@ def separator(posts: list[dict], names: dict[int, str], stamp: str) -> str:
     other = len(posts) - real
     with_work = {p["staff_id"] for p in posts}
     idle = sorted(n for i, n in names.items() if i not in with_work)
-    bits = [f"ABOVE = {real} assigned task(s) + {other} reminder(s), "
+    # Today's count, stated outright. Saying "8 open" while every row was
+    # assigned weeks ago is what made the tab look as though today were
+    # missing. If nothing was assigned today, the line SAYS so rather than
+    # leaving the lead to work it out from the dates.
+    today = sum(1 for p in posts if assigned_on(p, work_date))
+    carried = len(posts) - today
+    head = (f"ASSIGNED TODAY ({work_date}) = {today}" if work_date
+            else f"ABOVE = {len(posts)} row(s)")
+    if work_date:
+        head += f"   |   CARRIED OVER, still open = {carried}"
+    bits = [head,
+            f"of which {real} assigned task(s) + {other} reminder(s), "
             f"read-only, refreshed {stamp}",
             "GREEN = assigned by the Team Lead   BLUE = assigned by a bot"]
     if idle:
@@ -279,7 +313,7 @@ def main() -> int:
     posts, path = fetch(work_date)
     stamp = dt.datetime.now().strftime("%Y-%m-%d %H:%M")
     print(f"work date {work_date}, database path {path}")
-    data = rows_for(posts, names)
+    data = rows_for(posts, names, work_date)
 
     print(f"open posts for the roster : {len(posts)}")
     # Preview the columns a reader checks: ref, who, what kind of row it is,
@@ -379,7 +413,9 @@ def main() -> int:
         f"{API}/{book}/values/"
         f"{urllib.parse.quote(reserved(f'A{SEPARATOR_ROW}'))}"
         f"?valueInputOption=RAW",
-        json={"values": [pad([separator(posts, names, stamp)])]}, timeout=60)
+        json={"values": [pad([separator(posts, names, stamp,
+                                        work_date)])]},
+        timeout=60)
     if sep.status_code >= 300:
         print(f"separator write FAILED: HTTP {sep.status_code}")
     print(f"block written. The lead's rows "
