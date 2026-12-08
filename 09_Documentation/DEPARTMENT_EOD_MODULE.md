@@ -77,16 +77,27 @@ Each cell carries its reason in a `title`, so the page explains itself.
 
 | Tab | Source `department` | State |
 |---|---|---|
-| PH / Utharsika | — | `UNMAPPED` |
+| PH / Utharsika | `Portfolio Holders` + roster 85/122/136/325/356 | `PROVISIONAL` |
 | Amazon AH | `Amazon` (5 staff) | `PROVISIONAL` |
 | eBay | `EBay` (9 staff) | `PROVISIONAL` |
 | Graphic Designing | `Design team` (5 staff) | `PROVISIONAL` |
 
 Nothing ships as `CONFIRMED`, and a test enforces that: confirming a mapping
-is an approval, not an engineering act. `PH / Utharsika` is unmapped because
-the source groups by department and "PH" is a *team* whose members sit under
-several departments — no single department value selects them. Each tab states
-what would resolve it.
+is an approval, not an engineering act. Each tab states what would resolve it.
+
+`PH / Utharsika` is a **team, not a department**, so it is the one tab
+narrowed by roster as well: all five of Utharsika's people sit under
+`Portfolio Holders` alongside 19 others. The roster is team 18's
+`expected_staff_ids` from `config/teams.json`, a **2026-11-09 capture** from
+`ph_dashboard.ph_allocation_team` — not a live read — and all five ids were
+resolved against the source on 2026-12-08 (22–25 days of rows each). The page
+shows that provenance, because a roster captured a month ago is a different
+claim from one read live.
+
+A roster id with no row for the day is named on the page as **absent**, not
+rendered as a row of zeros: on 2026-12-07 four of the five had a row, and a
+table of four people with no caveat invites the reader to think four is the
+team.
 
 ## Integration into `digitweb-eod` — three edits, no migration
 
@@ -119,23 +130,52 @@ so there is nothing to restore.
 
 ## What is owed (none of it is code)
 
-1. **A `GRANT`, run by a database owner.** Verified 2026-12-08: the `eod` role
-   has **no** `USAGE` on schema `staging_ai` and **no** `SELECT` on the
-   alignment table, so every read returns `DB_UNAVAILABLE` today and every tab
-   renders that reason instead of figures. Least privilege:
-   ```sql
-   GRANT USAGE  ON SCHEMA staging_ai TO eod;
-   GRANT SELECT ON staging_ai.eod_task_alignment_daily TO eod;
-   ```
-   Nothing else is needed — not `person_board_post`, not `registry`, not
-   `blos` — because this module reads one table.
-2. **The connection file**, outside the repository:
+1. **The connection file**, outside the repository:
    `~/.eod_secrets/department_eod_dsn.json`, `{"dsn": "postgresql://..."}`
    (override the path with `DEPARTMENT_EOD_DSN_FILE`). The session is opened
    `READ ONLY` at the server and every statement is screened before it is
-   sent.
-3. **Lead confirmation of the three provisional mappings**, and the staff_id
+   sent. **Use the `apirame_ro` credential, not the `eod` one** — see below.
+   Until this file exists every read returns `DB_UNAVAILABLE` and every tab
+   renders that reason instead of figures.
+2. **Lead confirmation of the three provisional mappings**, and the staff_id
    list for Utharsika's team so the PH tab can select by roster.
+
+### Which role to connect as — and no `GRANT` is needed
+
+Re-checked 2026-12-08, after the first draft of this document claimed a
+`GRANT` was owed. **It is not.** Seventeen login-capable roles already hold
+`USAGE` on `staging_ai` and `SELECT` on `staging_ai.eod_task_alignment_daily`.
+The module reads its DSN from a file outside the repository precisely so the
+role is a deployment choice, not a code one, so the correct answer is to
+connect as a role that already has the access rather than to widen another.
+
+| Role | Reads the alignment table | Writable tables | Use it? |
+|---|---|---|---|
+| `apirame_ro` | yes | 1 (`INSERT` only, see below) | **yes** |
+| `common` | yes | 1 (same) | member of `pg_read_all_data`, broader than needed |
+| `bavan_ro` | yes | 12 | no |
+| `sync_ro` | yes | **1241** | **no** — see the warning |
+| `eod` | **no** | 1 (same) | no |
+
+* **`apirame_ro` is the one to use.** Named for this work, login-capable, and
+  of the 1241 tables in `staging_ai` it can write to exactly one.
+* That one table is `staging_ai.amazon_pregate_requeue_log`, `INSERT` only,
+  and the grant is to **PUBLIC** — every role in the cluster has it, `eod`
+  included. It is irrelevant here twice over: the module's session is opened
+  `READ ONLY` at the server, and `readonly.assert_read_only` refuses an
+  `INSERT` before it reaches a cursor.
+* **`sync_ro` is not read-only despite its name** — it can write all 1241
+  `staging_ai` tables. Do not reach for it because of the suffix.
+* **The `eod` role cannot be used, and giving it access would be the wrong
+  fix.** It has no `USAGE` on `staging_ai`, so even the object-level `SELECT`
+  it holds on four `staging_ai` objects
+  (`amazon_pregate_requeue_log`, `nelliyadi_codify_map`, `v_job_permit_held`,
+  `v_nelliyadi_codify`) is dead: without schema `USAGE` those grants cannot be
+  exercised. Separately, `eod` connects to database `ROI`, which holds **no**
+  `staging_ai` schema and has no `dblink` or `postgres_fdw` extension and no
+  foreign server — so the alignment data is not reachable from the host app's
+  own database at all, at any privilege level. That is the reason this module
+  opens its own connection instead of using Django's `default` alias.
 
 Separately, and **not** a dependency of this module: the host's permission
 table is empty for all six deployed app labels, so every

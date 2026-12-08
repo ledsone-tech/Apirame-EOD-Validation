@@ -25,15 +25,24 @@ value is never logged, echoed, put in a template context or included in an
 error message: on failure only the exception type and its text are kept, and
 `psycopg2` does not put the password in either.
 
-The grant this needs, which does not exist yet
-----------------------------------------------
-Verified on 2026-12-08: the `eod` role has **no** USAGE on schema
-`staging_ai` and **no** SELECT on the alignment table, so every read here
-currently returns `DB_UNAVAILABLE` and every tab renders its reason. The
-least-privilege grant an owner would have to run is in
-``09_Documentation/DEPARTMENT_EOD_MODULE.md``. Until it is run and approved,
-this module is wired but not fed - which is the honest state, and the tabs
-say so rather than showing zeros.
+Which role to connect as - no GRANT is needed
+---------------------------------------------
+Re-checked 2026-12-08: seventeen login-capable roles already hold USAGE on
+`staging_ai` and SELECT on `staging_ai.eod_task_alignment_daily`. Use
+**`apirame_ro`**: of the 1241 tables in that schema it can write to exactly
+one (`amazon_pregate_requeue_log`, INSERT only, granted to PUBLIC), which
+this module could not touch anyway - the session is READ ONLY at the server
+and `assert_read_only` refuses an INSERT before it reaches a cursor.
+
+Do **not** use `sync_ro`: despite the name it can write all 1241 tables.
+Do **not** use the host app's own `eod` role: it has no USAGE on
+`staging_ai`, and its own database (`ROI`) holds no such schema and has no
+dblink, postgres_fdw or foreign server - so the alignment data is not
+reachable from the host's database at any privilege level. That is why this
+module opens its own connection rather than using Django's `default` alias.
+
+Until the DSN file exists every read returns `DB_UNAVAILABLE` and each tab
+renders that reason instead of figures.
 """
 
 from __future__ import annotations
@@ -160,8 +169,44 @@ def read_department(dept, day, *, dsn=None, connect=None):
                 Reading(NOT_CONSULTED))
 
     params = {"department": dept.source_department, "day": day}
-    rows = read(contracts.ALIGNMENT_FOR_DAY, params, dsn=dsn, connect=connect)
-    latest = read(contracts.LATEST_DAY,
-                  {"department": dept.source_department},
-                  dsn=dsn, connect=connect)
+    latest_params = {"department": dept.source_department}
+
+    if dept.is_roster_based():
+        # A tab that is a team inside a department. psycopg2 adapts a list to
+        # a Postgres array for `= ANY(...)`; a tuple would become a record
+        # and the query would fail, so the conversion is explicit.
+        ids = list(dept.source_staff_ids)
+        params["staff_ids"] = ids
+        latest_params["staff_ids"] = ids
+        row_sql, latest_sql = (contracts.ALIGNMENT_FOR_DAY_ROSTER,
+                               contracts.LATEST_DAY_ROSTER)
+    else:
+        row_sql, latest_sql = contracts.ALIGNMENT_FOR_DAY, contracts.LATEST_DAY
+
+    rows = read(row_sql, params, dsn=dsn, connect=connect)
+    latest = read(latest_sql, latest_params, dsn=dsn, connect=connect)
     return rows, latest
+
+
+def roster_coverage(dept, *, dsn=None, connect=None):
+    """Which of a roster tab's staff_ids the source holds a row for at all.
+
+    A roster id the source has never heard of is a **broken roster**, not a
+    quiet employee, and the page must not report the two the same way. Returns
+    `(reading, missing_ids)`; `missing_ids` is empty when the read failed,
+    because an unanswered source cannot tell you anything is missing.
+    """
+    from . import contracts
+
+    if not dept.is_roster_based():
+        return Reading(NOT_CONSULTED, (), "this tab is not roster-based"), ()
+
+    reading = read(contracts.ROSTER_COVERAGE,
+                   {"department": dept.source_department,
+                    "staff_ids": list(dept.source_staff_ids)},
+                   dsn=dsn, connect=connect)
+    if not reading.ok:
+        return reading, ()
+
+    held = {int(r["staff_id"]) for r in reading.rows}
+    return reading, tuple(i for i in dept.source_staff_ids if i not in held)

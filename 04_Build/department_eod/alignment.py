@@ -128,6 +128,10 @@ class DepartmentReport:
     mapping_status: str
     mapping_note: str
     mapping_owed: str
+    #: Where a roster tab's staff_id list came from, and when. Empty for a
+    #: whole-department tab. Shown on the page: a roster captured months ago
+    #: is a different claim from one read live.
+    roster_provenance: str
     day: object
     snapshot_at: object
     source_max_day: object
@@ -137,6 +141,10 @@ class DepartmentReport:
     #: saying out loud, because it is a statement about board usage and will
     #: otherwise be read as a statement about the work.
     no_proof_anywhere: bool = False
+    #: For a roster tab: the roster staff_ids the source returned no row for
+    #: on this day. Reported, because a page that lists four of five people
+    #: without saying so invites the reader to think four IS the team.
+    roster_absent: tuple[int, ...] = ()
 
     @property
     def is_available(self) -> bool:
@@ -210,6 +218,7 @@ def build_report(dept, *, day, rows, source_state="COLLECTED",
         mapping_status=dept.mapping_status,
         mapping_note=dept.mapping_note,
         mapping_owed=dept.mapping_owed,
+        roster_provenance=dept.roster_provenance,
         day=day,
         snapshot_at=snapshot_at,
         source_max_day=source_max_day,
@@ -246,10 +255,15 @@ def build_report(dept, *, day, rows, source_state="COLLECTED",
                 f"means this department has no snapshot for that date."),
         )
 
+    present = {str(r.staff_id) for r in built}
+    absent = tuple(i for i in (dept.source_staff_ids or ())
+                   if str(i) not in present)
+
     return DepartmentReport(
         **base,
         rows=built,
         no_proof_anywhere=all(r.proof_recorded == 0 for r in built),
+        roster_absent=absent,
     )
 
 

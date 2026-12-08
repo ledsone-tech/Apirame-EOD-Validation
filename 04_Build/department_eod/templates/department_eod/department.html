@@ -27,6 +27,14 @@ reason in a `title`, so the page explains itself without a legend.
     Source&rsquo;s newest day: {{ report.source_max_day|default:"NOT VERIFIED" }}{% if staleness %}, {{ staleness }} day(s) behind the date shown{% endif %}.
 </p>
 
+{% if report.roster_provenance %}
+<p class="lede">
+    This tab is a <strong>team</strong>, selected by roster inside department
+    <code>{{ report.label }}</code>. Roster source:
+    {{ report.roster_provenance }}.
+</p>
+{% endif %}
+
 {% include "department_eod/_tabs.html" %}
 {% include "department_eod/_daypicker.html" %}
 {% include "department_eod/_notes.html" %}

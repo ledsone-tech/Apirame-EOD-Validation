@@ -117,10 +117,29 @@ def test_the_overview_always_says_no_pass_is_issued(answering):
     assert any("No PASS, score or rank" in n for n in notes)
 
 
-def test_the_overview_names_the_unmapped_departments(answering):
+def test_no_shipped_tab_is_unmapped_so_that_note_is_absent(answering):
+    """PH gained a roster on 2026-12-08, so nothing is UNMAPPED today."""
     _reports, notes = service.overview(scope_all(), DAY)
 
-    assert any("No source is mapped for" in n and "PH / Utharsika" in n
+    assert not any("No source is mapped for" in n for n in notes)
+    assert all(d.mapping_status != contracts.UNMAPPED
+               for d in contracts.DEPARTMENTS)
+
+
+def test_an_unmapped_tab_would_still_be_named(answering, monkeypatch):
+    """The note itself is not dead code: a new tab reaches it immediately."""
+    orphan = contracts.Department(
+        slug="fixture-unmapped", label="Fixture Unmapped",
+        source_department=None, mapping_status=contracts.UNMAPPED,
+        mapping_note="none yet.", mapping_owed="a source")
+    monkeypatch.setattr(contracts, "DEPARTMENTS",
+                        contracts.DEPARTMENTS + (orphan,))
+
+    scope = access.Scope(access.ALL,
+                         tuple(d.slug for d in contracts.DEPARTMENTS))
+    _reports, notes = service.overview(scope, DAY)
+
+    assert any("No source is mapped for" in n and "Fixture Unmapped" in n
                for n in notes)
 
 
@@ -142,9 +161,9 @@ def test_the_overview_names_the_departments_that_did_not_answer(monkeypatch):
     _reports, notes = service.overview(scope_all(), DAY)
 
     note = next(n for n in notes if "did not answer" in n)
-    assert "eBay" in note
-    # The unmapped tab is not blamed on the database.
-    assert "PH / Utharsika" not in note
+    # All four tabs are mapped now, so all four are blamed on the database.
+    for label in ("PH / Utharsika", "Amazon AH", "eBay", "Graphic Designing"):
+        assert label in note
 
 
 def test_a_stale_source_is_reported_in_days(monkeypatch):
@@ -202,20 +221,16 @@ def test_narrowing_to_nothing_is_an_access_limit_not_an_empty_day(answering):
     assert "not a statement about the work" in report.unavailable_reason
 
 
-def test_an_unmapped_department_is_not_read_at_all(monkeypatch):
-    calls = []
+def test_an_unmapped_department_is_not_read_at_all():
+    orphan = contracts.Department(
+        slug="fixture-unmapped", label="Fixture Unmapped",
+        source_department=None, mapping_status=contracts.UNMAPPED,
+        mapping_note="none yet.", mapping_owed="a source")
 
-    def counting(dept, day, **_kw):
-        calls.append(dept.slug)
-        return (source.Reading(source.NOT_CONSULTED),
-                source.Reading(source.NOT_CONSULTED))
-    monkeypatch.setattr(source, "read_department", counting)
+    rows, latest = source.read_department(orphan, DAY, dsn="x")
 
-    report = service.department_report(
-        contracts.department("ph-utharsika"), DAY, scope=scope_all())
-
-    assert not report.is_available
-    assert report.mapping_status == contracts.UNMAPPED
+    assert rows.state == source.NOT_CONSULTED
+    assert latest.state == source.NOT_CONSULTED
 
 
 def test_the_freshness_read_can_fail_without_taking_the_tab_down(monkeypatch):
