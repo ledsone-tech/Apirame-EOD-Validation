@@ -22,6 +22,15 @@ from department_eod import alignment, contracts
 AMAZON = contracts.department("amazon-ah")
 PH = contracts.department("ph-utharsika")
 
+#: No shipped tab is UNMAPPED any more - PH gained a roster on 2026-12-08 -
+#: but the UNMAPPED path is still reachable the moment a tab is added before
+#: its source is found, so it keeps its own fixture rather than its coverage.
+NO_SOURCE = contracts.Department(
+    slug="fixture-unmapped", label="Fixture Unmapped",
+    source_department=None, mapping_status=contracts.UNMAPPED,
+    mapping_note="no source corresponds to this fixture tab.",
+    mapping_owed="a source")
+
 DAY = date(2026, 12, 7)
 SNAP = datetime(2026, 12, 7, 15, 10, 1)
 
@@ -82,13 +91,13 @@ def test_an_empty_answer_is_distinguished_from_a_failed_one():
 
 
 def test_an_unmapped_department_renders_no_numbers():
-    report = alignment.build_report(PH, day=DAY, rows=[row()])
+    report = alignment.build_report(NO_SOURCE, day=DAY, rows=[row()])
 
     assert report.rows == ()
     assert not report.is_available
     assert "No source maps to this tab" in report.unavailable_reason
     # It must say what would resolve it, not merely that it is broken.
-    assert PH.mapping_owed and PH.mapping_owed in report.unavailable_reason
+    assert NO_SOURCE.mapping_owed in report.unavailable_reason
 
 
 # --- the seven states stay apart -------------------------------------------
@@ -209,3 +218,58 @@ def test_staleness_is_unknown_when_the_source_did_not_say():
     out = alignment.staleness_days(date(2026, 12, 8), None)
 
     assert str(out) == alignment.NOT_VERIFIED
+
+
+# --- a roster tab whose roster and reading disagree ------------------------
+
+PH_ROSTER = contracts.department("ph-utharsika")
+
+
+def ph_row(staff_id, **kw):
+    base = row(staff_id=staff_id, **kw)
+    base["department"] = "Portfolio Holders"
+    return base
+
+
+def test_a_roster_member_with_no_row_is_named_as_absent():
+    """The real 2026-12-07 shape: 4 of Utharsika's 5 had a row, 356 did not.
+
+    Without this the page lists four people and the reader concludes four is
+    the team.
+    """
+    rows = [ph_row(i) for i in (85, 122, 136, 325)]
+    report = alignment.build_report(PH_ROSTER, day=DAY, rows=rows)
+
+    assert report.is_available
+    assert len(report.rows) == 4
+    assert report.roster_absent == (356,)
+
+
+def test_a_fully_present_roster_reports_nobody_absent():
+    rows = [ph_row(i) for i in (85, 122, 136, 325, 356)]
+    report = alignment.build_report(PH_ROSTER, day=DAY, rows=rows)
+
+    assert report.roster_absent == ()
+
+
+def test_absence_is_reported_by_staff_id_in_roster_order():
+    rows = [ph_row(136)]
+    report = alignment.build_report(PH_ROSTER, day=DAY, rows=rows)
+
+    assert report.roster_absent == (85, 122, 325, 356)
+
+
+def test_a_whole_department_tab_never_reports_anyone_absent():
+    """It has no roster to be absent from."""
+    report = alignment.build_report(AMAZON, day=DAY, rows=[row()])
+
+    assert report.roster_absent == ()
+
+
+def test_an_absent_roster_member_is_never_rendered_as_a_zero_row():
+    """Absent means no row, not a row of zeros."""
+    rows = [ph_row(i) for i in (85, 122, 136, 325)]
+    report = alignment.build_report(PH_ROSTER, day=DAY, rows=rows)
+
+    assert all(str(r.staff_id) != "356" for r in report.rows)
+    assert report.totals.people == 4

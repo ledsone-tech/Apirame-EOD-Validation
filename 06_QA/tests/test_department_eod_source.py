@@ -13,6 +13,10 @@ from department_eod import contracts, source
 
 AMAZON = contracts.department("amazon-ah")
 PH = contracts.department("ph-utharsika")
+NO_SOURCE = contracts.Department(
+    slug="fixture-unmapped", label="Fixture Unmapped",
+    source_department=None, mapping_status=contracts.UNMAPPED,
+    mapping_note="none", mapping_owed="a source")
 DAY = "2026-12-07"
 SECRET = "postgresql://u:TOPSECRETPASSWORD@h:5435/order_management_copy"
 
@@ -213,7 +217,7 @@ def test_the_default_dsn_file_sits_outside_the_repository():
 # --- reading a department ---------------------------------------------------
 
 def test_an_unmapped_department_is_never_consulted():
-    rows, latest = source.read_department(PH, DAY, dsn=SECRET,
+    rows, latest = source.read_department(NO_SOURCE, DAY, dsn=SECRET,
                                           connect=connector())
 
     assert rows.state == source.NOT_CONSULTED
@@ -235,3 +239,93 @@ def test_a_short_connect_timeout_is_applied():
     source.read("SELECT 1", {}, dsn=SECRET, connect=connect)
 
     assert connect.captured["kw"]["connect_timeout"] == source.CONNECT_TIMEOUT
+
+
+# --- a roster tab: a team inside a department ------------------------------
+
+def test_a_roster_tab_narrows_by_staff_id_as_well_as_department():
+    """PH is five people inside Portfolio Holders, not a department."""
+    conn = FakeConn(rows=[], names=("day_sl",))
+    connect = connector(conn)
+    source.read_department(PH, DAY, dsn=SECRET, connect=connect)
+
+    sql, params = conn.cursor_obj.executed[0]
+    assert params["department"] == "Portfolio Holders"
+    assert sorted(params["staff_ids"]) == [85, 122, 136, 325, 356]
+    assert "ANY" in sql
+    # Bound, never interpolated - the ids must not appear in the SQL text.
+    assert "136" not in sql
+
+
+def test_a_roster_tab_passes_a_list_not_a_tuple():
+    """psycopg2 adapts a list to an array; a tuple becomes a record.
+
+    With a tuple the query fails at the server with a type error, which the
+    read layer would report as DB_UNAVAILABLE - a configuration bug wearing
+    the costume of an outage.
+    """
+    conn = FakeConn(rows=[], names=("day_sl",))
+    connect = connector(conn)
+    source.read_department(PH, DAY, dsn=SECRET, connect=connect)
+
+    _sql, params = conn.cursor_obj.executed[0]
+    assert isinstance(params["staff_ids"], list)
+
+
+def test_a_roster_tabs_freshness_read_is_also_narrowed():
+    """Otherwise the tab would report the whole department's newest day."""
+    conn = FakeConn(rows=[], names=("max_day",))
+    connect = connector(conn)
+    source.read_department(PH, DAY, dsn=SECRET, connect=connect)
+
+    _sql, params = conn.cursor_obj.executed[1]
+    assert sorted(params["staff_ids"]) == [85, 122, 136, 325, 356]
+
+
+def test_a_whole_department_tab_sends_no_staff_ids():
+    conn = FakeConn(rows=[], names=("day_sl",))
+    connect = connector(conn)
+    source.read_department(AMAZON, DAY, dsn=SECRET, connect=connect)
+
+    _sql, params = conn.cursor_obj.executed[0]
+    assert "staff_ids" not in params
+
+
+def test_a_roster_id_the_source_has_never_held_is_reported_as_missing():
+    """A broken roster is not a quiet employee, and must not read as one."""
+    conn = FakeConn(rows=[(85, DAY, 20), (122, DAY, 20), (136, DAY, 20)],
+                    names=("staff_id", "last_day", "days_held"))
+    reading, missing = source.roster_coverage(PH, dsn=SECRET,
+                                              connect=connector(conn))
+
+    assert reading.ok
+    assert sorted(missing) == [325, 356]
+
+
+def test_full_roster_coverage_reports_nothing_missing():
+    rows = [(i, DAY, 20) for i in (85, 122, 136, 325, 356)]
+    conn = FakeConn(rows=rows, names=("staff_id", "last_day", "days_held"))
+    _reading, missing = source.roster_coverage(PH, dsn=SECRET,
+                                               connect=connector(conn))
+
+    assert missing == ()
+
+
+def test_an_unanswered_coverage_read_claims_nothing_is_missing():
+    """An unknown answer must never be read as 'the roster is broken'."""
+    reading, missing = source.roster_coverage(
+        PH, dsn=SECRET,
+        connect=connector(raise_on_connect=OSError("refused")))
+
+    assert reading.state == source.DB_UNAVAILABLE
+    assert missing == ()
+
+
+def test_coverage_is_not_attempted_for_a_whole_department_tab():
+    connect = connector()
+    reading, missing = source.roster_coverage(AMAZON, dsn=SECRET,
+                                              connect=connect)
+
+    assert reading.state == source.NOT_CONSULTED
+    assert missing == ()
+    assert connect.captured == {}

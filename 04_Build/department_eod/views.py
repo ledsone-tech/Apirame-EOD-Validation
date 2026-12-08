@@ -84,6 +84,14 @@ def department(request, slug):
         notes.append(
             f"Mapping is {report.mapping_status}. {report.mapping_note} "
             f"Needed: {report.mapping_owed}.")
+    if report.roster_absent:
+        notes.append(
+            f"{len(report.roster_absent)} of "
+            f"{len(dept.source_staff_ids)} people on this tab's roster have "
+            f"no row in the source for this day (staff_id "
+            f"{', '.join(str(i) for i in report.roster_absent)}). They are "
+            f"absent from the reading, which is not the same as having "
+            f"nothing to do - the table below is not the whole team.")
     if report.no_proof_anywhere:
         notes.append(
             "No proof event was recorded for anyone in this department on "

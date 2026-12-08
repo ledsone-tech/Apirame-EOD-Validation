@@ -77,16 +77,27 @@ Each cell carries its reason in a `title`, so the page explains itself.
 
 | Tab | Source `department` | State |
 |---|---|---|
-| PH / Utharsika | — | `UNMAPPED` |
+| PH / Utharsika | `Portfolio Holders` + roster 85/122/136/325/356 | `PROVISIONAL` |
 | Amazon AH | `Amazon` (5 staff) | `PROVISIONAL` |
 | eBay | `EBay` (9 staff) | `PROVISIONAL` |
 | Graphic Designing | `Design team` (5 staff) | `PROVISIONAL` |
 
 Nothing ships as `CONFIRMED`, and a test enforces that: confirming a mapping
-is an approval, not an engineering act. `PH / Utharsika` is unmapped because
-the source groups by department and "PH" is a *team* whose members sit under
-several departments — no single department value selects them. Each tab states
-what would resolve it.
+is an approval, not an engineering act. Each tab states what would resolve it.
+
+`PH / Utharsika` is a **team, not a department**, so it is the one tab
+narrowed by roster as well: all five of Utharsika's people sit under
+`Portfolio Holders` alongside 19 others. The roster is team 18's
+`expected_staff_ids` from `config/teams.json`, a **2026-11-09 capture** from
+`ph_dashboard.ph_allocation_team` — not a live read — and all five ids were
+resolved against the source on 2026-12-08 (22–25 days of rows each). The page
+shows that provenance, because a roster captured a month ago is a different
+claim from one read live.
+
+A roster id with no row for the day is named on the page as **absent**, not
+rendered as a row of zeros: on 2026-12-07 four of the five had a row, and a
+table of four people with no caveat invites the reader to think four is the
+team.
 
 ## Integration into `digitweb-eod` — three edits, no migration
 

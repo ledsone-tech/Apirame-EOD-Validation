@@ -224,12 +224,25 @@ def test_the_overview_issues_no_pass_and_no_score(answering_source,
     assert "FAIL" not in body
 
 
-def test_the_overview_says_an_unmapped_tab_is_unmapped(answering_source,
-                                                       access_all):
+def test_the_overview_marks_every_mapping_as_provisional(answering_source,
+                                                         access_all):
+    """Nothing is CONFIRMED, so every tab must say so on the page itself."""
     body = views.index(get("/department-eod/", User("mgmt"))).content.decode()
 
-    assert "UNMAPPED" in body
-    assert "No source maps to this tab" in body
+    assert body.count("PROVISIONAL") >= 4
+    assert "CONFIRMED" not in body
+
+
+def test_a_roster_tab_declares_that_it_is_a_team_and_where_the_list_came_from(
+        answering_source, access_all):
+    """PH is a team inside Portfolio Holders, from a dated capture."""
+    body = views.department(
+        get("/department-eod/ph-utharsika/", User("mgmt")),
+        "ph-utharsika").content.decode()
+
+    assert "TEAM, not a department" in body
+    assert "Portfolio Holders" in body
+    assert "2026-11-09" in body
 
 
 # --- a failed source never becomes a table of zeros -------------------------
@@ -405,3 +418,47 @@ def test_the_module_declares_no_model_so_nothing_can_be_migrated():
     assert not (pkg / "models.py").exists()
     assert not (pkg / "migrations").exists()
     assert "models" not in os.listdir(pkg)
+
+
+# --- the roster-absence note, on the real shape ---------------------------
+
+@pytest.fixture
+def ph_four_of_five(monkeypatch):
+    """2026-12-07 as it really was: 4 of Utharsika's 5 had a row."""
+    def fake(dept, day, **_kw):
+        if not dept.is_roster_based():
+            return (source.Reading(source.COLLECTED, ()),
+                    source.Reading(source.COLLECTED, ()))
+        rows = [{
+            "day_sl": DAY, "staff_id": sid, "name": f"Fixture {sid}",
+            "department": "Portfolio Holders", "tasks_allocated": 3,
+            "completed_with_proof": 0, "done_no_proof": 0, "progressed": 0,
+            "blocked": 0, "not_updated": 3, "due_today_not_updated": 3,
+            "snapshot_at": None,
+        } for sid in (85, 122, 136, 325)]
+        return (source.Reading(source.COLLECTED, rows),
+                source.Reading(source.COLLECTED,
+                               [{"max_day": DAY, "max_snapshot": None}]))
+    monkeypatch.setattr(source, "read_department", fake)
+
+
+def test_the_page_says_how_many_of_the_roster_are_missing(ph_four_of_five,
+                                                          access_all):
+    body = views.department(
+        get("/department-eod/ph-utharsika/", User("mgmt")),
+        "ph-utharsika").content.decode()
+
+    assert "1 of 5 people on this tab&#x27;s roster" in body \
+        or "1 of 5 people on this tab" in body
+    assert "356" in body
+    assert "not the whole team" in body
+
+
+def test_the_missing_person_is_not_rendered_as_a_row_of_zeros(ph_four_of_five,
+                                                              access_all):
+    body = views.department(
+        get("/department-eod/ph-utharsika/", User("mgmt")),
+        "ph-utharsika").content.decode()
+
+    assert "Fixture 356" not in body
+    assert "4 people" in body

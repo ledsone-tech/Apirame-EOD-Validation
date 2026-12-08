@@ -56,10 +56,22 @@ class Department:
     mapping_note: str
     #: What has to happen for this to become CONFIRMED. Empty once it is.
     mapping_owed: str = ""
+    #: A roster, for a tab that is a TEAM rather than a department. When set,
+    #: the department value alone does not select the tab's people and the
+    #: query is narrowed to these staff_ids as well. None means the whole
+    #: department is the tab.
+    source_staff_ids: tuple[int, ...] | None = None
+    #: Where the roster came from, and when. Shown on the page, because a
+    #: roster captured months ago is a different claim from a live one.
+    roster_provenance: str = ""
 
     def is_readable(self) -> bool:
         """True when there is a source department to query at all."""
         return self.source_department is not None
+
+    def is_roster_based(self) -> bool:
+        """True when this tab is a team inside a department, not a department."""
+        return bool(self.source_staff_ids)
 
 
 #: The five tabs, in display order. Edit this, not a view.
@@ -67,18 +79,27 @@ DEPARTMENTS: tuple[Department, ...] = (
     Department(
         slug="ph-utharsika",
         label="PH / Utharsika",
-        source_department=None,
-        mapping_status=UNMAPPED,
+        source_department="Portfolio Holders",
+        source_staff_ids=(85, 122, 136, 325, 356),
+        mapping_status=PROVISIONAL,
+        roster_provenance=(
+            "config/teams.json team 18 'Utharsika Team' expected_staff_ids, "
+            "captured 2026-11-09 from ph_dashboard.ph_allocation_team joined "
+            "to ph_allocation_employee"),
         mapping_note=(
-            "The alignment source groups people by department, and 'PH' and "
-            "'Utharsika' are neither. Utharsika leads PH Dashboard Team 18, "
-            "which is a team: its members sit under several of the source's "
-            "departments, so no single department value selects them. The "
-            "three PH people recorded in the EOD database's own roster "
-            "(Utharsika's Team in ph_master) are a different list again."),
+            "This tab is a TEAM, not a department: the source groups people "
+            "by department and 'PH' is not one. All five of Utharsika's team "
+            "sit under department 'Portfolio Holders' alongside 19 others, so "
+            "the tab is narrowed by roster as well. All five staff_ids were "
+            "resolved against the source on 2026-12-08 and each carries 22-25 "
+            "days of rows. Note the roster is a 2026-11-09 capture taken from "
+            "the original pilot code, not a live read, and teams.json's own "
+            "note warns that staff_id is normally resolved at run time "
+            "through the staffUserId bridge rather than stored."),
         mapping_owed=(
-            "the staff_id list for Utharsika's team, confirmed by the lead, "
-            "so the tab can select by roster instead of by department"),
+            "the lead's confirmation that these five are still the team, and "
+            "a decision on whether the roster should be read live from "
+            "ph_dashboard instead of from the 2026-11-09 capture"),
     ),
     Department(
         slug="amazon-ah",
@@ -153,6 +174,29 @@ WHERE department = %(department)s
 ORDER BY name
 """
 
+#: One tab that is a TEAM inside a department, one day. The department is
+#: still matched, so a person moved out of it stops appearing rather than
+#: silently carrying their old tab's figures with them.
+ALIGNMENT_FOR_DAY_ROSTER = """
+SELECT day_sl,
+       staff_id,
+       name,
+       department,
+       tasks_allocated,
+       completed_with_proof,
+       done_no_proof,
+       progressed,
+       blocked,
+       not_updated,
+       due_today_not_updated,
+       snapshot_at
+FROM staging_ai.eod_task_alignment_daily
+WHERE department = %(department)s
+  AND staff_id = ANY(%(staff_ids)s)
+  AND day_sl = %(day)s
+ORDER BY name
+"""
+
 #: The newest day the source holds for a department, for the freshness line.
 LATEST_DAY = """
 SELECT max(day_sl) AS max_day, max(snapshot_at) AS max_snapshot
@@ -167,4 +211,23 @@ SELECT department, max(day_sl) AS max_day
 FROM staging_ai.eod_task_alignment_daily
 GROUP BY department
 ORDER BY department
+"""
+
+#: The newest day the source holds for a roster-based tab.
+LATEST_DAY_ROSTER = """
+SELECT max(day_sl) AS max_day, max(snapshot_at) AS max_snapshot
+FROM staging_ai.eod_task_alignment_daily
+WHERE department = %(department)s
+  AND staff_id = ANY(%(staff_ids)s)
+"""
+
+#: Who the source holds for a roster tab at all, against who the roster
+#: expects. A roster id with no row anywhere is a broken roster, not a quiet
+#: employee, and the two must not be reported the same way.
+ROSTER_COVERAGE = """
+SELECT staff_id, max(day_sl) AS last_day, count(*) AS days_held
+FROM staging_ai.eod_task_alignment_daily
+WHERE department = %(department)s
+  AND staff_id = ANY(%(staff_ids)s)
+GROUP BY staff_id
 """

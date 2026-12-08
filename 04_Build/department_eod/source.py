@@ -169,8 +169,44 @@ def read_department(dept, day, *, dsn=None, connect=None):
                 Reading(NOT_CONSULTED))
 
     params = {"department": dept.source_department, "day": day}
-    rows = read(contracts.ALIGNMENT_FOR_DAY, params, dsn=dsn, connect=connect)
-    latest = read(contracts.LATEST_DAY,
-                  {"department": dept.source_department},
-                  dsn=dsn, connect=connect)
+    latest_params = {"department": dept.source_department}
+
+    if dept.is_roster_based():
+        # A tab that is a team inside a department. psycopg2 adapts a list to
+        # a Postgres array for `= ANY(...)`; a tuple would become a record
+        # and the query would fail, so the conversion is explicit.
+        ids = list(dept.source_staff_ids)
+        params["staff_ids"] = ids
+        latest_params["staff_ids"] = ids
+        row_sql, latest_sql = (contracts.ALIGNMENT_FOR_DAY_ROSTER,
+                               contracts.LATEST_DAY_ROSTER)
+    else:
+        row_sql, latest_sql = contracts.ALIGNMENT_FOR_DAY, contracts.LATEST_DAY
+
+    rows = read(row_sql, params, dsn=dsn, connect=connect)
+    latest = read(latest_sql, latest_params, dsn=dsn, connect=connect)
     return rows, latest
+
+
+def roster_coverage(dept, *, dsn=None, connect=None):
+    """Which of a roster tab's staff_ids the source holds a row for at all.
+
+    A roster id the source has never heard of is a **broken roster**, not a
+    quiet employee, and the page must not report the two the same way. Returns
+    `(reading, missing_ids)`; `missing_ids` is empty when the read failed,
+    because an unanswered source cannot tell you anything is missing.
+    """
+    from . import contracts
+
+    if not dept.is_roster_based():
+        return Reading(NOT_CONSULTED, (), "this tab is not roster-based"), ()
+
+    reading = read(contracts.ROSTER_COVERAGE,
+                   {"department": dept.source_department,
+                    "staff_ids": list(dept.source_staff_ids)},
+                   dsn=dsn, connect=connect)
+    if not reading.ok:
+        return reading, ()
+
+    held = {int(r["staff_id"]) for r in reading.rows}
+    return reading, tuple(i for i in dept.source_staff_ids if i not in held)
