@@ -9,6 +9,7 @@ No test touches Firestore, Google, any database or any credential.
 """
 
 import json
+import re
 import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
@@ -514,3 +515,73 @@ def test_NOT_VERIFIED_is_coloured_before_NO_so_it_cannot_read_as_red():
         blk.index('("NOT VERIFIED"'), (
             "NOT VERIFIED must be added last, so Sheets tests it first "
             "and an unproven cell is never painted red")
+
+
+# ---------------------------------------------------------- design lock
+# The lead settled on a design on 2026-12-08 and asked that a later data
+# update never change it. The live header colour #1B3445 with a per-tab
+# accent underline appears in NO palette in this project: the design was
+# applied by hand and belongs to the lead, not to style_ah_workbook.py.
+
+def test_the_styler_refuses_to_repaint_a_design_that_is_not_its_own():
+    code = (PROJECT / "automation" / "style_ah_workbook.py").read_text(
+        encoding="utf-8")
+    assert "overwrite-the-leads-design" in code, (
+        "repainting the lead's design must take an explicit flag")
+    assert "return 5" in code and "REFUSED: the design on this workbook" \
+        in code
+    # it must compare against the LIVE sheet, not merely a config value
+    assert "userEnteredFormat(" in code and "backgroundColor" in code
+    # and refuse rather than guess when the comparison cannot be made
+    assert "could not read the live design" in code and "return 4" in code
+
+
+def test_the_leads_design_is_recorded_and_is_not_the_stylers_palette():
+    base = json.loads((PROJECT / "config" / "ah_design_baseline.json")
+                      .read_text(encoding="utf-8"))
+    tabs = base["tabs"]
+    assert len(tabs) == 5, "all five tabs belong in the baseline"
+    # one header colour across the workbook, with a DIFFERENT accent
+    # underline per tab - which is what makes it a design rather than
+    # the output of one loop
+    bgs = {tuple(v["header_bg"]) for v in tabs.values()}
+    assert len(bgs) == 1
+    unders = {tuple(v["header_underline"]["colour"]) for v in tabs.values()}
+    assert len(unders) == 5, "each tab has its own accent underline"
+    # and it is NOT this project's palette
+    styler = (PROJECT / "automation" / "style_ah_workbook.py").read_text(
+        encoding="utf-8")
+    r, g, b = list(bgs)[0]
+    hexed = "#%02X%02X%02X" % (round(r * 255), round(g * 255),
+                               round(b * 255))
+    assert hexed == "#1B3445"
+    # The PALETTE, not the whole file: the guard's own comment quotes
+    # this colour in order to explain the lock. Seventh time in this
+    # project that a test matched its own prose.
+    palette = set(re.findall(r'rgb\("(#[0-9A-Fa-f]{6})"\)', styler))
+    assert hexed not in {c.upper() for c in palette}, (
+        "if this colour ever enters the styler's palette, the lock's "
+        "reasoning no longer holds and must be revisited")
+    assert "#13315C" in {c.upper() for c in palette}, (
+        "sanity: the styler's own navy should be in its palette")
+
+
+def test_a_data_refresh_cannot_reach_the_design():
+    # publish_ah_workbook --refresh returns straight after
+    # values:batchUpdate; the formatting block runs only when CREATING a
+    # workbook. This is why the 17:50 and 09:00 runs are safe, and it is
+    # asserted so a later edit cannot quietly move formatting into the
+    # refresh path.
+    code = (PROJECT / "automation" / "publish_ah_workbook.py").read_text(
+        encoding="utf-8")
+    refresh = code[code.index("if a.refresh:"):]
+    refresh = refresh[:refresh.index("\n        return\n") + 1]
+    for forbidden in ("repeatCell", "updateDimensionProperties",
+                      "addConditionalFormatRule", "updateSheetProperties",
+                      "mergeCells", "backgroundColor"):
+        assert forbidden not in refresh, (
+            f"{forbidden} appeared in the refresh path: a daily data run "
+            f"must never change the design")
+    # values only, and clearing is values-only too
+    assert "values:batchUpdate" in refresh
+    assert "values:batchClear" in refresh

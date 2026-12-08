@@ -318,6 +318,9 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--rename", default="")
+    ap.add_argument("--overwrite-the-leads-design", action="store_true",
+                    help="repaint even though the live design is not this "
+                         "script's. Only with the lead's own say-so.")
     a = ap.parse_args()
 
     state = json.loads((HERE.parent / "config" /
@@ -328,6 +331,56 @@ def main() -> int:
                  "(sheetId,title,gridProperties),bandedRanges,"
                  "conditionalFormats)", timeout=90).json()
     sheets = {sh["properties"]["title"]: sh for sh in meta["sheets"]}
+
+    # ------------------------------------------- the design lock
+    #
+    # On 2026-12-08 the lead settled on a design and asked that a later
+    # update never change it. Measuring the live workbook showed the
+    # header colour is #1B3445 with a per-tab accent underline, and that
+    # colour is in NO palette in this project - the design on the sheet
+    # was applied BY HAND, and it is the lead's, not this script's.
+    #
+    # So the default behaviour of this script is now to refuse. Running
+    # it would repaint those headers in NAVY / Montserrat and quietly
+    # undo the lead's work, which is exactly what they asked not to
+    # happen. config/ah_design_baseline.json records what is there;
+    # automation/capture_ah_design.py re-records it when the lead
+    # deliberately changes something.
+    #
+    # The daily refreshes are NOT affected and need no guard:
+    # publish_ah_workbook --refresh returns straight after
+    # values:batchUpdate, and its formatting block runs only when
+    # creating a workbook. Data changes; design does not.
+    live_bg = None
+    try:
+        import urllib.parse as _up
+        _probe = s.get(
+            f"{API}/{sid}?ranges={_up.quote(f'{TAB01}!A1')}"
+            f"&fields=sheets(data(rowData(values(userEnteredFormat("
+            f"backgroundColor)))))", timeout=60).json()
+        live_bg = (((_probe["sheets"][0]["data"][0].get("rowData")
+                     or [{}])[0].get("values") or [{}])[0]
+                   .get("userEnteredFormat", {}).get("backgroundColor"))
+    except Exception as exc:                        # refuse, never guess
+        print(f"REFUSED: could not read the live design to compare "
+              f"against ({exc}). Nothing was changed.")
+        return 4
+    mine = all(abs((live_bg or {}).get(k, -1) - NAVY[k]) < 0.01
+               for k in ("red", "green", "blue"))
+    if not mine and not a.overwrite_the_leads_design:
+        here = [round((live_bg or {}).get(k, 0), 4)
+                for k in ("red", "green", "blue")]
+        print("REFUSED: the design on this workbook is not this script's.")
+        print(f"   live header   {here}")
+        print(f"   this script   {[round(NAVY[k], 4) for k in
+                                   ('red', 'green', 'blue')]}")
+        print("   The lead designed the live sheet by hand and asked that "
+              "it not be changed.")
+        print("   It is recorded in config/ah_design_baseline.json.")
+        print("   Nothing was changed. To repaint anyway, and only with "
+              "the lead's own")
+        print("   say-so, pass --overwrite-the-leads-design.")
+        return 5
 
     # header texts, to size columns by what they hold
     heads = {}
