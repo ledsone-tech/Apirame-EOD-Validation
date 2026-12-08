@@ -12,10 +12,13 @@ resolve who is asking, which day, and which template.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from django.http import Http404
 from django.shortcuts import render
 
-from . import access, alignment, contracts, service
+from . import (access, alignment, contracts, ph_reconcile,
+               ph_report, ph_sheet, service, source)
 from .compat import page_context, signed_in
 
 #: The nav entry these pages mark as current.
@@ -62,9 +65,77 @@ def index(request):
     ))
 
 
+def _age(seconds):
+    """A human age for the freshness line. Never a bare number of seconds."""
+    if seconds is None:
+        return "an unknown time"
+    seconds = int(seconds)
+    if seconds < 90:
+        return f"{seconds}s"
+    if seconds < 5400:
+        return f"{seconds // 60} min"
+    return f"{seconds // 3600} h {(seconds % 3600) // 60} min"
+
+
+@signed_in(PERMISSION)
+def ph_utharsika(request):
+    """PH / Utharsika, from the approved Google Sheet.
+
+    The Sheet is the authority for EOD submission. The board snapshot is
+    read afterwards for reconciliation only, and a board failure never stops
+    the page: the Sheet figures render either way.
+    """
+    slug = "ph-utharsika"
+    dept = contracts.department(slug)
+    config = access.load_config()
+    scope = _scope(request, config)
+    if not scope.may_open(slug):
+        raise Http404(f"no department tab named '{slug}' for this user")
+
+    requested = (request.GET.get("day") or "").strip()
+    reading = ph_sheet.cached()
+    dates = ph_report.available_dates(reading) if reading.ok else ()
+    work_date = requested if requested in dates else (dates[0] if dates
+                                                      else requested)
+
+    report = ph_report.build(reading, work_date or None)
+
+    # Reconciliation, and only reconciliation. A board that cannot be read
+    # leaves the Sheet's figures exactly as they are.
+    reconciliation = None
+    if report.is_available:
+        board_rows, _latest = source.read_department(dept, report.work_date)
+        reconciliation = ph_reconcile.build(
+            report.rows, board_rows.rows,
+            board_state=board_rows.state, board_error=board_rows.error,
+            board_source=(f"staging_ai.eod_task_alignment_daily "
+                          f"{report.work_date}"))
+        report = replace(report, reconciliation=reconciliation)
+
+    return render(request, "department_eod/ph.html", page_context(
+        request, SECTION, "PH / Utharsika - EOD Validation",
+        report=report,
+        dates=dates,
+        workbook_title=reading.title,
+        team_label=ph_report.TEAM_LABEL,
+        roster_size=len(ph_report.ROSTER),
+        freshness={"state": reading.state,
+                   "read_at": reading.read_at,
+                   "age": _age(reading.age_seconds)},
+        scope=scope,
+        tabs=access.visible_departments(scope),
+        current_slug=slug,
+        day=report.work_date,
+        recent_days=dates,
+    ))
+
+
 @signed_in(PERMISSION)
 def department(request, slug):
-    """One department tab."""
+    """One department tab. PH is served by its own Sheet-backed view."""
+    if slug == "ph-utharsika":
+        return ph_utharsika(request)
+
     dept = contracts.department(slug)
     if dept is None:
         raise Http404(f"no department tab named '{slug}'")

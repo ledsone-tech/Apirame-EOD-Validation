@@ -1,0 +1,282 @@
+{% extends "dashboard/base.html" %}
+{% comment %}
+PH / Utharsika. The approved Google Sheet is the authority for EOD
+submission; the PostgreSQL board snapshot appears underneath as
+reconciliation only and can never change a submission fact.
+
+Built from the host's own classes (table.data.wide, .card, .pill, .lede,
+.filters, .button), so the page inherits the app's look and this module
+still ships no stylesheet.
+
+Three numbers are kept visibly apart, because collapsing them is the whole
+failure this page exists to prevent: Claimed done (the employee said so),
+Evidence provided (a link was pasted) and Evidence checked (a human opened
+it). Only the third is verification.
+{% endcomment %}
+
+{% block breadcrumbs %}
+<div class="crumbs">
+    <a href="{% url 'dashboard:index' %}">Dashboard</a> &rsaquo;
+    <a href="{% url 'department_eod:index' %}">Department EOD Validation</a> &rsaquo;
+    PH / Utharsika
+</div>
+{% endblock %}
+
+{% block content %}
+<h1>PH / Utharsika &mdash; EOD Validation</h1>
+
+<p class="lede">
+    Read-only. Source: the approved Google Sheet
+    <strong>{{ workbook_title|default:"(title not read)" }}</strong>, tabs
+    <code>EOD Dashboard KPIs</code>, <code>EOD Summary</code>,
+    <code>15-00 EOD Validation</code>, <code>Today's Assignments</code>,
+    <code>Employee Task Updates</code>.
+    Nothing on this page is written back to the Sheet.
+    Scope: {{ team_label }} &mdash; {{ roster_size }} employees.
+</p>
+
+<div class="filters">
+    <div class="filter">
+        <strong>Work date</strong>
+        <span>{{ report.work_date }} (Asia/Colombo)</span>
+    </div>
+    <div class="filter">
+        <strong>Source freshness</strong>
+        <span>
+            {% if freshness.read_at %}read {{ freshness.age }} ago
+                ({{ freshness.state }}){% else %}{{ freshness.state }}{% endif %}
+        </span>
+    </div>
+    <div class="filter">
+        <strong>EOD cutoff (from the Sheet)</strong>
+        <span>{{ report.cutoff_at }}</span>
+    </div>
+    <form class="filter" method="get" action="">
+        <label for="day">Show another date</label>
+        <select id="day" name="day">
+            {% for option in dates %}
+            <option value="{{ option }}" {% if option == report.work_date %}selected{% endif %}>{{ option }}</option>
+            {% endfor %}
+        </select>
+    </form>
+    <div class="filter filter-actions">
+        <button type="submit" class="button button-secondary" form="day-form">Show</button>
+    </div>
+</div>
+
+{% include "department_eod/_notes.html" with notes=report.notes %}
+
+{% if not report.is_available %}
+<div class="card">
+    <h2>No figures are shown</h2>
+    <p>{{ report.unavailable_reason }}</p>
+</div>
+{% else %}
+
+{% if report.kpis %}
+<h2>Team KPIs &mdash; the Sheet's own values</h2>
+<table class="data">
+    <thead>
+        <tr>
+            <th>Work date</th>
+            <th>Team</th>
+            <th>Total members</th>
+            <th>EOD submitted</th>
+            <th>Not submitted</th>
+            <th>On time</th>
+            <th>Late</th>
+            <th>Work cards</th>
+        </tr>
+    </thead>
+    <tbody>
+        <tr>
+            <td>{{ report.kpis.work_date }}</td>
+            <td>{{ report.kpis.team }}</td>
+            <td>{{ report.kpis.total_members }}</td>
+            <td>{{ report.kpis.submitted }}</td>
+            <td>{{ report.kpis.not_submitted }}</td>
+            <td>{{ report.kpis.on_time }}</td>
+            <td>{{ report.kpis.late }}</td>
+            <td>{{ report.kpis.work_cards }}</td>
+        </tr>
+    </tbody>
+</table>
+<p class="lede">
+    These are read from the Sheet's <code>EOD Dashboard KPIs</code> tab, not
+    recomputed here. The employee table below is the Sheet's
+    <code>EOD Summary</code>, and the two reconcile.
+</p>
+{% else %}
+<div class="card">
+    <p>The Sheet's <code>EOD Dashboard KPIs</code> tab holds no row for
+    {{ report.work_date }}. The employee table below is unaffected &mdash; it
+    comes from <code>EOD Summary</code>.</p>
+</div>
+{% endif %}
+
+<h2>Employee-wise EOD validation</h2>
+<table class="data wide">
+    <thead>
+        <tr>
+            <th>Employee</th>
+            <th>Staff ID</th>
+            <th title="The Sheet's EOD Submission Status.">EOD submitted</th>
+            <th title="Asia/Colombo, from the Sheet.">Submitted at</th>
+            <th title="The Sheet's own verdict against its stated cutoff.">Timeliness</th>
+            <th title="EOD Summary: Assigned Task Count.">Assigned tasks</th>
+            <th title="15-00 EOD Validation: Tasks in scope.">In scope</th>
+            <th title="The employee said these were done.">Claimed done</th>
+            <th title="A proof link was pasted. NOT that it was checked.">Evidence provided</th>
+            <th title="A human opened the proof and checked it.">Evidence checked</th>
+            <th title="Independently verified as completed.">Verified completed</th>
+            <th>Blocked</th>
+            <th>Not done</th>
+            <th>No update</th>
+            <th>Overdue</th>
+            <th>Validation result</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for row in report.rows %}
+        <tr>
+            <td>{{ row.name }}</td>
+            <td>{{ row.staff_id }}</td>
+            <td>
+                {% if row.submitted %}<span class="pill pill-on">SUBMITTED</span>
+                {% else %}<span class="pill pill-off">{{ row.submission_status }}</span>{% endif %}
+            </td>
+            <td>{{ row.submitted_at }}</td>
+            <td><span class="pill {% if row.timeliness == 'ON TIME' %}pill-on{% else %}pill-off{% endif %}">{{ row.timeliness }}</span></td>
+            <td>{{ row.assigned_tasks }}</td>
+            <td>{{ row.tasks_in_scope }}</td>
+            <td>{{ row.claimed_done }}</td>
+            <td>{{ row.evidence_provided }}</td>
+            <td>{{ row.evidence_checked }}</td>
+            <td>{{ row.verified_completed }}</td>
+            <td>{{ row.blocked }}</td>
+            <td>{{ row.not_done }}</td>
+            <td>{{ row.no_update }}</td>
+            <td>{{ row.overdue }}</td>
+            <td><span class="pill pill-off">{{ row.decision }}</span></td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+
+<h2>Validation reason, in the Sheet's own words</h2>
+<table class="data">
+    <thead><tr><th>Employee</th><th>Decision</th><th>Exact reason</th></tr></thead>
+    <tbody>
+        {% for row in report.rows %}
+        <tr>
+            <td>{{ row.name }}</td>
+            <td>{{ row.decision }}</td>
+            <td>{{ row.reason }}</td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+
+<h2>Employee-wise task details</h2>
+{% for row in report.rows %}
+<div class="card">
+    <h3>{{ row.name }} ({{ row.staff_id }}) &mdash; {{ row.tasks|length }} task {{ row.tasks|length|pluralize:"line,lines" }}</h3>
+    {% if row.tasks %}
+    <table class="data wide">
+        <thead>
+            <tr>
+                <th>BP Task ID</th>
+                <th>Task</th>
+                <th>Priority</th>
+                <th>Deadline</th>
+                <th>Status read as</th>
+                <th>Evidence state</th>
+                <th title="A link was pasted. Not that anyone opened it.">Proof link</th>
+                <th>Updated at</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for task in row.tasks %}
+            <tr>
+                <td>{{ task.task_id }}</td>
+                <td>{{ task.title }}</td>
+                <td>{{ task.priority|default:"&mdash;" }}</td>
+                <td>{{ task.deadline|default:"&mdash;" }}</td>
+                <td>{{ task.status_read_as|default:"&mdash;" }}</td>
+                <td>{{ task.evidence_state|default:"&mdash;" }}</td>
+                <td>
+                    {% if task.has_proof_link %}
+                    <span class="pill pill-off" title="A link is present. NOT INSPECTED.">PROVIDED, NOT INSPECTED</span>
+                    {% else %}<span class="pill pill-off">NO LINK</span>{% endif %}
+                </td>
+                <td>{{ task.update_time|default:"&mdash;" }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <p class="empty">No task line is recorded for this employee on
+    {{ report.work_date }} in the Sheet's detail tabs.</p>
+    {% endif %}
+</div>
+{% endfor %}
+
+<h2>Reconciliation against the PostgreSQL board snapshot</h2>
+{% if report.reconciliation and report.reconciliation.is_available %}
+<p class="lede">
+    Cross-check only. The Sheet is the authority for EOD submission and
+    nothing here changes a submission fact. Source:
+    <code>{{ report.reconciliation.board_source }}</code>. The two measure
+    different acts and are expected to differ.
+</p>
+<table class="data wide">
+    <thead>
+        <tr>
+            <th>Employee</th>
+            <th>Sheet: assigned</th>
+            <th>Board: open backlog</th>
+            <th>Assigned</th>
+            <th>Sheet: claimed done</th>
+            <th>Board: done events</th>
+            <th>Claimed</th>
+            <th>Board: not updated</th>
+            <th>What the difference means</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for line in report.reconciliation.lines %}
+        <tr>
+            <td>{{ line.name }}</td>
+            <td>{{ line.sheet_assigned }}</td>
+            <td>{{ line.board_backlog }}</td>
+            <td><span class="pill {% if line.assigned_state == 'AGREES' %}pill-on{% else %}pill-off{% endif %}">{{ line.assigned_state }}</span></td>
+            <td>{{ line.sheet_claimed }}</td>
+            <td>{{ line.board_claimed }}</td>
+            <td><span class="pill {% if line.claimed_state == 'AGREES' %}pill-on{% else %}pill-off{% endif %}">{{ line.claimed_state }}</span></td>
+            <td>{{ line.board_not_updated }}</td>
+            <td>{{ line.note }}</td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% else %}
+<div class="card">
+    <p>{% if report.reconciliation %}{{ report.reconciliation.unavailable_reason }}
+       {% else %}No reconciliation was attempted for this reading.{% endif %}</p>
+</div>
+{% endif %}
+
+<div class="card">
+    <p class="lede" style="margin-bottom: 0;">
+        <strong>Claimed done</strong> is what the employee reported.
+        <strong>Evidence provided</strong> means a proof link was pasted.
+        <strong>Evidence checked</strong> means a human opened it and looked.
+        Only the last is verification, and on this reading it is
+        <strong>0 for everyone</strong> &mdash; so no completion on this page
+        is independently verified. Timeliness is the Sheet's own verdict
+        against the cutoff it states, which is the reconciliation checkpoint
+        cutoff, not the 15:00 EOD deadline and not the 15:10 board snapshot.
+    </p>
+</div>
+{% endif %}
+{% endblock %}
