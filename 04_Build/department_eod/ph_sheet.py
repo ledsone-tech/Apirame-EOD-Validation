@@ -145,6 +145,11 @@ class Reading:
     error: str = ""
     #: The workbook title, for provenance on the page.
     title: str = ""
+    #: Tabs that were asked for and do not exist in the workbook. Recorded
+    #: so a missing tab is asked for once, not once per page view: an
+    #: archive tab for a date that was never archived will never appear, and
+    #: re-reading to rediscover that is how a cache turns into a 429.
+    absent: tuple = ()
 
     @property
     def ok(self) -> bool:
@@ -233,11 +238,37 @@ def read_live(*, client=None, sheet_id: str = SHEET_ID,
                 "none of the requested tabs exists: " + ", ".join(missing)))
 
         return Reading(FRESH, tabs=out, read_at=time.time(), title=title,
+                       absent=tuple(missing),
                        error=("tabs absent from the workbook: "
                               + ", ".join(missing)) if missing else "")
     except Exception as exc:                       # noqa: BLE001
         return Reading(UNAVAILABLE, error=(
             f"{type(exc).__name__}: {str(exc).strip()[:200]}"))
+
+
+LIVE = "live"
+SYNTHETIC = "synthetic"
+
+
+def source_mode() -> str:
+    """Which source answers: the approved Sheet, or invented rows.
+
+    Default `live`, so no existing deployment changes behaviour by upgrading.
+    A host that must not hold real submission records - the standalone Render
+    one - sets `DEPARTMENT_EOD_SOURCE=synthetic` in its own configuration.
+    An unrecognised value is treated as synthetic: if the intent is unclear,
+    the safe reading is the one that discloses nothing.
+    """
+    raw = (os.environ.get("DEPARTMENT_EOD_SOURCE") or LIVE).strip().lower()
+    return LIVE if raw == LIVE else SYNTHETIC
+
+
+def active_reader():
+    """The function that produces a Reading, honouring `source_mode`."""
+    if source_mode() == LIVE:
+        return read_live
+    from . import synthetic
+    return synthetic.reading
 
 
 # --- the cache -------------------------------------------------------------
@@ -257,7 +288,8 @@ def load_cache(path: Path | None = None) -> Reading:
         return Reading(UNAVAILABLE, error="cached reading holds no tab")
 
     return Reading(STALE, tabs=tabs, read_at=payload.get("read_at"),
-                   title=payload.get("title", ""))
+                   title=payload.get("title", ""),
+                   absent=tuple(payload.get("absent") or ()))
 
 
 def carry_archives(fresh: Reading, previous: Reading) -> Reading:
@@ -284,7 +316,9 @@ def carry_archives(fresh: Reading, previous: Reading) -> Reading:
     merged = dict(kept)
     merged.update(fresh.tabs)
     return Reading(fresh.state, tabs=merged, read_at=fresh.read_at,
-                   title=fresh.title, error=fresh.error)
+                   title=fresh.title, error=fresh.error,
+                   absent=tuple(sorted(set(previous.absent) | set(fresh.absent)
+                                       - set(merged))))
 
 
 def save_cache(reading: Reading, path: Path | None = None) -> bool:
@@ -298,6 +332,7 @@ def save_cache(reading: Reading, path: Path | None = None) -> bool:
         tmp.write_text(json.dumps({
             "read_at": reading.read_at,
             "title": reading.title,
+            "absent": list(reading.absent),
             "tabs": reading.tabs,
         }), encoding="utf-8")
         tmp.replace(path)
@@ -307,7 +342,7 @@ def save_cache(reading: Reading, path: Path | None = None) -> bool:
 
 
 def cached(*, client=None, path: Path | None = None, ttl: int | None = None,
-           refresh=None, now=None) -> Reading:
+           refresh=None, now=None, extra_tabs=()) -> Reading:
     """The reading a page should render.
 
     Fresh cache -> serve it. Expired or absent -> refresh. A failed refresh
@@ -317,14 +352,30 @@ def cached(*, client=None, path: Path | None = None, ttl: int | None = None,
     """
     path = path or cache_file()
     ttl = ttl_seconds() if ttl is None else ttl
-    refresh = refresh or (lambda: read_live(client=client))
+    extras = tuple(t for t in extra_tabs if is_approved_tab(t))
+    wanted = TABS + extras
+    refresh = refresh or (lambda: active_reader()(client=client, tabs=wanted))
     clock = now or time.time
 
     have = load_cache(path)
     if have.ok and have.read_at is not None:
-        if clock() - have.read_at < ttl:
+        fresh_enough = clock() - have.read_at < ttl
+        # A caller asking for an archive tab the cache does not hold needs a
+        # read even inside the TTL. Without it the dashboard is correct only
+        # for whichever date happened to be cached: pick any other and its
+        # task detail is silently empty, which reads as "no tasks". It is
+        # also how the host rehydrates after a restart wipes the cache - on
+        # Render Free's ephemeral filesystem that is routine.
+        #
+        # "Known absent" counts as answered. An archive tab for a date that
+        # was never archived can never arrive, and asking again every page
+        # view would turn the cache into the quota problem it exists to
+        # prevent.
+        settled = set(have.tabs) | set(have.absent)
+        if fresh_enough and all(tab in settled for tab in extras):
             return Reading(FRESH, tabs=have.tabs, read_at=have.read_at,
-                           title=have.title)
+                           title=have.title, absent=have.absent,
+                           error=have.error)
 
     fresh = refresh()
     if fresh.ok:

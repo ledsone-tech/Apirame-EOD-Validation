@@ -32,15 +32,34 @@ change.
 
 from __future__ import annotations
 
-HOST_AVAILABLE = True
+HOST_AVAILABLE = False
+#: Which host module answered, for the record and for the tests.
+HOST_MODULE = ""
 
-try:                                               # the real host
-    from apps.dashboard.access import signed_in as _host_signed_in
-    from apps.dashboard.views import page_context as _host_page_context
-except Exception:                                  # noqa: BLE001
-    HOST_AVAILABLE = False
-    _host_signed_in = None
-    _host_page_context = None
+_host_signed_in = None
+_host_page_context = None
+
+#: Where a host's dashboard app can live. The in-house Performance Measure
+#: app keeps its apps under `apps/`; the standalone Render host mounts the
+#: same app at the top level. Both provide the identical two functions - the
+#: standalone one's `access.py` and `views.py` are verbatim copies - so
+#: trying both is not a second implementation, just a second address.
+#:
+#: Order matters: the real host is tried first, so a checkout that somehow
+#: had both could not be quietly downgraded to the lesser one.
+_HOST_CANDIDATES = ("apps.dashboard", "dashboard")
+
+for _candidate in _HOST_CANDIDATES:
+    try:
+        _access = __import__(f"{_candidate}.access", fromlist=["signed_in"])
+        _views = __import__(f"{_candidate}.views", fromlist=["page_context"])
+        _host_signed_in = _access.signed_in
+        _host_page_context = _views.page_context
+        HOST_AVAILABLE = True
+        HOST_MODULE = _candidate
+        break
+    except Exception:                              # noqa: BLE001
+        continue
 
 
 def _fallback_signed_in(permission=None):

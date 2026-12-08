@@ -1,0 +1,12 @@
+{% extends "dashboard/base.html" %}
+{% block content %}
+<h1>PH / Utharsika EOD Validation</h1>
+<p class="lede">
+    A standalone, independently hosted copy of the Department EOD Validation
+    module. It is not the management Performance Measure site and holds none
+    of its data.
+</p>
+<div class="card">
+    <p><a class="button" href="{% url 'department_eod:index' %}">Open Department EOD Validation</a></p>
+</div>
+{% endblock %}

@@ -93,10 +93,24 @@ def ph_utharsika(request):
         raise Http404(f"no department tab named '{slug}' for this user")
 
     requested = (request.GET.get("day") or "").strip()
-    reading = ph_sheet.cached()
+
+    # Ask for the archive pair of the date being looked at, so a past day
+    # keeps its task detail. The reader only goes to the source when the
+    # cache lacks them, so this costs nothing on a warm cache and is what
+    # rehydrates one that a restart wiped.
+    extra = ph_sheet.archive_tabs_for(requested) if requested else ()
+    reading = ph_sheet.cached(extra_tabs=extra)
     dates = ph_report.available_dates(reading) if reading.ok else ()
     work_date = requested if requested in dates else (dates[0] if dates
                                                       else requested)
+
+    # With no explicit date the newest is shown, and its archives were not
+    # asked for above because the date was not known yet. One more pass,
+    # only when something is actually missing.
+    if work_date and not requested:
+        want = ph_sheet.archive_tabs_for(work_date)
+        if any(tab not in reading.tabs for tab in want):
+            reading = ph_sheet.cached(extra_tabs=want)
 
     report = ph_report.build(reading, work_date or None)
 

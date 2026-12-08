@@ -1,0 +1,54 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en" data-section="{{ section|default:'' }}">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}{{ title|default:"Workspace" }}{% endblock %} | {{ site_title|default:"Performance Measure" }}</title>
+    <link rel="stylesheet" href="{% static 'dashboard/app.css' %}">
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'><path fill='%232563eb' d='M32 32c17.7 0 32 14.3 32 32V400c0 8.8 7.2 16 16 16H480c17.7 0 32 14.3 32 32s-14.3 32-32 32H80c-44.2 0-80-35.8-80-80V64C0 46.3 14.3 32 32 32z'/></svg>" type="image/svg+xml">
+</head>
+<body>
+{% include "dashboard/_icons.html" %}
+
+<header class="top-bar">
+    <a class="brand" href="{% url 'dashboard:index' %}">
+        <span class="brand-mark" aria-hidden="true">PM</span>
+        <span>Performance Measure</span>
+    </a>
+    <div class="top-links">
+        {% if user.is_authenticated %}
+        <span class="who">Signed in as <strong>{{ user.get_username }}</strong></span>
+        <form method="post" action="{% url 'dashboard:logout' %}">
+            {% csrf_token %}
+            <button type="submit">Log out</button>
+        </form>
+        {% else %}
+        <a href="{% url 'dashboard:login' %}">Log in</a>
+        {% endif %}
+    </div>
+</header>
+
+<div class="shell">
+    <nav class="nav">
+        <div class="nav-heading">Workspace</div>
+        {% include "dashboard/_nav.html" %}
+    </nav>
+
+    <main class="main">
+        {% block breadcrumbs %}{% endblock %}
+
+        {% if messages %}
+        <div class="messages">
+            {% for message in messages %}
+            <div class="message message-{{ message.tags|default:'info' }}">{{ message }}</div>
+            {% endfor %}
+        </div>
+        {% endif %}
+
+        {% block content %}{% endblock %}
+    </main>
+</div>
+
+{% block scripts %}{% endblock %}
+</body>
+</html>

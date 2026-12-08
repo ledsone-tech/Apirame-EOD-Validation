@@ -1,0 +1,5 @@
+# Local run artefacts. Never committed, and never present on Render.
+*.sqlite3
+staticfiles/
+.cache/
+.env
