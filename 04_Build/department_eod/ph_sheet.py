@@ -260,6 +260,33 @@ def load_cache(path: Path | None = None) -> Reading:
                    title=payload.get("title", ""))
 
 
+def carry_archives(fresh: Reading, previous: Reading) -> Reading:
+    """Keep archive tabs the new reading did not ask for.
+
+    A refresh normally asks for the five live tabs only. Without this, each
+    refresh would drop any `Archive ... <date>` tab already cached, and the
+    employee-wise task detail for every past date would silently empty out
+    between one page view and the next - the exact "reads as no tasks" failure
+    the archive support exists to prevent.
+
+    Carrying them is safe because an archive tab is a finished copy of a past
+    day: the workbook does not rewrite it, so a cached copy cannot go stale.
+    The live tabs are never carried - those do change, and a stale copy of
+    today would be a false reading.
+    """
+    if not fresh.ok or not previous.ok:
+        return fresh
+    kept = {name: rows for name, rows in previous.tabs.items()
+            if name not in TABS and name not in fresh.tabs
+            and is_approved_tab(name)}
+    if not kept:
+        return fresh
+    merged = dict(kept)
+    merged.update(fresh.tabs)
+    return Reading(fresh.state, tabs=merged, read_at=fresh.read_at,
+                   title=fresh.title, error=fresh.error)
+
+
 def save_cache(reading: Reading, path: Path | None = None) -> bool:
     """Write the cache atomically. A failure here is not fatal."""
     if not reading.ok:
@@ -301,6 +328,7 @@ def cached(*, client=None, path: Path | None = None, ttl: int | None = None,
 
     fresh = refresh()
     if fresh.ok:
+        fresh = carry_archives(fresh, have)
         save_cache(fresh, path)
         return fresh
 
