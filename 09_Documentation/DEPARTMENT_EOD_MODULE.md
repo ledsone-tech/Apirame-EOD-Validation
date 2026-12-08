@@ -1,0 +1,164 @@
+# Department EOD Validation — a read-only module for `digitweb-eod`
+
+Status 2026-12-08: **built and tested here, not integrated and not deployed.**
+Three things outside this repository are owed before it can show a single real
+figure. They are listed under *What is owed* and none of them is a code change.
+
+## What it is
+
+Five tabs added to Tamilselvan's Django application at `eod.ledsone.co.uk`:
+Department Overview, PH / Utharsika, Amazon AH, eBay, Graphic Designing. They
+read the daily task-board alignment snapshot that an existing collector
+already produces and report it with claim, proof and verification kept apart.
+
+It **stores nothing**. No model, no migration, no table, no content type, no
+permission row — so `manage.py migrate` has nothing to do for it, and there is
+no state it can corrupt. That is the reason the design looks thin: the numbers
+already exist, and a second collector was out of scope.
+
+Where the code is:
+
+| What | Where |
+|---|---|
+| The app, as it drops into the host | `04_Build/department_eod/` |
+| Semantics — what a column means | `04_Build/department_eod/alignment.py` |
+| Department registry and the SQL | `04_Build/department_eod/contracts.py` |
+| Who may see what (default deny) | `04_Build/department_eod/access.py` |
+| Read-only DB access | `04_Build/department_eod/source.py` |
+| Access file template | `config/department_eod_access.example.json` |
+| Tests (184) | `06_QA/tests/test_department_eod_*.py` |
+| Host code copies the tests run against | `06_QA/tests/django_host/` |
+
+## The data contract
+
+One source, read with bound parameters only:
+
+```
+order_management_copy  →  staging_ai.eod_task_alignment_daily
+                          (defined by staging_ai.v_eod_task_alignment)
+```
+
+Columns, and what they actually mean — read off the view definition on
+2026-12-08, not inferred from the names:
+
+| Column | Shown as | Means |
+|---|---|---|
+| `tasks_allocated` | Open backlog | Items **still open** that day, plus any closed that day with proof. **Not** work newly assigned. |
+| `not_updated` | Not updated | An open item with **no board event that day** by the ~15:10 snapshot. Not "never touched". |
+| `due_today_not_updated` | Overdue & untouched | Of those, already past the due date. |
+| `completed_with_proof` | Proof recorded | A proof event was logged. **Not** that anyone opened it. |
+| `done_no_proof` | No proof | Claimed finished, no proof event. |
+| `progressed`, `blocked` | In progress, Blocked | From that day's latest event per item. |
+
+Two warnings that are in the code as comments and on the page as a footnote:
+
+* **The columns are not additive.** `completed_with_proof`, `done_no_proof`
+  and `blocked` are not restricted to the countable set `tasks_allocated`
+  counts, so they can exceed it. No percentage is computed anywhere, and none
+  should be derived from these figures.
+* The source already works in **Asia/Colombo** and already excludes the
+  EOD-reminder bot rows (`source_ref NOT LIKE 'EOD-MISS:%'`,
+  `priority IN ('TASK','URGENT')`). The module must not undo either. The host
+  app is `TIME_ZONE = 'UTC'`, 5h30m away, so the business timezone is named in
+  `service.BUSINESS_TZ` and never inherited from the host's clock.
+
+### What is deliberately never a number
+
+| Column | Always reads | Because |
+|---|---|---|
+| Assigned today | `NOT VERIFIED` | The source records the open backlog, not assignment dates. |
+| Evidence verified | `NOT INSPECTED` | No one has opened the proof links. A link is not evidence until inspected. |
+| EOD submitted | `NOT VERIFIED` | This source records board events, not EOD filings; it cannot tell a missing filing from one it never sees. |
+| Validation | `NOT VERIFIED` | **All 113 BLOS keys under `department = 'eod engine'` are `status = 'proposed'` with `management_approval = NULL`.** There is no approved threshold to judge against. |
+
+Each cell carries its reason in a `title`, so the page explains itself.
+
+## Department mapping — provisional, not confirmed
+
+| Tab | Source `department` | State |
+|---|---|---|
+| PH / Utharsika | — | `UNMAPPED` |
+| Amazon AH | `Amazon` (5 staff) | `PROVISIONAL` |
+| eBay | `EBay` (9 staff) | `PROVISIONAL` |
+| Graphic Designing | `Design team` (5 staff) | `PROVISIONAL` |
+
+Nothing ships as `CONFIRMED`, and a test enforces that: confirming a mapping
+is an approval, not an engineering act. `PH / Utharsika` is unmapped because
+the source groups by department and "PH" is a *team* whose members sit under
+several departments — no single department value selects them. Each tab states
+what would resolve it.
+
+## Integration into `digitweb-eod` — three edits, no migration
+
+The host's own `apps/dashboard/README.md` documents this as the way a section
+is added, and these are the same three edits:
+
+1. Copy `04_Build/department_eod/` to `apps/department_eod/` on a branch of
+   `digitweb-eod`.
+2. `Django_ROI_App/settings.py` — add `'apps.department_eod'` to
+   `INSTALLED_APPS`.
+3. `Django_ROI_App/urls.py` — add
+   `path('department-eod/', include('apps.department_eod.urls')),`
+4. `apps/dashboard/templates/dashboard/_nav.html` — add, matching the entries
+   beside it:
+   ```
+   <a href="{% url 'department_eod:index' %}" class="{% if section == 'department_eod' %}active{% endif %}">
+       <svg><use href="#icon-report"></use></svg> Department EOD
+   </a>
+   ```
+
+Then `config/department_eod_access.json` on the server, from the template.
+
+**No `manage.py migrate` step.** The app declares no model. This matters more
+than it looks: the host's pending migrations are a separate, unapproved
+problem (see below), and this module neither depends on them nor adds to them.
+
+Rollback is the reverse of the three edits — remove the `INSTALLED_APPS` entry,
+the `include()` and the nav line. Nothing in the database changes either way,
+so there is nothing to restore.
+
+## What is owed (none of it is code)
+
+1. **A `GRANT`, run by a database owner.** Verified 2026-12-08: the `eod` role
+   has **no** `USAGE` on schema `staging_ai` and **no** `SELECT` on the
+   alignment table, so every read returns `DB_UNAVAILABLE` today and every tab
+   renders that reason instead of figures. Least privilege:
+   ```sql
+   GRANT USAGE  ON SCHEMA staging_ai TO eod;
+   GRANT SELECT ON staging_ai.eod_task_alignment_daily TO eod;
+   ```
+   Nothing else is needed — not `person_board_post`, not `registry`, not
+   `blos` — because this module reads one table.
+2. **The connection file**, outside the repository:
+   `~/.eod_secrets/department_eod_dsn.json`, `{"dsn": "postgresql://..."}`
+   (override the path with `DEPARTMENT_EOD_DSN_FILE`). The session is opened
+   `READ ONLY` at the server and every statement is screened before it is
+   sent.
+3. **Lead confirmation of the three provisional mappings**, and the staff_id
+   list for Utharsika's team so the PH tab can select by roster.
+
+Separately, and **not** a dependency of this module: the host's permission
+table is empty for all six deployed app labels, so every
+`@signed_in('<label>.<codename>')` denies everyone but the shared `admin`
+superuser. That is why this module checks **no** permission by default and
+gates on sign-in plus its own access file. The day a permission exists and is
+approved, naming it under `"permission"` in the access file enforces it with
+no code change.
+
+## Testing
+
+```
+python -m pytest 06_QA/tests/test_department_eod_ -q      # this module, 184 tests
+python -m pytest 06_QA/tests -q                           # whole suite
+```
+
+The Django layer is tested for real against Django 6.0.2 — the host's version
+— using copies of the host's own `signed_in` and `page_context` in
+`06_QA/tests/django_host/`. `test_department_eod_host_parity.py` compares
+those copies against a `digitweb-eod` checkout and fails if the host has
+changed; with no checkout present it **skips with a reason**, because a skip is
+not a pass.
+
+Not tested: a read against the live database. The grant above does not exist,
+so it has never run, and no part of this module has ever opened the production
+database.
