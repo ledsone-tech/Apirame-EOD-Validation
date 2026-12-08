@@ -63,6 +63,23 @@ def read_csv(name):
 #: "02 CENTRAL TASK QUEUE": that tab is the Team Lead's task-entry
 #: surface from 2026-12-07, and nothing in this project writes to it.
 MIRROR_TAB = "04 ASSIGNMENT MIRROR"
+# TAB 03 EOD VALIDATION shows exactly these six, in this order:
+#   Work Date | Employee | Employee ID | Amazon Account / Marketplace
+#   | Assigned Tasks | EOD Submitted
+# The builder still produces all 31 columns into the CSV; the rest are
+# internal evidence. Must match build_ah_workbook_firestore.TAB3_COLS,
+# which a QA test checks rather than trusting this number.
+TAB3_VISIBLE_COLS = 6
+
+
+def _col_a1(i):
+    """0-based column index -> A1 letters. 0 -> A, 25 -> Z, 26 -> AA."""
+    s = ""
+    i += 1
+    while i:
+        i, r = divmod(i - 1, 26)
+        s = chr(65 + r) + s
+    return s
 
 TAB2_ABSENT = "Deliverable, Acceptance Criteria (no column in the source)"
 
@@ -195,8 +212,14 @@ def main():
         # reporting and task entry cannot collide.
         (MIRROR_TAB,
          [TAB2_HEADER, mirror_note()] + tab2_rows(newest_capture(tag))),
+        # TAB 03 shows SIX columns and nothing else. The CSV still holds
+        # all 31 - the evidence columns and the (dx) diagnostics are not
+        # deleted, they just stop going to the sheet. Trimming here, at
+        # the one place that talks to Google, is what stops the old
+        # columns coming back on the next refresh from either scheduler.
         ("03 EOD VALIDATION",
-         read_csv(f"tab03_eod_validation_{tag}.csv")),
+         [r[:TAB3_VISIBLE_COLS]
+          for r in read_csv(f"tab03_eod_validation_{tag}.csv")]),
     ]
     print(f"source  : {a.source}  (CSV suffix _{tag})")
 
@@ -256,6 +279,16 @@ def main():
             last = grid.get(name, {}).get("rowCount", len(rows))
             if last > len(rows):
                 stale.append(f"'{name}'!A{len(rows) + 1}:{last}")
+            # And the same problem sideways, which the row version of
+            # this did not cover. TAB 03 went from 23 columns to 6; a
+            # write of 6 leaves columns 7-23 holding the previous run,
+            # so the tab would still SHOW the old schema and look as
+            # though nothing had changed. Narrowing a tab has to clear
+            # to the right as well as below.
+            wide = grid.get(name, {}).get("columnCount", len(rows[0]))
+            if wide > len(rows[0]):
+                stale.append(f"'{name}'!{_col_a1(len(rows[0]))}1:"
+                             f"{_col_a1(wide - 1)}{last}")
         if stale:
             rc = s.post(f"{SHEETS_API}/{a.refresh}/values:batchClear",
                         json={"ranges": stale}, timeout=90)
@@ -315,8 +348,11 @@ def main():
         # happened on 2026-12-07 when the assignment mirror moved off
         # "02 CENTRAL TASK QUEUE". The header row's own width is the honest
         # answer and cannot go stale.
-        n_req = {"01 DAILY TASK DETAILS": 17,
-                 "03 EOD VALIDATION": 23}.get(name, len(rows[0]))
+        # TAB 03's entry is gone from this dict on purpose: it said 23 and
+        # the tab now has 6, so it was exactly the stale literal the
+        # comment above warns about. The header's own width cannot go
+        # stale.
+        n_req = {"01 DAILY TASK DETAILS": 17}.get(name, len(rows[0]))
         reqs += [
             {"repeatCell": {
                 "range": {"sheetId": gid, "startRowIndex": 0,

@@ -315,7 +315,7 @@ def test_every_roster_member_gets_a_tab3_row(built):
 
 def test_leave_is_not_verified_rather_than_none_recorded(built):
     builder, _, tab3, _ = built
-    col = builder.TAB3_COLS + builder.TAB3_DX
+    col = builder.TAB3_ALL
     i = col.index("(dx) Leave (from the source itself)")
     for row in tab3:
         assert row[i].startswith("NOT VERIFIED")
@@ -324,7 +324,7 @@ def test_leave_is_not_verified_rather_than_none_recorded(built):
 
 def test_carry_over_is_not_verified_rather_than_zero(built):
     builder, _, tab3, _ = built
-    col = builder.TAB3_COLS + builder.TAB3_DX
+    col = builder.TAB3_ALL
     i = next(n for n, c in enumerate(col) if c.startswith("(dx) Carry-over"))
     for row in tab3:
         assert row[i].startswith("NOT VERIFIED")
@@ -332,7 +332,7 @@ def test_carry_over_is_not_verified_rather_than_zero(built):
 
 def test_edited_after_the_work_date_cites_the_hash_not_a_clock(built):
     builder, _, tab3, _ = built
-    col = builder.TAB3_COLS + builder.TAB3_DX
+    col = builder.TAB3_ALL
     i = col.index("(dx) Edited after the work date?")
     assert any("Block hash" in row[i] for row in tab3)
     for row in tab3:
@@ -344,7 +344,7 @@ def test_the_mirror_is_not_verified_while_the_pg_gate_is_shut(built):
     if meta.get("postgres_available"):
         pytest.skip("the capture carries a live PostgreSQL reading; "
                     "this test pins the blocked case")
-    col = builder.TAB3_COLS + builder.TAB3_DX
+    col = builder.TAB3_ALL
     i = col.index("Dashboard vs Task Reconciliation")
     for row in tab3:
         assert "MIRROR NOT VERIFIED" in row[i]

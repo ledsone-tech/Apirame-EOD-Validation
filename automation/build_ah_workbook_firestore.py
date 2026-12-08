@@ -48,11 +48,20 @@ TAB1_DX = [
     "(dx) In the Google Sheet?", "(dx) Image proofs",
     "(dx) Server Last Write (Firestore, SL)", "(dx) Line no",
 ]
+# TAB 03 shows six columns and nothing else. The twenty-three it showed
+# before are not deleted: every one of them still goes to
+# tab03_eod_validation_*.csv as internal evidence, which is what keeps
+# "saved EOD activity" tellable apart from "an official submission event"
+# after the sheet stops showing the difference.
 TAB3_COLS = [
     "Work Date", "Employee", "Employee ID", "Amazon Account / Marketplace",
-    "Assigned Tasks", "Carried-Over Tasks", "Claimed Completed",
+    "Assigned Tasks", "EOD Submitted",
+]
+# Everything below is CSV-only. TAB3_SHEET_COLS is what reaches the sheet.
+TAB3_EVIDENCE = [
+    "Carried-Over Tasks", "Claimed Completed",
     "Verified Completed", "Pending / In Progress", "Blocked",
-    "EOD Submitted - YES/NO/NOT VERIFIED", "EOD Submitted At",
+    "EOD Submitted At",
     "Submission Deadline", "On-Time / Late / NOT VERIFIED",
     "EOD Work Description", "ASIN / Task References", "Evidence Submitted",
     "Evidence Verified", "Dashboard vs Task Reconciliation",
@@ -60,12 +69,20 @@ TAB3_COLS = [
     "Reviewer Notes", "Last Validated At",
 ]
 TAB3_DX = [
+    "(dx) EOD Submitted - why",
+    "(dx) Saver accounts on the rows",
+    "(dx) Saver resolved to this employee?",
     "(dx) Leave (from the source itself)",
     "(dx) Carry-over by stable task id (PROPOSED RULE, UNAPPROVED)",
     "(dx) Server Last Write (Firestore, SL)",
     "(dx) Rows the Google Sheet does not have",
     "(dx) Edited after the work date?",
 ]
+# One source of truth for the full CSV row, so a reader never has to
+# reassemble the three lists in the right order. Three QA tests indexed
+# TAB3_COLS + TAB3_DX and silently went off by seventeen the moment the
+# evidence block appeared between them.
+TAB3_ALL = TAB3_COLS + TAB3_EVIDENCE + TAB3_DX
 
 
 def newest(pattern):
@@ -153,6 +170,11 @@ def day_rows(docs, date, person, lbl, hours_ids, col_names):
                 "status": t.get("status", ""), "at": t.get("at", ""),
                 "priority": t.get("priority", ""),
                 "imgs": len(t.get("imgs") or []),
+                # WHO saved this row. This is the only field that is
+                # evidence an employee FILED an EOD update, as opposed to
+                # a task merely existing on their board, so it is carried
+                # all the way through to the EOD Submitted decision.
+                "saved_by": (t.get("_saved_by") or "").strip().lower(),
                 "hours": ", ".join(str(cf[i]) for i in hours_ids if cf.get(i)),
                 "other": "; ".join(f"{col_names.get(k, k)}: {v}"
                                    for k, v in cf.items()
@@ -160,6 +182,102 @@ def day_rows(docs, date, person, lbl, hours_ids, col_names):
             })
     out.sort(key=lambda r: (r["code"], r["tid"]))
     return doc, out
+
+
+def load_identity():
+    """The canonical saver-email -> staff_id bridge, or None if absent.
+
+    Built from ``registry.staff_contacts``. Absent means we cannot resolve
+    any saver, which makes every verdict NOT VERIFIED rather than a guess.
+    """
+    p = os.path.expanduser("~/.eod_secrets/ah_identity.json")
+    if not os.path.exists(p):
+        return None
+    with open(p, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def eod_submitted(rows, doc, own_email, identity, source_ok=True,
+                  in_register=True):
+    """Did THIS employee file an EOD update for THIS date?
+
+    Returns ``(verdict, why, savers, resolved)``.
+
+    The evidence is ``_saved_by`` on the employee's own task rows - the
+    account that saved them. Nothing else in this source can tell a filed
+    update apart from a task that merely exists on somebody's board, and
+    the difference is the whole question:
+
+      * The document's ``_last_saved_seen`` CANNOT serve. One value,
+        ``2026-12-05 20:17``, is shared by 26 person-day documents,
+        because an export rewrites whole blocks at once. Reading it as a
+        filing time would credit 26 person-days to one bulk refresh.
+      * The presence of task rows CANNOT serve either, which is what the
+        earlier version of this function used (``if rows: "YES"``). A row
+        can exist because a task was assigned, and an assignment is not a
+        submission.
+      * ``status == "done"`` CANNOT serve: it is the employee's own claim,
+        not proof, and the pilot does not require it anyway.
+    """
+    savers = sorted({r["saved_by"] for r in rows if r.get("saved_by")})
+
+    if not source_ok:
+        return (f"{NV} - the source could not be read for this date",
+                "source unavailable", savers, "")
+    if not own_email:
+        # No canonical address for this employee, so no saver can be
+        # matched to them either way.
+        return (f"{NV} - no canonical email for this employee, so a "
+                f"saving account cannot be matched to them",
+                "employee identity unresolved", savers, "")
+    if not in_register:
+        return (f"{NV} - this employee has NO person_id in the EOD "
+                f"Register, so a missing filing and a missing account "
+                f"cannot be told apart",
+                "employee not in the register", savers, "")
+
+    # The employee's own canonical address comes from the evidence pack's
+    # roster, which was built from the database. The identity bridge is
+    # consulted only to say whether an OTHER saver is a known colleague or
+    # an account no canonical source knows - so a missing bridge weakens
+    # the explanation, never the verdict.
+    by_email = (identity or {}).get("by_email") or {}
+    mine = [e for e in savers if e == own_email.strip().lower()]
+    others = [e for e in savers if e not in mine]
+
+    if mine:
+        # An evidenced saved EOD update by this employee. Per the pilot
+        # rule that is enough; not every task has to be Done.
+        return ("YES",
+                f"{len(rows)} row(s) saved by this employee's own account",
+                savers, "yes")
+    if savers and not mine:
+        # Rows exist and were saved by somebody - but not by this
+        # employee, or by an account no canonical source knows. That is
+        # saved EOD activity without proof THIS employee filed it, so it
+        # is neither YES nor NO.
+        unknown = [e for e in others if e not in by_email]
+        return (f"{NV} - {len(rows)} saved row(s), but the saving "
+                f"account is "
+                + ("not in any canonical identity source"
+                   if unknown else "another employee's")
+                + ", so this employee's own filing is unproven",
+                "saver is not this employee", savers,
+                "no - unresolved" if unknown else "no - another employee")
+    if rows and not savers:
+        return (f"{NV} - {len(rows)} row(s) exist but none records a "
+                f"saving account, so they may be assignments rather than "
+                f"a filed update",
+                "rows carry no saver", savers, "")
+    if doc is None:
+        return ("NO",
+                "the source was read and holds NO day document for this "
+                "employee and date",
+                savers, "")
+    return ("NO",
+            "the source was read, the day document exists and holds no "
+            "task row saved by this employee",
+            savers, "")
 
 
 def to_sl(iso):
@@ -230,6 +348,13 @@ def build(work_date, also_date, source="firestore"):
     # Register has no leave column, no stable task id and no server clock.
     # Printing "none recorded", "0" or "no" there would be an invented finding.
     sheet_mode = cap.get("_source", {}).get("mode") == "sheet+postgres"
+    identity = load_identity()
+    # Which employees the EOD Register actually knows. An employee with no
+    # person_id there cannot be reported NO: a missing filing and a
+    # missing dashboard account would look identical.
+    register_people = {k.split("_", 1)[1]
+                       for k in (cap.get("documents") or {})
+                       if "_" in k}
     mirror_blocked = ""
     pgx = cap.get("_postgres")
     if pgx is not None:
@@ -326,17 +451,18 @@ def build(work_date, also_date, source="firestore"):
                       "note": doc.get("leaveNote") or ""}
             full_leave = bool(lv) and lv.get("type") != "half"
 
-            if rows:
-                submitted = "YES"
-            elif full_leave:
-                submitted = f"{NV} - no task row; the source records leave"
-            elif not closed:
-                submitted = (f"{NV} - no task row yet; the {deadline} "
+            # Leave and the not-yet-passed deadline still override, but
+            # only to hold back a NO - they can never manufacture a YES.
+            submitted, why, savers, resolved = eod_submitted(
+                rows, doc, m.get("email"), identity,
+                in_register=person in register_people)
+            if submitted == "NO" and full_leave:
+                submitted = f"{NV} - no filed update; the source records leave"
+                why = "approved full-day leave"
+            elif submitted == "NO" and not closed:
+                submitted = (f"{NV} - nothing filed yet; the {deadline} "
                              f"deadline has not passed")
-            elif doc is None:
-                submitted = f"{NV} - NO DAY DOCUMENT EXISTS in the source"
-            else:
-                submitted = "NO"
+                why = "the day is not closed yet"
 
             carried = [sid for sid in
                        {r["sid"] for r in rows if r["sid"]}
@@ -399,16 +525,22 @@ def build(work_date, also_date, source="firestore"):
                         "no approved PASS/FAIL rule (B-09)"]
 
             tab3.append([
+                # --- the six columns the sheet shows ---
                 date, name, emp,
                 ", ".join(accounts) or f"{NV} - none recorded",
-                f"{NV} - no AH assignment source exists (B-03)",
+                # Assigned Tasks: the task rows the source records for this
+                # employee and date. With no day document the list cannot
+                # be read at all, which is not the same as none assigned.
+                (len(rows) if doc is not None else
+                 f"{NV} - no day document"),
+                submitted,
+                # --- evidence from here on; CSV only ---
                 f"{NV} - carry-over rule not approved; see the (dx) column",
                 claimed,
                 f"{NV} - nothing was independently verified (B-09)",
                 inprog,
                 f"{blocked} - the source has NO 'blocked' status value, so this "
                 f"can only ever be 0 (not evidence that nobody was blocked)",
-                submitted,
                 (f"{NV} - the source records NO submission event; last server "
                  f"write {srv} SL" if srv else
                  f"{NV} - the source records no submission event"),
@@ -428,6 +560,14 @@ def build(work_date, also_date, source="firestore"):
                 f"{NV} - no management-approved AH PASS/FAIL rule (B-09)",
                 "",
                 captured,
+                # --- (dx) diagnostics ---
+                # The three that record HOW EOD Submitted was decided.
+                # Requirement: keep "saved EOD activity" tellable apart
+                # from "an official submission event" in the evidence,
+                # now that the sheet shows only the verdict.
+                why,
+                ", ".join(savers) or "none recorded on any row",
+                resolved or "n/a",
                 (f"{lv['type']}" + (f" - {lv['note']}" if lv.get("note") else "")
                  if lv else (f"{NV} - the Register has no leave column, so "
                              f"leave cannot be read in this mode; take it from "
@@ -509,7 +649,10 @@ def write_out(tab1, tab3, note, work_date, captured, src):
         c.alignment = Alignment(wrap_text=True, vertical="top")
         ws2.column_dimensions[openpyxl.utils.get_column_letter(i)].width = 26
     ws2.append([note] + [""] * 17)
-    sheet("03 EOD VALIDATION", TAB3_COLS, TAB3_DX, tab3)
+    # The local .xlsx keeps every column: the six in navy as the report,
+    # the rest in grey as evidence. Only the GOOGLE SHEET tab is reduced
+    # to six, and that is done by the publisher, which reads the CSV.
+    sheet("03 EOD VALIDATION", TAB3_COLS, TAB3_EVIDENCE + TAB3_DX, tab3)
     del wb["Sheet"]
 
     # The filename carries the source mode: two modes produce different
@@ -524,7 +667,7 @@ def write_out(tab1, tab3, note, work_date, captured, src):
             (f"tab01_daily_task_details_{tag.lower()}.csv",
              TAB1_COLS, TAB1_DX, tab1),
             (f"tab03_eod_validation_{tag.lower()}.csv",
-             TAB3_COLS, TAB3_DX, tab3)):
+             TAB3_COLS + TAB3_EVIDENCE, TAB3_DX, tab3)):
         with open(os.path.join(DATA, fn), "w", newline="",
                   encoding="utf-8-sig") as fh:
             w = csv.writer(fh)

@@ -106,8 +106,13 @@ WIDTHS = {
         "Last Synced At": 150, "Verification Status": 145,
     },
     TAB03: {
-        "Work Date": 92, "Employee": 155, "Employee ID": 88,
-        "Amazon Account / Marketplace": 185, "Assigned Tasks": 100,
+        # The six the tab now shows, given room to read: the other
+        # entries below are harmless (widths_for only sizes headers it
+        # finds) and are kept because the CSV and the .xlsx still carry
+        # those columns as evidence.
+        "Work Date": 100, "Employee": 150, "Employee ID": 110,
+        "Amazon Account / Marketplace": 260, "Assigned Tasks": 150,
+        "EOD Submitted": 300,
         "Carried-Over Tasks": 115, "Claimed Completed": 115,
         "Verified Completed": 115, "Pending / In Progress": 120,
         "Blocked": 90, "EOD Submitted - YES/NO/NOT VERIFIED": 175,
@@ -154,7 +159,13 @@ DX = "(dx)"
 #: and non-destructive. Without it a second run would stack another copy of
 #: every rule, and a run that simply cleared them all would throw away the
 #: colour that tells a reader which rows failed.
-ORIGINAL_CF = {TAB01: 3, TAB03: 3, QUEUE: 2, MIRROR: 0, REQUESTS: 0}
+# TAB 03 was 3, for PASS / FAIL / NOT VERIFIED on the old "Validation
+# Result" column U. The six-column change removed that column, so those
+# three rules pointed at a column that no longer exists and could never
+# match anything again. They went when the grid was narrowed to six, and
+# this count went with them: preserving a rule for a deleted column is
+# not preservation, it is a leftover.
+ORIGINAL_CF = {TAB01: 3, TAB03: 0, QUEUE: 2, MIRROR: 0, REQUESTS: 0}
 
 #: TAB 02's two zones. Must agree with ah_queue_mywork_block, which writes
 #: the report half and refuses any range above RESERVED_FIRST_ROW.
@@ -520,6 +531,22 @@ def main() -> int:
         reqs += body_block(gi, 2, nc, lr)
         reqs.append(zebra(gi, 2, nc, lr))
         reqs += widths_for(gi, heads.get(name, []), WIDTHS.get(name, {}))
+
+        # TAB 03's verdict column, as chips. Order matters twice over:
+        # these go in BEFORE the zebra is read, and "NOT VERIFIED"
+        # must be tested BEFORE "NO" - a rule matching the substring
+        # "NO" would also match "NOT VERIFIED" and paint an unproven
+        # cell red, which is the one misreading the whole six-column
+        # change exists to prevent. Rules insert at index 0, so the
+        # LAST added is tested first.
+        if name == TAB03:
+            hs = [str(h).strip() for h in heads.get(name, [])]
+            if "EOD Submitted" in hs:
+                reqs += chips(gi, hs.index("EOD Submitted"), 2, lr, [
+                    ("NO", RED, RED_INK),
+                    ("YES", GREEN, GREEN_INK),
+                    ("NOT VERIFIED", AMBER, AMBER_INK),
+                ])
         for i, h in enumerate(heads.get(name, [])):
             if not str(h).startswith(DX):
                 continue

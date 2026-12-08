@@ -840,7 +840,13 @@ def test_the_styler_writes_no_cell_value_and_preserves_meaning():
     # carried, which colour PASS/FAIL, Done/In progress, NOT VERIFIED and
     # BLOCKED/DONE. An unbounded clear would look like a tidier script and
     # would silently throw that colour away.
-    assert "ORIGINAL_CF = {TAB01: 3, TAB03: 3, QUEUE: 2," in code
+    # TAB03 went 3 -> 0 on 2026-12-08, deliberately: its three rules
+    # were PASS / FAIL / NOT VERIFIED on the old "Validation Result"
+    # column U, and the six-column change removed that column. A rule
+    # for a column that no longer exists is a leftover, not formatting
+    # worth preserving. TAB01 and QUEUE are untouched, which is what
+    # this test is really guarding.
+    assert "ORIGINAL_CF = {TAB01: 3, TAB03: 0, QUEUE: 2," in code
     assert "keep = ORIGINAL_CF.get(name, have)" in code
     assert "range(max(0, have - keep))" in code
     assert "preserving" in code

@@ -343,3 +343,174 @@ def test_publisher_refresh_is_values_only():
             f"{forbidden} would destroy the workbook's design; the refresh "
             f"must rewrite values only")
     assert "values:batchClear" in head
+
+
+# --------------------------------------------------------------- TAB 03
+# The six-column EOD Validation report, 2026-12-08.
+#
+# These exist because the rule they replaced was wrong in a way that read
+# as right: `if rows: submitted = "YES"`. Any task row at all counted as
+# a filed EOD, so an assignment nobody had touched produced YES, and on
+# 2026-12-04 a block saved by an account no canonical source knows
+# produced YES for the employee whose name was on it.
+
+import build_ah_workbook_firestore as b3   # noqa: E402
+import publish_ah_workbook as pubw         # noqa: E402
+
+SIX = ["Work Date", "Employee", "Employee ID",
+       "Amazon Account / Marketplace", "Assigned Tasks", "EOD Submitted"]
+IDENT = {"by_email": {"mine@x.com": {"staff_id": 30},
+                      "mine@x.com": {"staff_id": 37}}}
+
+
+def _saved(n, by):
+    return [{"saved_by": by} for _ in range(n)]
+
+
+def test_tab03_shows_exactly_the_six_columns_in_order():
+    assert b3.TAB3_COLS == SIX
+    # EOD Submitted must come immediately after Assigned Tasks
+    assert b3.TAB3_COLS.index("EOD Submitted") == \
+        b3.TAB3_COLS.index("Assigned Tasks") + 1
+
+
+def test_the_publisher_sends_six_columns_and_not_the_old_schema():
+    # One number in two files is a drift hazard, so it is asserted
+    # rather than trusted.
+    assert pubw.TAB3_VISIBLE_COLS == len(b3.TAB3_COLS) == 6
+    code = (PROJECT / "automation" / "publish_ah_workbook.py").read_text(
+        encoding="utf-8")
+    assert "r[:TAB3_VISIBLE_COLS]" in code, (
+        "the publisher must trim TAB 03, or the 31-column CSV reaches "
+        "the sheet and the old schema comes straight back")
+    # the stale literal that said 23
+    assert '"03 EOD VALIDATION": 23' not in code
+
+
+def test_narrowing_a_tab_clears_the_columns_to_the_RIGHT_as_well():
+    # batchUpdate only overwrites what it is given. Going from 23
+    # columns to 6 leaves 7-23 holding the previous run, so the tab
+    # still SHOWS the old schema and looks unchanged.
+    code = (PROJECT / "automation" / "publish_ah_workbook.py").read_text(
+        encoding="utf-8")
+    assert "columnCount" in code and "_col_a1(" in code
+    assert pubw._col_a1(0) == "A" and pubw._col_a1(6) == "G"
+    assert pubw._col_a1(26) == "AA" and pubw._col_a1(27) == "AB"
+
+
+def test_only_the_employees_own_saved_rows_prove_a_submission():
+    v, why, savers, res = b3.eod_submitted(
+        _saved(3, "mine@x.com"), {}, "<EMAIL-REDACTED>", IDENT)
+    assert v == "YES" and res == "yes"
+    assert "own account" in why
+    # case must not matter: the source writes the address as the
+    # dashboard captured it
+    assert savers == ["mine@x.com"]
+
+
+def test_a_block_saved_by_someone_else_is_NOT_VERIFIED_not_YES():
+    # The real 2026-12-04 case: every staff 30 row carried a saver that
+    # registry.staff_contacts does not know. The old rule said YES.
+    v, why, savers, res = b3.eod_submitted(
+        _saved(11, "mine@x.com"), {}, "mine@x.com", IDENT)
+    assert v.startswith("NOT VERIFIED")
+    assert "YES" != v and "NO" != v
+    assert "not in any canonical identity source" in v
+    assert res == "no - unresolved"
+
+    # a known colleague is also not proof THIS employee filed
+    v2, _, _, res2 = b3.eod_submitted(
+        _saved(4, "mine@x.com"), {}, "mine@x.com", IDENT)
+    assert v2.startswith("NOT VERIFIED") and res2 == "no - another employee"
+
+
+def test_an_assignment_is_not_a_submission():
+    # Rows that record no saver at all may be assignments. Neither YES
+    # (nothing proves a filing) nor NO (something is there).
+    v, why, _, _ = b3.eod_submitted(
+        [{"saved_by": ""}, {"saved_by": ""}], {}, "mine@x.com", IDENT)
+    assert v.startswith("NOT VERIFIED")
+    assert "assignments" in v
+
+
+def test_a_confirmed_absence_is_NO_and_an_unanswerable_one_is_not():
+    # queried successfully, employee known to the register, nothing filed
+    assert b3.eod_submitted([], {}, "mine@x.com", IDENT)[0] == "NO"
+    assert b3.eod_submitted([], None, "mine@x.com", IDENT)[0] == "NO"
+    # no person_id in the register: a missing filing and a missing
+    # dashboard account are indistinguishable, so NEVER NO
+    v, _, _, _ = b3.eod_submitted([], None, "mine@x.com", IDENT,
+                                  in_register=False)
+    assert v.startswith("NOT VERIFIED") and "person_id" in v
+    # source unreadable must never be reported as non-submission
+    v2, _, _, _ = b3.eod_submitted([], None, "mine@x.com", IDENT,
+                                   source_ok=False)
+    assert v2.startswith("NOT VERIFIED")
+    # no canonical email for the employee
+    v3, _, _, _ = b3.eod_submitted(_saved(2, "<EMAIL-REDACTED>"), {}, "", IDENT)
+    assert v3.startswith("NOT VERIFIED")
+
+
+def test_the_verdict_does_not_depend_on_the_identity_file_existing():
+    # The employee's own address comes from the evidence pack roster.
+    # A missing ~/.eod_secrets/ah_identity.json may weaken the
+    # EXPLANATION, never the verdict.
+    assert b3.eod_submitted(_saved(2, "mine@x.com"), {},
+                            "mine@x.com", None)[0] == "YES"
+    assert b3.eod_submitted([], {}, "mine@x.com", None)[0] == "NO"
+
+
+def test_last_saved_seen_is_never_the_submission_evidence():
+    # One value, '2026-12-05 20:17', is shared by 26 person-day
+    # documents because an export rewrites whole blocks at once.
+    # Reading it as a filing time credits 26 person-days to one refresh.
+    # Executable code only. co_consts carries the docstring, which
+    # names the field in order to explain why it is refused - the sixth
+    # time in this project that a test matched its own prose.
+    src = [c for c in b3.eod_submitted.__code__.co_consts
+           if c != b3.eod_submitted.__doc__]
+    flat = " ".join(str(c) for c in src)
+    assert "_last_saved_seen" not in flat
+    assert "done" not in flat
+
+
+def test_the_old_any_row_means_YES_rule_is_gone():
+    code = (PROJECT / "automation" /
+            "build_ah_workbook_firestore.py").read_text(encoding="utf-8")
+    body = code[code.index("def eod_submitted"):]
+    body = body[:body.index("\ndef ")]
+    # strip the docstring, which quotes the old rule to explain it
+    assert 'if rows:\n        return ("YES"' not in body
+    assert 'submitted = "YES"' not in code.replace(
+        '``if rows: "YES"``', "")
+
+
+def test_the_evidence_columns_are_kept_not_deleted():
+    # Requirement: "saved EOD activity" must stay tellable apart from
+    # "an official submission event" in internal evidence, even though
+    # the sheet now shows only the verdict.
+    assert len(b3.TAB3_COLS) + len(b3.TAB3_EVIDENCE) + len(b3.TAB3_DX) == 31
+    for name in ("(dx) EOD Submitted - why",
+                 "(dx) Saver accounts on the rows",
+                 "(dx) Saver resolved to this employee?"):
+        assert name in b3.TAB3_DX
+    # the old verdict columns still exist as evidence
+    assert "EOD Submitted At" in b3.TAB3_EVIDENCE
+    assert "Validation Result - PASS/FAIL/REVIEW/NOT VERIFIED" \
+        in b3.TAB3_EVIDENCE
+
+
+def test_NOT_VERIFIED_is_coloured_before_NO_so_it_cannot_read_as_red():
+    # A TEXT_CONTAINS rule for "NO" also matches "NOT VERIFIED". Rules
+    # insert at index 0, so the last added is tested first: NOT VERIFIED
+    # must be added LAST of the three.
+    code = (PROJECT / "automation" / "style_ah_workbook.py").read_text(
+        encoding="utf-8")
+    # Slice the chips call itself. Slicing to the first "])" stopped
+    # at heads.get(name, []), before the colours.
+    blk = code[code.index('chips(gi, hs.index("EOD Submitted")'):]
+    blk = blk[:blk.index("])") + 2]
+    assert blk.index('("NO"') < blk.index('("YES"') < \
+        blk.index('("NOT VERIFIED"'), (
+            "NOT VERIFIED must be added last, so Sheets tests it first "
+            "and an unproven cell is never painted red")
