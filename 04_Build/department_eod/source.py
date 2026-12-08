@@ -25,15 +25,24 @@ value is never logged, echoed, put in a template context or included in an
 error message: on failure only the exception type and its text are kept, and
 `psycopg2` does not put the password in either.
 
-The grant this needs, which does not exist yet
-----------------------------------------------
-Verified on 2026-12-08: the `eod` role has **no** USAGE on schema
-`staging_ai` and **no** SELECT on the alignment table, so every read here
-currently returns `DB_UNAVAILABLE` and every tab renders its reason. The
-least-privilege grant an owner would have to run is in
-``09_Documentation/DEPARTMENT_EOD_MODULE.md``. Until it is run and approved,
-this module is wired but not fed - which is the honest state, and the tabs
-say so rather than showing zeros.
+Which role to connect as - no GRANT is needed
+---------------------------------------------
+Re-checked 2026-12-08: seventeen login-capable roles already hold USAGE on
+`staging_ai` and SELECT on `staging_ai.eod_task_alignment_daily`. Use
+**`apirame_ro`**: of the 1241 tables in that schema it can write to exactly
+one (`amazon_pregate_requeue_log`, INSERT only, granted to PUBLIC), which
+this module could not touch anyway - the session is READ ONLY at the server
+and `assert_read_only` refuses an INSERT before it reaches a cursor.
+
+Do **not** use `sync_ro`: despite the name it can write all 1241 tables.
+Do **not** use the host app's own `eod` role: it has no USAGE on
+`staging_ai`, and its own database (`ROI`) holds no such schema and has no
+dblink, postgres_fdw or foreign server - so the alignment data is not
+reachable from the host's database at any privilege level. That is why this
+module opens its own connection rather than using Django's `default` alias.
+
+Until the DSN file exists every read returns `DB_UNAVAILABLE` and each tab
+renders that reason instead of figures.
 """
 
 from __future__ import annotations
