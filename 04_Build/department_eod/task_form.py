@@ -150,12 +150,14 @@ def fields(roster=()) -> tuple:
             # per-field minimum or placeholder rule has been approved for
             # these three, so asserting one here would be this form
             # inventing a rule the publisher does not enforce.
-            help_text = (
-                f"Instructions, Deliverable and Acceptance Criteria are "
-                f"joined into the task's detail, and the publisher's "
-                f"quality gate wants at least "
-                f"{queue_rules.MIN_DETAIL_CHARS} characters across all "
-                f"three together - not in each one.")
+            # Said once, on the first of the three. Repeating it under
+            # every box is noise, and noise is what stops help being read.
+            if column == "Instructions":
+                help_text = (
+                    f"This, Deliverable and Acceptance Criteria are joined "
+                    f"into the task's detail. The publisher's quality gate "
+                    f"wants at least {queue_rules.MIN_DETAIL_CHARS} "
+                    f"characters across all three together - not in each.")
         elif column == "Objective How":
             minimum = queue_rules.MIN_OBJECTIVE_HOW
             help_text = (f"At least {minimum} characters: how this task "

@@ -85,8 +85,10 @@
 <form method="post" action="{% url 'department_eod:ph_add_task' %}" class="task-form">
     {% csrf_token %}
     <input type="hidden" name="team" value="{{ team.slug }}">
-    {# One key per form render. A refresh or a double click reuses it, so
-       the second attempt is recognised instead of appending a second row. #}
+    {% comment %}
+    One key per form render. A refresh or a double click reuses it, so the
+    second attempt is recognised instead of appending a second row.
+    {% endcomment %}
     <input type="hidden" name="idempotency_key" value="{{ idempotency_key }}">
 
     <div class="card">

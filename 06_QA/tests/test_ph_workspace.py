@@ -224,15 +224,25 @@ def test_the_verdict_constants_match_the_publishers():
     assert task_form.BLANK == queue_rules.BLANK
 
 
+DETAIL_COLUMNS = ("Instructions", "Deliverable", "Acceptance Criteria")
+
+
 def test_no_per_field_minimum_is_invented():
     """CLAUDE.md records that no per-field minimum has been approved for
-    Instructions, Deliverable or Acceptance Criteria: the gate measures
-    their COMBINED text."""
+    these three: the gate measures their COMBINED text, so claiming each
+    needs 80 characters would be the form enforcing a rule the publisher
+    does not."""
     for item in task_form.fields():
-        if item.column in ("Instructions", "Deliverable",
-                           "Acceptance Criteria"):
+        if item.column in DETAIL_COLUMNS:
             assert item.min_chars == 0
-            assert "all three together" in item.help_text
+
+
+def test_the_combined_rule_is_explained_once_not_three_times():
+    """Repeating the same hint under every box is noise, and noise is what
+    stops help being read at all."""
+    saying_it = [f.column for f in task_form.fields()
+                 if "all three together" in f.help_text]
+    assert saying_it == ["Instructions"]
 
 
 def test_assignee_and_publisher_become_roster_dropdowns():
@@ -255,3 +265,24 @@ def test_a_problem_is_attached_to_the_field_it_names():
     bound = {b.column: b for b in task_form.bind(row, check)}
     assert bound["Priority"].problems
     assert bound["Priority"].has_error
+
+
+def test_no_template_carries_a_multiline_django_comment():
+    """`{# ... #}` is SINGLE-LINE only. Spread over two lines it is not a
+    comment at all and renders as visible text on the page - which is
+    exactly what the Add Task form was doing, printing a note about
+    idempotency keys above the form.
+    """
+    import re
+    folder = (Path(__file__).resolve().parents[2] / "04_Build" /
+              "department_eod" / "templates")
+    bad = []
+    for path in folder.rglob("*.html"):
+        text = path.read_text(encoding="utf-8")
+        for match in re.finditer(r"\{#", text):
+            rest = text[match.start():]
+            close = rest.find("#}")
+            if close == -1 or "\n" in rest[:close]:
+                bad.append(path.name)
+                break
+    assert not bad, f"multi-line {{# #}} comments render as text in: {bad}"
