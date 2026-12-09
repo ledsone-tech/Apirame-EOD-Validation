@@ -185,6 +185,109 @@ gates on sign-in plus its own access file. The day a permission exists and is
 approved, naming it under `"permission"` in the access file enforces it with
 no code change.
 
+## The PH Workspace
+
+`/department-eod/ph/` is the operational surface: all five PH teams, five
+workflow tabs, and the one place a task is created.
+
+### Tabs are a URL, not a client-side toggle
+
+`?team=<slug>&tab=<key>` selects the panel and the **server renders that one
+alone**. A tab is therefore linkable, survives a refresh, works with
+JavaScript off, and cannot stack five sections down the page. A client-side
+strip gives up all four the moment someone shares a link to "the 15:00 tab".
+
+| Tab | Key | Shows |
+|---|---|---|
+| Today's Assignments | `assignments` | assigned / in scope / claimed done per employee |
+| 09:00 Assignment QA | `qa0900` | assignment quality at the 09:00 reading |
+| Escalation History | `escalations` | read-only; nothing is created or sent here |
+| EOD Summary | `summary` | employee-wise submission, Sheet and board counts kept apart |
+| 15:00 EOD Validation | `validation` | submission against the approved deadline, on evidence |
+
+### Only Team 18 has a workbook
+
+`ph_teams` reads `config/teams.json`; `sheet_registry` says which groups have
+a verified spreadsheet id. Teams 19, 20, 22 and 23 show their real rosters
+(6, 4, 3 and 5 people) and **no figures at all** — `NOT CONFIGURED`, not
+zero, and never Team 18's numbers under another team's name. There is no
+fallback id, because the only one available to fall back on is another
+team's, and a task appended to the wrong team's queue is a cross-team write
+no reader would catch.
+
+### Add Task
+
+Nothing in the form is invented:
+
+| What | Where it comes from |
+|---|---|
+| the twelve columns | `collector.queue_validation.REQUIRED` |
+| the eight priority labels | `collector.queue_rules.PRIORITY_VALUES` |
+| the three objectives | `collector.task_delivery.VALID_OBJECTIVES` |
+| every verdict | `collector.queue_rules.check` |
+| the 80-character minimum | `collector.queue_rules.MIN_DETAIL_CHARS` |
+
+A test re-derives the priority ladder from the publisher module itself, so
+the form and the 17:45 publisher cannot drift. A label outside
+`PRIORITY_MAP` publishes as `TASK`, silently demoting an URGENT task.
+
+**The rules are imported lazily and never copied.** The vendored host does
+not ship `collector`, so a module-scope import breaks `manage.py check`
+there — which takes the whole site down, not just this feature. Vendoring
+the columns and thresholds into `task_form` would make it work everywhere
+and would be the worst thing in the repository: two copies of one rule set
+in two repositories, with no test able to compare them. Where the rules
+cannot be imported, task creation is **unavailable and says so**. A form
+judged by a copy would accept tasks the publisher then refuses at
+submission, closing them the same instant with `QUALITY_HOLD` — the employee
+never sees the task and nothing fails loudly. That is how BP-294275 was lost.
+
+`Instructions`, `Deliverable` and `Acceptance Criteria` are **parts of one
+total**, not three fields with a minimum each: `composed_detail()` joins
+them and the gate measures the result. The page counts what the gate counts
+as you type, once, under the last of the three. No per-field minimum is
+enforced, because none has been approved.
+
+### Saving is not publishing
+
+`sheet_writer.append_task` writes a queue row and nothing else. It issues no
+Task ID and no BP reference, and never touches PostgreSQL — the board
+belongs to the existing publisher, and a direct write would bypass the
+idempotency key, the gates and the audit trail at once.
+
+| State | Meaning |
+|---|---|
+| `DRY_RUN` | validated, nothing written — **the default** |
+| `SAVED_TO_SHEET` | appended **and read back** |
+| `DUPLICATE` | this idempotency key already saved a row; the original is named |
+| `REFUSED` | the publisher's rules reject it, or the target is unconfigured |
+| `FAILED` | written but the readback did not match |
+
+`commit` **and** an explicit confirmation are both required before Google is
+touched. An HTTP 200 is not evidence: the row is read back and compared
+before anything reports `SAVED_TO_SHEET`. Every attempt, including every
+refusal, is appended to `~/.eod_secrets/department_eod_writes.jsonl`, which
+stores no spreadsheet id.
+
+Values are written **by header**, never by position, and a sheet missing any
+of the twelve columns is refused rather than filled — writing by position
+into a sheet whose columns differ puts values under the wrong headers.
+`Task ID`, `BP Ref`, `Sync Status` and `Current Status` are publisher-owned
+and refused on input.
+
+### Authorization
+
+Creating a task needs scope `ALL` or `DEPARTMENT`, checked **server-side**;
+the button is hidden for anyone else and the POST is refused with 403. The
+access model has **no per-team granularity** today: a DEPARTMENT-scoped lead
+who can see PH can write to any of the five teams. That is a real limitation,
+stated here rather than papered over with a check that does not exist.
+
+> `Scope`'s attribute is `kind`, not `scope`. Reading the wrong one returns
+> `None`, which is in no list, so every user silently loses the button while
+> the page renders perfectly. That shipped once and was found by rendering
+> the form, not by reading the code.
+
 ## Testing
 
 ```
