@@ -4179,6 +4179,33 @@ BLOS scoring policy has been approved, so no score, rank, grade or PASS is
 emitted - the rule in `CLAUDE.md` and section 4.4 above. The columns exist;
 their approval does not.
 
+## 6.3 The platform brief: what Phase 0 found
+
+The central work-management platform brief (all departments, task
+management, escalation, scheduling, UI redesign) was audited on 2026-12-09.
+The record is `09_Documentation/PLATFORM_PHASE0_AUDIT.md`, and it is the
+reference for what is verified versus claimed. Headlines:
+
+* **1 of 8 groups has a readable source.** `config/sheets.json` does not
+  exist, so seven groups have no spreadsheet id. The reader is already
+  group-agnostic: this is configuration, not code.
+* **Amazon is Firestore-backed with no credential** and must not be marked
+  enabled.
+* **No approved 09:00 escalation rule exists.** `engine_config` holds no key
+  or value of that shape, and `eod_escalation_log` has been dormant since
+  2026-10-26. The approved deadline remains `eod_deadline_sl = 15:00` (§6.2).
+* **Gate recovery for teams 19 and 20 has never executed** (Windows last-run
+  sentinel 30/11/1999), though both tasks are registered.
+* **All 29 live automations run on one desktop.** Publishing, validation and
+  gate recovery stop when that machine is off. Section 15 of the brief asks
+  for that dependency to be accepted and monitored; it is currently neither.
+* **The production deployment carries no git commit**, because it was a CLI
+  upload. Rollback and incident review have no provenance until
+  `vercel git connect` is run.
+* Task creation, escalation and bidirectional Sheet sync are **unbuilt and
+  unapproved**. No employee score or PASS threshold may be built: none is
+  approved.
+
 ## 7. Open items
 
 | # | Item | Owner | Blocks |
