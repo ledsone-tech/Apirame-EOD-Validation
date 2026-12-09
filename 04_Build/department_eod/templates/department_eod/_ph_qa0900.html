@@ -1,0 +1,32 @@
+{% comment %}09:00 Assignment QA — quality of assignment, not escalation.{% endcomment %}
+<div class="card">
+    <h2>Who has work, and who does not</h2>
+    <p class="lede">An employee with no task in scope at 09:00 is the finding
+       this tab exists for. Nothing here escalates anything.</p>
+    <table class="data">
+        <thead>
+            <tr>
+                <th scope="col">Employee</th><th scope="col">Assigned</th>
+                <th scope="col">In scope</th><th scope="col">Assignment QA</th>
+                <th scope="col">Escalation</th>
+            </tr>
+        </thead>
+        <tbody>
+        {% for r in panel.rows %}
+            <tr>
+                <td>{{ r.name }}</td>
+                <td>{{ r.assigned_tasks }}</td>
+                <td>{{ r.tasks_in_scope }}</td>
+                <td>
+                    {% if r.tasks_in_scope %}<span class="pill pill-ok">HAS WORK</span>
+                    {% else %}<span class="pill pill-bad">NO TASK IN SCOPE</span>{% endif %}
+                </td>
+                <td><span class="pill pill-muted">NOT VERIFIED</span></td>
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    <p class="lede">The Escalation column reads NOT VERIFIED for every row
+       because no approved 09:00 escalation rule exists in engine_config.
+       It is not a count of zero.</p>
+</div>

@@ -1,7 +1,75 @@
 # RESUME: read this first
 
-**Last updated:** 2026-12-08 (Asia/Colombo). Overwrite this file at every checkpoint. A fuller handoff for a new session:
+**Last updated:** 2026-12-09 (Asia/Colombo). Overwrite this file at every checkpoint. A fuller handoff for a new session:
 `memory/handoff-2026-11-11.md` (older but still valid for background).
+
+## Update 2026-12-09 (latest) - Platform priorities 1-3 and 5 delivered, deployed and verified live
+
+Suite **4307 passed, 2 failed, 42 skipped**; the same 2 failures are
+**pre-existing on `origin/main`**. In-house host 19/19. Branch
+`feature/all-department-eod-dashboard`, head `1cadc4b`, pushed.
+Production: <https://yarl-eod-validation-preview.vercel.app>, live on
+`1cadc4b`, **0 application errors**.
+Deploy and rollback: `09_Documentation/DEPLOYMENT_RECORD.md`.
+Starting point for the work: `09_Documentation/PLATFORM_PHASE0_AUDIT.md`.
+
+- **P1 Enterprise UI.** Dark mode, sticky headers, horizontal table
+  scrolling, filtering, sorting, KPI tiles, state blocks, 2 more
+  breakpoints, print styles. Extends the host's existing design tokens, so
+  **no existing CSS rule changed** - dark mode is ~25 token redefinitions.
+  It lives in the HOST stylesheet so `department_eod` keeps shipping no CSS
+  and no JS and its vendored copy still works; two tests enforce that.
+  271 lines of vanilla JS, progressive enhancement, every entry point in
+  try/catch. No second frontend framework.
+- **P2 Sheet configuration** for all eight groups, `sheet_registry.py` +
+  `automation/validate_sheet_config.py`. **No invented ids and no
+  fallback**: an unconfigured group is never given another group's workbook,
+  and a duplicate id is refused for both groups naming it. Team 18 is
+  reported as configured *in code* (`ph_sheet.SHEET_ID`), not unconfigured.
+  Nothing in the live reading path changed.
+- **P3 Schedule monitor**, read-only, from a snapshot the workstation
+  writes - a Vercel function cannot query that machine's scheduler.
+- **Build provenance** (`stamp_build.py` + `build_stamp.py`): a CLI deploy
+  records no commit, so the page now states the commit it was built from,
+  and says when the tree was dirty. It never falls back to the local HEAD.
+
+### What the schedule snapshot actually found, 2026-12-09
+
+Of 34 jobs: 12 OK, 6 running, 5 disabled, 1 asking for a human (exit 3),
+1 source down (exit 4), 4 genuinely failed, **2 never run**, **3 killed by
+console close**.
+
+- `PH_Auto_Publish_Gate_Recovery_team19` and `_team20` are registered,
+  enabled and have **never executed** (last run 30/11/1999). Two teams
+  appear to have gate recovery and have none.
+- **`Team18_Daily_0900_Validation` was killed at 09:00:30 this morning**
+  with 0xC000013A - a console close, not a script error. So were
+  `Team18_All_Teams_EOD_1755` and `Amazon_PH_Monthly_Dashboard`. This is the
+  shared 09:00 validation for all five PH teams.
+
+### Two findings worth keeping
+
+- **Exit codes must not be flattened.** Calling every non-zero result
+  FAILED produced nine undifferentiated reds, several of which were the
+  system working as designed (exit 3 = a row is owed a human; exit 4 = a
+  source was unavailable and the job refused to invent a reading). The
+  vocabulary is CONTRACT.md §5.1 and is imported, not invented.
+- **Probe the rendered page, not the code.** Browser probing found the
+  theme toggle reporting `aria-pressed="false"` while dark was active. It
+  also produced two false alarms whose corrected measurements justified
+  leaving the code alone - `hidden` is an attribute, not an inline style,
+  and the first sortable header belonged to a one-row table.
+
+### Still open
+
+- The schedule monitor shows **no job state in production**: the snapshot is
+  not committed (CLAUDE.md forbids it, and it would be stale). Giving it
+  live data needs a shared store decision nobody has made.
+- **P4 integration interfaces** (task create/edit/assign, escalations,
+  Sheets write-back, Firestore) are not started. None may be activated
+  before its source contract and authorization are confirmed.
+- Seven groups still have no workbook id. `validate_sheet_config.py` exits 3
+  until they do.
 
 ## Update 2026-12-08 (latest) - Department EOD Validation module built, read-only, not integrated
 

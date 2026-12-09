@@ -1,0 +1,160 @@
+{% extends "dashboard/base.html" %}
+{% block content %}
+<p class="crumbs">
+    <a href="{% url 'dashboard:index' %}">Dashboard</a> &rsaquo;
+    <a href="{% url 'department_eod:ph_workspace' %}?team={{ team.slug }}">PH Workspace</a> &rsaquo;
+    Add task
+</p>
+
+<div class="page-head">
+    <div>
+        <h1>Add task &mdash; {{ team.short_name }}</h1>
+        <p class="lede">
+            The twelve fields below are the team Sheet's own mandatory
+            columns, and the rules are the publisher's own. A task saved
+            here is appended to the Sheet queue; the existing 17:45
+            publisher sends it to the board.
+        </p>
+    </div>
+    <a class="button-ghost" href="{% url 'department_eod:ph_workspace' %}?team={{ team.slug }}&amp;tab=assignments">Back</a>
+</div>
+
+{% if not may_write %}
+<div class="state state-error">
+    <strong>You may not create tasks in this team.</strong>
+    <p>Creating a task needs scope {{ write_scopes }}.</p>
+</div>
+{% else %}
+
+{% if result %}
+<div class="card">
+    <h2>Result</h2>
+    <table class="data" data-no-enhance>
+        <tbody>
+            <tr>
+                <th scope="row">Saved to Sheet</th>
+                <td><span class="pill {{ result.pill }}">{{ result.state }}</span>
+                    {% if result.reason %}<br>{{ result.reason }}{% endif %}</td>
+            </tr>
+            {% if result.row_number %}
+            <tr><th scope="row">Sheet row</th><td>{{ result.sheet_tab }} row {{ result.row_number }}</td></tr>
+            <tr><th scope="row">Read back</th>
+                <td>{% if result.readback_ok %}<span class="pill pill-ok">CONFIRMED</span> the row was re-read and matches what was sent{% else %}<span class="pill pill-bad">MISMATCH</span>{% endif %}</td></tr>
+            {% endif %}
+            <tr>
+                <th scope="row">Published to board</th>
+                <td>
+                    {% if result.ok %}<span class="pill pill-warn">PENDING_SYNC</span>
+                        waiting for the 17:45 publisher. It is not published
+                        until a BP reference exists.
+                    {% else %}<span class="pill pill-muted">NOT STARTED</span>{% endif %}
+                </td>
+            </tr>
+            <tr><th scope="row">Task ID / BP Ref</th>
+                <td><span class="pill pill-muted">NOT ISSUED</span> issued by the publisher, never by this form</td></tr>
+        </tbody>
+    </table>
+</div>
+{% endif %}
+
+{% if check %}
+    {% if check.ok %}
+    <div class="state state-ok">
+        <strong>This task passes the publisher's rules.</strong>
+        <p>Verdict <code>{{ check.verdict }}</code>. Review the preview
+           below, then confirm to write it to the Sheet.</p>
+    </div>
+    {% else %}
+    <div class="state state-error">
+        <strong>Not saved &mdash; the publisher's rules reject this task.</strong>
+        <p>Verdict <code>{{ check.verdict }}</code>.
+           {% if check.missing %}Missing: {{ check.missing|join:", " }}.{% endif %}</p>
+        <ul>
+        {% for p in check.blocking %}<li><strong>{{ p.field }}</strong>: {{ p.detail }}</li>{% endfor %}
+        </ul>
+    </div>
+    {% endif %}
+    {% if check.warnings %}
+    <div class="state state-warn">
+        <strong>Worth checking before you save</strong>
+        <ul>{% for p in check.warnings %}<li><strong>{{ p.field }}</strong>: {{ p.detail }}</li>{% endfor %}</ul>
+    </div>
+    {% endif %}
+{% endif %}
+
+<form method="post" action="{% url 'department_eod:ph_add_task' %}" class="task-form">
+    {% csrf_token %}
+    <input type="hidden" name="team" value="{{ team.slug }}">
+    {% comment %}
+    One key per form render. A refresh or a double click reuses it, so the
+    second attempt is recognised instead of appending a second row.
+    {% endcomment %}
+    <input type="hidden" name="idempotency_key" value="{{ idempotency_key }}">
+
+    <div class="card">
+        <h2>Task details</h2>
+        <div class="field-grid" data-detail-min="{{ min_detail_chars }}">
+        {% for f in form_fields %}
+            <div class="field{% if f.kind == 'textarea' %} field-wide{% endif %}{% if f.has_error %} has-error{% endif %}">
+                <label for="{{ f.slug }}">
+                    {{ f.column }}{% if f.required %} <span class="req" aria-hidden="true">*</span><span class="sr-only">required</span>{% endif %}
+                </label>
+                {% if f.kind == 'select' %}
+                    <select id="{{ f.slug }}" name="{{ f.column }}" required
+                            {% if f.has_error %}aria-invalid="true"{% endif %}>
+                        <option value="">&mdash; choose &mdash;</option>
+                        {% for c in f.choices %}
+                        <option value="{{ c }}"{% if f.value == c %} selected{% endif %}>{{ c }}</option>
+                        {% endfor %}
+                    </select>
+                {% elif f.kind == 'textarea' %}
+                    <textarea id="{{ f.slug }}" name="{{ f.column }}" rows="4" required
+                              {% if f.counts_toward_detail %}data-detail-part{% endif %}
+                              {% if f.has_error %}aria-invalid="true"{% endif %}>{{ f.value }}</textarea>
+                {% elif f.kind == 'date' %}
+                    <input id="{{ f.slug }}" type="date" name="{{ f.column }}" value="{{ f.value }}" required
+                           {% if f.has_error %}aria-invalid="true"{% endif %}>
+                {% elif f.kind == 'number' %}
+                    <input id="{{ f.slug }}" type="number" step="0.01" min="0" name="{{ f.column }}" value="{{ f.value }}" required
+                           {% if f.has_error %}aria-invalid="true"{% endif %}>
+                {% else %}
+                    <input id="{{ f.slug }}" type="text" name="{{ f.column }}" value="{{ f.value }}" required
+                           {% if f.has_error %}aria-invalid="true"{% endif %}>
+                {% endif %}
+                {% for p in f.problems %}
+                <p class="field-error">{{ p.detail }}</p>
+                {% endfor %}
+                {% if f.help_text %}<p class="field-help">{{ f.help_text }}</p>{% endif %}
+                {% if f.shows_detail_total %}
+                {% comment %}
+                Filled in by the host's app.js. Without it the page is
+                unchanged and the server still decides.
+                {% endcomment %}
+                <p class="field-help" data-detail-total hidden></p>
+                {% endif %}
+            </div>
+        {% endfor %}
+        </div>
+    </div>
+
+    <div class="form-actions">
+        <button type="submit" name="commit" value="" class="button-ghost">Validate &amp; preview</button>
+        {% if check and check.ok %}
+        <button type="submit" name="commit" value="1" class="button-primary">
+            Save to {{ team.short_name }}'s Sheet
+        </button>
+        <label class="confirm">
+            <input type="checkbox" name="confirm" value="1">
+            I have reviewed this task &mdash; write it to the Sheet
+        </label>
+        <p class="field-help">
+            Without the tick this runs as a dry run: validated, previewed and
+            nothing written.
+        </p>
+        {% endif %}
+    </div>
+</form>
+{% endif %}
+
+{% include "department_eod/_notes.html" %}
+{% endblock %}

@@ -1,0 +1,70 @@
+{% extends "dashboard/base.html" %}
+{% block content %}
+<p class="crumbs">
+    <a href="{% url 'dashboard:index' %}">Dashboard</a> &rsaquo;
+    <a href="{% url 'department_eod:index' %}">Department EOD Validation</a> &rsaquo;
+    PH Workspace
+</p>
+
+<div class="page-head">
+    <div>
+        <h1>PH Workspace &mdash; {{ team.short_name }}</h1>
+        <p class="lede">{{ tab.blurb }}</p>
+    </div>
+    {% if tab.key == 'assignments' and may_write %}
+    <a class="button-primary" href="{% url 'department_eod:ph_add_task' %}?team={{ team.slug }}">
+        + Add task
+    </a>
+    {% endif %}
+</div>
+
+{% include "department_eod/_ph_shell.html" %}
+
+<div class="tab-panel" role="tabpanel">
+{% if not team.can_open %}
+    <div class="state state-warn">
+        <strong>{{ team.short_name }} has no configured workbook.</strong>
+        <p>{{ team.reason }}</p>
+        <p>The roster below is real. No figures are shown on any tab for
+           this team, and none are borrowed from another team's workbook.</p>
+    </div>
+
+    <div class="card">
+        <h2>Roster &mdash; {{ team.roster_size }} people</h2>
+        <table class="data" data-no-enhance>
+            <thead><tr><th scope="col"></th><th scope="col">Employee</th><th scope="col">Staff ID</th></tr></thead>
+            <tbody>
+            {% for m in team.members %}
+                <tr>
+                    <td><span class="avatar" aria-hidden="true">{{ m.initials }}</span></td>
+                    <td>{{ m.name }}</td>
+                    <td>{% if m.staff_id %}<code>{{ m.staff_id }}</code>{% else %}<span class="pill pill-muted">NOT VERIFIED</span>{% endif %}</td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+{% elif panel.reading and not panel.reading.ok %}
+    <div class="state state-error">
+        <strong>The source did not answer.</strong>
+        <p>{{ panel.reading.error }}</p>
+        <p>No figures are shown: an empty table would read as a quiet day,
+           which is not what happened.</p>
+    </div>
+
+{% elif tab.key == 'assignments' %}
+    {% include "department_eod/_ph_assignments.html" %}
+{% elif tab.key == 'qa0900' %}
+    {% include "department_eod/_ph_qa0900.html" %}
+{% elif tab.key == 'escalations' %}
+    {% include "department_eod/_ph_escalations.html" %}
+{% elif tab.key == 'summary' %}
+    {% include "department_eod/_ph_summary.html" %}
+{% elif tab.key == 'validation' %}
+    {% include "department_eod/_ph_validation.html" %}
+{% endif %}
+</div>
+
+{% include "department_eod/_notes.html" %}
+{% endblock %}

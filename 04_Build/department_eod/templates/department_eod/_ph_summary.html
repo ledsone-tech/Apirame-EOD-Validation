@@ -1,0 +1,63 @@
+{% comment %}EOD Summary — Sheet counts and board counts kept apart.{% endcomment %}
+<div class="kpi-row">
+    <div class="kpi"><p class="kpi-label">Employees</p><div class="kpi-value">{{ panel.rows|length }}</div><p class="kpi-note">Google Sheet</p></div>
+    <div class="kpi"><p class="kpi-label">Work date</p><div class="kpi-value">{{ panel.report.work_date }}</div><p class="kpi-note">the Sheet's own</p></div>
+    <div class="kpi"><p class="kpi-label">Verified done</p><div class="kpi-value is-absent">NOT VERIFIED</div><p class="kpi-note">no approved scoring</p></div>
+    <div class="kpi"><p class="kpi-label">Source</p><div class="kpi-value is-absent">{{ panel.reading.state }}</div><p class="kpi-note">read live</p></div>
+</div>
+
+<div class="card">
+    <h2>Employee-wise &mdash; the Sheet's own counts</h2>
+    <p class="lede">Every number in this table comes from the Google Sheet.
+       Board (PostgreSQL) counts are a different scope and are shown in the
+       reconciliation table below, never added to these.</p>
+    <table class="data">
+        <thead>
+            <tr>
+                <th scope="col">Employee</th><th scope="col">Assigned</th>
+                <th scope="col">In scope</th><th scope="col">Claimed done</th>
+                <th scope="col">Evidence provided</th><th scope="col">Evidence checked</th>
+                <th scope="col">Blocked</th><th scope="col">No update</th>
+                <th scope="col">Verified</th>
+            </tr>
+        </thead>
+        <tbody>
+        {% for r in panel.rows %}
+            <tr>
+                <td>{{ r.name }}</td>
+                <td>{{ r.assigned_tasks }}</td>
+                <td>{{ r.tasks_in_scope }}</td>
+                <td>{{ r.claimed_done }}</td>
+                <td>{{ r.evidence_provided }}</td>
+                <td>{{ r.evidence_checked }}</td>
+                <td>{{ r.blocked }}</td>
+                <td>{{ r.no_update }}</td>
+                <td><span class="pill pill-muted">NOT VERIFIED</span></td>
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    <p class="lede">&ldquo;Evidence provided&rdquo; means a proof link was
+       pasted. Only &ldquo;evidence checked&rdquo; means someone opened it.
+       Claimed completion and verified completion are different columns and
+       must not be read as one.</p>
+</div>
+
+{% if panel.reconciliation %}
+<div class="card">
+    <h2>Sheet against board &mdash; where they disagree</h2>
+    <table class="data">
+        <thead><tr><th scope="col">Employee</th><th scope="col">Sheet</th><th scope="col">Board</th><th scope="col">Agreement</th></tr></thead>
+        <tbody>
+        {% for r in panel.reconciliation %}
+            <tr>
+                <td>{{ r.name|default:r.staff_id }}</td>
+                <td>{{ r.sheet_value|default:"&mdash;" }}</td>
+                <td>{{ r.board_value|default:"&mdash;" }}</td>
+                <td><span class="pill {% if r.agrees %}pill-ok{% else %}pill-warn{% endif %}">{% if r.agrees %}AGREES{% else %}DIFFERS{% endif %}</span></td>
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endif %}

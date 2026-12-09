@@ -1,0 +1,34 @@
+{% comment %}
+Team selector + horizontal workflow tabs. Host CSS only.
+
+The tabs are links carrying ?team= and ?tab=, so the server renders one
+panel: linkable, refresh-proof, and working without JavaScript. A
+client-side toggle would lose all three the moment someone shares a URL.
+{% endcomment %}
+<nav class="team-strip" aria-label="PH teams">
+    <span class="strip-label">Team</span>
+    {% for t in teams %}
+    <a class="team-chip{% if t.key == team.key %} is-current{% endif %}"
+       href="?team={{ t.slug }}&amp;tab={{ tab.key }}"
+       {% if t.key == team.key %}aria-current="page"{% endif %}>
+        <span class="avatar" aria-hidden="true">{{ t.short_name|slice:":2"|upper }}</span>
+        <span class="team-chip-text">
+            <strong>{{ t.short_name }}</strong>
+            <small>Team {{ t.team_id }} &middot; {{ t.roster_size }} people</small>
+        </span>
+        {% if not t.can_open %}<span class="pill pill-muted">NOT CONFIGURED</span>{% endif %}
+    </a>
+    {% endfor %}
+</nav>
+
+<div class="tab-scroll">
+<nav class="workflow-tabs" role="tablist" aria-label="PH workflow">
+    {% for item in tabs_ph %}
+    <a class="workflow-tab{% if item.key == tab.key %} is-current{% endif %}"
+       role="tab" href="?team={{ team.slug }}&amp;tab={{ item.key }}"
+       aria-selected="{% if item.key == tab.key %}true{% else %}false{% endif %}">
+        {{ item.label }}
+    </a>
+    {% endfor %}
+</nav>
+</div>

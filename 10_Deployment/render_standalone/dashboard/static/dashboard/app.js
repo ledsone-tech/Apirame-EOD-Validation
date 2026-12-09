@@ -53,9 +53,26 @@
         else { document.documentElement.removeAttribute("data-theme"); }
     }
 
+    function syncToggleState(buttons) {
+        // The template ships aria-pressed="false" because it cannot know the
+        // theme: the choice lives in localStorage and in the OS setting, and
+        // the server sees neither. Syncing it here is what makes the
+        // attribute true rather than decorative.
+        //
+        // Found by probing the rendered page: with dark mode active the
+        // button still reported aria-pressed="false", so a screen reader was
+        // told the toggle was off while the dark theme was plainly on. The
+        // click handler was correct; nothing had ever set the initial value.
+        var pressed = currentlyDark() ? "true" : "false";
+        Array.prototype.forEach.call(buttons, function (button) {
+            button.setAttribute("aria-pressed", pressed);
+        });
+    }
+
     function wireThemeToggle() {
         var buttons = document.querySelectorAll("[data-theme-toggle]");
         if (!buttons.length) { return; }
+        syncToggleState(buttons);
         Array.prototype.forEach.call(buttons, function (button) {
             button.addEventListener("click", function () {
                 // Toggle against what is on screen now, so the first click
@@ -64,9 +81,24 @@
                 var next = currentlyDark() ? "light" : "dark";
                 applyTheme(next);
                 storeTheme(next);
-                button.setAttribute("aria-pressed", next === "dark" ? "true" : "false");
+                syncToggleState(buttons);
             });
         });
+
+        // Follow the OS while the user has expressed no preference of their
+        // own. Without this the label goes stale the moment someone's
+        // machine switches to dark in the evening.
+        if (window.matchMedia) {
+            var media = window.matchMedia("(prefers-color-scheme: dark)");
+            var onChange = function () {
+                if (!storedTheme()) { syncToggleState(buttons); }
+            };
+            if (media.addEventListener) {
+                media.addEventListener("change", onChange);
+            } else if (media.addListener) {
+                media.addListener(onChange);
+            }
+        }
     }
 
     /* --- tables ---------------------------------------------------------- */
@@ -258,9 +290,59 @@
         });
     }
 
+
+    /* ----------------------------------------------------------------
+       Combined detail counter.
+
+       The publisher's quality gate joins Instructions, Deliverable and
+       Acceptance Criteria and measures the RESULT. People read three boxes
+       and assume three separate rules, so they write a long first box and
+       two short ones, or three short ones that look complete, and only find
+       out after submitting. This counts what the gate counts, as they type.
+
+       The number comes from the server (`data-detail-min`), not from here.
+       Nothing is enforced client-side: the server still decides, and with
+       JavaScript off the page behaves exactly as before.
+    ---------------------------------------------------------------- */
+
+    function wireDetailCounter() {
+        var grid = document.querySelector("[data-detail-min]");
+        if (!grid) { return; }
+        var minimum = parseInt(grid.getAttribute("data-detail-min"), 10);
+        if (!minimum || minimum < 1) { return; }
+
+        var parts = grid.querySelectorAll("[data-detail-part]");
+        var readouts = grid.querySelectorAll("[data-detail-total]");
+        if (!parts.length || !readouts.length) { return; }
+
+        function update() {
+            var total = 0;
+            Array.prototype.forEach.call(parts, function (box) {
+                total += box.value.trim().length;
+            });
+            var short = total < minimum;
+            var text = short
+                ? ("All three together: " + total + " of " + minimum +
+                   " characters the gate needs.")
+                : ("All three together: " + total + " characters. The gate's "
+                   + "minimum of " + minimum + " is met.");
+            Array.prototype.forEach.call(readouts, function (out) {
+                out.textContent = text;
+                out.hidden = false;
+                out.classList.toggle("is-short", short);
+            });
+        }
+
+        Array.prototype.forEach.call(parts, function (box) {
+            box.addEventListener("input", update);
+        });
+        update();
+    }
+
     function start() {
         try { wireThemeToggle(); } catch (e) { /* keep going */ }
         try { enhanceTables(); } catch (e) { /* page remains usable */ }
+        try { wireDetailCounter(); } catch (e) { /* server still decides */ }
     }
 
     if (document.readyState === "loading") {

@@ -1,5 +1,5 @@
 {
-  "_note": "Copy this file to config/sheets.json (git-ignored) and replace each PASTE_ID_HERE with that team's spreadsheet id (the long text between /d/ and /edit in the sheet's address). Create ONE spreadsheet per team and share it ONLY with that team's lead and the service account. Never put leads' email addresses, passwords or the service-account key in this file. 'layout' is 'classic' (original single tab) or 'new' (slim main tab + EOD Details tab). Set it per team, or once at the top; omit it for classic. See 09_Documentation/SETUP_AND_DEPLOYMENT.md, section 5.1.",
+  "_note": "Copy this file to config/sheets.json (git-ignored) and replace each PASTE_ID_HERE with that group's spreadsheet id (the long text between /d/ and /edit in the sheet's address). Create ONE spreadsheet per group and share it ONLY with that group's lead and the service account. Never put leads' email addresses, passwords or the service-account key in this file. 'layout' is 'classic' (original single tab) or 'new' (slim main tab + EOD Details tab). Set it per team, or once at the top; omit it for classic. Check your file with `python automation/validate_sheet_config.py` BEFORE a run: it catches a placeholder, a pasted whole URL and the same workbook given to two groups, none of which this file can prevent on its own. There is no default id - a group left out here is simply not read, because the only id available to fall back on would be another group's. Teams 18-23 are keyed by number under 'teams'; the three departments have no team number and are keyed by name under 'groups'. See 09_Documentation/SETUP_AND_DEPLOYMENT.md, section 5.1.",
   "layout": "classic",
   "worksheet_name": "EOD Validation",
   "teams": {
@@ -17,6 +17,20 @@
     },
     "23": {
       "spreadsheet_id": "PASTE_ID_HERE"
+    }
+  },
+  "groups": {
+    "dm": {
+      "spreadsheet_id": "PASTE_ID_HERE",
+      "_note": "Digital Marketing."
+    },
+    "ebay": {
+      "spreadsheet_id": "PASTE_ID_HERE",
+      "_note": "eBay. A separate group from Amazon, not one 'channels' group."
+    },
+    "ah": {
+      "spreadsheet_id": "PASTE_ID_HERE",
+      "_note": "Amazon. NOTE: this group's EOD source is Google Firestore, not a spreadsheet, and no service credential for it is configured. An id here does NOT make Amazon readable; see 09_Documentation/PLATFORM_PHASE0_AUDIT.md."
     }
   }
 }

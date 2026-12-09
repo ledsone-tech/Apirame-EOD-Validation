@@ -20,5 +20,7 @@ urlpatterns = [
     # Before the slug route, which would otherwise swallow it.
     path('groups/', views.group_overview, name='groups'),
     path('schedules/', views.schedule_monitor, name='schedules'),
+    path('ph/', views.ph_workspace, name='ph_workspace'),
+    path('ph/add-task/', views.ph_add_task, name='ph_add_task'),
     path('<slug:slug>/', views.department, name='department'),
 ]
