@@ -1,0 +1,257 @@
+"""The PH Workspace: five teams, five tabs, and the rules that gate writing.
+
+Two properties are worth more than the rest.
+
+**Tabs are a URL, not a client-side toggle.** The server renders one panel,
+so a tab is linkable, survives a refresh and works without JavaScript - and
+cannot stack five sections vertically, which is what the brief asked to
+avoid.
+
+**Nothing borrows another team's data.** Only Team 18 has a configured
+workbook. The other four show their real roster and no figures at all.
+"""
+
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "04_Build"))
+
+from department_eod import ph_teams, task_form, workspace  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _clear():
+    ph_teams.all_teams.cache_clear()
+    yield
+    ph_teams.all_teams.cache_clear()
+
+
+# --- the five teams ----------------------------------------------------------
+
+def test_all_five_ph_teams_are_present():
+    assert [t.team_id for t in ph_teams.all_teams()] == [18, 19, 20, 22, 23]
+
+
+def test_each_team_carries_its_own_roster():
+    sizes = {t.team_id: t.roster_size for t in ph_teams.all_teams()}
+    assert all(n > 0 for n in sizes.values())
+    assert sum(sizes.values()) == 23
+
+
+def test_the_teams_are_named_for_their_leads():
+    names = {t.short_name for t in ph_teams.all_teams()}
+    assert {"Utharsika", "Thuwaraga", "Renuha", "Jubista", "Jasmini"} == names
+
+
+def test_rosters_are_distinct_between_teams():
+    """One team's people appearing under another is the failure this guards."""
+    seen = {}
+    for team in ph_teams.all_teams():
+        for member in team.members:
+            assert member.name not in seen or seen[member.name] == team.team_id
+            seen[member.name] = team.team_id
+
+
+def test_only_a_team_with_a_workbook_can_be_opened():
+    opened = [t.team_id for t in ph_teams.all_teams() if t.can_open]
+    assert opened == [18], "a team without a workbook must not open"
+
+
+def test_an_unconfigured_team_says_why_and_keeps_its_roster():
+    team = ph_teams.team(19)
+    assert not team.can_open
+    assert team.roster_size == 6
+    assert team.reason
+
+
+def test_no_team_borrows_another_teams_workbook():
+    from department_eod import ph_sheet, sheet_registry
+    for team in ph_teams.all_teams():
+        if team.team_id == 18:
+            continue
+        entry = sheet_registry.for_group(team.key)
+        assert entry.sheet_id != ph_sheet.SHEET_ID
+        assert entry.sheet_id == ""
+
+
+def test_the_default_team_is_one_that_can_be_opened():
+    assert ph_teams.default_team().can_open
+
+
+def test_initials_survive_a_one_word_name():
+    assert ph_teams.Member("1", "Utharsika").initials == "UT"
+    assert ph_teams.Member("1", "Arul Chelvi").initials == "AC"
+    assert ph_teams.Member("1", "").initials == "?"
+
+
+# --- the five tabs -----------------------------------------------------------
+
+def test_exactly_five_tabs_in_the_briefs_order():
+    assert [t.label for t in workspace.TABS] == [
+        "Today's Assignments", "09:00 Assignment QA", "Escalation History",
+        "EOD Summary", "15:00 EOD Validation"]
+
+
+def test_an_unknown_tab_falls_back_rather_than_erroring():
+    assert workspace.tab_for("nonsense").key == workspace.ASSIGNMENTS
+    assert workspace.tab_for(None).key == workspace.ASSIGNMENTS
+
+
+def test_every_tab_key_is_unique():
+    keys = [t.key for t in workspace.TABS]
+    assert len(keys) == len(set(keys))
+
+
+def test_an_unknown_team_falls_back_and_says_so():
+    team, note = workspace.team_for("team99")
+    assert team.can_open
+    assert "not a PH team" in note
+
+
+def test_a_known_team_produces_no_note():
+    _, note = workspace.team_for("team18")
+    assert note == ""
+
+
+# --- what each tab refuses to imply -----------------------------------------
+
+def test_the_qa_tab_separates_assignment_quality_from_escalation():
+    notes = " ".join(workspace.notes_for(ph_teams.team(18),
+                                         workspace.tab_for("qa0900")))
+    assert "not escalation" in notes
+    assert "no approved 09:00 escalation rule" in notes
+
+
+def test_the_qa_tab_warns_that_todays_0900_job_was_killed():
+    notes = " ".join(workspace.notes_for(ph_teams.team(18),
+                                         workspace.tab_for("qa0900")))
+    assert "0xC000013A" in notes
+
+
+def test_the_escalation_tab_is_read_only():
+    notes = " ".join(workspace.notes_for(ph_teams.team(18),
+                                         workspace.tab_for("escalations")))
+    assert "not created or sent from here" in notes
+
+
+def test_the_summary_tab_keeps_sheet_and_board_counts_apart():
+    notes = " ".join(workspace.notes_for(ph_teams.team(18),
+                                         workspace.tab_for("summary")))
+    assert "must not be added" in notes
+
+
+def test_the_validation_tab_names_three_distinct_times():
+    notes = " ".join(workspace.notes_for(ph_teams.team(18),
+                                         workspace.tab_for("validation")))
+    assert "15:00" in notes and "15:10" in notes and "cutoff" in notes
+
+
+def test_the_validation_tab_excludes_system_closures():
+    notes = " ".join(workspace.notes_for(ph_teams.team(18),
+                                         workspace.tab_for("validation")))
+    assert "QUALITY_HOLD" in notes
+    assert "closed_at is not employee" in notes
+
+
+def test_the_assignments_tab_separates_saving_from_publishing():
+    notes = " ".join(workspace.notes_for(ph_teams.team(18),
+                                         workspace.tab_for("assignments")))
+    assert "PENDING_SYNC" in notes
+    assert "separate states" in notes
+
+
+def test_an_unconfigured_team_is_warned_about_on_every_tab():
+    for tab in workspace.TABS:
+        notes = " ".join(workspace.notes_for(ph_teams.team(20), tab))
+        assert "no configured workbook" in notes
+
+
+# --- the form's contract comes from the publisher ---------------------------
+
+def test_the_form_has_exactly_the_twelve_mandatory_columns():
+    from collector import queue_validation
+    assert [f.column for f in task_form.fields()] == \
+        [c for c, _ in queue_validation.REQUIRED]
+
+
+def test_no_field_label_is_invented():
+    """Every column must be the contract's own spelling."""
+    from collector import queue_validation
+    approved = {c for c, _ in queue_validation.REQUIRED}
+    assert all(f.column in approved for f in task_form.fields())
+
+
+def test_the_priority_ladder_is_the_publishers_own():
+    from collector import queue_rules
+    assert task_form.priority_choices() == tuple(queue_rules.PRIORITY_VALUES)
+
+
+def test_the_priority_ladder_matches_what_the_publisher_can_map():
+    """A label outside PRIORITY_MAP publishes as TASK, demoting URGENT."""
+    import importlib.util
+    path = (Path(__file__).resolve().parents[2] / "automation" /
+            "sync_queue_to_board.py")
+    spec = importlib.util.spec_from_file_location("_sync", path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["_sync"] = module
+    try:
+        spec.loader.exec_module(module)
+    except Exception:                                  # noqa: BLE001
+        pytest.skip("the publisher module needs dependencies not present")
+    found = next(getattr(v, "PRIORITY_MAP") for v in vars(module).values()
+                 if hasattr(v, "PRIORITY_MAP"))
+    assert set(task_form.priority_choices()) == set(found)
+
+
+def test_the_objectives_are_the_engine_configs_own():
+    from collector import task_delivery
+    objective = next(f for f in task_form.fields()
+                     if f.column == "Objective")
+    assert objective.choices == tuple(task_delivery.VALID_OBJECTIVES)
+
+
+def test_the_verdict_constants_match_the_publishers():
+    """These are spelled out in task_form because the rules import is lazy,
+    so they are the one thing that could drift. READY is
+    'READY_TO_PUBLISH', not 'OK' - comparing against the wrong spelling
+    would refuse every valid task while reporting no problem."""
+    from collector import queue_rules
+    assert task_form.READY == queue_rules.READY
+    assert task_form.INCOMPLETE == queue_rules.INCOMPLETE
+    assert task_form.INVALID == queue_rules.INVALID
+    assert task_form.BLANK == queue_rules.BLANK
+
+
+def test_no_per_field_minimum_is_invented():
+    """CLAUDE.md records that no per-field minimum has been approved for
+    Instructions, Deliverable or Acceptance Criteria: the gate measures
+    their COMBINED text."""
+    for item in task_form.fields():
+        if item.column in ("Instructions", "Deliverable",
+                           "Acceptance Criteria"):
+            assert item.min_chars == 0
+            assert "all three together" in item.help_text
+
+
+def test_assignee_and_publisher_become_roster_dropdowns():
+    roster = [m.name for m in ph_teams.team(18).members]
+    found = {f.column: f for f in task_form.fields(roster)}
+    assert found["Assigned To"].choices == tuple(roster)
+    assert found["Publisher"].choices == tuple(roster)
+
+
+def test_a_field_id_survives_a_pound_sign_in_the_column_name():
+    bound = {b.column: b for b in task_form.bind(task_form.blank_row())}
+    value = bound["Value \u00a3/week"]
+    assert value.slug.replace("-", "").isalnum()
+
+
+def test_a_problem_is_attached_to_the_field_it_names():
+    row = task_form.blank_row()
+    row["Priority"] = "HIGH"
+    check = task_form.validate(row)
+    bound = {b.column: b for b in task_form.bind(row, check)}
+    assert bound["Priority"].problems
+    assert bound["Priority"].has_error

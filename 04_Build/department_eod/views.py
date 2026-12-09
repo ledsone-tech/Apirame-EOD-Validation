@@ -12,14 +12,18 @@ resolve who is asking, which day, and which template.
 
 from __future__ import annotations
 
+import uuid
+
 from dataclasses import replace
 
+from django.core.exceptions import PermissionDenied
 from django.http import Http404
 from django.shortcuts import render
 
 from . import (access, alignment, build_stamp, cache_store, contracts,
-               groups, ph_reconcile, ph_report, ph_sheet, schedules,
-               service, source)
+               groups, ph_reconcile, ph_report, ph_sheet, ph_teams,
+               schedules, service, sheet_writer, source, task_form,
+               workspace)
 from .compat import page_context, signed_in
 
 #: The nav entry these pages mark as current.
@@ -341,3 +345,182 @@ def schedule_monitor(request):
         tabs=access.visible_departments(scope),
         current_slug="",
     ))
+
+
+# --- PH Workspace -----------------------------------------------------------
+#
+# The write path lives here, and it is the only one in this module. Three
+# rules, all enforced on the SERVER and not merely in the template:
+#
+# 1. Creating a task needs a wider scope than reading one. An employee
+#    (`SELF`) may read their own rows and may not assign work to anyone.
+#    **No approved rule says who may create a task**, so this is a
+#    deliberately conservative default and is reported as PROVISIONAL on
+#    the page rather than presented as settled.
+# 2. The team must be one the user may see. A `DEPARTMENT`-scoped lead
+#    cannot post into another team's queue by editing the form's team field.
+# 3. Nothing is written unless the request says `commit`, and even then
+#    `sheet_writer` validates again before touching Google.
+
+#: Scopes that may create a task. PROVISIONAL - see rule 1 above.
+WRITE_SCOPES = (access.ALL, access.DEPARTMENT)
+
+
+#: The PH department's slug in the access file. All five PH teams sit under
+#: it: the access model has no per-TEAM granularity today, so a
+#: DEPARTMENT-scoped lead who can see PH can write to any of the five. That
+#: is a real limitation and is stated on the page rather than papered over
+#: with a check that does not exist.
+PH_DEPARTMENT_SLUG = "ph-utharsika"
+
+
+def _may_write(scope) -> bool:
+    """Whether this scope may create a task.
+
+    The attribute is `kind`, not `scope` - `access.Scope` names it that
+    way. Reading the wrong one returns None, which is in no list, so every
+    user silently loses the button while the page still renders perfectly.
+    That is what this did before, and it is why the test below asserts a
+    real Scope object rather than a stub.
+    """
+    return getattr(scope, "kind", None) in WRITE_SCOPES
+
+
+def _covers_ph(scope) -> bool:
+    """Whether this scope reaches the PH department at all."""
+    if getattr(scope, "kind", None) == access.ALL:
+        return True
+    return PH_DEPARTMENT_SLUG in tuple(getattr(scope, "departments", ()))
+
+
+def _workspace_context(request, team, tab, scope, **extra):
+    teams = ph_teams.all_teams()
+    return page_context(
+        request, SECTION, f"PH Workspace - {team.short_name}",
+        teams=teams,
+        team=team,
+        tabs_ph=workspace.TABS,
+        tab=tab,
+        summary=ph_teams.summary(),
+        may_write=_may_write(scope) and task_form.rules_available(),
+        rules_available=task_form.rules_available(),
+        write_scopes=", ".join(WRITE_SCOPES),
+        # `notes` is always supplied by the caller, which has already added
+        # the team and rules notes to it. Defaulting it here as well passed
+        # it twice.
+        scope=scope,
+        tabs=access.visible_departments(scope),
+        current_slug="",
+        **extra)
+
+
+@signed_in(PERMISSION)
+def ph_workspace(request):
+    """The five PH teams and the five workflow tabs.
+
+    The tab is a URL parameter and the server renders one panel, so a tab is
+    linkable, survives a refresh and works without JavaScript.
+    """
+    scope = _scope(request, access.load_config())
+    team, team_note = workspace.team_for(request.GET.get("team"))
+    tab = workspace.tab_for(request.GET.get("tab"))
+
+    notes = workspace.notes_for(team, tab)
+    if team_note:
+        notes.insert(0, team_note)
+
+    panel = {}
+    if team.can_open and tab.key in (workspace.EOD_SUMMARY,
+                                     workspace.EOD_1500,
+                                     workspace.ASSIGNMENTS):
+        # Team 18 is the only configured workbook, and `ph_report` already
+        # reads it. Nothing is recomputed here.
+        store, _reason = cache_store.active_store()
+        reading = ph_sheet.cached(store=store)
+        panel["reading"] = reading
+        if reading.ok:
+            panel["report"] = ph_report.build(reading)
+
+    if not task_form.rules_available():
+        notes.append(
+            "Task creation is unavailable in this deployment: the "
+            "publisher's rule modules (collector.queue_rules) are not "
+            "importable here. The form is deliberately not offered rather "
+            "than validating against a second copy of the rules, which "
+            "would accept tasks the publisher then rejects.")
+
+    return render(request, "department_eod/ph_workspace.html",
+                  _workspace_context(request, team, tab, scope,
+                                     notes=notes, panel=panel,
+                                     form_fields=(),
+                                     check=None, result=None,
+                                     idempotency_key=""))
+
+
+@signed_in(PERMISSION)
+def ph_add_task(request):
+    """Validate, preview, and - only on an explicit commit - save.
+
+    GET renders the form. POST always validates; it writes only when the
+    request carries `commit`, so the natural first POST is a preview and
+    saving is a second, deliberate act.
+    """
+    scope = _scope(request, access.load_config())
+    team, team_note = workspace.team_for(
+        request.POST.get("team") or request.GET.get("team"))
+    tab = workspace.tab_for(workspace.ASSIGNMENTS)
+
+    values = task_form.blank_row()
+    check = None
+    result = None
+    notes = []
+    # One key per rendered form. A refresh or a double click resubmits the
+    # same key, so the second attempt is recognised as the first rather
+    # than appending a second row.
+    key = (request.POST.get("idempotency_key") or "").strip()         or uuid.uuid4().hex
+
+    if team_note:
+        notes.append(team_note)
+
+    if not task_form.rules_available():
+        # Refusing is the safe answer: without the publisher's own rules
+        # there is nothing to validate against, and a copy would drift.
+        raise Http404(
+            "Task creation is not available in this deployment: the "
+            "publisher's rule modules are not importable here.")
+
+    if request.method == "POST":
+        if not _may_write(scope):
+            # Server-side, not a hidden button: the template also hides the
+            # form, and neither is trusted on its own.
+            raise PermissionDenied(
+                "Your access scope may read this team but not create tasks "
+                "in it.")
+
+        if not _covers_ph(scope):
+            raise PermissionDenied(
+                f"Your access does not cover the PH department, so you "
+                f"cannot create a task in {team.short_name}.")
+
+        values = task_form.row_from(request.POST)
+        roster = [m.name for m in team.members]
+        check = task_form.validate(values, assignees=roster)
+
+        if request.POST.get("commit") and check.ok:
+            result = sheet_writer.append_task(
+                values, team_id=team.team_id,
+                commit=bool(request.POST.get("confirm")),
+                idempotency_key=(request.POST.get("idempotency_key") or
+                                 "").strip(),
+                actor=request.user.get_username(),
+                assignees=roster)
+
+    return render(request, "department_eod/ph_add_task.html",
+                  _workspace_context(request, team, tab, scope,
+                                     notes=notes,
+                                     form_fields=task_form.bind(
+                                         values, check,
+                                         roster=[m.name for m in
+                                                 team.members]),
+                                     check=check, result=result,
+                                     idempotency_key=key, panel={}))

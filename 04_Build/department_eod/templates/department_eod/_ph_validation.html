@@ -1,0 +1,54 @@
+{% comment %}15:00 EOD Validation — evidence, and three distinct times.{% endcomment %}
+<div class="card">
+    <h2>The three times, which are not the same value</h2>
+    <table class="data" data-no-enhance>
+        <tbody>
+            <tr><th scope="row">Approved EOD deadline</th><td>15:00 Asia/Colombo, working days</td></tr>
+            <tr><th scope="row">Sheet reconciliation cutoff</th><td><code>{{ panel.report.cutoff_at|default:"NOT VERIFIED" }}</code> &mdash; the Sheet's own</td></tr>
+            <tr><th scope="row">Board snapshot</th><td>about 15:10 Asia/Colombo</td></tr>
+        </tbody>
+    </table>
+</div>
+
+<div class="card">
+    <h2>Submission and evidence</h2>
+    <table class="data">
+        <thead>
+            <tr>
+                <th scope="col">Employee</th><th scope="col">Submission</th>
+                <th scope="col">Submitted at</th><th scope="col">Timeliness</th>
+                <th scope="col">Claimed done</th><th scope="col">Proof provided</th>
+                <th scope="col">Proof checked</th><th scope="col">Verified</th>
+                <th scope="col">Decision</th>
+            </tr>
+        </thead>
+        <tbody>
+        {% for r in panel.report.rows %}
+            <tr>
+                <td>{{ r.name }}</td>
+                <td><span class="pill {% if r.submission_status == 'SUBMITTED' %}pill-ok{% else %}pill-muted{% endif %}">{{ r.submission_status }}</span></td>
+                <td>{{ r.submitted_at|default:"NOT VERIFIED" }}</td>
+                <td><span class="pill {% if r.timeliness == 'LATE' %}pill-warn{% else %}pill-muted{% endif %}">{{ r.timeliness|default:"NOT VERIFIED" }}</span></td>
+                <td>{{ r.claimed_done }}</td>
+                <td>{{ r.evidence_provided }}</td>
+                <td>{{ r.evidence_checked }}</td>
+                <td><span class="pill pill-muted">NOT VERIFIED</span></td>
+                <td>{{ r.decision|default:"&mdash;" }}</td>
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+<div class="card">
+    <h2>Why no employee reads PASS</h2>
+    <p class="lede">
+        DONE is not VERIFIED and <code>closed_at</code> is not employee
+        completion. On seven days of Team 18 data, 434 of 466 closures were
+        system closures within 60 seconds of posting &mdash; mostly
+        QUALITY_HOLD, where the task was refused at submission and the
+        employee never saw it. Counting those would have reported 466
+        completions. No score, rank or PASS threshold has been approved, so
+        every verification result reads NOT VERIFIED by design.
+    </p>
+</div>

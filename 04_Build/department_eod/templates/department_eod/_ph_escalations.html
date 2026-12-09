@@ -1,0 +1,29 @@
+{% comment %}Escalation History — read-only, and honest about having no source.{% endcomment %}
+<div class="state state-warn">
+    <strong>No approved escalation source is configured.</strong>
+    <p>The Phase 0 audit found no approved 09:00 escalation rule in
+       <code>engine_config</code>, and no escalation table has been named as
+       this module's source of truth. An empty table here would read as
+       &ldquo;nothing was ever escalated&rdquo;, which is a different claim
+       and one this page cannot make.</p>
+    <p>What is needed: the authorised escalation table or view, and the
+       business rule that decides what an escalation is. Until then this tab
+       shows its interface and no invented rows.</p>
+</div>
+
+<div class="card">
+    <h2>What this tab will show once a source is approved</h2>
+    <table class="data" data-no-enhance>
+        <thead>
+            <tr><th scope="col">Field</th><th scope="col">Status</th></tr>
+        </thead>
+        <tbody>
+            <tr><td>Trigger reason</td><td><span class="pill pill-muted">NO SOURCE</span></td></tr>
+            <tr><td>Assigned employee</td><td><span class="pill pill-muted">NO SOURCE</span></td></tr>
+            <tr><td>Escalated to</td><td><span class="pill pill-muted">NO SOURCE</span></td></tr>
+            <tr><td>Timestamp</td><td><span class="pill pill-muted">NO SOURCE</span></td></tr>
+            <tr><td>Status and resolution</td><td><span class="pill pill-muted">NO SOURCE</span></td></tr>
+            <tr><td>Evidence reference</td><td><span class="pill pill-muted">NO SOURCE</span></td></tr>
+        </tbody>
+    </table>
+</div>
