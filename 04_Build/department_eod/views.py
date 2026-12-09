@@ -18,7 +18,8 @@ from django.http import Http404
 from django.shortcuts import render
 
 from . import (access, alignment, cache_store, contracts, groups,
-               ph_reconcile, ph_report, ph_sheet, service, source)
+               ph_reconcile, ph_report, ph_sheet, schedules, service,
+               source)
 from .compat import page_context, signed_in
 
 #: The nav entry these pages mark as current.
@@ -265,6 +266,64 @@ def group_overview(request):
         groups=all_groups,
         summary=groups.summary(),
         disagreements=disagreements,
+        notes=notes,
+        scope=scope,
+        tabs=access.visible_departments(scope),
+        current_slug="",
+    ))
+
+
+@signed_in(PERMISSION)
+def schedule_monitor(request):
+    """What the scheduled jobs were doing, and how old that knowledge is.
+
+    Read-only, and read from a snapshot rather than from the scheduler: the
+    jobs live on an operator workstation that this application cannot query.
+    The page therefore states two things separately - the job states, and
+    the age of the file they came from. A stale snapshot is labelled stale,
+    never presented as current.
+
+    No control is offered. Starting, stopping or re-registering a job from a
+    web page would need an approved write contract and an audit trail, and
+    neither exists yet.
+    """
+    scope = _scope(request, access.load_config())
+    snapshot = schedules.load()
+
+    notes = [
+        "Job state is derived from execution evidence, not from "
+        "registration. A task can be registered, enabled, and have never "
+        "run - two of these have - so 'registered' is never shown as "
+        "healthy.",
+        "Exit codes carry the meanings in CONTRACT.md section 5.1. Exit 3 "
+        "means the job ran correctly and is reporting that a row is owed a "
+        "human; exit 4 means a source was unavailable and the job refused "
+        "to invent a reading. Neither is a failure, and neither is counted "
+        "as one.",
+        "This page offers no controls. Starting or stopping a job from here "
+        "would need an approved write contract and an audit trail.",
+    ]
+
+    if snapshot.ok:
+        if snapshot.host:
+            notes.append(
+                f"Every job below runs on one machine ({snapshot.host}). "
+                f"Publishing, validation and gate recovery stop when it is "
+                f"off, and nothing here monitors whether it is on.")
+        if not snapshot.is_fresh:
+            notes.append(
+                "This snapshot is older than an hour. The shortest cadence "
+                "among these jobs is 15 minutes, so it has already missed "
+                "several runs: treat every state below as last known, not "
+                "as current.")
+
+    return render(request, "department_eod/schedules.html", page_context(
+        request, SECTION, "Schedule monitor",
+        snapshot=snapshot,
+        counts=snapshot.counts() if snapshot.ok else {},
+        not_covered=snapshot.not_covered if snapshot.ok else (),
+        attention=snapshot.needing_attention if snapshot.ok else (),
+        states=schedules,
         notes=notes,
         scope=scope,
         tabs=access.visible_departments(scope),
