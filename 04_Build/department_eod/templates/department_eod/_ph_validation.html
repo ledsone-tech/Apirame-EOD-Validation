@@ -23,7 +23,7 @@
             </tr>
         </thead>
         <tbody>
-        {% for r in panel.report.rows %}
+        {% for r in panel.rows %}
             <tr>
                 <td>{{ r.name }}</td>
                 <td><span class="pill {% if r.submission_status == 'SUBMITTED' %}pill-ok{% else %}pill-muted{% endif %}">{{ r.submission_status }}</span></td>

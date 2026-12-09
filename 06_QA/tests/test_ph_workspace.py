@@ -351,3 +351,43 @@ def test_the_detail_parts_are_defined_once():
     """Two definitions of the same set drift apart."""
     source = Path(task_form.__file__).read_text(encoding="utf-8")
     assert source.count("DETAIL_PARTS = (") == 1
+
+
+# --- a SELF scope must not read the whole team -------------------------------
+
+class _Row:
+    def __init__(self, staff_id, name):
+        self.staff_id = staff_id
+        self.name = name
+
+
+def test_a_self_scope_sees_only_its_own_row():
+    """The Department EOD page narrows rows by scope. The workspace shows
+    the same figures and must narrow them the same way: a page that renders
+    perfectly while showing every colleague's numbers fails silently."""
+    from department_eod import access
+    rows = (_Row("122", "A"), _Row("85", "B"), _Row("325", "C"))
+    scope = access.Scope(kind=access.SELF, departments=(),
+                         staff_id="85", reason="test")
+    assert [r.name for r in access.filter_rows(scope, rows)] == ["B"]
+
+
+def test_a_department_scope_still_sees_the_team():
+    from department_eod import access
+    rows = (_Row("122", "A"), _Row("85", "B"))
+    scope = access.Scope(kind=access.DEPARTMENT,
+                         departments=("ph-utharsika",),
+                         staff_id=None, reason="test")
+    assert len(access.filter_rows(scope, rows)) == 2
+
+
+def test_no_workspace_template_reads_the_unfiltered_rows():
+    """`panel.report.rows` is the whole team. The templates must read
+    `panel.rows`, which the view has already narrowed."""
+    folder = (Path(__file__).resolve().parents[2] / "04_Build" /
+              "department_eod" / "templates" / "department_eod")
+    offenders = [p.name for p in folder.glob("_ph_*.html")
+                 if "panel.report.rows" in p.read_text(encoding="utf-8")
+                 or "panel.report.reconciliation" in p.read_text(
+                     encoding="utf-8")]
+    assert not offenders, f"unfiltered rows read in: {offenders}"

@@ -439,7 +439,17 @@ def ph_workspace(request):
         reading = ph_sheet.cached(store=store)
         panel["reading"] = reading
         if reading.ok:
-            panel["report"] = ph_report.build(reading)
+            report = ph_report.build(reading)
+            panel["report"] = report
+            # The same narrowing the Department EOD page applies. Without
+            # it a SELF-scoped employee reads every colleague's assigned,
+            # claimed-done and overdue figures: the page renders perfectly
+            # and nothing fails, which is why it has to be asserted rather
+            # than looked at. Only SELF narrows; DEPARTMENT and ALL were
+            # already narrowed by the tab they were allowed to open.
+            panel["rows"] = access.filter_rows(scope, report.rows)
+            panel["reconciliation"] = access.filter_rows(
+                scope, report.reconciliation or ())
 
     if not task_form.rules_available():
         notes.append(

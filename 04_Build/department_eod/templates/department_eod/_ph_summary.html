@@ -1,6 +1,6 @@
 {% comment %}EOD Summary — Sheet counts and board counts kept apart.{% endcomment %}
 <div class="kpi-row">
-    <div class="kpi"><p class="kpi-label">Employees</p><div class="kpi-value">{{ panel.report.rows|length }}</div><p class="kpi-note">Google Sheet</p></div>
+    <div class="kpi"><p class="kpi-label">Employees</p><div class="kpi-value">{{ panel.rows|length }}</div><p class="kpi-note">Google Sheet</p></div>
     <div class="kpi"><p class="kpi-label">Work date</p><div class="kpi-value">{{ panel.report.work_date }}</div><p class="kpi-note">the Sheet's own</p></div>
     <div class="kpi"><p class="kpi-label">Verified done</p><div class="kpi-value is-absent">NOT VERIFIED</div><p class="kpi-note">no approved scoring</p></div>
     <div class="kpi"><p class="kpi-label">Source</p><div class="kpi-value is-absent">{{ panel.reading.state }}</div><p class="kpi-note">read live</p></div>
@@ -22,7 +22,7 @@
             </tr>
         </thead>
         <tbody>
-        {% for r in panel.report.rows %}
+        {% for r in panel.rows %}
             <tr>
                 <td>{{ r.name }}</td>
                 <td>{{ r.assigned_tasks }}</td>
@@ -43,13 +43,13 @@
        must not be read as one.</p>
 </div>
 
-{% if panel.report.reconciliation %}
+{% if panel.reconciliation %}
 <div class="card">
     <h2>Sheet against board &mdash; where they disagree</h2>
     <table class="data">
         <thead><tr><th scope="col">Employee</th><th scope="col">Sheet</th><th scope="col">Board</th><th scope="col">Agreement</th></tr></thead>
         <tbody>
-        {% for r in panel.report.reconciliation %}
+        {% for r in panel.reconciliation %}
             <tr>
                 <td>{{ r.name|default:r.staff_id }}</td>
                 <td>{{ r.sheet_value|default:"&mdash;" }}</td>
