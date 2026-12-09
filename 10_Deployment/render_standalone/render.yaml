@@ -1,0 +1,83 @@
+# Render Blueprint for the standalone PH / Utharsika EOD dashboard.
+#
+# This is a second, independent deployment. It does not touch the management
+# production site at eod.ledsone.co.uk, its server, or its database.
+#
+# `rootDir` matters: the service runs from this folder, while the dashboard
+# module itself is imported from ../../04_Build, so there is one copy of the
+# code and no second branch to drift.
+#
+# Every value marked `sync: false` must be set by hand in the Render
+# dashboard. None of them is in this file on purpose: this file is committed,
+# and a credential in a committed file is a published credential.
+
+services:
+  - type: web
+    name: ph-utharsika-eod
+    runtime: python
+    plan: free
+    region: frankfurt          # closest Render Free region to Asia/Colombo
+    rootDir: 10_Deployment/render_standalone
+    branch: feature/all-department-eod-dashboard
+    buildCommand: "./build.sh"
+    startCommand: "gunicorn ph_host.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --threads 4 --timeout 120 --access-logfile - --error-logfile -"
+    healthCheckPath: /login/
+
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.13.1"
+
+      # --- how this host behaves ---------------------------------------
+      # synthetic: the dashboard runs on invented rows and reads no real
+      # submission record. Changing this to `live` puts real employees' EOD
+      # records on third-party hosting, so it is a management decision, not
+      # a deployment one, and it also needs the two Google secrets below.
+      - key: DEPARTMENT_EOD_SOURCE
+        value: synthetic
+
+      - key: DJANGO_DEBUG
+        value: "False"
+      - key: DJANGO_ALLOWED_HOSTS
+        value: ".onrender.com"
+      - key: DJANGO_CSRF_TRUSTED_ORIGINS
+        value: "https://*.onrender.com"
+      - key: DJANGO_SECURE_SSL_REDIRECT
+        value: "True"
+      - key: DJANGO_LOG_LEVEL
+        value: "INFO"
+
+      # Render generates this once and keeps it across deploys, so sessions
+      # survive a redeploy. The app refuses to start without it rather than
+      # invent one, which would log everybody out on every restart.
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+
+      # --- secrets: set these in the Render dashboard ------------------
+      # Sign-in accounts, restored on every cold start because Render Free
+      # has no persistent disk. JSON, e.g.
+      #   {"manager":{"password":"<16+ chars>","superuser":true},
+      #    "arudchelvi":{"password":"<16+ chars>"}}
+      - key: PH_USERS
+        sync: false
+
+      # Who may see what. Inline rather than a file, because an uploaded
+      # file does not survive a restart and losing it denies everyone.
+      #   {"permission":null,"users":{
+      #     "manager":{"scope":"ALL"},
+      #     "arudchelvi":{"scope":"SELF","departments":["ph-utharsika"],
+      #                   "staff_id":"85"}}}
+      - key: DEPARTMENT_EOD_ACCESS_JSON
+        sync: false
+
+      # Needed ONLY when DEPARTMENT_EOD_SOURCE=live. Leave both unset while
+      # the host runs on synthetic data.
+      - key: EOD_GSHEETS_CRED_JSON
+        sync: false
+      - key: EOD_GSHEETS_TOKEN_JSON
+        sync: false
+
+      # Optional: a managed Postgres, so sessions outlive a restart. Without
+      # it the host uses SQLite on the ephemeral disk, which loses sessions
+      # but no records - the dashboard stores none.
+      - key: DATABASE_URL
+        sync: false

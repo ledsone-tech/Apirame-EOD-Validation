@@ -402,3 +402,125 @@ def test_a_nonsense_ttl_falls_back_to_the_default(monkeypatch):
 def test_the_cache_lives_outside_the_repository():
     assert "eod-dev" not in str(ph_sheet.DEFAULT_CACHE_DIR)
     assert str(ph_sheet.DEFAULT_CACHE_DIR).startswith(str(Path.home()))
+
+
+# --- which source answers ---------------------------------------------------
+
+def test_live_is_the_default(monkeypatch):
+    monkeypatch.delenv("DEPARTMENT_EOD_SOURCE", raising=False)
+    assert ph_sheet.source_mode() == ph_sheet.LIVE
+    assert ph_sheet.active_reader() is ph_sheet.read_live
+
+
+def test_synthetic_is_opt_in(monkeypatch):
+    monkeypatch.setenv("DEPARTMENT_EOD_SOURCE", "synthetic")
+    assert ph_sheet.source_mode() == ph_sheet.SYNTHETIC
+    assert ph_sheet.active_reader() is not ph_sheet.read_live
+
+
+@pytest.mark.parametrize("raw", ["typo", "LIVE_", "prod", "0", "synthetic"])
+def test_an_unrecognised_mode_discloses_nothing(monkeypatch, raw):
+    """If the intent is unclear, the safe reading is the one with no real data."""
+    monkeypatch.setenv("DEPARTMENT_EOD_SOURCE", raw)
+    assert ph_sheet.source_mode() == ph_sheet.SYNTHETIC
+
+
+def test_an_empty_value_behaves_as_unset(monkeypatch):
+    """Many shells cannot tell an empty variable from an absent one, and
+    absent must stay live or every existing deployment changes behaviour on
+    upgrade. Opting out of real data is an explicit act, not an empty one."""
+    monkeypatch.setenv("DEPARTMENT_EOD_SOURCE", "")
+    assert ph_sheet.source_mode() == ph_sheet.LIVE
+
+
+def test_live_is_case_insensitive(monkeypatch):
+    monkeypatch.setenv("DEPARTMENT_EOD_SOURCE", "  LIVE ")
+    assert ph_sheet.source_mode() == ph_sheet.LIVE
+
+
+# --- rehydration, without a quota loop --------------------------------------
+
+def test_a_requested_archive_missing_from_the_cache_forces_a_read(cache_path):
+    ph_sheet.save_cache(ph_sheet.Reading(
+        ph_sheet.FRESH, read_at=1000.0,
+        tabs={t: [["x"]] for t in ph_sheet.TABS}), cache_path)
+    calls = []
+
+    def refresh():
+        calls.append(1)
+        return ph_sheet.Reading(
+            ph_sheet.FRESH, read_at=1001.0,
+            tabs={**{t: [["x"]] for t in ph_sheet.TABS},
+                  ARCHIVE_A: [["archived"]]})
+
+    out = ph_sheet.cached(path=cache_path, ttl=900, refresh=refresh,
+                          now=lambda: 1001.0, extra_tabs=(ARCHIVE_A,))
+
+    assert calls == [1]
+    assert out.rows(ARCHIVE_A) == [["archived"]]
+
+
+def test_a_cold_cache_rehydrates(cache_path):
+    """A restart wipes the disk on Render Free; this is the normal path."""
+    fresh = ph_sheet.Reading(ph_sheet.FRESH, read_at=1.0,
+                             tabs={t: [["x"]] for t in ph_sheet.TABS})
+    out = ph_sheet.cached(path=cache_path, ttl=900, refresh=lambda: fresh)
+
+    assert out.ok
+    assert ph_sheet.load_cache(cache_path).ok
+
+
+def test_an_absent_tab_is_asked_for_once_not_every_view(cache_path):
+    """Re-reading to rediscover an absent tab is how a cache becomes a 429."""
+    calls = []
+
+    def refresh():
+        calls.append(1)
+        return ph_sheet.Reading(
+            ph_sheet.FRESH, read_at=1000.0,
+            tabs={t: [["x"]] for t in ph_sheet.TABS},
+            absent=(ARCHIVE_A,))
+
+    for _ in range(5):
+        out = ph_sheet.cached(path=cache_path, ttl=900, refresh=refresh,
+                              now=lambda: 1000.0, extra_tabs=(ARCHIVE_A,))
+
+    assert calls == [1]
+    assert ARCHIVE_A in out.absent
+
+
+def test_the_absent_list_survives_the_cache(cache_path):
+    ph_sheet.save_cache(ph_sheet.Reading(
+        ph_sheet.FRESH, read_at=1.0, tabs={"EOD Summary": [["a"]]},
+        absent=(ARCHIVE_A,)), cache_path)
+
+    assert ph_sheet.load_cache(cache_path).absent == (ARCHIVE_A,)
+
+
+def test_a_cached_tab_is_served_without_a_read(cache_path):
+    ph_sheet.save_cache(ph_sheet.Reading(
+        ph_sheet.FRESH, read_at=1000.0,
+        tabs={**{t: [["x"]] for t in ph_sheet.TABS},
+              ARCHIVE_A: [["a"]]}), cache_path)
+    calls = []
+
+    ph_sheet.cached(path=cache_path, ttl=900, now=lambda: 1100.0,
+                    extra_tabs=(ARCHIVE_A,),
+                    refresh=lambda: calls.append(1) or ph_sheet.Reading(
+                        ph_sheet.UNAVAILABLE))
+
+    assert calls == []
+
+
+def test_an_unapproved_extra_tab_is_ignored(cache_path):
+    ph_sheet.save_cache(ph_sheet.Reading(
+        ph_sheet.FRESH, read_at=1000.0,
+        tabs={t: [["x"]] for t in ph_sheet.TABS}), cache_path)
+    calls = []
+
+    ph_sheet.cached(path=cache_path, ttl=900, now=lambda: 1100.0,
+                    extra_tabs=("Central Task Queue",),
+                    refresh=lambda: calls.append(1) or ph_sheet.Reading(
+                        ph_sheet.UNAVAILABLE))
+
+    assert calls == []

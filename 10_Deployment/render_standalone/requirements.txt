@@ -1,0 +1,19 @@
+# Standalone PH / Utharsika EOD host, for Render Free.
+#
+# Django is pinned to the version the in-house Performance Measure app runs,
+# so this deployment is a true rehearsal of that one rather than a test
+# against a different framework release.
+Django==6.0.2
+gunicorn==23.0.0
+whitenoise==6.12.0
+
+# Google Sheets. Needed only when DEPARTMENT_EOD_SOURCE=live; harmless and
+# small otherwise, and installing them always keeps the two modes one image.
+gspread==6.1.4
+google-auth==2.38.0
+google-auth-oauthlib==1.2.1
+
+# Only used when DATABASE_URL is set (a managed Postgres instead of the
+# ephemeral SQLite). psycopg[binary] needs no build toolchain on Render.
+dj-database-url==2.3.0
+psycopg[binary]==3.2.3

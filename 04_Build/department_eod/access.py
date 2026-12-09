@@ -141,14 +141,36 @@ def visible_departments(scope: Scope):
 def load_config(path=None) -> dict:
     """Read the access file. A missing or malformed file grants nothing.
 
-    Default location ``config/department_eod_access.json`` relative to the
-    host project, overridable with ``DEPARTMENT_EOD_ACCESS_FILE``. The file
-    carries usernames and staff ids, so it is git-ignored; the tracked
-    template is ``config/department_eod_access.example.json``.
+    Three sources, in order:
+
+    1. an explicit ``path``;
+    2. ``DEPARTMENT_EOD_ACCESS_JSON`` - the config **inline** in the
+       environment. A platform with an ephemeral filesystem (Render Free
+       among them) loses an uploaded file on every restart, and a lost
+       access file means default-deny: everyone locked out after a redeploy
+       with nothing in the logs to say why. An environment variable survives
+       the restart;
+    3. ``DEPARTMENT_EOD_ACCESS_FILE``, else
+       ``config/department_eod_access.json`` relative to the host project.
+
+    The config carries usernames and staff ids either way, so the file is
+    git-ignored and the variable must be a secret. The tracked template is
+    ``config/department_eod_access.example.json``.
+
+    Malformed input grants nothing - never more.
     """
     import json
     import os
     from pathlib import Path
+
+    if path is None:
+        inline = os.environ.get("DEPARTMENT_EOD_ACCESS_JSON")
+        if inline:
+            try:
+                data = json.loads(inline)
+            except Exception:                      # noqa: BLE001
+                return {}
+            return data if isinstance(data, dict) else {}
 
     if path is None:
         override = os.environ.get("DEPARTMENT_EOD_ACCESS_FILE")

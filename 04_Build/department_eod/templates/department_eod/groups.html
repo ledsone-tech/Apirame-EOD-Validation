@@ -1,0 +1,104 @@
+{% extends "dashboard/base.html" %}
+{% comment %}
+Teams and departments: what is configured, and how far each one is.
+
+No stylesheet of its own. Every class here is the host's own vocabulary
+(`lede`, `card`, `table.data`, `pill`, `empty`), so this page inherits the
+production look and cannot drift from it.
+{% endcomment %}
+
+{% block content %}
+<nav class="crumbs">
+  <a href="{% url 'dashboard:index' %}">Dashboard</a> &rsaquo;
+  <a href="{% url 'department_eod:index' %}">Department EOD Validation</a> &rsaquo;
+  Teams and departments
+</nav>
+
+<h1>Teams and departments</h1>
+
+<p class="lede">
+  {{ summary.groups }} configured groups &mdash; {{ summary.ph_teams }} PH
+  Dashboard teams and {{ summary.departments }} departments &mdash; covering
+  {{ summary.people_configured }} people.
+  <strong>{{ summary.dashboards_ready }}</strong> has a dashboard built and
+  tested against its real source;
+  {{ summary.config_only }} are configured only and
+  {{ summary.source_blocked }} has a source that cannot currently be read.
+</p>
+
+{% include "department_eod/_notes.html" with notes=notes %}
+
+<h2>Configured groups</h2>
+
+<table class="data">
+  <thead>
+    <tr>
+      <th>Group</th>
+      <th>Kind</th>
+      <th>Team ID</th>
+      <th>People configured</th>
+      <th>EOD deadline</th>
+      <th>Reconciliation cutoff</th>
+      <th>Publishers</th>
+      <th>Source of record</th>
+      <th>Readiness</th>
+      <th>Dashboard</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for g in groups %}
+    <tr>
+      <td>{{ g.name }}</td>
+      <td>{% if g.is_ph_team %}PH team{% else %}Department{% endif %}</td>
+      <td>{% if g.team_id %}{{ g.team_id }}{% else %}&mdash;{% endif %}</td>
+      <td>{{ g.roster_size }}</td>
+      <td>{{ g.eod_checkpoint|default:"Not configured" }}</td>
+      <td>{{ g.reconciliation_cutoff|default:"Not configured" }}</td>
+      <td>{{ g.publisher_count }}</td>
+      <td>{{ g.source_kind }}</td>
+      <td>
+        {% if g.readiness == "DASHBOARD_READY" %}
+          <span class="pill pill-on">{{ g.readiness }}</span>
+        {% else %}
+          <span class="pill pill-off">{{ g.readiness }}</span>
+        {% endif %}
+      </td>
+      <td>
+        {% if g.has_dashboard %}
+          <a href="{% url 'department_eod:department' g.slug %}">Open</a>
+        {% else %}
+          Not built
+        {% endif %}
+      </td>
+    </tr>
+    {% empty %}
+    <tr><td colspan="10" class="empty">No group configuration was found.</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+<p class="lede">
+  &ldquo;People configured&rdquo; is the number of staff ids in that group&rsquo;s
+  own pilot file. It is a count of configuration, not of anybody&rsquo;s work,
+  and it is not evidence that those people filed anything.
+</p>
+
+<h2>What each group still needs</h2>
+
+{% for g in groups %}
+  {% if g.notes %}
+  <div class="card">
+    <h3>{{ g.name }}
+      {% if g.readiness == "DASHBOARD_READY" %}
+        <span class="pill pill-on">{{ g.readiness }}</span>
+      {% else %}
+        <span class="pill pill-off">{{ g.readiness }}</span>
+      {% endif %}
+    </h3>
+    <ul>
+      {% for note in g.notes %}<li>{{ note }}</li>{% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+{% endfor %}
+{% endblock %}

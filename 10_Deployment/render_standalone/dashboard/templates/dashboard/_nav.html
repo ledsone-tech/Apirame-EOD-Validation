@@ -1,0 +1,11 @@
+{% comment %}
+The nav for the standalone host. It carries the one section this deployment
+exists for; the in-house Performance Measure app keeps its other five, and
+this host does not pretend to have them.
+{% endcomment %}
+<a href="{% url 'dashboard:index' %}" class="{% if section == 'dashboard' %}active{% endif %}">
+    <svg><use href="#icon-home"></use></svg> Dashboard
+</a>
+<a href="{% url 'department_eod:index' %}" class="{% if section == 'department_eod' %}active{% endif %}">
+    <svg><use href="#icon-report"></use></svg> Department EOD Validation
+</a>
