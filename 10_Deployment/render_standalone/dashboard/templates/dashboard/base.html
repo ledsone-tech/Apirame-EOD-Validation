@@ -4,6 +4,19 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{% block title %}{{ title|default:"Workspace" }}{% endblock %} | {{ site_title|default:"Performance Measure" }}</title>
+    <script>
+    /* Before first paint, deliberately: a deferred script would let a light
+       page flash on a dark screen. Wrapped because localStorage throws in
+       some private-browsing modes, and a theme is not worth a broken page. */
+    (function () {
+        try {
+            var t = window.localStorage.getItem("ph-theme");
+            if (t === "dark" || t === "light") {
+                document.documentElement.setAttribute("data-theme", t);
+            }
+        } catch (e) {}
+    }());
+    </script>
     <link rel="stylesheet" href="{% static 'dashboard/app.css' %}">
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'><path fill='%232563eb' d='M32 32c17.7 0 32 14.3 32 32V400c0 8.8 7.2 16 16 16H480c17.7 0 32 14.3 32 32s-14.3 32-32 32H80c-44.2 0-80-35.8-80-80V64C0 46.3 14.3 32 32 32z'/></svg>" type="image/svg+xml">
 </head>
@@ -16,6 +29,19 @@
         <span>Performance Measure</span>
     </a>
     <div class="top-links">
+        <button type="button" class="theme-toggle" data-theme-toggle
+                aria-pressed="false" title="Switch between light and dark"
+                aria-label="Switch between light and dark">
+            <svg class="icon-light" viewBox="0 0 24 24" fill="none"
+                 stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <circle cx="12" cy="12" r="4"/>
+                <path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M19 5l-1.5 1.5M6.5 17.5L5 19"/>
+            </svg>
+            <svg class="icon-dark" viewBox="0 0 24 24" fill="none"
+                 stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z"/>
+            </svg>
+        </button>
         {% if user.is_authenticated %}
         <span class="who">Signed in as <strong>{{ user.get_username }}</strong></span>
         <form method="post" action="{% url 'dashboard:logout' %}">
@@ -50,5 +76,6 @@
 </div>
 
 {% block scripts %}{% endblock %}
+<script src="{% static 'dashboard/app.js' %}" defer></script>
 </body>
 </html>

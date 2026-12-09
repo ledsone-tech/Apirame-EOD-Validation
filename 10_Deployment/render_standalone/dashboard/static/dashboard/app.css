@@ -564,3 +564,360 @@ table.data.wide td.data-col .cell {
     }
     .main { padding: 16px; }
 }
+
+/* ===========================================================================
+   Enterprise shell: dark mode, responsive tables, interaction states
+   ---------------------------------------------------------------------------
+   Added 2026-12-09. Everything above already draws its colours from the
+   custom properties in `:root`, which is why dark mode below is a
+   redefinition of tokens rather than a second stylesheet: no rule above had
+   to change, and none did.
+
+   This lives in the HOST stylesheet on purpose. `department_eod` ships no CSS
+   of its own - it is vendored into another Django project and inherits that
+   host's vocabulary (`table.data`, `.card`, `.pill`, `.lede`, `.crumbs`,
+   `.empty`). Putting the shell here means every module page gains dark mode,
+   sticky headers and responsive tables without a single template edit, and
+   the vendored copy keeps working exactly as before.
+   =========================================================================== */
+
+/* --- dark mode -------------------------------------------------------------
+   Follows the operating system by default, and `[data-theme]` on <html>
+   overrides it in either direction so the toggle can disagree with the OS.
+   Both selectors carry the same tokens; neither is the "real" one. */
+
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+        --canvas: #0b1220;
+        --surface: #111a2b;
+        --surface-2: #162034;
+        --surface-3: #1d2941;
+
+        --chrome: #0a101c;
+        --chrome-fg: #e2e8f0;
+        --chrome-muted: #7d8da6;
+
+        --accent: #60a5fa;
+        --accent-hover: #93c5fd;
+        --accent-soft: #15243d;
+        --accent-border: #1e3a5f;
+
+        --fg: #e8edf5;
+        --fg-muted: #9aa8bd;
+        --fg-subtle: #6b7a91;
+
+        --border: #24314a;
+        --hairline: #1b2436;
+
+        --success: #4ade80;
+        --success-bg: #0d2318;
+        --warning: #fbbf24;
+        --warning-bg: #2a1f06;
+        --danger: #f87171;
+        --danger-hover: #fca5a5;
+        --danger-bg: #2b1114;
+        --info: #38bdf8;
+        --info-bg: #07243a;
+
+        color-scheme: dark;
+    }
+}
+
+:root[data-theme="dark"] {
+    --canvas: #0b1220;
+    --surface: #111a2b;
+    --surface-2: #162034;
+    --surface-3: #1d2941;
+
+    --chrome: #0a101c;
+    --chrome-fg: #e2e8f0;
+    --chrome-muted: #7d8da6;
+
+    --accent: #60a5fa;
+    --accent-hover: #93c5fd;
+    --accent-soft: #15243d;
+    --accent-border: #1e3a5f;
+
+    --fg: #e8edf5;
+    --fg-muted: #9aa8bd;
+    --fg-subtle: #6b7a91;
+
+    --border: #24314a;
+    --hairline: #1b2436;
+
+    --success: #4ade80;
+    --success-bg: #0d2318;
+    --warning: #fbbf24;
+    --warning-bg: #2a1f06;
+    --danger: #f87171;
+    --danger-hover: #fca5a5;
+    --danger-bg: #2b1114;
+    --info: #38bdf8;
+    --info-bg: #07243a;
+
+    color-scheme: dark;
+}
+
+/* --- the theme toggle ----------------------------------------------------- */
+
+.theme-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--chrome-muted);
+    cursor: pointer;
+    line-height: 0;
+}
+.theme-toggle:hover { color: var(--chrome-fg); background: #ffffff1a; }
+.theme-toggle:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+.theme-toggle svg { width: 17px; height: 17px; }
+/* One button, two icons: whichever the current theme cannot reach is shown. */
+.theme-toggle .icon-dark { display: none; }
+:root[data-theme="dark"] .theme-toggle .icon-dark { display: block; }
+:root[data-theme="dark"] .theme-toggle .icon-light { display: none; }
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .theme-toggle .icon-dark { display: block; }
+    :root:not([data-theme="light"]) .theme-toggle .icon-light { display: none; }
+}
+
+/* --- tables that survive a narrow screen ----------------------------------
+   A data table cannot reflow without losing the row relationships that make
+   it readable, so it scrolls sideways inside its card instead. The scroll
+   container is added by app.js, and the shadow only appears when there is
+   actually something off-screen. */
+
+.table-scroll {
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch;
+}
+.table-scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+table.data thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+}
+
+/* --- sortable headers ----------------------------------------------------- */
+
+table.data th.sortable {
+    cursor: pointer;
+    user-select: none;
+    padding-right: 24px;
+    position: sticky;
+}
+table.data th.sortable:hover { color: var(--fg); background: var(--surface-3); }
+table.data th.sortable::after {
+    content: "";
+    position: absolute;
+    right: 9px;
+    top: 50%;
+    width: 0;
+    height: 0;
+    margin-top: -2px;
+    border-left: 4px solid transparent;
+    border-right: 4px solid transparent;
+    border-top: 5px solid var(--fg-subtle);
+    opacity: 0;
+}
+table.data th.sortable:hover::after { opacity: 0.45; }
+table.data th[aria-sort="ascending"]::after {
+    opacity: 1;
+    border-top: none;
+    border-bottom: 5px solid var(--accent);
+}
+table.data th[aria-sort="descending"]::after {
+    opacity: 1;
+    border-top: 5px solid var(--accent);
+}
+
+/* --- the filter bar above a table ----------------------------------------- */
+
+.table-tools {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--hairline);
+    background: var(--surface-2);
+}
+.table-tools input[type="search"] {
+    flex: 1 1 200px;
+    min-width: 0;
+    max-width: 320px;
+    padding: 6px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--fg);
+    font-size: 0.8125rem;
+}
+.table-tools input[type="search"]:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -1px;
+    border-color: var(--accent-border);
+}
+.table-count {
+    color: var(--fg-muted);
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.table-no-match {
+    padding: 18px 14px;
+    color: var(--fg-muted);
+    font-size: 0.8125rem;
+}
+
+/* --- states: loading, empty, error ---------------------------------------- */
+
+.is-busy { position: relative; min-height: 80px; pointer-events: none; }
+.is-busy::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 22px;
+    height: 22px;
+    margin: -11px 0 0 -11px;
+    border: 2px solid var(--border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.7s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+/* Honour a reduced-motion preference: a spinner is decoration, and the
+   element is already marked busy for assistive technology. */
+@media (prefers-reduced-motion: reduce) {
+    .is-busy::after { animation: none; border-top-color: var(--border); }
+}
+
+.state {
+    padding: 28px 18px;
+    border-radius: var(--radius);
+    text-align: center;
+    color: var(--fg-muted);
+    font-size: 0.875rem;
+}
+.state-empty { background: var(--surface-2); border: 1px dashed var(--border); }
+.state-error {
+    background: var(--danger-bg);
+    border: 1px solid var(--danger);
+    color: var(--danger);
+    text-align: left;
+}
+.state-warn {
+    background: var(--warning-bg);
+    border: 1px solid var(--warning);
+    color: var(--warning);
+    text-align: left;
+}
+
+/* --- status pills, by meaning rather than by colour name ------------------ */
+
+.pill-ok       { background: var(--success-bg); color: var(--success); }
+.pill-warn     { background: var(--warning-bg); color: var(--warning); }
+.pill-bad      { background: var(--danger-bg);  color: var(--danger); }
+.pill-info     { background: var(--info-bg);    color: var(--info); }
+.pill-muted    { background: var(--surface-3);  color: var(--fg-muted); }
+
+/* --- KPI cards ------------------------------------------------------------ */
+
+.kpi-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 12px;
+    margin-bottom: 18px;
+}
+.kpi {
+    padding: 14px 16px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+}
+.kpi-label {
+    margin: 0 0 6px;
+    color: var(--fg-muted);
+    font-size: 0.6875rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+.kpi-value {
+    font-size: 1.5rem;
+    font-weight: 650;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+}
+.kpi-note { margin: 4px 0 0; color: var(--fg-subtle); font-size: 0.75rem; }
+/* A figure that is not a number must not be sized like one: NOT VERIFIED
+   set in 1.5rem reads as a headline result rather than an absent one. */
+.kpi-value.is-absent {
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--fg-muted);
+    letter-spacing: 0.02em;
+}
+
+/* --- narrow screens ------------------------------------------------------- */
+
+@media (max-width: 860px) {
+    .kpi-row { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+}
+
+@media (max-width: 640px) {
+    .wrap { padding-left: 14px; padding-right: 14px; }
+    .kpi-row { grid-template-columns: 1fr 1fr; gap: 8px; }
+    .kpi { padding: 11px 12px; }
+    .kpi-value { font-size: 1.25rem; }
+    table.data th,
+    table.data td { padding: 8px 10px; font-size: 0.78125rem; }
+    .table-tools { padding: 8px 10px; }
+    .table-tools input[type="search"] { max-width: none; }
+    /* The sidebar becomes a horizontal strip on a phone rather than eating
+       the first screenful. */
+    .nav {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        padding: 8px;
+    }
+    .nav-heading { display: none; }
+    .nav a { flex: 1 1 auto; justify-content: center; padding: 8px 10px; }
+}
+
+/* --- print: the operational data, nothing else ---------------------------- */
+
+@media print {
+    .nav, .topbar, .table-tools, .theme-toggle, .daypicker { display: none !important; }
+    .wrap { padding: 0; }
+    .card { border: 1px solid #ccc; break-inside: avoid; }
+    table.data thead th { position: static; }
+}
+
+/* --- visually hidden, still announced -------------------------------------
+   Used for labels that a sighted user reads from context (the filter box is
+   obviously a filter box) but a screen reader has no context for. Not
+   `display: none`, which would remove it from the accessibility tree too. */
+.sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+}

@@ -1,0 +1,169 @@
+{% extends "dashboard/base.html" %}
+{% comment %}
+Schedule monitor. Host CSS only - no stylesheet, no inline style, no script.
+The table becomes sortable and filterable through the host's app.js, which
+enhances every `table.data` on the site; nothing here asks for that.
+{% endcomment %}
+{% block content %}
+<p class="crumbs">
+    <a href="{% url 'dashboard:index' %}">Dashboard</a> &rsaquo;
+    <a href="{% url 'department_eod:index' %}">Department EOD Validation</a> &rsaquo;
+    Schedule monitor
+</p>
+
+<h1>Scheduled jobs</h1>
+<p class="lede">
+    Read-only. State is derived from execution evidence, not from whether a
+    task is registered.
+</p>
+
+{% if not snapshot.ok %}
+<div class="state state-error">
+    <strong>No job state is available.</strong>
+    <p>{{ snapshot.error }}</p>
+</div>
+{% else %}
+
+<div class="kpi-row">
+    <div class="kpi">
+        <p class="kpi-label">Jobs</p>
+        <div class="kpi-value">{{ counts.total }}</div>
+        <p class="kpi-note">on one machine</p>
+    </div>
+    <div class="kpi">
+        <p class="kpi-label">Succeeding</p>
+        <div class="kpi-value">{{ counts.OK }}</div>
+        <p class="kpi-note">last run exit 0</p>
+    </div>
+    <div class="kpi">
+        <p class="kpi-label">Running now</p>
+        <div class="kpi-value">{{ counts.RUNNING }}</div>
+        <p class="kpi-note">per the scheduler</p>
+    </div>
+    <div class="kpi">
+        <p class="kpi-label">Never run</p>
+        <div class="kpi-value">{{ counts.NEVER_RUN }}</div>
+        <p class="kpi-note">registered, no evidence</p>
+    </div>
+    <div class="kpi">
+        <p class="kpi-label">Not covered</p>
+        <div class="kpi-value">{{ not_covered|length }}</div>
+        <p class="kpi-note">needs a human</p>
+    </div>
+    <div class="kpi">
+        <p class="kpi-label">Snapshot</p>
+        {% if snapshot.is_fresh %}
+        <div class="kpi-value is-absent">current</div>
+        {% else %}
+        <div class="kpi-value is-absent">stale</div>
+        {% endif %}
+        <p class="kpi-note">{{ snapshot.taken_at|default:"no timestamp" }}</p>
+    </div>
+</div>
+
+{% if not snapshot.is_fresh %}
+<div class="state state-warn">
+    <strong>This snapshot is not current.</strong>
+    <p>
+        Every state below is the last thing known, not the state now. Run
+        <code>automation/export_schedule_snapshot.py</code> on
+        {{ snapshot.host|default:"the operator workstation" }} to refresh it.
+    </p>
+</div>
+{% endif %}
+
+{% if not_covered %}
+<div class="card">
+    <h2>Not covered &mdash; {{ not_covered|length }} job{{ not_covered|length|pluralize }}</h2>
+    <p class="lede">
+        A job in this list is not protecting anything right now, whatever its
+        schedule says. Jobs reporting exit 3 or exit 4 are deliberately
+        absent: those ran correctly.
+    </p>
+    <table class="data">
+        <thead>
+            <tr>
+                <th scope="col">Job</th>
+                <th scope="col">Group</th>
+                <th scope="col">State</th>
+                <th scope="col">Why it is not cover</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for job in not_covered %}
+            <tr>
+                <td><code>{{ job.name }}</code></td>
+                <td>{{ job.group|default:"&mdash;" }}</td>
+                <td><span class="pill {{ job.pill }}">{{ job.state }}</span></td>
+                <td>{{ job.reason }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endif %}
+
+{% if attention %}
+<div class="card">
+    <h2>Asking for a human &mdash; {{ attention|length }}</h2>
+    <p class="lede">
+        These ran correctly and finished by reporting that work is owed. They
+        are not failures and are not counted as any.
+    </p>
+    <table class="data" data-no-enhance>
+        <thead>
+            <tr>
+                <th scope="col">Job</th>
+                <th scope="col">Last run</th>
+                <th scope="col">What it is reporting</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for job in attention %}
+            <tr>
+                <td><code>{{ job.name }}</code></td>
+                <td>{{ job.last_run|default:"&mdash;" }}</td>
+                <td>{{ job.reason }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endif %}
+
+<div class="card">
+    <h2>Every job</h2>
+    <table class="data">
+        <thead>
+            <tr>
+                <th scope="col">Job</th>
+                <th scope="col">Group</th>
+                <th scope="col">State</th>
+                <th scope="col">Registered as</th>
+                <th scope="col">Last run</th>
+                <th scope="col">Next expected</th>
+                <th scope="col">Last result</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for job in snapshot.jobs %}
+            <tr>
+                <td><code>{{ job.name }}</code></td>
+                <td>{{ job.group|default:"&mdash;" }}</td>
+                <td><span class="pill {{ job.pill }}">{{ job.state }}</span></td>
+                <td>{{ job.registered_state|default:"&mdash;" }}</td>
+                <td>{% if job.last_run %}{{ job.last_run }}{% else %}<span class="pill pill-off">never</span>{% endif %}</td>
+                <td>{{ job.next_run|default:"&mdash;" }}</td>
+                <td>{% if job.last_result == None %}&mdash;{% else %}{{ job.last_result }}{% endif %}</td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="7" class="empty">The snapshot holds no jobs.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+{% endif %}
+
+{% include "department_eod/_notes.html" %}
+{% endblock %}

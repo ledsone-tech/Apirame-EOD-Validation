@@ -91,3 +91,6 @@ config/department_eod_access.json
 staticfiles/
 .vercel/
 *.sqlite3
+
+.vercel
+.env*

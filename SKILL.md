@@ -65,6 +65,24 @@ A defect was found while writing the output mapping and fixed in `1ad9d25`:
 `Source Health` deduped on column A, the work date, so the 09:00 run claimed the date and
 the 15:00 run appended nothing. **VERIFIED (2026-11-26).**
 
+## 0.1 If you were asked to build the wider platform
+
+A brief exists to turn this checker into a central work-management platform
+across all eight groups, with task creation, escalation, scheduling and a UI
+redesign. Before writing any of it, read
+`09_Documentation/PLATFORM_PHASE0_AUDIT.md`.
+
+It will save you from four specific mistakes, each of which looks reasonable:
+
+1. Building multi-team reads. The reader already takes any group; what is
+   missing is `config/sheets.json`, which no code can supply.
+2. Implementing a 09:00 escalation. No approved rule exists. Writing one
+   invents a management decision.
+3. Trusting the reported publishing schedules. Two of the six have never run.
+4. Treating `closed_at` as completion. Use `department_eod.completion`; on
+   real data 85% of one team's closures were engine refusals the employee
+   never saw.
+
 ## 1. When to use this skill
 
 Use when investigating, changing, testing, scheduling, or reviewing the **Yarl PH EOD

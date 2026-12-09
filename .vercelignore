@@ -35,13 +35,19 @@ memory/
 
 # --- the collector, publisher and scheduled automation ----------------------
 # These talk to Google and Postgres. The web host does not run them.
-automation/
+# NOTE the trailing `/*`, not `/`. Excluding the DIRECTORY makes the negation
+# below dead: once a directory is excluded nothing inside it can be brought
+# back, so `!automation/google_credentials.py` silently did nothing. Excluding
+# its CONTENTS instead leaves the negation able to re-include one file.
+#
+# This was found on the first live production deployment, 2026-12-09: the
+# dashboard refused to show any figure and reported
+# `ModuleNotFoundError: No module named 'google_credentials'`. The pattern had
+# been wrong since the file was written and could not show up on synthetic
+# data, because nothing imports that module until the source mode is `live`.
+automation/*
 # ...except the one file the dashboard itself imports. ph_sheet.py searches
 # for `google_credentials.py` and imports it when the source mode is `live`.
-# Excluding the whole folder would therefore leave a bundle that works
-# perfectly on synthetic data and fails on the day someone switches to live -
-# the worst moment to discover a missing file. It is kept, not because this
-# deployment uses it, but so that the bundle stays coherent if it ever does.
 !automation/google_credentials.py
 
 # --- credentials, tokens, databases -----------------------------------------

@@ -20,6 +20,11 @@ from django.core.wsgi import get_wsgi_application  # noqa: E402
 application = get_wsgi_application()
 
 try:
+    # The database must exist before accounts can be restored into it.
+    from vercel_app import db
+
+    db.ensure()
+
     from ph_host import bootstrap
 
     bootstrap.run()

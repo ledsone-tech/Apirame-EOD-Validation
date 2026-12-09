@@ -92,7 +92,25 @@ def load_dsn(path: Path | None = None) -> str | None:
 
     None is not an error state of its own: the caller turns it into
     `DB_UNAVAILABLE` with a reason that names the **variable**, never a value.
+
+    Two sources, env first. A serverless host has no durable filesystem to
+    keep a credential file on, so `DEPARTMENT_EOD_DSN` is how the deployed
+    function is given one; the file remains the route on a workstation and
+    on the in-house host, where it already exists. The env var wins because
+    a deployment's own configuration should beat whatever file happens to be
+    lying around in its image.
+
+    The DSN goes through the environment as one string rather than being
+    written to disk first, which is how the Google credential has to travel
+    (it is a JSON document that a library insists on opening as a file). A
+    string needs no such round trip, and not writing it means there is no
+    file to leak, no temp directory to clean up, and no window where a
+    credential sits on disk.
     """
+    from_env = os.environ.get("DEPARTMENT_EOD_DSN", "").strip()
+    if from_env:
+        return from_env
+
     path = path or dsn_file()
     try:
         if not path.is_file():
@@ -102,6 +120,30 @@ def load_dsn(path: Path | None = None) -> str | None:
         return None
     dsn = data.get("dsn") if isinstance(data, dict) else None
     return dsn or None
+
+
+#: Sent at connect time so the server itself refuses a write. A keyword
+#: argument wins over the same parameter in the DSN, so this cannot be
+#: weakened by whatever the credential file happens to contain.
+READ_ONLY_OPTIONS = "-c default_transaction_read_only=on"
+
+#: Asks the server what it will actually allow. A SELECT, so it passes the
+#: statement guard, and it mutates nothing - the brief's requirement to test
+#: effective read-only behaviour WITHOUT attempting a production write.
+READ_ONLY_PROBE = (
+    "SELECT current_setting('transaction_read_only') AS transaction_read_only,"
+    " current_setting('default_transaction_read_only') AS "
+    "default_transaction_read_only, current_user AS who")
+
+
+def verify_read_only(*, dsn: str | None = None, connect=None) -> Reading:
+    """Prove the connection is read-only at the server, mutating nothing.
+
+    A passing result means the server would reject an INSERT on this
+    connection regardless of what this repository's code does next. That is
+    the only form of this claim worth making about a write-capable account.
+    """
+    return read(READ_ONLY_PROBE, {}, dsn=dsn, connect=connect)
 
 
 def read(sql: str, params: dict, *, dsn: str | None = None,
@@ -135,7 +177,26 @@ def read(sql: str, params: dict, *, dsn: str | None = None,
 
     conn = None
     try:
-        conn = connect(dsn, connect_timeout=CONNECT_TIMEOUT)
+        # Three independent levels, because the credential in use for the
+        # Utharsika pilot (`ops_admin`) CAN write 1,126 tables in this
+        # database, including every table read here. One guard is a single
+        # point of failure in front of a production source.
+        #
+        #   1. `readonly.assert_read_only` above - refuses the statement in
+        #      Python before it is ever sent.
+        #   2. `options=-c default_transaction_read_only=on` - set at connect
+        #      time, so the SERVER refuses a write even on a statement that
+        #      somehow reached it. This is the level that does not depend on
+        #      any code in this repository being correct.
+        #   3. `set_session(readonly=True)` - the session flag, which is what
+        #      psycopg2 itself enforces per transaction.
+        #
+        # 2 is deliberately redundant with 3: `set_session` is a client call
+        # that runs AFTER the connection is open, so a failure between connect
+        # and that line would leave a writable session. The connect option
+        # closes that window, and `verify_read_only` proves both are on.
+        conn = connect(dsn, connect_timeout=CONNECT_TIMEOUT,
+                       options=READ_ONLY_OPTIONS)
         conn.set_session(readonly=True, autocommit=True)
         with conn.cursor() as cur:
             cur.execute(sql, params)
