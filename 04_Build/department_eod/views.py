@@ -17,7 +17,7 @@ from dataclasses import replace
 from django.http import Http404
 from django.shortcuts import render
 
-from . import (access, alignment, contracts, ph_reconcile,
+from . import (access, alignment, contracts, groups, ph_reconcile,
                ph_report, ph_sheet, service, source)
 from .compat import page_context, signed_in
 
@@ -215,4 +215,46 @@ def department(request, slug):
         source_view=contracts.SOURCE_VIEW,
         tabs=access.visible_departments(scope),
         current_slug=slug,
+    ))
+
+
+@signed_in(PERMISSION)
+def group_overview(request):
+    """The eight configured groups, and how far each one actually is.
+
+    This page exists to answer one question honestly: which of these can you
+    open, and why not the rest. A configuration file is not a dashboard, so
+    a group that has one is listed as `CONFIG_ONLY` and its link is absent
+    rather than dead. Where two config files disagree about a roster, the
+    disagreement is shown rather than resolved.
+    """
+    scope = _scope(request, access.load_config())
+    all_groups = groups.all_groups()
+
+    notes = [
+        "A group is listed because this repository holds a pilot file for "
+        "it. That proves configuration exists - not that a dashboard, a "
+        "reachable source, a verified roster or an approved cutoff does.",
+        "Only a group marked DASHBOARD_READY has a page built and tested "
+        "against its real source. The rest are prepared, not delivered.",
+    ]
+
+    disagreements = groups.roster_disagreements()
+    if disagreements:
+        for key, name, in_teams, in_pilot in disagreements:
+            notes.append(
+                f"{name}: config/teams.json says {in_teams} members and the "
+                f"pilot file says {in_pilot}. Both numbers are shown below "
+                f"as they are stored. Neither has been corrected here - "
+                f"which is right is a question for whoever owns those files.")
+
+    return render(request, "department_eod/groups.html", page_context(
+        request, SECTION, "Teams and departments",
+        groups=all_groups,
+        summary=groups.summary(),
+        disagreements=disagreements,
+        notes=notes,
+        scope=scope,
+        tabs=access.visible_departments(scope),
+        current_slug="",
     ))

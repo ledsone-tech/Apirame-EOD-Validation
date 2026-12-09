@@ -86,3 +86,8 @@ config/ah_sheets.json
 # Department EOD Validation module: carries usernames and staff ids.
 # Template: config/department_eod_access.example.json
 config/department_eod_access.json
+
+# Build output and local deployment state (Vercel / Django)
+staticfiles/
+.vercel/
+*.sqlite3

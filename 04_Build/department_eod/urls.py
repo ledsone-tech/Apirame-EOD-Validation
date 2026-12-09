@@ -17,5 +17,7 @@ app_name = 'department_eod'
 
 urlpatterns = [
     path('', views.index, name='index'),
+    # Before the slug route, which would otherwise swallow it.
+    path('groups/', views.group_overview, name='groups'),
     path('<slug:slug>/', views.department, name='department'),
 ]

@@ -7,3 +7,18 @@ pytest
 # Dry-run previews and the test suite do not need these.
 gspread>=6.0
 google-auth
+
+# --- Vercel deployment runtime (vercel_app/) --------------------------------
+# Appended, not substituted: everything above is what the collector, the QA
+# suite and the scheduled automation already install, and removing any of it
+# would break workflows documented in 09_Documentation/SETUP_AND_DEPLOYMENT.md.
+# Vercel reads this same file, so the web host's needs are added here rather
+# than kept in a second file that would silently drift from it.
+#
+# Postgres: psycopg2-binary above already serves dj-database-url, so no
+# second driver is pinned here.
+
+Django==6.0.2
+whitenoise==6.12.0
+dj-database-url==2.3.0
+google-auth-oauthlib==1.2.1

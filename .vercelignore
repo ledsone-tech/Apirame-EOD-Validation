@@ -1,0 +1,82 @@
+# What must never leave this machine for Vercel.
+#
+# Why this file is not optional
+# -----------------------------
+# A Git-based deployment only ever sees tracked files, so .gitignore already
+# protects it. The Vercel CLI does NOT work that way: `vercel deploy` uploads
+# the working directory and consults THIS file, not .gitignore. Without it a
+# CLI deploy would have uploaded, from this checkout:
+#
+#   03_Data/sheets_preview_t*.html   - rendered previews of five teams' real
+#                                      sheets, containing real staff names
+#   10_Deployment/.../ph_host.sqlite3 - an account table with password hashes
+#
+# Both are git-ignored and neither is in any commit, which is exactly why
+# relying on .gitignore here would have been a silent failure: everything
+# would have looked correct right up until the upload.
+#
+# The list is deny-first on whole directories that hold evidence, then the
+# specific shapes a credential takes, because a new secret is likelier to be
+# a new file in an old directory than a new directory.
+
+# --- evidence, snapshots, previews, captured data ---------------------------
+03_Data/
+01_Requirements/
+02_Discovery/
+09_Documentation/
+11_Closure/
+memory/
+
+# --- the test suite and its fixtures ----------------------------------------
+# Not needed to serve a page, and Python bundles everything reachable with no
+# tree-shaking, so this is dead weight in the function as well as a leak risk.
+06_QA/
+.pytest_cache/
+
+# --- the collector, publisher and scheduled automation ----------------------
+# These talk to Google and Postgres. The web host does not run them.
+automation/
+# ...except the one file the dashboard itself imports. ph_sheet.py searches
+# for `google_credentials.py` and imports it when the source mode is `live`.
+# Excluding the whole folder would therefore leave a bundle that works
+# perfectly on synthetic data and fails on the day someone switches to live -
+# the worst moment to discover a missing file. It is kept, not because this
+# deployment uses it, but so that the bundle stays coherent if it ever does.
+!automation/google_credentials.py
+
+# --- credentials, tokens, databases -----------------------------------------
+.env
+.env.*
+*.sqlite3
+*.db
+config/sheets.json
+config/*_mywork_sources.json
+config/*_delivery.json
+config/team_publishers*.json
+**/client_secret*.json
+**/*token*.json
+**/*credential*.json
+**/service_account*.json
+**/*.pem
+**/*.key
+
+# --- build output and local state -------------------------------------------
+# staticfiles/ is rebuilt by Vercel's own collectstatic during the build.
+staticfiles/
+.vercel/
+.git/
+**/__pycache__/
+**/*.pyc
+
+# --- the other deployment target --------------------------------------------
+# The Render host's own settings and entrypoint are not used here; only its
+# `dashboard` app is imported, and that is reached through vercel_app.settings
+# putting the directory on sys.path, so the folder itself must stay.
+10_Deployment/render_standalone/staticfiles/
+10_Deployment/render_standalone/.cache/
+
+# --- binaries that bloat the bundle -----------------------------------------
+*.docx
+*.pdf
+*.png
+*.xlsx

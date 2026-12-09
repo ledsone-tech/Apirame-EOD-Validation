@@ -1,0 +1,9 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "vercel_app/wsgi.py": {
+      "maxDuration": 60,
+      "excludeFiles": "{06_QA/**,03_Data/**,01_Requirements/**,02_Discovery/**,09_Documentation/**,11_Closure/**,memory/**,.git/**,**/__pycache__/**,**/*.pyc,**/*.docx,**/*.pdf,**/*.png}"
+    }
+  }
+}
