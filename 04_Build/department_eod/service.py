@@ -60,6 +60,56 @@ def before_todays_snapshot(day, now=None) -> bool:
     return day == now.date() and now.hour < SNAPSHOT_HOUR
 
 
+def landing_day(reports, requested_day):
+    """The day a visitor who asked for no day should land on.
+
+    Why this exists
+    ---------------
+    The overview defaulted to today, and today's snapshot lands at about
+    15:10 Asia/Colombo. So from midnight until mid-afternoon - more than
+    fifteen hours of every working day - the landing page showed every
+    department with no figures at all, under five caveat banners. The page
+    was telling the exact truth and was useless: the reader's next question
+    is always "then what DID happen", and they had to find the date picker
+    to ask it.
+
+    Returns ``(day, note)``. The day is unchanged unless **every** visible
+    department holds no row for the requested day and at least one of them
+    holds a newer or older day that does.
+
+    Two things it deliberately will not do:
+
+    * **It only applies when the caller asked for no day at all.** The
+      decision is the view's, not this function's, but it is the reason this
+      takes `requested_day` rather than reading the clock: somebody who
+      explicitly asks for today gets today's honest empty state, because
+      `parse_day` already promises that a requested day is never silently
+      swapped for another.
+    * **It never moves the day when some department has rows.** A partial
+      reading is a real reading, and jumping off it would hide the
+      departments that did report.
+    """
+    if not reports:
+        return requested_day, ""
+    if any(r.rows for r in reports):
+        return requested_day, ""
+
+    held = [r.source_max_day for r in reports if r.source_max_day]
+    if not held:
+        return requested_day, ""
+
+    best = max(held)
+    if best == requested_day:
+        return requested_day, ""
+
+    return best, (
+        f"No department holds a row for {requested_day} yet, so the most "
+        f"recent day the source does hold is shown instead: {best}. Today's "
+        f"snapshot lands at about {SNAPSHOT_HOUR}:10 Asia/Colombo. This is a "
+        f"different day's figures, not today's - use the date picker above "
+        f"to ask for another.")
+
+
 def department_report(dept, day, *, dsn=None, connect=None, scope=None):
     """Read one department and build its tab."""
     rows_reading, latest_reading = source.read_department(

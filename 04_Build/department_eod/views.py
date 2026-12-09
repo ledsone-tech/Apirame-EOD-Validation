@@ -49,6 +49,17 @@ def index(request):
     day, day_note = service.parse_day(request.GET.get("day"))
 
     reports, notes = service.overview(scope, day)
+
+    # Land on a day that has something to read. Only when the visitor asked
+    # for no day at all: an explicitly requested date is never swapped for
+    # another, which is a promise `service.parse_day` already makes.
+    if not request.GET.get("day"):
+        better, switch_note = service.landing_day(reports, day)
+        if better != day:
+            day = better
+            reports, notes = service.overview(scope, day)
+            notes.insert(0, switch_note)
+
     if day_note:
         notes.insert(0, day_note)
 
