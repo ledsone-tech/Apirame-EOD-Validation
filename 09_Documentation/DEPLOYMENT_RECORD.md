@@ -68,6 +68,7 @@ the stamp travels with the bundle, not with the alias.
 |---|---|---|---|---|
 | 2026-12-09 05:58 | `6db7545` | clean | `…-133rz8pzb` | Enterprise shell, schedule monitor, sheet registry, build stamp |
 | 2026-12-09 06:3x | `1cadc4b` | clean | `…-gwak6z8vn` | Theme toggle reported the wrong state to assistive technology |
+| 2026-12-09 06:5x | `8864b41` | clean | `…-nul6msyso` | Overview lands on a day that has figures, not on an empty today |
 
 ## Verified against the live deployment
 
