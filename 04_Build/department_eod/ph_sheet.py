@@ -273,6 +273,33 @@ def active_reader():
 
 # --- the cache -------------------------------------------------------------
 
+def to_payload(reading: Reading) -> dict:
+    """The stored shape of a reading. One definition, every backend."""
+    return {
+        "read_at": reading.read_at,
+        "title": reading.title,
+        "absent": list(reading.absent),
+        "tabs": reading.tabs,
+    }
+
+
+def from_payload(payload) -> Reading:
+    """A reading rebuilt from storage, or UNAVAILABLE and the reason why.
+
+    Always STALE, never FRESH: something that came out of storage was read
+    at some earlier moment, and `cached()` decides whether that moment is
+    recent enough. A backend cannot promote its own copy.
+    """
+    if not isinstance(payload, dict):
+        return Reading(UNAVAILABLE, error="cached reading is malformed")
+    tabs = payload.get("tabs")
+    if not isinstance(tabs, dict) or not tabs:
+        return Reading(UNAVAILABLE, error="cached reading holds no tab")
+    return Reading(STALE, tabs=tabs, read_at=payload.get("read_at"),
+                   title=payload.get("title", ""),
+                   absent=tuple(payload.get("absent") or ()))
+
+
 def load_cache(path: Path | None = None) -> Reading:
     path = path or cache_file()
     try:
@@ -282,14 +309,7 @@ def load_cache(path: Path | None = None) -> Reading:
     except Exception as exc:                       # noqa: BLE001
         return Reading(UNAVAILABLE,
                        error=f"cache unreadable: {type(exc).__name__}")
-
-    tabs = payload.get("tabs")
-    if not isinstance(tabs, dict) or not tabs:
-        return Reading(UNAVAILABLE, error="cached reading holds no tab")
-
-    return Reading(STALE, tabs=tabs, read_at=payload.get("read_at"),
-                   title=payload.get("title", ""),
-                   absent=tuple(payload.get("absent") or ()))
+    return from_payload(payload)
 
 
 def carry_archives(fresh: Reading, previous: Reading) -> Reading:
@@ -329,20 +349,38 @@ def save_cache(reading: Reading, path: Path | None = None) -> bool:
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps({
-            "read_at": reading.read_at,
-            "title": reading.title,
-            "absent": list(reading.absent),
-            "tabs": reading.tabs,
-        }), encoding="utf-8")
+        tmp.write_text(json.dumps(to_payload(reading)), encoding="utf-8")
         tmp.replace(path)
         return True
     except Exception:                              # noqa: BLE001
         return False
 
 
+class FileStore:
+    """The default store: one JSON file on local disk.
+
+    Correct wherever the process outlives the request and owns its disk -
+    a workstation, the in-house host, a long-running container. Wrong on a
+    serverless host, where each instance gets its own empty filesystem and
+    every cold start would re-read the source. See `cache_store` for a
+    store that survives the instance.
+    """
+
+    def __init__(self, path: Path | None = None):
+        self.path = path or cache_file()
+
+    def load(self) -> Reading:
+        return load_cache(self.path)
+
+    def save(self, reading: Reading) -> bool:
+        return save_cache(reading, self.path)
+
+    def describe(self) -> str:
+        return f"file {self.path}"
+
+
 def cached(*, client=None, path: Path | None = None, ttl: int | None = None,
-           refresh=None, now=None, extra_tabs=()) -> Reading:
+           refresh=None, now=None, extra_tabs=(), store=None) -> Reading:
     """The reading a page should render.
 
     Fresh cache -> serve it. Expired or absent -> refresh. A failed refresh
@@ -350,14 +388,14 @@ def cached(*, client=None, path: Path | None = None, ttl: int | None = None,
     STALE, with the reason. A failed refresh with no cache -> UNAVAILABLE,
     and the page shows the reason instead of a table.
     """
-    path = path or cache_file()
+    store = store or FileStore(path)
     ttl = ttl_seconds() if ttl is None else ttl
     extras = tuple(t for t in extra_tabs if is_approved_tab(t))
     wanted = TABS + extras
     refresh = refresh or (lambda: active_reader()(client=client, tabs=wanted))
     clock = now or time.time
 
-    have = load_cache(path)
+    have = store.load()
     if have.ok and have.read_at is not None:
         fresh_enough = clock() - have.read_at < ttl
         # A caller asking for an archive tab the cache does not hold needs a
@@ -380,7 +418,7 @@ def cached(*, client=None, path: Path | None = None, ttl: int | None = None,
     fresh = refresh()
     if fresh.ok:
         fresh = carry_archives(fresh, have)
-        save_cache(fresh, path)
+        store.save(fresh)
         return fresh
 
     if have.ok:

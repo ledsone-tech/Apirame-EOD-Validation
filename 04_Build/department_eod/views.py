@@ -17,8 +17,8 @@ from dataclasses import replace
 from django.http import Http404
 from django.shortcuts import render
 
-from . import (access, alignment, contracts, groups, ph_reconcile,
-               ph_report, ph_sheet, service, source)
+from . import (access, alignment, cache_store, contracts, groups,
+               ph_reconcile, ph_report, ph_sheet, service, source)
 from .compat import page_context, signed_in
 
 #: The nav entry these pages mark as current.
@@ -98,8 +98,15 @@ def ph_utharsika(request):
     # keeps its task detail. The reader only goes to the source when the
     # cache lacks them, so this costs nothing on a warm cache and is what
     # rehydrates one that a restart wiped.
+    # Which cache is running is a deployment fact, not a code one: a shared
+    # backend where one is configured, local disk otherwise. `cache_reason`
+    # is non-empty only for the weaker choice, and it is shown on the page,
+    # because a per-instance cache on a serverless host reads the source on
+    # every request and meets the read quota.
+    store, cache_reason = cache_store.active_store()
+
     extra = ph_sheet.archive_tabs_for(requested) if requested else ()
-    reading = ph_sheet.cached(extra_tabs=extra)
+    reading = ph_sheet.cached(extra_tabs=extra, store=store)
     dates = ph_report.available_dates(reading) if reading.ok else ()
     work_date = requested if requested in dates else (dates[0] if dates
                                                       else requested)
@@ -110,9 +117,14 @@ def ph_utharsika(request):
     if work_date and not requested:
         want = ph_sheet.archive_tabs_for(work_date)
         if any(tab not in reading.tabs for tab in want):
-            reading = ph_sheet.cached(extra_tabs=want)
+            reading = ph_sheet.cached(extra_tabs=want, store=store)
 
     report = ph_report.build(reading, work_date or None)
+
+    # Only when live. On synthetic data there is no quota to meet, and the
+    # warning would be noise on a page that already says it is a rehearsal.
+    if cache_reason and ph_sheet.source_mode() == ph_sheet.LIVE:
+        report = replace(report, notes=report.notes + (cache_reason,))
 
     # The same narrowing the board-backed tabs get. Without it a SELF-scope
     # employee opening their own tab would read the whole team's submission
