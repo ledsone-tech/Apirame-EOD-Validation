@@ -80,7 +80,23 @@ DATE = "date"
 NUMBER = "number"
 
 #: Longer answers are required for these, by `queue_rules.MIN_DETAIL_CHARS`.
-_DETAIL = {"Instructions", "Deliverable", "Acceptance Criteria"}
+#: The three columns `composed_detail()` joins before measuring. The gate
+#: counts the joined string, so these are the parts of one total, not three
+#: fields with a minimum each. Which columns they are is layout, not the
+#: rule: the rule itself (MIN_DETAIL_CHARS) is imported, never copied.
+DETAIL_PARTS = ("Instructions", "Deliverable", "Acceptance Criteria")
+_DETAIL = frozenset(DETAIL_PARTS)
+
+
+def min_detail_chars() -> int:
+    """The gate's own minimum for the JOINED detail text.
+
+    Read from `queue_rules`, never written here: a counter that promises 80
+    while the gate wants another number is worse than no counter, because it
+    is believed.
+    """
+    queue_rules, _, _ = _rules()
+    return int(queue_rules.MIN_DETAIL_CHARS)
 
 
 def priority_choices() -> tuple:
@@ -284,6 +300,21 @@ class BoundField:
         safe = "".join(c if c.isalnum() else "-"
                        for c in self.column.lower())
         return f"f-{safe.strip('-')}"
+
+    @property
+    def counts_toward_detail(self) -> bool:
+        """Its text is part of the total the gate measures."""
+        return self.column in DETAIL_PARTS
+
+    @property
+    def shows_detail_total(self) -> bool:
+        """Carries the running total - once, after the last of the three.
+
+        The number is live, so it is worth showing; printing the same line
+        under all three boxes is not. Derived from DETAIL_PARTS rather than
+        naming the column, so reordering the contract cannot strand it.
+        """
+        return self.column == DETAIL_PARTS[-1]
 
     @property
     def has_error(self) -> bool:

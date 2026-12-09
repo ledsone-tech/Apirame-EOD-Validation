@@ -93,7 +93,7 @@
 
     <div class="card">
         <h2>Task details</h2>
-        <div class="field-grid">
+        <div class="field-grid" data-detail-min="{{ min_detail_chars }}">
         {% for f in form_fields %}
             <div class="field{% if f.kind == 'textarea' %} field-wide{% endif %}{% if f.has_error %} has-error{% endif %}">
                 <label for="{{ f.slug }}">
@@ -109,6 +109,7 @@
                     </select>
                 {% elif f.kind == 'textarea' %}
                     <textarea id="{{ f.slug }}" name="{{ f.column }}" rows="4" required
+                              {% if f.counts_toward_detail %}data-detail-part{% endif %}
                               {% if f.has_error %}aria-invalid="true"{% endif %}>{{ f.value }}</textarea>
                 {% elif f.kind == 'date' %}
                     <input id="{{ f.slug }}" type="date" name="{{ f.column }}" value="{{ f.value }}" required
@@ -124,6 +125,13 @@
                 <p class="field-error">{{ p.detail }}</p>
                 {% endfor %}
                 {% if f.help_text %}<p class="field-help">{{ f.help_text }}</p>{% endif %}
+                {% if f.shows_detail_total %}
+                {% comment %}
+                Filled in by the host's app.js. Without it the page is
+                unchanged and the server still decides.
+                {% endcomment %}
+                <p class="field-help" data-detail-total hidden></p>
+                {% endif %}
             </div>
         {% endfor %}
         </div>

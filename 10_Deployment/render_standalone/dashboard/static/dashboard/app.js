@@ -290,9 +290,59 @@
         });
     }
 
+
+    /* ----------------------------------------------------------------
+       Combined detail counter.
+
+       The publisher's quality gate joins Instructions, Deliverable and
+       Acceptance Criteria and measures the RESULT. People read three boxes
+       and assume three separate rules, so they write a long first box and
+       two short ones, or three short ones that look complete, and only find
+       out after submitting. This counts what the gate counts, as they type.
+
+       The number comes from the server (`data-detail-min`), not from here.
+       Nothing is enforced client-side: the server still decides, and with
+       JavaScript off the page behaves exactly as before.
+    ---------------------------------------------------------------- */
+
+    function wireDetailCounter() {
+        var grid = document.querySelector("[data-detail-min]");
+        if (!grid) { return; }
+        var minimum = parseInt(grid.getAttribute("data-detail-min"), 10);
+        if (!minimum || minimum < 1) { return; }
+
+        var parts = grid.querySelectorAll("[data-detail-part]");
+        var readouts = grid.querySelectorAll("[data-detail-total]");
+        if (!parts.length || !readouts.length) { return; }
+
+        function update() {
+            var total = 0;
+            Array.prototype.forEach.call(parts, function (box) {
+                total += box.value.trim().length;
+            });
+            var short = total < minimum;
+            var text = short
+                ? ("All three together: " + total + " of " + minimum +
+                   " characters the gate needs.")
+                : ("All three together: " + total + " characters. The gate's "
+                   + "minimum of " + minimum + " is met.");
+            Array.prototype.forEach.call(readouts, function (out) {
+                out.textContent = text;
+                out.hidden = false;
+                out.classList.toggle("is-short", short);
+            });
+        }
+
+        Array.prototype.forEach.call(parts, function (box) {
+            box.addEventListener("input", update);
+        });
+        update();
+    }
+
     function start() {
         try { wireThemeToggle(); } catch (e) { /* keep going */ }
         try { enhanceTables(); } catch (e) { /* page remains usable */ }
+        try { wireDetailCounter(); } catch (e) { /* server still decides */ }
     }
 
     if (document.readyState === "loading") {

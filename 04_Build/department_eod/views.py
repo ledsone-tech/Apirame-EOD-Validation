@@ -518,6 +518,7 @@ def ph_add_task(request):
     return render(request, "department_eod/ph_add_task.html",
                   _workspace_context(request, team, tab, scope,
                                      notes=notes,
+                                     min_detail_chars=task_form.min_detail_chars(),
                                      form_fields=task_form.bind(
                                          values, check,
                                          roster=[m.name for m in

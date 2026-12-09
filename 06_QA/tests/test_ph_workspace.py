@@ -286,3 +286,68 @@ def test_no_template_carries_a_multiline_django_comment():
                 bad.append(path.name)
                 break
     assert not bad, f"multi-line {{# #}} comments render as text in: {bad}"
+
+
+def test_the_detail_total_is_shown_once_not_under_every_box():
+    bound = task_form.bind(task_form.blank_row())
+    counted = [b.column for b in bound if b.counts_toward_detail]
+    showing = [b.column for b in bound if b.shows_detail_total]
+    assert counted == list(DETAIL_COLUMNS)
+    assert showing == [DETAIL_COLUMNS[-1]]
+
+
+def test_the_counters_threshold_is_the_gates_own():
+    """A counter promising a number the gate does not use is worse than no
+    counter, because it is believed."""
+    from collector import queue_rules
+    assert task_form.min_detail_chars() == queue_rules.MIN_DETAIL_CHARS
+
+
+# --- the vendored host, where `collector` does not exist ---------------------
+
+def test_the_module_imports_with_no_collector_package():
+    """Tamilselvan's host vendors `department_eod` without `collector`. A
+    module-scope `from collector import ...` makes `manage.py check` fail
+    there, which takes the whole site down, not just this feature."""
+    import ast
+    source = Path(task_form.__file__).read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    for node in tree.body:                       # module scope only
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            name = getattr(node, "module", "") or ""
+            assert not name.startswith("collector"), \
+                f"line {node.lineno} imports collector at module scope"
+
+
+def test_task_creation_reports_unavailable_rather_than_crashing(monkeypatch):
+    """Where the rules cannot be imported the form must say so. The
+    alternative - copying the twelve columns and the gate thresholds into
+    this module so it works everywhere - would put two copies of one rule
+    set in two repositories with no test able to compare them."""
+    def boom():
+        raise ModuleNotFoundError("No module named 'collector'")
+    monkeypatch.setattr(task_form, "_rules", boom)
+    assert task_form.rules_available() is False
+
+
+def test_there_is_no_fallback_copy_of_the_contract(monkeypatch):
+    """The form must have no second source for the twelve columns.
+
+    A fallback list would let it keep rendering where `collector` is absent
+    - and silently accept tasks the real publisher then refuses, closing
+    them the same instant with QUALITY_HOLD. Better to offer nothing than a
+    form judged by a copy of the rules.
+    """
+    def boom():
+        raise ModuleNotFoundError("No module named 'collector'")
+    monkeypatch.setattr(task_form, "_rules", boom)
+    for call in (task_form.fields, task_form.priority_choices,
+                 task_form.min_detail_chars):
+        with pytest.raises(ModuleNotFoundError):
+            call()
+
+
+def test_the_detail_parts_are_defined_once():
+    """Two definitions of the same set drift apart."""
+    source = Path(task_form.__file__).read_text(encoding="utf-8")
+    assert source.count("DETAIL_PARTS = (") == 1

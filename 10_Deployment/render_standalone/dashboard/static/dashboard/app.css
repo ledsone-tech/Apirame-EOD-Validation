@@ -554,7 +554,13 @@ table.data.wide td.data-col .cell {
 }
 
 @media (max-width: 860px) {
-    .shell { flex-direction: column; }
+    /* `align-items: flex-start` is right while the shell is a row - it stops
+       the nav stretching to the tallest column. Turned on its side it means
+       something else entirely: the cross axis is now horizontal, so .main
+       sizes to its CONTENT, and a wide table makes the whole page wider than
+       the screen. `.main { min-width: 0 }` cannot help, because the item is
+       not being shrunk - it is being asked for its max-content width. */
+    .shell { flex-direction: column; align-items: stretch; }
     .nav {
         flex: none;
         width: 100%;
@@ -1077,9 +1083,18 @@ table.data th[aria-sort="descending"]::after {
     background: color-mix(in srgb, var(--success) 10%, transparent);
 }
 
+.field-help[data-detail-total] { font-weight: 600; color: var(--fg-muted); }
+.field-help[data-detail-total].is-short { color: var(--warn-fg, #b45309); }
+
 @media (max-width: 640px) {
     .page-head { flex-direction: column; align-items: stretch; }
     .button-primary, .button-ghost { justify-content: center; }
     .field-grid { grid-template-columns: 1fr; }
-    .team-chip-text small { display: none; }
+    /* Each chip takes the row. Five teams side by side at this width leaves
+       every name clipped mid-word, and the team you are looking at is the
+       one piece of context the whole page hangs on. */
+    .team-strip { flex-direction: column; align-items: stretch; }
+    .team-chip { width: 100%; }
+    .strip-label { margin-bottom: .15rem; }
+    .kpi-row { grid-template-columns: 1fr; }
 }
