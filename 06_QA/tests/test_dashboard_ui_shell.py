@@ -142,6 +142,30 @@ def test_the_enhancement_script_is_deferred(base):
     assert re.search(r"app\.js'[^>]*defer|defer[^>]*app\.js", base)
 
 
+def test_the_toggle_reports_its_state_rather_than_the_templates_guess(js):
+    """Found by probing the rendered page, not by reading the code.
+
+    With dark mode active the button still reported `aria-pressed="false"`,
+    so a screen reader was told the toggle was off while the dark theme was
+    plainly on. The click handler had always been right; nothing had ever
+    set the INITIAL value, and the template cannot - it ships a literal
+    because the server sees neither localStorage nor the OS setting.
+    """
+    assert "syncToggleState" in js
+    wiring = js[js.index("function wireThemeToggle"):]
+    # Everything before the first listener is the startup path.
+    body = wiring[:wiring.index("addEventListener")]
+    assert "syncToggleState(buttons)" in body, (
+        "the toggle's state is never synced before the first click")
+
+
+def test_the_toggle_follows_the_os_until_the_user_chooses(js):
+    """Otherwise the label goes stale when a machine switches to dark in the
+    evening and the user has expressed no preference of their own."""
+    assert "prefers-color-scheme: dark" in js
+    assert "storedTheme()" in js
+
+
 def test_the_toggle_exists_and_is_labelled(base):
     assert "data-theme-toggle" in base
     assert "aria-label" in base[base.index("data-theme-toggle") - 300:
