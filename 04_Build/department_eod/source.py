@@ -92,7 +92,25 @@ def load_dsn(path: Path | None = None) -> str | None:
 
     None is not an error state of its own: the caller turns it into
     `DB_UNAVAILABLE` with a reason that names the **variable**, never a value.
+
+    Two sources, env first. A serverless host has no durable filesystem to
+    keep a credential file on, so `DEPARTMENT_EOD_DSN` is how the deployed
+    function is given one; the file remains the route on a workstation and
+    on the in-house host, where it already exists. The env var wins because
+    a deployment's own configuration should beat whatever file happens to be
+    lying around in its image.
+
+    The DSN goes through the environment as one string rather than being
+    written to disk first, which is how the Google credential has to travel
+    (it is a JSON document that a library insists on opening as a file). A
+    string needs no such round trip, and not writing it means there is no
+    file to leak, no temp directory to clean up, and no window where a
+    credential sits on disk.
     """
+    from_env = os.environ.get("DEPARTMENT_EOD_DSN", "").strip()
+    if from_env:
+        return from_env
+
     path = path or dsn_file()
     try:
         if not path.is_file():
