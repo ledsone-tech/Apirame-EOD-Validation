@@ -4133,6 +4133,52 @@ and so an approval. Carried in §7 below.
 
 ---
 
+## 6.2 Approved BLOS keys, read from the database
+
+Verified 2026-12-09 by a read-only query against `staging_ai.engine_config`
+in `order_management_copy` (host 178.18.248.100:5435). These are the values
+the engine itself holds; nothing in this section is a value this project
+chose.
+
+| Key | Value | What it governs |
+|---|---|---|
+| `eod_deadline_sl` | **15:00** | The approved EOD submission deadline, Asia/Colombo. |
+| `eod_deadline_departments` | 14 departments, `\|`-separated | Who the deadline applies to. Includes `Portfolio Holders`, `Amazon`, `EBay`, `Digital Marketing`. |
+| `eod_extra_departments` | `Workflow Automation Team\|Development Team\|Technical Team` | Departments carrying an additional obligation. |
+| `eod_announce_windows_sl` | `06:30-08:30\|10:30-17:30` | When the engine may announce. |
+| `eod_outcome_window_days` | `7` | Outcome measurement window. |
+| `eod_outcome_exclude_status` | `Cancelled\|Canceled\|Refunded` | Statuses excluded from outcome. |
+| `eod_outcome_flat_pct` | `5` | Flat percentage used in outcome calculation. |
+| `eod_pilot_lead_staff_id` | `136` | The pilot lead: Utharsika. |
+
+### 6.2.1 What 17:15 is, and what it is not
+
+**17:15 is not an approved EOD submission deadline.** It is the pilot
+*reconciliation cutoff* carried in `config/team18_pilot.json`, and the
+database holds no such value: a query for any row storing `17:15`, `17:45`,
+`17:50` or `17:55` in `engine_config` returns **zero rows** (verified
+2026-12-09). The approved deadline is `eod_deadline_sl = 15:00` and nothing
+else.
+
+The two measure different acts. 15:00 is when an employee must have filed.
+17:15 is when this project stops waiting for the board to catch up before
+comparing the two sources. Treating the later time as the deadline would
+silently forgive 2 hours 15 minutes of lateness.
+
+Teams 19, 20, 22 and 23 carry Team 18's cutoff marked
+`INHERITED_FROM_TEAM18_NOT_INDEPENDENTLY_VERIFIED`. That marking is accurate
+and must not be removed without a measurement of each team's own working
+pattern. Every team's management sign-off is still `PENDING`.
+
+### 6.2.2 No scoring policy is approved
+
+`staging_ai.person_eod_daily` and `staging_ai.completion_review` both carry a
+`score` column, and `completion_review` carries `verdict` and
+`human_verdict`. **This project reads none of them as an employee score.** No
+BLOS scoring policy has been approved, so no score, rank, grade or PASS is
+emitted - the rule in `CLAUDE.md` and section 4.4 above. The columns exist;
+their approval does not.
+
 ## 7. Open items
 
 | # | Item | Owner | Blocks |
