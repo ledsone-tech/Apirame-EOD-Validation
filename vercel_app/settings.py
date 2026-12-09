@@ -58,6 +58,27 @@ os.environ.setdefault("DEPARTMENT_EOD_CONFIG_DIR", str(REPO_ROOT / "config"))
 
 from ph_host.settings import *  # noqa: F401,F403,E402
 
+# --- live data and DEBUG must never be true together -------------------------
+#
+# Verified 2026-12-09: with DEPARTMENT_EOD_SOURCE=live, DJANGO_DEBUG=True was
+# accepted, and it also turned SESSION_COOKIE_SECURE off. That combination
+# serves real employee records with Django's traceback page enabled, over a
+# cookie that may travel in clear - a traceback carries local variables, so
+# an error while rendering the dashboard would print the very rows the access
+# rules exist to narrow, to whoever triggered it.
+#
+# Refusing to start is the only safe answer. A warning would be read later,
+# by someone looking at logs they only open when something else has already
+# gone wrong; a dashboard that does not come up is noticed immediately, and
+# the fix is one environment variable. This mirrors the SECRET_KEY refusal in
+# `ph_host.settings`, for the same reason.
+if DEBUG and os.environ.get("DEPARTMENT_EOD_SOURCE", "").strip().lower() == "live":
+    raise RuntimeError(
+        "DJANGO_DEBUG is true while DEPARTMENT_EOD_SOURCE is 'live'. "
+        "Refusing to start: Django's debug page would expose real employee "
+        "records in tracebacks, and DEBUG also disables the secure-cookie "
+        "flag. Set DJANGO_DEBUG=False for live data, or run synthetic.")
+
 # --- the Vercel delta --------------------------------------------------------
 
 BASE_DIR = REPO_ROOT
