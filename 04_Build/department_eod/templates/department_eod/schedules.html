@@ -165,5 +165,38 @@ enhances every `table.data` on the site; nothing here asks for that.
 
 {% endif %}
 
+<div class="card">
+    <h2>What is running here</h2>
+    {% if build.known %}
+    <table class="data" data-no-enhance>
+        <tbody>
+            <tr>
+                <th scope="row">Deployed commit</th>
+                <td>
+                    <code>{{ build.short }}</code>
+                    <span class="pill {{ build.pill }}">{{ build.state }}</span>
+                </td>
+            </tr>
+            <tr><th scope="row">Branch</th><td><code>{{ build.branch }}</code></td></tr>
+            <tr><th scope="row">Change</th><td>{{ build.subject }}</td></tr>
+            <tr><th scope="row">Stamped at upload</th><td>{{ build.stamped_at }}</td></tr>
+        </tbody>
+    </table>
+    {% if build.note %}
+    <div class="state state-warn"><p>{{ build.note }}</p></div>
+    {% endif %}
+    <p class="lede">
+        To roll back, redeploy the previous commit and re-stamp it. The
+        platform records no Git reference for a CLI deploy, so this stamp is
+        the only link between what is running and what is in the repository.
+    </p>
+    {% else %}
+    <div class="state state-warn">
+        <strong>This deployment carries no build stamp.</strong>
+        <p>{{ build.note }}</p>
+    </div>
+    {% endif %}
+</div>
+
 {% include "department_eod/_notes.html" %}
 {% endblock %}

@@ -94,3 +94,9 @@ staticfiles/
 
 .vercel
 .env*
+
+# One upload's provenance, written by automation/stamp_build.py at deploy
+# time. It describes a deployment, not the source, so it is not committed -
+# but it MUST reach the Vercel bundle, so it is deliberately absent from
+# .vercelignore.
+build_stamp.json

@@ -17,9 +17,9 @@ from dataclasses import replace
 from django.http import Http404
 from django.shortcuts import render
 
-from . import (access, alignment, cache_store, contracts, groups,
-               ph_reconcile, ph_report, ph_sheet, schedules, service,
-               source)
+from . import (access, alignment, build_stamp, cache_store, contracts,
+               groups, ph_reconcile, ph_report, ph_sheet, schedules,
+               service, source)
 from .compat import page_context, signed_in
 
 #: The nav entry these pages mark as current.
@@ -319,6 +319,7 @@ def schedule_monitor(request):
 
     return render(request, "department_eod/schedules.html", page_context(
         request, SECTION, "Schedule monitor",
+        build=build_stamp.load(),
         snapshot=snapshot,
         counts=snapshot.counts() if snapshot.ok else {},
         not_covered=snapshot.not_covered if snapshot.ok else (),
