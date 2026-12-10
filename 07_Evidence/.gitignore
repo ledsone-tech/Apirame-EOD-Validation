@@ -1,1 +1,8 @@
 .task_feed_key
+
+# Production UI evidence: screenshots of the live dashboard and readings of
+# the five team workbooks. They carry employee names, workbook titles and
+# real row data, and CLAUDE.md forbids committing staff names, spreadsheet
+# ids, snapshots or previews. The folder stays on disk as the durable,
+# company-readable evidence location; only this rule is committed.
+ui_screenshots/

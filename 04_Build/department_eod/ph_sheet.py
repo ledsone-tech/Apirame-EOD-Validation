@@ -173,8 +173,18 @@ def cache_dir() -> Path:
     return Path(override) if override else DEFAULT_CACHE_DIR
 
 
-def cache_file() -> Path:
-    return cache_dir() / "ph_eod_sheet.json"
+def cache_file(namespace: str = "") -> Path:
+    """One file per workbook.
+
+    A namespace is required once more than one team has a workbook: a
+    single cache file would hold whichever team was read last, and the
+    next team's page would render those rows under its own name. The
+    name is reduced to safe characters so a group key can never climb
+    out of the cache directory.
+    """
+    safe = "".join(c for c in str(namespace) if c.isalnum() or c in "-_")
+    return cache_dir() / (f"ph_eod_sheet_{safe}.json" if safe
+                          else "ph_eod_sheet.json")
 
 
 def ttl_seconds() -> int:
@@ -366,8 +376,9 @@ class FileStore:
     store that survives the instance.
     """
 
-    def __init__(self, path: Path | None = None):
-        self.path = path or cache_file()
+    def __init__(self, path: Path | None = None, *, namespace: str = ""):
+        self.path = path or cache_file(namespace)
+        self.namespace = namespace
 
     def load(self) -> Reading:
         return load_cache(self.path)
@@ -380,8 +391,15 @@ class FileStore:
 
 
 def cached(*, client=None, path: Path | None = None, ttl: int | None = None,
-           refresh=None, now=None, extra_tabs=(), store=None) -> Reading:
+           refresh=None, now=None, extra_tabs=(), store=None,
+           sheet_id: str = SHEET_ID) -> Reading:
     """The reading a page should render.
+
+    `sheet_id` is which workbook to read. It defaults to Team 18's only
+    so that existing single-team callers keep working; the PH Workspace
+    passes the selected team's own id, because the five teams each have
+    their own workbook and a default here would quietly serve Team 18's
+    rows under another team's name.
 
     Fresh cache -> serve it. Expired or absent -> refresh. A failed refresh
     with a cache behind it -> serve the **last verified reading**, marked
@@ -392,7 +410,8 @@ def cached(*, client=None, path: Path | None = None, ttl: int | None = None,
     ttl = ttl_seconds() if ttl is None else ttl
     extras = tuple(t for t in extra_tabs if is_approved_tab(t))
     wanted = TABS + extras
-    refresh = refresh or (lambda: active_reader()(client=client, tabs=wanted))
+    refresh = refresh or (lambda: active_reader()(client=client, tabs=wanted,
+                                                  sheet_id=sheet_id))
     clock = now or time.time
 
     have = store.load()

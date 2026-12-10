@@ -22,8 +22,8 @@ from django.shortcuts import render
 
 from . import (access, alignment, build_stamp, cache_store, contracts,
                groups, ph_reconcile, ph_report, ph_sheet, ph_teams,
-               schedules, service, sheet_writer, source, task_form,
-               workspace)
+               schedules, service, sheet_registry, sheet_writer, source,
+               task_form, workspace)
 from .compat import page_context, signed_in
 
 #: The nav entry these pages mark as current.
@@ -439,13 +439,26 @@ def ph_workspace(request):
     if team.can_open and tab.key in (workspace.EOD_SUMMARY,
                                      workspace.EOD_1500,
                                      workspace.ASSIGNMENTS):
-        # Team 18 is the only configured workbook, and `ph_report` already
-        # reads it. Nothing is recomputed here.
-        store, _reason = cache_store.active_store()
-        reading = ph_sheet.cached(store=store)
+        # THIS team's workbook, and a cache of its own.
+        #
+        # `cached()` defaults to Team 18's id, and `active_store()`
+        # defaulted to one cache for everybody. While Team 18 was the
+        # only configured team the default was invisibly right; the
+        # moment a second team is configured it serves Team 18's rows
+        # under that team's name, and the page looks perfect while doing
+        # it. Both are passed explicitly, and the team's id comes from
+        # the registry - which never falls back to another team's id.
+        entry = sheet_registry.for_group(team.key)
+        store, _reason = cache_store.active_store(namespace=team.key)
+        reading = ph_sheet.cached(store=store, sheet_id=entry.sheet_id)
         panel["reading"] = reading
+        panel["source_id_tail"] = entry.sheet_id[-4:] if entry.sheet_id else ""
         if reading.ok:
-            report = ph_report.build(reading)
+            # THIS team's roster, for the same reason as the sheet id.
+            # `build` defaults to Team 18's, which decides both which
+            # rows survive and which people are named as absent.
+            report = ph_report.build(
+                reading, roster=ph_report.roster_for(team))
             panel["report"] = report
             # The same narrowing the Department EOD page applies. Without
             # it a SELF-scoped employee reads every colleague's assigned,
