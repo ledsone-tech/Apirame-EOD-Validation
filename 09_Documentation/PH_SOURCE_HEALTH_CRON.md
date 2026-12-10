@@ -66,8 +66,17 @@ CRON_SECRET=<any 16+ characters> \
 python manage.py runserver   # then curl the path above against 127.0.0.1:8000
 ```
 
-Expect `405` on `POST`, `401` on a wrong or absent bearer token, and
-`503` if `CRON_SECRET` is unset or shorter than 16 characters.
+Expect `401` on a wrong or absent bearer token, `503` if `CRON_SECRET` is
+unset or shorter than 16 characters, and **`403` on `POST`, `PUT`, `PATCH`
+and `DELETE`** — Django's CSRF middleware refuses an unsafe method before
+the view is reached, so the view's own `405` never gets to answer in
+production. Measured 2026-12-10.
+
+**Never put the secret in a URL.** A query string is recorded verbatim in
+Vercel's request log and Django's access log. The endpoint refuses to read
+a token from one, and the first production smoke test proved why by leaking
+the live secret into the log while demonstrating that refusal — it had to be
+rotated. Use the `Authorization` header; headers are not logged.
 
 ---
 

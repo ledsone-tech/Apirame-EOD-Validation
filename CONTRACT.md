@@ -4010,9 +4010,23 @@ set *before* the deploy that is to use it.
   about.
 * `hmac.compare_digest`, so response time carries no partial-match signal.
 * **The token is read from the header only** — never a query string, which
-  is recorded in access logs and browser history.
-* `GET`/`HEAD` only, and the `405` is returned **before** authorisation is
-  considered, so a mistaken `POST` cannot read as a credential problem.
+  is recorded in access logs and browser history. **This is not
+  theoretical.** On 2026-12-10 the first production smoke test probed the
+  refusal by putting the live secret in a query string, and Vercel's request
+  log and Django's access log both recorded the URL verbatim:
+  `"GET /api/cron/ph-source-health/?secret=<the secret> HTTP/1.1" 401`.
+  The refusal worked; the probe did not. **The secret was rotated and the
+  deployment remade**, and the smoke script now sends a decoy value for that
+  probe. A bearer token in a header is not logged; one in a URL always is.
+* `GET`/`HEAD` only, and the view's `405` is returned **before**
+  authorisation is considered, so a mistaken `POST` cannot read as a
+  credential problem. **Measured on production 2026-12-10: every unsafe
+  method actually answers `403`, not `405`** — Django's
+  `CsrfViewMiddleware` rejects it before the view is reached
+  (`Forbidden (Referer checking failed - no Referer.)`), for `POST`, `PUT`,
+  `PATCH` and `DELETE` alike. The view's `405` is defence in depth behind
+  that, and is what the tests exercise. Either way no unsafe method reaches
+  any code; the recorded behaviour is the middleware's.
 * A `401` says `{"error": "unauthorized"}` and nothing else. Whether the
   header was absent, malformed or wrong is not the caller's business.
 * **Nothing about the secret is logged or returned** — not its value, not
