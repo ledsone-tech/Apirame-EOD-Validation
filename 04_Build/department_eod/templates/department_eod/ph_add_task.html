@@ -52,6 +52,25 @@
             </tr>
             <tr><th scope="row">Task ID / BP Ref</th>
                 <td><span class="pill pill-muted">NOT ISSUED</span> issued by the publisher, never by this form</td></tr>
+            {% if result.ok %}
+            <tr><th scope="row">Visible in the queue</th>
+                <td>
+                    {% comment %}
+                    The written sequence asks for this step, and it is
+                    the only one a reader can check for themselves: a
+                    save that this page reports as DONE and that never
+                    appears on the queue tab is exactly the failure the
+                    readback cannot catch on its own, because the
+                    readback reads the row it just wrote.
+                    {% endcomment %}
+                    <a href="{% url 'department_eod:ph_workspace' %}?team={{ team.slug }}&amp;tab=tasks">Open
+                    Today&rsquo;s Tasks for {{ team.short_name }}</a>
+                    and find the row. That tab reads the worksheet again
+                    from the start, so the task appearing there is
+                    independent confirmation; this page reporting a save
+                    is not.
+                </td></tr>
+            {% endif %}
         </tbody>
     </table>
 </div>

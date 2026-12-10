@@ -4900,3 +4900,114 @@ the D1 v3 annex's history-loss blocker was already fixed by
 **No production database row and no Google cell was created, changed or
 deleted.** No approval is recorded here that has not been given: D1 itself is
 `AWAITING REQUESTER CONFIRMATION` (DM-7).
+
+### 1.37 The PH Workspace renders the worksheet, not a summary of it — IMPLEMENTED 2026-12-10
+
+#### Six tabs, one worksheet each
+
+`workspace.SOURCE_TAB` maps each tab to exactly one worksheet, and
+`workspace.TABS` carries six in this order: Today's Assignments,
+**Today's Tasks**, 09:00 Assignment QA, Escalation History, EOD Summary,
+15:00 EOD Validation. The five original keys are unchanged, so a URL
+anyone has already shared still opens the same panel.
+
+| Tab | Worksheet | Header row | Columns |
+|---|---|---|---|
+| assignments | `Today's Assignments` | 4 | 16 |
+| tasks | `Central Task Queue` | 4 | 20 |
+| qa0900 | `09-00 Assignment QA` | 4 | 17 |
+| escalations | `Escalation History` | 4 | 22 |
+| summary | `EOD Summary` | **1** | 25 |
+| validation | `15-00 EOD Validation` | 4 | 23 |
+
+#### Why the page was showing summaries
+
+Not the templates. `ph_sheet.TABS` listed five worksheets, so three were
+never read at all; and `EOD Summary` has no banner, so its header is on
+row 1 while the other five are on row 4. One hard-coded header row is
+wrong for both — it eats the banner as data or the header as a banner.
+
+#### Headers are read by name, every time
+
+`ph_tabs.SCHEMA` is the capture verified against all five live workbooks
+on 2026-12-10. It is used **only to report drift**, never to decide what
+to render: the columns shown are the worksheet's own, in its own order,
+read from its own header row. A renamed column therefore appears under
+its new name beside a `SCHEMA_DRIFT` warning, instead of vanishing.
+
+Verified: one header signature per worksheet across all five teams. No
+team needed a special case, and none is coded.
+
+#### One batched read
+
+`read_live` fetches every worksheet in a single `values_batch_get`.
+Eight worksheets per team would otherwise be eight requests against a
+per-minute read quota already shared with six publish workers.
+
+#### Role scope on dict rows, failing closed
+
+`access.filter_rows` matches `row.staff_id` on report objects and cannot
+be used on worksheet rows; two of the six worksheets carry no staff id
+at all. `ph_tabs.narrow` uses the id column where the worksheet has one
+and the person's name where it does not, and when it can identify the
+reader by **neither** it returns **no rows** with a note saying so.
+Showing every colleague's figures to someone scoped to their own renders
+perfectly and is the reason this fails closed rather than open.
+
+#### What a published task is
+
+`ph_tabs.queue_states` counts SAVED_TO_SHEET, PENDING_SYNC, PUBLISHED,
+FAILED and system-closed separately. **PUBLISHED is decided by a BP
+reference being present**, never by a `Sync Status` cell claiming
+success — the cell is written by the same code that would be wrong about
+it. A row with no Task ID is counted, not skipped: that skip once hid an
+URGENT task for a whole day. Cancelled, withdrawn, superseded,
+system-closed and QUALITY_HOLD rows are shown, labelled, and are never
+employee completions.
+
+#### Task origin is read, never inferred
+
+From the worksheet's own `Task Source` cell. A blank cell reads
+**UNKNOWN** and stays that way. A Discord task and a lead's task can be
+worded identically, so a title is not evidence of an origin.
+
+#### No CSS and no JavaScript were added
+
+The module ships neither (§1.1), including inline `style` attributes.
+The instruction's expandable rows and column-visibility control are met
+with `<details>`, a server-side `?cols=all`, the host's existing
+`.table-scroll`, and a plain GET form for the filters.
+
+A template filter was built for the dynamic columns and then **removed**:
+`{% load %}` resolves only from an installed app's `templatetags`, and
+this module is vendored into hosts whose `INSTALLED_APPS` and template
+`libraries` it does not control. `Table.display_rows` pairs each column
+with its value in Python instead. It rendered locally and would have
+raised `TemplateSyntaxError` in production; the render tests caught it.
+
+#### The work date travels
+
+With every tab link and every team link. Choosing a date and changing
+tab must not reset to every date, because the next tab then reads as a
+much busier day than the one being looked at. A date another team has no
+rows on shows as "no rows match" with a way to clear it — never as a
+different day's work.
+
+The dates offered are the worksheet's own, never the clock: on a Monday
+the newest date it holds is Friday's. The default is **every date**, so
+Escalation History shows the history the instruction asks for; no date
+is invented and no new business limit is introduced.
+
+#### A refresh is bounded, filtering is free
+
+Filtering narrows the cached reading and costs no Google quota. Only
+`?refresh=1` re-reads, and only once every `MIN_REFRESH_SECONDS` (§1.34).
+
+#### A form save is still not a publish
+
+`ph_add_task` reports the Sheet write, the readback, `PENDING_SYNC`, and
+`NOT ISSUED` for the Task ID and BP reference, and now links to Today's
+Tasks. That link is the only step a reader can verify independently: the
+readback re-reads the row it just wrote, whereas the queue tab reads the
+worksheet from the start. No publisher is activated and no dry-run
+restriction is bypassed.

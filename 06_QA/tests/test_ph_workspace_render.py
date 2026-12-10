@@ -290,3 +290,43 @@ def test_a_teams_page_names_only_its_own_lead(reading, signed_in_manager,
     data = body[start:] if start >= 0 else body
     for other in ("Thuwaraga", "Jubista", "Jasmini"):
         assert other not in data, f"{tab} leaked {other}"
+
+
+# --- the selected team and work date survive a tab change -------------------
+
+def test_the_work_date_travels_with_every_tab_link(reading,
+                                                   signed_in_manager):
+    """Choosing a date and changing tab must not reset to every date."""
+    body = html(get(signed_in_manager, team="team18", tab="validation",
+                    date=DAY))
+    for item in workspace.TABS:
+        assert (f'tab={item.key}&amp;date={DAY}' in body), item.key
+
+
+def test_the_work_date_travels_with_every_team_link(reading,
+                                                    signed_in_manager):
+    body = html(get(signed_in_manager, team="team18", tab="summary",
+                    date=DAY))
+    for team in TEAMS:
+        assert f'team={team}&amp;tab=summary&amp;date={DAY}' in body, team
+
+
+def test_no_date_means_no_date_parameter_on_the_links(reading,
+                                                      signed_in_manager):
+    """An empty date must not become ?date= on every link."""
+    body = html(get(signed_in_manager, team="team18", tab="summary"))
+    assert "&amp;date=" not in body
+
+
+def test_the_selected_tab_is_the_only_one_marked_current(reading,
+                                                         signed_in_manager):
+    for item in workspace.TABS:
+        body = html(get(signed_in_manager, team="team18", tab=item.key))
+        assert body.count('aria-selected="true"') == 1, item.key
+
+
+def test_the_selected_team_survives_a_tab_change(reading,
+                                                 signed_in_manager):
+    body = html(get(signed_in_manager, team="team22", tab="tasks"))
+    for item in workspace.TABS:
+        assert f'href="?team=team22&amp;tab={item.key}' in body, item.key

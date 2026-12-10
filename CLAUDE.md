@@ -1,7 +1,7 @@
 # Yarl PH EOD Validation, team-configurable
 
 A read-only, evidence-based end-of-day (EOD) checker for PH Dashboard teams 18, 19, 20, 22 and 23
-(23 people). It reads task records and each person's updates, judges what can be evidenced, and
+(24 people). It reads task records and each person's updates, judges what can be evidenced, and
 publishes one private Google Sheet per team for the team lead.
 
 ## Start of every session
