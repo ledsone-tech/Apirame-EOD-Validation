@@ -266,7 +266,14 @@ def group_overview(request):
     disagreement is shown rather than resolved.
     """
     scope = _scope(request, access.load_config())
-    all_groups = groups.all_groups()
+    # Narrowed. This page used to render every configured group to every
+    # signed-in user - eight names, eight roster sizes and eight
+    # readiness states - with `scope` used for the navigation only. A
+    # team leader could read the whole company's delivery posture from a
+    # page that was never meant to be a disclosure.
+    all_groups = tuple(g for g in groups.all_groups()
+                       if access.may_open_group(scope, g.key))
+    hidden = len(groups.all_groups()) - len(all_groups)
 
     notes = [
         "A group is listed because this repository holds a pilot file for "
@@ -276,8 +283,16 @@ def group_overview(request):
         "against its real source. The rest are prepared, not delivered.",
     ]
 
+    if hidden:
+        notes.append(
+            f"{hidden} further group(s) exist and are not shown, because "
+            f"your access does not include them. The count is given so "
+            f"that a short list is not mistaken for the whole company.")
+
     disagreements = groups.roster_disagreements()
     if disagreements:
+        disagreements = tuple(
+            d for d in disagreements if access.may_open_group(scope, d[0]))
         for key, name, in_teams, in_pilot in disagreements:
             notes.append(
                 f"{name}: config/teams.json says {in_teams} members and the "
@@ -288,7 +303,7 @@ def group_overview(request):
     return render(request, "department_eod/groups.html", page_context(
         request, SECTION, "Teams and departments",
         groups=all_groups,
-        summary=groups.summary(),
+        summary=groups.summary(all_groups),
         disagreements=disagreements,
         notes=notes,
         scope=scope,
@@ -314,6 +329,20 @@ def schedule_monitor(request):
     scope = _scope(request, access.load_config())
     snapshot = schedules.load()
 
+    # Narrowed by the job's own `group`, which the exporter already
+    # records. Before this the page handed every signed-in user all 26
+    # Windows jobs across every department - their names, their last run
+    # and their failures. `Snapshot` derives its counts, `not_covered`
+    # and `needing_attention` from `jobs`, so replacing `jobs` narrows
+    # the whole page rather than only the table.
+    hidden_jobs = 0
+    if snapshot.ok:
+        from dataclasses import replace as _replace
+        visible = tuple(j for j in snapshot.jobs
+                        if access.may_open_group(scope, j.group))
+        hidden_jobs = len(snapshot.jobs) - len(visible)
+        snapshot = _replace(snapshot, jobs=visible)
+
     notes = [
         "Job state is derived from execution evidence, not from "
         "registration. A task can be registered, enabled, and have never "
@@ -327,6 +356,15 @@ def schedule_monitor(request):
         "This page offers no controls. Starting or stopping a job from here "
         "would need an approved write contract and an audit trail.",
     ]
+
+    if hidden_jobs:
+        notes.append(
+            f"{hidden_jobs} further scheduled job(s) exist on this host "
+            f"and are not shown, because your access does not include "
+            f"the team or department they belong to. A job this build "
+            f"cannot place against either is shown to the main admin "
+            f"only, so a short list here is not evidence that the rest "
+            f"are healthy.")
 
     if snapshot.ok:
         if snapshot.host:
@@ -405,14 +443,60 @@ def _may_write(scope) -> bool:
 
 
 def _covers_ph(scope) -> bool:
-    """Whether this scope reaches the PH department at all."""
-    if getattr(scope, "kind", None) == access.ALL:
-        return True
-    return PH_DEPARTMENT_SLUG in tuple(getattr(scope, "departments", ()))
+    """Whether this scope reaches any PH team at all.
+
+    Delegates, so that "can this user reach PH" has one answer in one
+    module. It used to ask whether the PH department slug was in
+    `scope.departments`, which a TEAM_LEADER never holds - a team leader
+    would have been told they do not cover PH while holding a PH team.
+    """
+    return access.covers_ph(scope)
+
+
+def _team_for(request, scope, raw):
+    """The team this request may open, or `Http404`.
+
+    THE team check for the whole module. Both PH views call it and
+    neither resolves a team any other way, because the hole it closes was
+    exactly a resolver that did not ask: `workspace.team_for` honours
+    whatever `?team=` says, so before this every signed-in reader of the
+    PH Workspace could page through all five teams' workbooks by editing
+    one query parameter, whatever their scope said.
+
+    `Http404`, not `PermissionDenied`: a 403 on `?team=23` confirms that
+    team 23 exists and has a workbook, which is the first thing worth
+    knowing if you are trying the parameter in the first place. An
+    unauthorised team is answered exactly as a nonexistent one.
+    """
+    raw = (raw or "").strip()
+    if not raw:
+        team = access.default_team_for(scope)
+        if team is None:
+            # Not a 404: the page itself is not the secret, and a reader
+            # with no team at all is owed the reason rather than a dead
+            # end they will report as a bug.
+            raise PermissionDenied(
+                "Your access does not include any PH team, so the PH "
+                "Workspace has nothing to show you. Ask the main admin "
+                "to assign a team or a department.")
+        return team, ""
+
+    team, note = workspace.team_for(raw)
+    # `workspace.team_for` falls back to the default team when the value
+    # is not a team at all. That fallback must be re-checked, or an
+    # unauthorised user types `?team=nonsense` and is handed the default
+    # team's workbook by the error path.
+    if not scope.may_open_team(team.key):
+        raise Http404(
+            f"no PH team named '{raw}' for this user")
+    return team, note
 
 
 def _workspace_context(request, team, tab, scope, **extra):
-    teams = ph_teams.all_teams()
+    # The switcher, narrowed. The server refuses an unauthorised `?team=`
+    # whatever is drawn here, but a switcher offering four teams that
+    # answer 404 is its own bug report.
+    teams = access.visible_teams(scope)
     return page_context(
         request, SECTION, f"PH Workspace - {team.short_name}",
         teams=teams,
@@ -442,7 +526,7 @@ def ph_workspace(request):
     linkable, survives a refresh and works without JavaScript.
     """
     scope = _scope(request, access.load_config())
-    team, team_note = workspace.team_for(request.GET.get("team"))
+    team, team_note = _team_for(request, scope, request.GET.get("team"))
     tab = workspace.tab_for(request.GET.get("tab"))
 
     notes = workspace.notes_for(team, tab)
@@ -625,7 +709,8 @@ def ph_add_task(request):
     saving is a second, deliberate act.
     """
     scope = _scope(request, access.load_config())
-    team, team_note = workspace.team_for(
+    team, team_note = _team_for(
+        request, scope,
         request.POST.get("team") or request.GET.get("team"))
     tab = workspace.tab_for(workspace.ASSIGNMENTS)
 
@@ -661,10 +746,16 @@ def ph_add_task(request):
                 "Your access scope may read this team but not create tasks "
                 "in it.")
 
-        if not _covers_ph(scope):
+        # Per TEAM, not per department. `_team_for` has already refused a
+        # team this scope may not open, so this is the second of two
+        # checks on the same fact and deliberately so: the read path and
+        # the write path must not be able to disagree about who may touch
+        # a team's queue, and a future edit that loosens one will still
+        # meet the other.
+        if not scope.may_open_team(team.key):
             raise PermissionDenied(
-                f"Your access does not cover the PH department, so you "
-                f"cannot create a task in {team.short_name}.")
+                f"Your access does not include {team.short_name}, so you "
+                f"cannot create a task in that team.")
 
         values = task_form.row_from(request.POST)
         roster = [m.name for m in team.members]
