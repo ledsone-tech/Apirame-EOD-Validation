@@ -3,7 +3,8 @@
   "_provenance": {
     "source": "ph_dashboard.ph_allocation_team joined to ph_allocation_employee (read-only, via the Ledsone Postgres MCP)",
     "captured_on": "2026-11-09",
-    "note": "sub_team and expected_staff_ids are only known for team 18 (taken from the original pilot code). For the other teams they are null until checked against staging_ai; staff_id is resolved at run time through the staffUserId bridge, never stored here."
+    "note": "sub_team and expected_staff_ids are only known for team 18 (taken from the original pilot code). For the other teams they are null until checked against staging_ai; staff_id is resolved at run time through the staffUserId bridge, never stored here.",
+    "teams_23_reconciled": "2026-12-10: team 23 held five people here and SIX in both the Jasmini workbook and live ph_allocation_employee. Neethira Bens (alloc_emp_id 169, staffUserId 273, joinedOn NULL) was added from that table - the source named above. She has no row in staging_ai.ph_holder_staff_map, so her staff_id stays unresolved and she reports NOT VERIFIED rather than being left off the roster, where she was invisible. Separately: the staff_user_id values here match the bridge, NOT live ph_allocation_employee, which has since moved Thuwaraga 122->229, Paul Roshan 49->123 and Saranya 66->213. They were deliberately NOT changed - the bridge still holds the old values, so editing them here would break identity resolution instead of fixing it. Refresh and confirm the bridge first."
   },
   "teams": [
     {
@@ -66,7 +67,8 @@
         {"alloc_emp_id": 162, "name": "Dilani", "staff_user_id": 77, "is_lead": false},
         {"alloc_emp_id": 163, "name": "Prasath", "staff_user_id": 163, "is_lead": false},
         {"alloc_emp_id": 164, "name": "Saranya", "staff_user_id": 66, "is_lead": false},
-        {"alloc_emp_id": 165, "name": "Theepana", "staff_user_id": 71, "is_lead": false}
+        {"alloc_emp_id": 165, "name": "Theepana", "staff_user_id": 71, "is_lead": false},
+        {"alloc_emp_id": 169, "name": "Neethira Bens", "staff_user_id": 273, "is_lead": false}
       ]
     }
   ]

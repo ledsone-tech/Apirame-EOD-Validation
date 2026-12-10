@@ -47,8 +47,22 @@ class FakeWorksheet:
         self.appended = None
         self.table_range = None
 
-    def get_values(self, _range):
-        return [list(r) for r in self.rows[:sheet_writer.HEADER_SCAN_ROWS]]
+    def get_values(self, cell_range):
+        """Honour the range's start row, as Sheets does.
+
+        `get_values("A4:ZZ")` returns rows **from 4**, not from 1. The
+        duplicate guard counts offsets from whatever it is handed, so a
+        fake that ignores the range makes the arithmetic look wrong when
+        it is right.
+        """
+        start = 1
+        digits = "".join(c for c in cell_range.split(":")[0] if c.isdigit())
+        if digits:
+            start = int(digits)
+        end = cell_range.split(":")[-1]
+        end_digits = "".join(c for c in end if c.isdigit())
+        stop = int(end_digits) if end_digits else len(self.rows)
+        return [list(r) for r in self.rows[start - 1:stop]]
 
     def row_values(self, number):
         if 1 <= number <= len(self.rows):
@@ -164,3 +178,96 @@ def test_a_publisher_owned_column_stays_empty_in_the_written_line(column):
         if header in row and header not in sheet_writer.PROTECTED_COLUMNS:
             line[index] = row[header]
     assert line[headers.index(column)] == ""
+
+
+# --- the durable duplicate guard --------------------------------------------
+
+def twin_sheet():
+    """A banner sheet already holding one real task."""
+    sheet = banner_sheet()
+    row = [""] * len(REAL_HEADER)
+    row[0] = "TMP-18-0007"
+    row[REAL_HEADER.index("Task Title")] = "Fix the hero image on B0ABC"
+    row[REAL_HEADER.index("Assigned To")] = "Jathisha"
+    row[REAL_HEADER.index("Assignment Date")] = "2026-12-10"
+    sheet.rows.append(row)
+    return sheet
+
+
+def task(title="Fix the hero image on B0ABC", who="Jathisha",
+         when="2026-12-10"):
+    return {"Task Title": title, "Assigned To": who,
+            "Assignment Date": when}
+
+
+def test_an_identical_task_is_found_on_the_sheet():
+    """Same title, same person, same date."""
+    sheet = twin_sheet()
+    _, headers = sheet_writer._find_header(sheet)
+    assert sheet_writer._existing_row(sheet, 4, headers, task()) == 6
+
+
+def test_the_match_ignores_case_and_surrounding_space():
+    sheet = twin_sheet()
+    _, headers = sheet_writer._find_header(sheet)
+    loose = task(title="  fix the HERO image on B0ABC ", who=" jathisha ")
+    assert sheet_writer._existing_row(sheet, 4, headers, loose) == 6
+
+
+@pytest.mark.parametrize("different", [
+    {"title": "Fix the hero image on B0XYZ"},     # another ASIN
+    {"who": "Abinayaa"},                          # another person
+    {"when": "2026-12-11"},                       # another day
+])
+def test_a_task_that_differs_in_any_of_the_three_is_not_a_twin(different):
+    """A second round on another day, or for someone else, must go in."""
+    sheet = twin_sheet()
+    _, headers = sheet_writer._find_header(sheet)
+    assert sheet_writer._existing_row(sheet, 4, headers,
+                                      task(**different)) == 0
+
+
+def test_a_blank_title_matches_nothing():
+    sheet = twin_sheet()
+    _, headers = sheet_writer._find_header(sheet)
+    assert sheet_writer._existing_row(sheet, 4, headers, task(title="")) == 0
+
+
+def test_the_banner_rows_are_never_matched():
+    """The scan starts below the header, so row 1's title cannot match."""
+    sheet = twin_sheet()
+    _, headers = sheet_writer._find_header(sheet)
+    banner = sheet.rows[0][0]
+    assert sheet_writer._existing_row(sheet, 4, headers,
+                                      task(title=banner)) == 0
+
+
+def test_a_failed_read_does_not_block_the_write():
+    """This guard may not be the thing that refuses a write."""
+    class Broken(FakeWorksheet):
+        def get_values(self, _range):
+            if _range.startswith("A4:"):
+                raise RuntimeError("429")
+            return super().get_values(_range)
+
+    sheet = Broken(twin_sheet().rows)
+    _, headers = sheet_writer._find_header(sheet)
+    assert sheet_writer._existing_row(sheet, 4, headers, task()) == 0
+
+
+def test_the_keys_are_three_form_fields_and_none_is_publisher_owned():
+    for key in sheet_writer.TWIN_KEYS:
+        assert key in COLUMNS, f"{key} is not a form field"
+        assert key not in sheet_writer.PROTECTED_COLUMNS
+
+
+def test_the_commit_path_consults_the_sheet_before_appending():
+    """Pinned as source: the guard must run on the write, not the preview."""
+    body = (REPO / "04_Build" / "department_eod"
+            / "sheet_writer.py").read_text(encoding="utf-8")
+    start = body.index("def append_task(")
+    block = body[start:]
+    guard = block.index("_existing_row(")
+    append = block.index("worksheet.append_row(")
+    assert guard < append, (
+        "the duplicate guard must be consulted before the append")

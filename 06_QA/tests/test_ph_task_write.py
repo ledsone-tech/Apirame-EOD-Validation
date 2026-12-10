@@ -277,14 +277,44 @@ def test_a_duplicate_reports_the_original_row(good, roster):
 
 
 def test_two_different_keys_do_append_twice(good, roster):
-    """Idempotency must not swallow a genuine second task."""
+    """Idempotency must not swallow a genuine second task.
+
+    "Genuine" now means a *different* task. The row is also matched
+    against the Sheet on title + person + assignment date, because the
+    audit log the key is checked against does not survive a request on
+    the serverless host, so the key alone would stop nothing there. Two
+    keys for two real tasks must still both land - that is what this
+    asserts; the identical case is asserted below.
+    """
     sheet = FakeSheet()
     client = FakeClient(sheet)
-    for key in ("a", "b"):
-        sheet_writer.append_task(good, team_id=TEAM, commit=True,
+    for key, title in (("a", "Reshoot SKU 1234's gallery images"),
+                       ("b", "Reshoot SKU 5678's gallery images")):
+        row = dict(good)
+        row["Task Title"] = title
+        sheet_writer.append_task(row, team_id=TEAM, commit=True,
                                  client=client, assignees=roster,
                                  idempotency_key=key)
-    assert len(sheet.rows) == 3
+    assert len(sheet.rows) == 3, [r[4] for r in sheet.rows[1:]]
+
+
+def test_two_different_keys_cannot_append_the_same_task_twice(good, roster):
+    """The durable half of the guard: the Sheet is asked, not just the log.
+
+    A retry that reaches a fresh serverless instance arrives with a new
+    key and an empty audit log. Without this the second attempt appends
+    a second identical row to the lead's queue.
+    """
+    sheet = FakeSheet()
+    client = FakeClient(sheet)
+    states = []
+    for key in ("a", "b"):
+        out = sheet_writer.append_task(good, team_id=TEAM, commit=True,
+                                       client=client, assignees=roster,
+                                       idempotency_key=key)
+        states.append(out.state)
+    assert states == [sheet_writer.SAVED, sheet_writer.DUPLICATE], states
+    assert len(sheet.rows) == 2, "a second identical row was written"
 
 
 # --- audit -------------------------------------------------------------------

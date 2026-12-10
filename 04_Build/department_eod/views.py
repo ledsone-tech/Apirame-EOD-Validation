@@ -378,6 +378,15 @@ WRITE_SCOPES = (access.ALL, access.DEPARTMENT)
 #: with a check that does not exist.
 PH_DEPARTMENT_SLUG = "ph-utharsika"
 
+#: How old a cached reading must be before `?refresh=1` re-reads Google.
+#:
+#: The bound is the point: the Sheets quota counts **requests per minute
+#: per user** and six publish workers already poll every 20 seconds, so a
+#: refresh control that always re-reads turns one impatient operator into
+#: the 429 that stops the workers. 90 seconds is shorter than any
+#: checkpoint and long enough that repeated clicking costs nothing.
+MIN_REFRESH_SECONDS = 90
+
 
 def _may_write(scope) -> bool:
     """Whether this scope may create a task.
@@ -410,6 +419,7 @@ def _workspace_context(request, team, tab, scope, **extra):
         may_write=_may_write(scope) and task_form.rules_available(),
         rules_available=task_form.rules_available(),
         write_scopes=", ".join(WRITE_SCOPES),
+        min_refresh_seconds=MIN_REFRESH_SECONDS,
         # `notes` is always supplied by the caller, which has already added
         # the team and rules notes to it. Defaulting it here as well passed
         # it twice.
@@ -450,7 +460,35 @@ def ph_workspace(request):
         # the registry - which never falls back to another team's id.
         entry = sheet_registry.for_group(team.key)
         store, _reason = cache_store.active_store(namespace=team.key)
-        reading = ph_sheet.cached(store=store, sheet_id=entry.sheet_id)
+
+        # A hard refresh, bounded so it cannot become the quota problem
+        # the cache exists to prevent. `?refresh=1` asks for a re-read;
+        # it is honoured only when the cached reading is already older
+        # than MIN_REFRESH_SECONDS, and refused with a reason otherwise.
+        # Without that bound a reload button is an unrestricted read on
+        # every click, and six publish workers already share the
+        # per-minute quota.
+        asked = bool(request.GET.get("refresh"))
+        refreshed, refusal = False, ""
+        if asked:
+            have = store.load()
+            age = ph_sheet.age_of(have)
+            if age is None or age >= MIN_REFRESH_SECONDS:
+                refreshed = True
+            else:
+                refusal = (
+                    f"Not re-read: this reading is {int(age)} seconds old "
+                    f"and a refresh is allowed once every "
+                    f"{MIN_REFRESH_SECONDS}. The Google per-minute read "
+                    f"quota is shared with the publish workers, so a "
+                    f"reload button that always re-reads is how a quota "
+                    f"failure happens. The figures below are unchanged.")
+        reading = ph_sheet.cached(store=store, sheet_id=entry.sheet_id,
+                                  ttl=0 if refreshed else None)
+        panel["refresh_asked"] = asked
+        panel["refreshed"] = refreshed
+        if refusal:
+            notes.append(refusal)
         panel["reading"] = reading
         panel["source_id_tail"] = entry.sheet_id[-4:] if entry.sheet_id else ""
         if reading.ok:

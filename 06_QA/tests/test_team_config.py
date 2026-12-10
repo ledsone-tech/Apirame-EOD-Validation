@@ -9,13 +9,19 @@ import pytest
 from collector import team_config
 from collector.team_config import TeamConfigError, get_team, load_teams
 
-EXPECTED_SIZES = {18: 5, 19: 6, 20: 4, 22: 3, 23: 5}
+#: 24 people, not 23. Team 23 was five here and **six** in both the
+#: Jasmini workbook and the authoritative source this config names in
+#: its own provenance - ph_dashboard.ph_allocation_team joined to
+#: ph_allocation_employee. Neethira Bens (alloc_emp_id 169,
+#: staffUserId 273) was missing. Reconciled 2026-12-10 against that
+#: table, read-only. Change this only with the same evidence.
+EXPECTED_SIZES = {18: 5, 19: 6, 20: 4, 22: 3, 23: 6}
 
 
-def test_shipped_config_covers_all_five_teams_and_23_people():
+def test_shipped_config_covers_all_five_teams_and_24_people():
     teams = load_teams()
     assert {tid: len(t.members) for tid, t in teams.items()} == EXPECTED_SIZES
-    assert sum(len(t.members) for t in teams.values()) == 23
+    assert sum(len(t.members) for t in teams.values()) == 24
 
 
 @pytest.mark.parametrize("team_id", sorted(EXPECTED_SIZES))

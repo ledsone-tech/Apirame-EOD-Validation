@@ -77,7 +77,7 @@ def test_csv_round_trips_with_the_sheet_columns():
     text = sheet_rows.to_csv(_rows())
     back = list(csv.DictReader(io.StringIO(text)))
     assert list(back[0].keys()) == sheet_rows.COLUMNS
-    assert len(back) == 23
+    assert len(back) == 24  # see test_team_config EXPECTED_SIZES
 
 
 def test_anonymised_rows_contain_no_name_from_the_config():
@@ -92,7 +92,7 @@ def test_anonymised_rows_contain_no_name_from_the_config():
 def test_real_snapshot_gives_23_rows_and_flags_the_two_unmapped_people():
     snap = ms.load_snapshot(REAL_SNAPSHOT)
     rows = sheet_rows.build_rows(ms.summarise_all(snap, load_teams()), snap)
-    assert len(rows) == 23
+    assert len(rows) == 24  # see test_team_config EXPECTED_SIZES
     unmapped = [r for r in rows if "no staff_id link" in r["Why (col J)"]]
     assert len(unmapped) == 2
     assert all(r["Validation (col A)"] == NOT_VERIFIED for r in unmapped)

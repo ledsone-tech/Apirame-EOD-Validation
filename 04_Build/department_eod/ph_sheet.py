@@ -187,6 +187,23 @@ def cache_file(namespace: str = "") -> Path:
                           else "ph_eod_sheet.json")
 
 
+def age_of(reading, now=None):
+    """Seconds since a reading was taken, or None when that is unknown.
+
+    None means "no usable cached reading", which a caller deciding
+    whether a manual refresh is affordable must read as *yes, re-read* -
+    there is nothing to protect. It is deliberately not 0, which would
+    read as "just now".
+    """
+    if reading is None or not getattr(reading, "ok", False):
+        return None
+    read_at = getattr(reading, "read_at", None)
+    if read_at is None:
+        return None
+    clock = now or time.time
+    return max(0.0, clock() - read_at)
+
+
 def ttl_seconds() -> int:
     raw = os.environ.get("DEPARTMENT_EOD_CACHE_TTL")
     try:

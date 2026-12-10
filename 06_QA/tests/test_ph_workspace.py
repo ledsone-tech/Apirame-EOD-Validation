@@ -52,7 +52,10 @@ def test_all_five_ph_teams_are_present():
 def test_each_team_carries_its_own_roster():
     sizes = {t.team_id: t.roster_size for t in ph_teams.all_teams()}
     assert all(n > 0 for n in sizes.values())
-    assert sum(sizes.values()) == 23
+    # 24 since 2026-12-10: Neethira Bens was missing from team 23.
+    # Reconciled against ph_allocation_employee, which this
+    # config's own provenance names as its source.
+    assert sum(sizes.values()) == 24
 
 
 def test_the_teams_are_named_for_their_leads():
