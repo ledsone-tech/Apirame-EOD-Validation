@@ -6,6 +6,36 @@ PASS: no BP reference, because the board scope is shut.**
 Deployed `8c6113a`. 5001 tests pass (2 pre-existing live-Google
 failures).
 
+## Parallel track: `feature/rbac-three-roles` (worktree `Apirame-RBAC`)
+
+Separate branch, separate worktree, **nothing deployed**. Production is
+still the publishing branch's `8c6113a`. The section above is that
+branch's status and is not mine to change.
+
+Three roles (MAIN_ADMIN / DEPARTMENT_HEAD / TEAM_LEADER) implemented and
+enforced server-side. Head `8f46d04`. Suite 5207 = 5156 + 2 + 49; merged
+with the publishing head `9912e99` it is 5220 = 5169 + 2 + 49, no code
+conflict (only CONTRACT.md, positionally, because both branches append).
+
+**Decision: REVIEW, not PASS.** Two things are owed and neither is code:
+
+1. The live `DEPARTMENT_EOD_ACCESS_JSON` and `PH_USERS` values. They are
+   Vercel secrets, `vercel env pull` returns `[SENSITIVE]`, and they name
+   people. Run where the value already is:
+   `manage_access.py --from-env --check --redact` and `--migrate --redact`.
+2. Which tree RBAC deploys from. The publishing branch has commits beyond
+   production, and this branch forks from one of them, so deploying would
+   ship its unshipped work.
+
+Also owed: three accounts to verify production per role (passwords live in
+`PH_USERS`), the Digital Marketing alignment mapping (credential read was
+refused here and not worked around), and the requester's call on whether
+`SELF` is withdrawn.
+
+Detail: `09_Documentation/RBAC_THREE_ROLES.md`,
+`09_Documentation/RBAC_DEPLOYMENT_AND_ROLLBACK.md`, CONTRACT.md §1.45-1.46,
+`memory/sessions/2026-12-10-rbac-three-roles.md`.
+
 ## The end-to-end run, 14:31-14:32 Asia/Colombo
 
 One controlled task through the production dashboard:
