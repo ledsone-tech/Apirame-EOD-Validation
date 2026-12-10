@@ -5576,3 +5576,95 @@ ID **not spent**, so it publishes under the same reference once the
 scope reopens. Nothing is owed in this repository. The reopen is a
 database-owner decision and, on this evidence, needs the LPT-022-L1
 mirror fault diagnosed first — not the bank run committed.
+
+### 1.43 ROOT CAUSE: three full boards stopped all PH publishing
+
+Diagnosed 2026-12-10 with `automation/diagnose_lpt022.py`
+(`--i-am-the-database-owner`; always rolls back, no DDL — it reported
+`rolled back; connection closed. Nothing was committed.`) plus read-only
+inspection. **Nobody's publisher is broken. The leads' boards are
+full.** This is a capacity problem wearing a permissions problem's
+clothes.
+
+#### The chain, each link evidenced
+
+1. `trg_board_post_staff_guard` (enabled) enforces
+   `engine_config.board_open_task_cap = 25`. Its own comment:
+
+   > a new open TASK/URGENT item for a person who already has
+   > `board_open_task_cap` open TASK/URGENT items is put in
+   > `person_board_hold` instead (**RETURN NULL: the insert reports 0
+   > rows**)
+
+   No error. The caller sees success.
+
+2. Three sub-team leads sit **at** the cap — Jasmini (139) 25/25,
+   with Thuwaraga and Utharsika also holding.
+
+3. So `person_board_hold` has **620 undelivered rows**, oldest
+   **2026-11-23** — 17 days. `BOARD_HOLD_RELEASE` is enabled, runs every
+   30 minutes 06:00–18:00, and last ran today 15:06:46 `OK`. It reports
+   OK because it can only release a row when the person is below cap,
+   and they never are. **The backlog is invisible in the job's status.**
+
+4. **174 of those 620 are `LEADREV:` lead-approval mirrors** —
+   Thuwaraga 119, Jasmini 41, Utharsika 14. Those approvals were
+   silently voided; the employees never received the tasks. That is the
+   real business damage here, and it is larger than the publishing
+   outage.
+
+5. `LPT-022-L1` posts a test task for Theepana (79), whose
+   `review_staff_id` is **139, Jasmini**. `lead_review_mode = PARALLEL`,
+   so the member's post goes through — `SENT` — and the gate tries to
+   put the APPROVE mirror on Jasmini's board. She is at 25/25, so the
+   mirror is held. `fn_lpt_case` counts
+   `source_ref ~ '^LEADREV:(.*,)?<id>(,|$)'` and finds none:
+   **`mirrors=0`**, test FAIL.
+
+6. The 05:30 self-test recorded that failure and closed `KIND:GENERAL`
+   at 05:45 — which is why no team could publish a GENERAL task today
+   (92 posts, 0 SENT; see 1.41).
+
+#### Two faults, and both must clear
+
+**Fault A — capacity.** The mirror cannot be delivered while the
+reviewing lead is at cap. Fix: the leads close open items, or
+management raises `board_open_task_cap`. Then `BOARD_HOLD_RELEASE`
+drains the 620 by itself.
+
+**Fault B — the latch.** `LPT-022-L1` is itself inside `KIND:GENERAL`,
+so once that scope closed, the gate holds the test's own post on the
+closed permit. That sets `v_q`, and a non-null `v_q` means the mirror
+branch is never reached — `mirrors=0` whatever the capacity. The scope
+can never reopen on its own. PART F is the designed escape, but it
+requires the call stack to name `fn_leader_promise_run` while the daily
+05:30 bank runs through `fn_lpt_run_scope`. Both set
+`staging_ai.lpt_running`, so the call-stack regex is the only
+difference — and it is enough to make the daily self-test unable to
+clear the latch it created.
+
+`recover_kind_general.py` runs **through** `fn_leader_promise_run`, so
+it does satisfy PART F — which is why 1.42's preview showed `SENT`
+rather than `HELD`. It clears Fault B. It showed `mirrors=0` only
+because Fault A is still there. Its docstring's `SENT mirrors=1` of
+2026-12-04 was recorded when Jasmini's board was not yet full; it
+proves the route, not the escape from a full board.
+
+#### Order of operations
+
+1. The three leads clear their boards, or the cap is raised.
+   `BOARD_HOLD_RELEASE` then drains `person_board_hold` unaided.
+2. Run `recover_kind_general.py --commit` with each collateral scope
+   named — ideally as a role holding SELECT on every table the bank
+   reads, so the collateral is real and not the `ops_admin` permission
+   artifact of 1.42.
+3. `KIND:GENERAL` reopens; `TMP-18-0011` publishes under its unspent
+   Task ID.
+
+Step 1 is a management decision about workload, and step 2 a
+database-owner decision. Neither is a code change, and nothing in this
+repository is owed.
+
+Also seen: `MYWORK_FEEDBACK_FIRST_HOLD` is enabled with
+`last_status = PERMIT_CLOSED` and `last_run_at` null — a second job
+stopped by a closed permit.
