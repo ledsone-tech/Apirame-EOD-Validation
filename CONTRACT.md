@@ -5893,3 +5893,48 @@ Enrolment also remains **unarmed** in the deployed environment:
 `DEPARTMENT_EOD_ENROL_PUBLISH_TEAM18` is not set, so the dashboard still
 reports `DRY_RUN` and writes no request. Arming it is the deployment act
 that turns this on, and it is reversible by unsetting the variable.
+
+### 1.46 Deployment collision, 2026-12-10 ~15:54 - two sessions, one project
+
+The DISARMED deployment of 1.45 was made and then **superseded within
+one minute and forty-three seconds** by another session deploying a
+different branch to the same Vercel project. This is recorded because
+the build stamp is the only reason it was noticed, which is exactly what
+`automation/stamp_build.py` exists for.
+
+| | |
+|---|---|
+| Production before | `8c6113a`, `dpl_2yYrpWUGidcvmKx7xMdd5qLhK2Zd`, 14:30:41 |
+| My deployment | `3053366`, `dpl_7X93qLU6hvoHVS4WdEycS3UjNxCq`, **15:52:34** |
+| Production now | `e84b80e`, `dpl_4fxwvVXiB4LYMQL16Ps4GsrpCfmP`, **15:54:17** |
+
+`e84b80e` is the head of `integration/rbac-publishing-2026-12-10`, which
+another session built by merging `feature/rbac-three-roles` (`9c74ee1`)
+into `c8ac521` - **the publishing branch head before 1.45 landed** - and
+then adding `a6e46a4` and `e84b80e`.
+
+Measured, not assumed:
+
+* `git merge-base --is-ancestor 3053366 integration/rbac-publishing-2026-12-10`
+  is **false** against both the local and the origin ref. Their branch
+  does not contain the Task ID issuance commit.
+* So production currently runs RBAC plus publishing **as of `c8ac521`**,
+  and the 1.45 feature is **not live**.
+* The live build stamp reads `e84b80e`, confirmed through an
+  authenticated page load, not inferred from the deployment list.
+
+**Nothing was redeployed in response.** Pushing `3053366` back onto the
+production alias would remove another session's RBAC deployment, which
+is destructive and is not this brief's to decide; and merging their
+integration branch to carry the feature forward would deploy exactly the
+unfinished RBAC changes requirement 4 excluded. Both available actions
+are refused, so the collision is reported instead.
+
+`3053366` is safe: it is the head of `feature/all-department-eod-dashboard`
+on GitHub, fast-forward only, nothing lost. Re-deploying it is one CLI
+command whenever the two tracks are reconciled.
+
+The underlying cause is structural, not a mistake by either session: one
+Vercel production project, two branches, and no lock between them. Until
+the tracks merge, whoever deploys last defines production, and the stamp
+is the only way to tell.
