@@ -1,5 +1,100 @@
 # Where we are
 
+**2026-12-10 - automatic publishing: Team 18 ARMED in production; the
+chain is NOT yet end-to-end automatic.**
+
+Deployed `0bbc738`, deployment `dpl_41yE2zCUTEQLNk1Lj68Kh8fRHGJS`.
+4956 tests pass (2 pre-existing live-Google failures). 379/379 + 17/17
++ 7/7 production checks pass.
+
+`DEPARTMENT_EOD_ENROL_PUBLISH_TEAM18` is set in Vercel production and
+deployed, so a confirmed Team 18 dashboard save now writes a real
+`PUBLISH_REQUESTED` row. `CONTRACT.md` 1.38, 1.39.
+
+## THE ONE REMAINING GAP, precisely
+
+A dashboard save cannot get a Task ID, and a publish request is keyed on
+one. The chain today is:
+
+    save (no Task ID) -> AWAITING_TASK_ID -> [nothing] -> stalled
+
+Two facts establish it:
+
+* `issue_task_ids.py` is **not registered as a scheduled task** at all.
+  Nothing issues ids automatically; a human runs it.
+* `enrol` is called only inside the Add Task POST handler. A row whose
+  id arrives later is never enrolled by the dashboard.
+
+Verified NOT to be blockers, against earlier guesses of mine:
+
+* The 19 legacy `BOT-BP-*` rows do **not** block issuance. The message
+  "nothing is issued while any of these stand" is only a print; for an
+  AUTOMATIC namespace the issuer proceeds. `plan_id_issue` on a
+  synthetic id-less row returns `ID_ISSUED`, `writes=True`.
+* The 17:45 pass does **not** publish. Both
+  `Team18_Central_Queue_Publisher_1745/_0830` are installed WITHOUT
+  `--live`. Earlier notes of mine said the 17:45 pass still publishes
+  every eligible row - that is wrong. The ONLY live path is
+  `Team18_Publish_Request_Worker --live`, which is how all 36 existing
+  posts were published.
+
+Closing it needs one of: a scheduled id issuer that also enrols (on the
+authorised machine, where the credentials already are), or an enrolment
+sweep over rows that are genuinely PENDING_SYNC. Neither is installed.
+
+## Verified facts worth not re-deriving
+
+* **All six workers run `--live`**, 20s interval: DM, Team 18, 19, 20,
+  22, 23. No eBay worker exists.
+* **They run a DIFFERENT checkout**: the five PH ones from
+  `Peries-EOD-Validation-Team-Configurable` (`feature/team18-three-source-eod`,
+  `03fa3fe`), DM from `dm-eod-d1`. The request contract was compared
+  field by field across all three: TAB, COLUMNS, STATES, CLAIMABLE,
+  OPEN, TERMINAL, MAX_ATTEMPTS, HEARTBEAT_CELL,
+  STALE_PROCESSING_MINUTES and the Request ID format are IDENTICAL.
+  Only `dedupe_claimable` differs, as an addition - so duplicate
+  resolution is weaker there until that checkout is updated, while
+  duplicate publication is not.
+* **Only team18's Task ID namespace is AUTOMATIC.** `TMP-19-`, `TMP-20-`,
+  `TMP-22-`, `TMP-23-`, `TMP-DM-`, `TMP-EBAY-` are all MANUAL_ONLY by
+  dated written approval. That, not a list in code, is what blocks the
+  other six from automatic enrolment.
+* **There is NO unique constraint on `source_ref`.** The pkey is on
+  `post_id`; `person_board_post_source_ref_idx` is not unique; the one
+  unique index is scoped to `'Daily gap ledger'`.
+  `05_Database/migrations/2026-12-10_queue_source_ref_unique.sql` adds a
+  partial unique index over the `_QUEUE` bots. **Not applied**:
+  `CREATE INDEX` needs the table owner `dbhub_mcp` or a superuser, and
+  `mcp_dbhub` has schema CREATE but no ownership, read-only besides.
+  Not table-wide on purpose - 54 groups and 80 excess rows legitimately
+  share a `(source_ref, staff_id)` under other bots.
+* **TMP-18-0005 is a live hazard that is now held back.** Assigned
+  2026-11-20, URGENT, Jathisha, Sync Status BLANK, never published.
+  `rows()` reads blank AS PENDING_SYNC, so it reaches `eligible_rows`.
+  It now reports `NOT_PROMOTED`, and the live queue shows ZERO
+  enrollable rows - the evidence that arming publishes no backlog.
+* **TMP-18-0010 stays excluded**: request FAILED, 1 of 3, no bp_ref,
+  behind a shut KIND:GENERAL (LPT-022-L1). `CLAIMABLE` is
+  `(PUBLISH_REQUESTED,)` so nothing retries it.
+
+## Open decisions (none are code)
+
+1. Install a scheduled Task ID issuer + enrolment on the authorised
+   machine, to close the gap above. Writes to the lead's live workbook
+   on a timer.
+2. Apply the atomic index - needs `dbhub_mcp` or a superuser.
+3. Update the live workers' checkout to pick up `dedupe_claimable`.
+4. Approve `TMP-19/20/22/23/DM/EBAY-` for AUTOMATIC issuing, if the
+   other six are to enrol automatically.
+5. PC-OFF remains unsolved: every worker is Windows-bound and
+   `Interactive`, so they stop at logout, not only shutdown.
+   `10_Deployment/sl02_systemd/` holds 38 ready units; SL02 is
+   reachable but not authenticable.
+
+---
+
+# Earlier
+
 **2026-12-10 - automatic publishing: implemented, writes DISARMED.**
 
 Deployed `322cd80`, deployment `dpl_723ZQ1daU99H6rp8BAQgg2KzTMT5`.
