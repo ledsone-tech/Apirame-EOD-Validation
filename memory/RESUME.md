@@ -1,5 +1,75 @@
 # Where we are
 
+**2026-12-10 - the publishing chain is verified end to end and is NOT a
+PASS: no BP reference, because the board scope is shut.**
+
+Deployed `8c6113a`. 5001 tests pass (2 pre-existing live-Google
+failures).
+
+## The end-to-end run, 14:31-14:32 Asia/Colombo
+
+One controlled task through the production dashboard:
+
+| Step | Result |
+|---|---|
+| Dashboard save | SAVED, readback confirmed, row 34 |
+| Enrolment at save | `AWAITING_TASK_ID` - correct, no id yet |
+| Task ID | `TMP-18-0011` WRITTEN by the job |
+| Re-read | confirmed in the cell |
+| Request | `2026-12-10:REQ:TMP-18-0011:1` PUBLISH_REQUESTED |
+| Worker | PROCESSING 14:32:13, run `20261210T081120-0a11d3` |
+| Submission | **FAILED 14:32:22** |
+| PostgreSQL | **0 rows** for `TEAM18-QUEUE-TMP-18-0011` |
+
+**Cause, verified in `staging_ai.send_permit` and not taken from the
+worker's message:** `KIND:GENERAL` is `CLOSED`, changed by `dbhub_mcp`
+at 2026-12-10 05:45:00, `SELFTEST FAIL 10 Dec 05:41 SL (DAILY_0530):
+LPT-022-L1`. Reopens only on a full self-test PASS.
+
+The worker says the Task ID is **NOT spent**, so `TMP-18-0011` publishes
+under the same reference once the scope reopens. It sits on row 34 of
+the live Team 18 queue, assigned to Utharsika, priority LATER.
+
+## What is installed, and what is not
+
+* `automation/run_team18_autopublish.py` - works, verified live.
+* `automation/install_team18_autopublish_task.ps1` - **prepared, NOT
+  registered.** Unattended runs now would pile up FAILED requests
+  against the shut gate. Dry run by default; `-Remove` rolls back.
+* `DEPARTMENT_EOD_ENROL_PUBLISH_TEAM18` was **removed from Vercel** so
+  the job is the only writer of requests. That is a standing condition
+  of the serialization claim - setting it again makes it false.
+
+## Two production bugs found by doing this
+
+1. **`No module named 'google_credentials'`.** `automation` is not on
+   sys.path; a bare import worked only if something else had walked the
+   tree in the same process. `ph_sheet` did, `sheet_writer` and
+   `publish_enroll` did not - so the same Add Task saved on a warm
+   instance and failed on a cold one, and the earlier successful write
+   was luck. The walk now lives in `department_eod/google_client.py`,
+   once.
+2. **The failure was unreadable** - the handler reported only the
+   exception class. `sheet_writer.safe_error` keeps the message and
+   masks credential shapes BY VALUE. Bug 1 was only findable after this.
+
+## Next step
+
+Nothing is owed in code. The open decisions:
+
+1. Reopen `KIND:GENERAL` (needs a full self-test PASS), then re-run the
+   job - `TMP-18-0011` should publish and get a real BP reference.
+2. Register the scheduled task, once a publish has actually succeeded.
+3. Apply `05_Database/migrations/2026-12-10_queue_source_ref_unique.sql`
+   - needs table owner `dbhub_mcp` or a superuser.
+4. Update the live workers' checkout for `dedupe_claimable`.
+5. PC-off: `10_Deployment/CLOUD_MIGRATION_PLAN.md`. SL02 is Plan A, 38
+   units ready, blocked on authentication only.
+
+---
+
+# Earlier
+
 **2026-12-10 - automatic publishing: Team 18 ARMED in production; the
 chain is NOT yet end-to-end automatic.**
 
