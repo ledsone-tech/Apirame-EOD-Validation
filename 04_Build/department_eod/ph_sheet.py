@@ -43,6 +43,8 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import google_client
+
 #: The approved workbook. Not a secret - it is in the written instruction -
 #: but it is the only one this module will open.
 SHEET_ID = "1n8M2v3muDI5tLfKZlad4b5rXFlHupWuJhm1oUsM_jwk"
@@ -314,17 +316,11 @@ def read_live(*, client=None, sheet_id: str = SHEET_ID,
                 f"refusing to read {tab!r}: not one of the approved tabs"))
 
     if client is None:
+        # The tree walk that makes `automation/google_credentials.py`
+        # importable lives in `google_client`, once, so this module and
+        # the two write paths cannot come to disagree about it again.
         try:
-            import sys
-            here = Path(__file__).resolve()
-            for parent in here.parents:
-                candidate = parent / "automation"
-                if (candidate / "google_credentials.py").is_file():
-                    if str(candidate) not in sys.path:
-                        sys.path.insert(0, str(candidate))
-                    break
-            import google_credentials as gcred
-            client = gcred.authorize(gcred.credential_path())
+            client = google_client.authorize()
         except Exception as exc:                   # noqa: BLE001
             # Message only. The helper is written never to echo a secret,
             # and nothing here adds one.

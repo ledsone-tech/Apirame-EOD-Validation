@@ -55,7 +55,7 @@ from datetime import datetime, timezone
 from collector import publish_requests as pr
 from collector import task_identity as ti
 
-from . import ph_teams, sheet_registry
+from . import google_client, ph_teams, sheet_registry
 from . import publish_departments as pdept
 
 #: Which departments may enrol is decided by `publish_departments`,
@@ -170,10 +170,10 @@ def _open_tab(sheet_id: str, client=None):
     are written together. A tab conjured here with a plausible header
     would be read by the worker as a real one.
     """
-    if client is None:
-        import google_credentials as gc
-
-        client = gc.authorize(os.environ.get("EOD_GSHEETS_CRED_FILE") or None)
+    # Via `google_client`: `automation` is not on sys.path, so a bare
+    # import of the credential helper works only when some other module
+    # has already walked the tree in this process.
+    client = google_client.authorize(client)
     return client.open_by_key(sheet_id).worksheet(pr.TAB)
 
 

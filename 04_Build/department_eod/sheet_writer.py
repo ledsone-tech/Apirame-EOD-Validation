@@ -42,6 +42,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import google_client
 from . import ph_teams, sheet_registry, task_form
 
 #: The tab a task queue lives on. Overridable because team workbooks may
@@ -256,10 +257,12 @@ def _appended_row_number(response, fallback_worksheet=None):
 
 
 def _open_tab(sheet_id: str, tab: str, client=None):
-    if client is None:
-        import google_credentials as gc
-
-        client = gc.authorize(os.environ.get("EOD_GSHEETS_CRED_FILE") or None)
+    # Via `google_client`, not a bare import: `automation` is not on
+    # sys.path, and a bare import here only worked when some other
+    # module had already walked the tree in the same process. A cold
+    # instance handling only this POST had not, so a valid task
+    # reported a failed save.
+    client = google_client.authorize(client)
     book = client.open_by_key(sheet_id)
     return book.worksheet(tab)
 
