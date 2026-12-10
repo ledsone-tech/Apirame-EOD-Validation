@@ -1,5 +1,69 @@
 # Where we are
 
+**2026-12-10 - automatic publishing: implemented, writes DISARMED.**
+
+Deployed `322cd80`, deployment `dpl_723ZQ1daU99H6rp8BAQgg2KzTMT5`.
+4915 tests pass locally (2 pre-existing failures); 379/379 + 17/17
+production checks pass.
+
+The dashboard's Add Task now enrols a saved task for publication by
+appending a `PUBLISH_REQUESTED` row - the one step the chain was
+missing. New: `04_Build/department_eod/publish_enroll.py`,
+`ph_tabs.publish_state` (7 states), `publish_requests.dedupe_claimable`.
+`CONTRACT.md` 1.38.
+
+## THREE FINDINGS THAT CHANGE THE RISK
+
+1. **The Team 18 worker is running RIGHT NOW with `--live`.**
+   `Team18_Publish_Request_Worker`, interval 20s, heartbeat ALIVE, mode
+   LIVE. So a `PUBLISH_REQUESTED` row on the Team 18 tab is submitted to
+   PostgreSQL within ~20 seconds. This is why
+   `DEPARTMENT_EOD_ENROL_PUBLISH` defaults to OFF and must stay off
+   until Suman approves: arming it IS enabling live publishing.
+
+2. **The live worker runs a DIFFERENT checkout and branch.**
+   `C:\Users\LED 222\Peries-EOD-Validation-Team-Configurable`,
+   branch `feature/team18-three-source-eod`, head `03fa3fe`. Same
+   remote. It does **not** contain `dedupe_claimable`, so the
+   concurrency narrowing is NOT in effect for the running worker. Making
+   it effective means updating that checkout and restarting a live
+   publisher - a deployment decision, not done.
+
+3. **TMP-18-0010 is safe, and here is why.** Its request is `FAILED`,
+   attempts 1 of 3, `bp_ref` empty. It failed because KIND:GENERAL was
+   CLOSED (SELFTEST FAIL LPT-022-L1, 05:41, closed by dbhub_mcp 05:45).
+   `CLAIMABLE` is `(PUBLISH_REQUESTED,)` only, so nothing retries a
+   FAILED row automatically - `retryable` is advisory, meaning a human
+   may click Publish again to create a NEW request. Its queue row is
+   CANCELLED, so `eligible_rows` would skip it anyway. Pinned by test.
+
+## Carried-forward blockers
+
+1. **Live publishing from the dashboard is NOT enabled.** Needs Suman's
+   approval, confirmed DB write permissions, duplicate-prevention
+   sign-off. The switch is the only thing to change.
+2. **No lock is available on Vercel.** No durable filesystem, LocMem
+   cache, READ ONLY DB credential, no KV/Redis/Blob. Determinism +
+   dedupe + `source_ref` carry it instead; true mutual exclusion at
+   request-creation time is not achievable with approved resources.
+3. **The dashboard cannot issue a Task ID** (PROTECTED_COLUMNS), so a
+   row saved without one is AWAITING_TASK_ID and is not enrolled.
+4. **SL02 reachable, not authenticable** - 38 units ready in
+   `10_Deployment/sl02_systemd/`.
+5. **Teams 19/20/22/23 staff ids NOT VERIFIED**; only Team 18 is
+   enrolled for publishing.
+6. Two pre-existing test failures, both live-Google reference checks.
+
+## Next step
+
+Nothing is owed in code. The open decisions are arming the switch,
+updating the live worker's checkout, the SL02 cutover, and live
+publishing - all of which need someone's go-ahead.
+
+---
+
+# Earlier
+
 **2026-12-10 — PH Workspace six-tab integration: DONE and verified in production.**
 
 Deployed commit `1aa72f5`, deployment `dpl_86MQRcYnxnZugmcAeSNmSyUqPfa6`,
