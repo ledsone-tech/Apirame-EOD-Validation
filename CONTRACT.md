@@ -5786,3 +5786,110 @@ reopens automatically once its tests pass under a proper role. Running
 step 3 with the right role avoids the problem outright.
 
 Nothing was modified in this investigation; every statement was a SELECT.
+
+### 1.45 Database-first publishing: the Task ID is issued in the same request
+
+Approved 2026-12-10. Branch `feature/db-first-publishing`, worktree
+`Apirame-DBFirst`, so neither the deployed branch nor the concurrent
+`feature/rbac-three-roles` worktree is touched.
+
+#### What was actually missing
+
+The chain was already whole. The dashboard validated the task, saved it
+with a readback, and called `publish_enroll.enrol`; the live worker polls
+every twenty seconds, submits through `PostgresBoardWriter` to
+`fn_task_submit`, reads back the BP reference and syncs it to the Sheet.
+
+One link was broken, and only one. A saved row reaches the queue with its
+`Task ID` cell **blank**, because `sheet_writer.PROTECTED_COLUMNS` holds
+that column shut - a form must not write the value the publisher keys its
+idempotency on. So `enrol` returned `AWAITING_TASK_ID` and wrote nothing,
+and the id came from a scheduled job running **every ten minutes**.
+
+That ten-minute wait was the entire gap between "saved" and "published".
+The publisher was never the slow part.
+
+#### The change
+
+`04_Build/department_eod/task_issuer.py` (new) is a seam to
+`automation/issue_task_ids.py`, the approved issuer - the same shape as
+`google_client`, for the same reason: the helper lives outside this
+package and a copy here would drift from the issuer the scheduled job
+uses. It holds no prefix, no sequence and no namespace rule, asserted by
+test.
+
+`ph_add_task` calls it between the confirmed save and the enrolment, so
+one POST now does: validate -> save -> readback -> **issue the Task ID**
+-> readback -> create the publish request. The worker then publishes
+within its twenty-second poll.
+
+**The one safety property.** `issue_task_ids.plan` reads the whole tab
+and returns a decision for every row owed an id - on the live queue that
+includes rows weeks old. Writing those would be the `TMP-18-0005`
+mistake in a new place: an URGENT row from 20 November, never promoted,
+suddenly queued for publication by somebody who only meant to add
+today's task. So the caller names the row (`WriteResult.row_number`) and
+**every decision for any other row is dropped before a cell is
+written**. Historical rows are unreachable by construction, not by a
+filter that could later be widened.
+
+MANUAL_ONLY is refused twice: the planner returns no writable decision,
+and `apply_to_sheet` raises when handed the namespace. This module passes
+`ns` precisely so the second guard is live.
+
+Nothing here writes to PostgreSQL, and no new publisher exists. There is
+still exactly one module that executes `fn_task_submit`
+(`PostgresBoardWriter`), pinned by
+`06_QA/tests/test_one_publisher_for_every_team.py`.
+
+#### The single-writer claim is withdrawn and replaced
+
+`run_team18_autopublish.py` justified its safety by being the **only**
+writer. With the dashboard enrolling, that is no longer true, and the
+docstring now says so instead of implying otherwise. Its role becomes
+**reconciliation**: rows the dashboard could not finish, and rows typed
+straight onto the tab by the lead, which no dashboard request covers.
+
+What protects the two paths from each other is that each layer refuses
+on an unknown rather than proceeding:
+
+1. the Task ID cell is re-read immediately before it is written, and a
+   non-blank cell is skipped;
+2. the id is read back and **compared with what was written** - both
+   paths treat a mismatch as a failure, never as somebody else's id to
+   adopt, so a lost race is detected and no request is made;
+3. the Request ID is deterministic (sequence pinned to 1), so two
+   enrolments of one Task ID compute the *same* id and collide, where two
+   different ids would have looked like two legitimate requests;
+4. `task_delivery.existing_submission` still runs before every
+   submission.
+
+**HONEST LIMIT.** Those four are detect-and-refuse, not a lock. The
+genuinely atomic guard is still the unapplied index in
+`05_Database/migrations/2026-12-10_queue_source_ref_unique.sql`, which
+needs table owner `dbhub_mcp` or a superuser. Requirement 5 of the brief
+is therefore **partially met**: safer than before, not atomic.
+
+#### Verified, and not verified
+
+Verified read-only against the live Team 18 queue: `open_reader` opens
+the real tab (header row 5, 30 data rows, all 30 already carrying an id,
+so nothing is owed one), and a `commit=False` call on row 34 returns
+`ALREADY_HAS_ID TMP-18-0011`. Nothing was written. 23 new tests;
+5030 pass.
+
+**Not verified: the production end-to-end test, because the permit is
+closed.** As of 15:xx on 2026-12-10, `KIND:GENERAL` is CLOSED (05:45:00,
+`dbhub_mcp`, `LPT-022-L1`), its guard tests stand at **69 PASS / 1
+FAIL**, Jasmini (139) is at **25/25**, and
+`source_ref = TEAM18-QUEUE-TMP-18-0011` has **0 rows** in
+`person_board_post` - the Task ID is unspent and that task publishes
+under the same reference once the scope reopens. The brief permits the
+controlled production test only once the permit and recovery conditions
+hold; they do not. So this is **REVIEW**, not PASS, and the recovery
+order of operations is 1.44.
+
+Enrolment also remains **unarmed** in the deployed environment:
+`DEPARTMENT_EOD_ENROL_PUBLISH_TEAM18` is not set, so the dashboard still
+reports `DRY_RUN` and writes no request. Arming it is the deployment act
+that turns this on, and it is reversible by unsetting the variable.

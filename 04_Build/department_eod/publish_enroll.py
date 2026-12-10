@@ -227,11 +227,13 @@ def enrol(*, team_id, temp_ref: str, work_date: str, requested_by: str,
                   "The row was saved, and it has no Task ID yet. A "
                   "publish request is keyed on the Task ID, and the "
                   "worker refuses a queue row without one, so nothing "
-                  "has been requested. The dashboard cannot issue the "
-                  "id: that column is protected precisely so a form "
-                  "cannot fake a publishing state. Once the id is "
-                  "issued, this row is enrolled automatically on the "
-                  "next save or refresh.")
+                  "has been requested. The form itself cannot write "
+                  "that column - it is protected precisely so a form "
+                  "cannot fake a publishing state - and the approved "
+                  "issuer, which can, did not produce one for this row. "
+                  "The reason it gives is shown beside this. Once an id "
+                  "is issued, this row is enrolled on the next save or "
+                  "refresh.")
     if not _TEMP_REF_RE.match(ref):
         return no(REFUSED,
                   f"'{ref}' is not the shape of a Task ID "

@@ -118,10 +118,19 @@ def test_a_dry_run_never_arms(monkeypatch):
     assert calls == []
 
 
-def test_the_second_writer_warning_fires_on_the_global_switch(monkeypatch):
-    assert job.warn_if_second_writer() == ""
+def test_the_writer_paths_are_reported_either_way(monkeypatch):
+    """Since database-first publishing, the dashboard is an EXPECTED
+    second path, so this reports the configuration instead of calling it
+    a fault - while still saying that none of the guards is a lock."""
+    off = job.warn_if_second_writer()
+    assert "is not set here" in off
+    assert "reconciliation only" in off
+
     monkeypatch.setenv(pdept.GLOBAL_SWITCH, "1")
-    assert "two writers" in job.warn_if_second_writer()
+    on = job.warn_if_second_writer()
+    assert "approved two-path design" in on
+    assert "NOT a lock" in on, (
+        "the outstanding reliability gap must stay stated out loud")
 
 
 # --- only ids issued in this run ---------------------------------------------

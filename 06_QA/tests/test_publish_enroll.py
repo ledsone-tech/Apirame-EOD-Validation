@@ -217,7 +217,12 @@ def test_no_task_id_requests_nothing_and_says_why():
     assert got.state == pe.AWAITING_TASK_ID
     assert ws.appended == []
     assert "keyed on the Task ID" in got.reason
-    assert "cannot issue" in got.reason
+    # The form still cannot write that column. What changed with
+    # database-first publishing is that the APPROVED ISSUER can, and is
+    # now called in the same request, so this state means the issuer
+    # declined - not that nothing was able to try.
+    assert "form itself cannot write" in got.reason
+    assert "approved" in got.reason
 
 
 def test_a_malformed_task_id_is_refused_not_requested():

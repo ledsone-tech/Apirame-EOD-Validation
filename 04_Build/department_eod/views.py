@@ -27,7 +27,7 @@ from . import (access, alignment, build_stamp, cache_store, contracts,
                publish_departments, publish_enroll, ph_tabs,
                ph_teams,
                schedules, service, sheet_registry, sheet_writer, source,
-               task_form, workspace)
+               task_form, task_issuer, workspace)
 from .compat import page_context, signed_in
 
 #: The nav entry these pages mark as current.
@@ -617,6 +617,37 @@ def ph_workspace(request):
 
 
 @signed_in(PERMISSION)
+def _issue_task_id(team, result, *, commit: bool):
+    """Issue the Task ID the saved row is owed, through the approved issuer.
+
+    Called only after the Sheet write has confirmed itself by readback,
+    so the row this names is known to be there.
+
+    Every refusal is returned, never raised: a task that saved and could
+    not be given an id is still saved, and the page has to be able to
+    say so. The caller falls back to whatever the row already carried.
+    """
+    ready = publish_departments.readiness(team.key)
+    if not ready.enrollable and ready.state != publish_departments.NOT_ARMED:
+        # The same gate `enrol` applies. A department with no contract or
+        # a manual namespace is not given an id here either.
+        return task_issuer.Issued(task_issuer.MANUAL_ONLY, reason=ready.reason)
+
+    entry = sheet_registry.for_group(team.key)
+    if not entry.usable:
+        return task_issuer.Issued(
+            task_issuer.FAILED,
+            reason=f"the workbook for {team.short_name} is not usable: "
+                   f"{entry.reason}")
+    try:
+        reader = task_issuer.open_reader(entry.sheet_id)
+    except task_issuer.NotAvailable as exc:
+        return task_issuer.Issued(task_issuer.NOT_AVAILABLE, reason=str(exc))
+
+    return task_issuer.issue_for_row(
+        reader, team=team.key, row_number=result.row_number, commit=commit)
+
+
 def ph_add_task(request):
     """Validate, preview, and - only on an explicit commit - save.
 
@@ -633,6 +664,7 @@ def ph_add_task(request):
     check = None
     result = None
     enrolment = None
+    issuance = None
     # Read once, only for the team that has a worker, and only when a
     # save has actually happened - a heartbeat read costs Google quota
     # and the form's GET does not need it.
@@ -691,9 +723,25 @@ def ph_add_task(request):
             # the authorised machine, and no live publisher is enabled
             # here.
             if result.ok and result.readback_ok:
+                # A saved row carries a BLANK Task ID, because
+                # `sheet_writer.PROTECTED_COLUMNS` holds that column
+                # shut: a form must not write the value the publisher
+                # keys its idempotency on. Until now a scheduled job
+                # issued it every ten minutes, so a task saved at 09:01
+                # could not be queued for publication until 09:10.
+                #
+                # Issuing it here, through the SAME approved issuer that
+                # job uses, is the whole of the change: the publisher is
+                # already quick, so the ten-minute wait was the gap.
+                # Nothing is published from here - `fn_task_submit` is
+                # reachable only from the authorised machine.
+                issuance = _issue_task_id(
+                    team, result, commit=bool(request.POST.get("confirm")))
+                temp_ref = (issuance.temp_ref if issuance.ok else
+                            str(result.written.get("Task ID", "") or ""))
                 enrolment = publish_enroll.enrol(
                     team_id=team.team_id,
-                    temp_ref=str(result.written.get("Task ID", "") or ""),
+                    temp_ref=temp_ref,
                     work_date=str(result.written.get("Assignment Date", "")
                                   or ""),
                     requested_by=request.user.get_username(),
@@ -732,6 +780,7 @@ def ph_add_task(request):
                                                  team.members]),
                                      check=check, result=result,
                                      enrolment=enrolment,
+                                     issuance=issuance,
                                      enrol_armed=publish_enroll
                                      .enrolment_armed(team.key),
                                      enrol_note=publish_enroll

@@ -102,6 +102,16 @@
        page never can.</p>
     <table class="data" data-no-enhance>
         <tbody>
+            {% if issuance %}
+            <tr>
+                <th scope="row">Task ID</th>
+                <td><span class="pill {{ issuance.pill }}">{{ issuance.state }}</span>
+                    {% if issuance.temp_ref %}
+                    <code>{{ issuance.temp_ref }}</code>
+                    {% endif %}
+                    {% if issuance.reason %}<br>{{ issuance.reason }}{% endif %}</td>
+            </tr>
+            {% endif %}
             <tr>
                 <th scope="row">Enrolled for publishing</th>
                 <td><span class="pill {{ enrolment.pill }}">{{ enrolment.state }}</span>

@@ -48,33 +48,53 @@ superuser. So `task_delivery.existing_submission` is still a
 read-before-insert, and a read-before-insert is not a lock.
 
 The instruction allowed either atomic protection or a demonstrably safe
-serialization mechanism. This job is the second, and it is safe for a
-reason that does not apply to the dashboard:
+serialization mechanism, and this job was originally the second by being
+the ONLY writer: request creation was removed from the dashboard, so two
+writers could not race because there was only one.
 
-  1. **Exactly one writer.** Request creation is removed from the
-     dashboard - `DEPARTMENT_EOD_ENROL_PUBLISH_TEAM18` is NOT set in the
-     deployed environment, and this job arms enrolment only inside its
-     own process (`_arm_this_process`). So no Vercel execution can write
-     a request at all, and the question of two writers racing does not
-     arise.
+**That changed on approval of database-first publishing** (CONTRACT.md
+1.45). The dashboard now issues the Task ID and enrols in the same
+request that saves the row, because the ten-minute wait for this job was
+the entire gap between "saved" and "published". So there are two paths,
+and this job's role is now **reconciliation**: it picks up a row the
+dashboard could not finish, and a row typed straight onto the tab by the
+lead, which no dashboard request ever covers.
 
-  2. **One writer, serialized.** This job runs on one machine, which has
-     a real filesystem - the thing Vercel lacks. `_Lock` takes an
-     exclusive lockfile with O_CREAT|O_EXCL, so a second instance
-     refuses to start rather than interleaving. The Windows task is
-     registered with MultipleInstances=IgnoreNew as a second guard.
+Two paths, and what keeps them safe is no longer "there is only one".
+It is that each layer REFUSES on an unknown instead of proceeding:
 
-  3. **The id is read back before anything is enrolled**, so a request
-     is never created for an id that is not in the cell.
+  1. **The cell is re-read immediately before it is written.**
+     `issue_task_ids.apply_to_sheet` locates each row by a fresh read and
+     skips any row whose Task ID is no longer blank, so the second
+     writer to arrive writes nothing.
 
-Together those give serialization by construction instead of by
-optimism. `existing_submission` still runs underneath as it always did -
-this does not replace it - and the index remains the right fix for the
-general case, which is why the migration stays prepared.
+  2. **The id is read back and compared with what was written.** Both
+     paths do this, and both treat a mismatch as a failure rather than
+     as somebody else's id to adopt - see `read_back` here and
+     `department_eod.task_issuer.issue_for_row`. A lost race is
+     therefore detected, and no request is made on it.
 
-If the dashboard switch is ever set again, this job's single-writer
-claim stops holding. `--status` therefore reports what it would mean,
-and `warn_if_second_writer` says so out loud.
+  3. **The Request ID is deterministic**, pinned to sequence 1, so two
+     enrolments of one Task ID compute the SAME id and collide.
+     `publish_requests.duplicate_request_ids` catches that; two
+     different ids would have looked like two legitimate requests.
+
+  4. **`task_delivery.existing_submission`** still runs before every
+     submission, on `source_ref = TEAM18-QUEUE-<id>`, as it always did.
+
+  5. **This job remains serialized against itself.** `_Lock` takes an
+     exclusive lockfile with O_CREAT|O_EXCL and the Windows task is
+     registered MultipleInstances=IgnoreNew.
+
+HONEST LIMIT. Layers 1-4 are detect-and-refuse, not a lock. The
+genuinely atomic guard is still the unapplied index in
+`05_Database/migrations/2026-12-10_queue_source_ref_unique.sql`, which
+needs the table owner `dbhub_mcp` or a superuser. Until it is applied,
+nothing here is a compare-and-swap, and that is the one outstanding
+reliability gap - not a resolved one.
+
+`--status` reports which paths are live, and `warn_if_second_writer`
+names the configuration rather than assuming it is a fault.
 
 
 Usage
@@ -223,18 +243,26 @@ def _arm_this_process() -> None:
 
 
 def warn_if_second_writer() -> str:
-    """The single-writer claim, checked rather than asserted.
+    """Which enrolment paths are live, reported rather than assumed.
 
-    This process cannot read Vercel's environment, so it reports what is
-    true locally and names what would break the claim.
+    Since database-first publishing was approved the dashboard is an
+    EXPECTED second path, not a fault, so this names the configuration
+    instead of calling it a hazard. What it still says out loud is the
+    part that has not changed: the layers protecting the two paths from
+    each other all refuse on an unknown, and none of them is a lock.
     """
     if os.environ.get(pdept.GLOBAL_SWITCH, "").strip():
-        return (f"WARNING {pdept.GLOBAL_SWITCH} is set in this "
-                f"environment. If it is also set on the deployed "
-                f"dashboard, two writers can create requests and the "
-                f"serialization this job provides no longer covers "
-                f"them.")
-    return ""
+        return (f"NOTE {pdept.GLOBAL_SWITCH} is set here, so this "
+                f"process enrols as well as the dashboard. That is the "
+                f"approved two-path design; the guards against a race "
+                f"are detect-and-refuse (fresh read before write, "
+                f"readback compared, deterministic Request ID, "
+                f"existing_submission) and NOT a lock, because the "
+                f"uniqueness index is still unapplied.")
+    return (f"NOTE {pdept.GLOBAL_SWITCH} is not set here. If it is set "
+            f"on the deployed dashboard, that path enrols and this job "
+            f"is reconciliation only; if it is set in neither, nothing "
+            f"enrols automatically at all.")
 
 
 # --------------------------------------------------------------------------
