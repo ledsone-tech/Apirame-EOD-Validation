@@ -1,51 +1,68 @@
-{% comment %}EOD Summary — Sheet counts and board counts kept apart.{% endcomment %}
+{% comment %}
+EOD Summary — all 25 columns of the team's own worksheet.
+
+This panel used to show nine derived counters. The worksheet carries
+twenty-five columns per employee, including the exact validation reason,
+the work summary and the reconciliation against assigned tasks, and
+those are the fields a lead actually needs. Header is on row 1 here, not
+row 4: this worksheet has no banner.
+{% endcomment %}
 <div class="kpi-row">
-    <div class="kpi"><p class="kpi-label">Employees</p><div class="kpi-value">{{ panel.rows|length }}</div><p class="kpi-note">Google Sheet</p></div>
-    <div class="kpi"><p class="kpi-label">Work date</p><div class="kpi-value">{{ panel.report.work_date }}</div><p class="kpi-note">the Sheet's own</p></div>
-    <div class="kpi"><p class="kpi-label">Verified done</p><div class="kpi-value is-absent">NOT VERIFIED</div><p class="kpi-note">no approved scoring</p></div>
-    <div class="kpi"><p class="kpi-label">Source</p><div class="kpi-value is-absent">{{ panel.reading.state }}</div><p class="kpi-note">read live</p></div>
+    <div class="kpi">
+        <p class="kpi-label">Employees</p>
+        <div class="kpi-value">{{ panel.table.rows|length }}</div>
+        <p class="kpi-note">rows in the summary</p>
+    </div>
+    <div class="kpi">
+        <p class="kpi-label">Work date</p>
+        <div class="kpi-value">{{ panel.filters.date|default:"every date" }}</div>
+        <p class="kpi-note">from the worksheet</p>
+    </div>
+    <div class="kpi">
+        <p class="kpi-label">Verified done</p>
+        <div class="kpi-value is-absent">NOT VERIFIED</div>
+        <p class="kpi-note">no approved scoring policy</p>
+    </div>
+    <div class="kpi">
+        <p class="kpi-label">Columns</p>
+        <div class="kpi-value">{{ panel.table.columns|length }}</div>
+        <p class="kpi-note">all rendered</p>
+    </div>
 </div>
 
 <div class="card">
-    <h2>Employee-wise &mdash; the Sheet's own counts</h2>
-    <p class="lede">Every number in this table comes from the Google Sheet.
-       Board (PostgreSQL) counts are a different scope and are shown in the
-       reconciliation table below, never added to these.</p>
-    <table class="data">
-        <thead>
-            <tr>
-                <th scope="col">Employee</th><th scope="col">Assigned</th>
-                <th scope="col">In scope</th><th scope="col">Claimed done</th>
-                <th scope="col">Evidence provided</th><th scope="col">Evidence checked</th>
-                <th scope="col">Blocked</th><th scope="col">No update</th>
-                <th scope="col">Verified</th>
-            </tr>
-        </thead>
-        <tbody>
-        {% for r in panel.rows %}
-            <tr>
-                <td>{{ r.name }}</td>
-                <td>{{ r.assigned_tasks }}</td>
-                <td>{{ r.tasks_in_scope }}</td>
-                <td>{{ r.claimed_done }}</td>
-                <td>{{ r.evidence_provided }}</td>
-                <td>{{ r.evidence_checked }}</td>
-                <td>{{ r.blocked }}</td>
-                <td>{{ r.no_update }}</td>
-                <td><span class="pill pill-muted">NOT VERIFIED</span></td>
-            </tr>
-        {% endfor %}
-        </tbody>
-    </table>
-    <p class="lede">&ldquo;Evidence provided&rdquo; means a proof link was
-       pasted. Only &ldquo;evidence checked&rdquo; means someone opened it.
-       Claimed completion and verified completion are different columns and
-       must not be read as one.</p>
+    <h2>How to read this table</h2>
+    <p class="lede"><strong>Claimed Done</strong> is what the employee
+       reported. <strong>Proof Provided Count</strong> means a link was
+       pasted; only <strong>Evidence Verification</strong> means someone
+       opened it. Claimed completion and verified completion are
+       different columns and are never added together.</p>
+    <p class="lede"><strong>Exact Validation Reason</strong> is kept in
+       full, not summarised &mdash; it is the field that explains a
+       <strong>Validation Result</strong>, and a shortened version of it
+       is useless for acting on. Open any row&rsquo;s detail to read it,
+       or show every column in the table.</p>
+    <p class="lede"><strong>System Closed / Excluded</strong> is reported
+       separately and is not an employee completion.
+       <strong>Assigned Task Reconciliation</strong> is where the
+       worksheet records assigned work it could not match to a submitted
+       card. <strong>Missing Proof Count</strong> and an unresolved
+       <strong>Canonical Staff ID</strong> are shown as they stand: a
+       blank canonical id means the identity mapping is still
+       unresolved, and that reads NOT VERIFIED rather than being filled
+       in from a name.</p>
+    <p class="lede">These are the Google Sheet&rsquo;s own counts.
+       PostgreSQL (board) counts are a different scope; where both exist
+       they are compared in the reconciliation table below and never
+       summed with these.</p>
 </div>
+
+{% include "department_eod/_ph_table.html" %}
 
 {% if panel.reconciliation %}
 <div class="card">
     <h2>Sheet against board &mdash; where they disagree</h2>
+    <p class="lede">Two different scopes, compared rather than combined.</p>
     <table class="data">
         <thead><tr><th scope="col">Employee</th><th scope="col">Sheet</th><th scope="col">Board</th><th scope="col">Agreement</th></tr></thead>
         <tbody>

@@ -1,29 +1,57 @@
-{% comment %}Escalation History — read-only, and honest about having no source.{% endcomment %}
-<div class="state state-warn">
-    <strong>No approved escalation source is configured.</strong>
-    <p>The Phase 0 audit found no approved 09:00 escalation rule in
-       <code>engine_config</code>, and no escalation table has been named as
-       this module's source of truth. An empty table here would read as
-       &ldquo;nothing was ever escalated&rdquo;, which is a different claim
-       and one this page cannot make.</p>
-    <p>What is needed: the authorised escalation table or view, and the
-       business rule that decides what an escalation is. Until then this tab
-       shows its interface and no invented rows.</p>
+{% comment %}
+Escalation History — the team's own Escalation History worksheet.
+
+Read-only, and all 22 columns. Nothing here creates, sends or resolves
+an escalation: no escalation write contract or business rule has been
+approved for this dashboard.
+{% endcomment %}
+<div class="kpi-row">
+    <div class="kpi">
+        <p class="kpi-label">Escalations shown</p>
+        <div class="kpi-value">{{ panel.table.rows|length }}</div>
+        <p class="kpi-note">of {{ panel.table.total_rows }} on record</p>
+    </div>
+    <div class="kpi">
+        <p class="kpi-label">Work dates on record</p>
+        <div class="kpi-value">{{ panel.table.work_dates|length }}</div>
+        <p class="kpi-note">history, not just today</p>
+    </div>
+    <div class="kpi">
+        <p class="kpi-label">Columns</p>
+        <div class="kpi-value">{{ panel.table.columns|length }}</div>
+        <p class="kpi-note">all rendered</p>
+    </div>
+    <div class="kpi">
+        <p class="kpi-label">Source</p>
+        <div class="kpi-value is-absent">{{ panel.table.state }}</div>
+        <p class="kpi-note">{{ panel.source_tab }}</p>
+    </div>
 </div>
 
 <div class="card">
-    <h2>What this tab will show once a source is approved</h2>
-    <table class="data" data-no-enhance>
-        <thead>
-            <tr><th scope="col">Field</th><th scope="col">Status</th></tr>
-        </thead>
-        <tbody>
-            <tr><td>Trigger reason</td><td><span class="pill pill-muted">NO SOURCE</span></td></tr>
-            <tr><td>Assigned employee</td><td><span class="pill pill-muted">NO SOURCE</span></td></tr>
-            <tr><td>Escalated to</td><td><span class="pill pill-muted">NO SOURCE</span></td></tr>
-            <tr><td>Timestamp</td><td><span class="pill pill-muted">NO SOURCE</span></td></tr>
-            <tr><td>Status and resolution</td><td><span class="pill pill-muted">NO SOURCE</span></td></tr>
-            <tr><td>Evidence reference</td><td><span class="pill pill-muted">NO SOURCE</span></td></tr>
-        </tbody>
-    </table>
+    <h2>Where these records come from</h2>
+    <p class="lede">The <code>Escalation History</code> worksheet of
+       {{ team.short_name }}&rsquo;s own workbook &mdash; the record the
+       approved runs write. Every column it carries is shown, including
+       <strong>Trigger</strong>, <strong>Tier</strong>,
+       <strong>Recipient</strong>, <strong>Reason</strong>,
+       <strong>State</strong>, the <strong>Created</strong>,
+       <strong>Acknowledged</strong> and <strong>Resolved</strong>
+       timestamps, the <strong>Blocker</strong>, the
+       <strong>Employee Completion Review</strong> fields, and
+       <strong>Source</strong> with <strong>Source Task
+       Reference</strong>.</p>
+    <p class="lede">Read-only by contract. No escalation rule is applied,
+       inferred or invented here, and no escalation is raised from this
+       page. <strong>Proof Verified</strong> and
+       <strong>Reviewed By</strong> are the worksheet&rsquo;s own values;
+       a blank one means nobody has recorded a review, not that none was
+       needed.</p>
+    <p class="lede">An empty table with
+       <code>{{ panel.table.state }}</code> above it means this worksheet
+       holds no matching rows &mdash; not that no escalation ever
+       happened. <code>SOURCE_UNAVAILABLE</code> would mean the workbook
+       did not answer, and the two are never shown the same way.</p>
 </div>
+
+{% include "department_eod/_ph_table.html" %}

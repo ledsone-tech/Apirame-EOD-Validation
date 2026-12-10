@@ -22,10 +22,23 @@ from dataclasses import dataclass
 from . import ph_teams
 
 ASSIGNMENTS = "assignments"
+TASKS = "tasks"
 QA_0900 = "qa0900"
 ESCALATIONS = "escalations"
 EOD_SUMMARY = "summary"
 EOD_1500 = "validation"
+
+#: Which worksheet each data tab renders. One tab, one source, named
+#: here so a panel cannot quietly read a different one - and so the
+#: final report can say which worksheet every figure came from.
+SOURCE_TAB = {
+    ASSIGNMENTS: "Today's Assignments",
+    TASKS: "Central Task Queue",
+    QA_0900: "09-00 Assignment QA",
+    ESCALATIONS: "Escalation History",
+    EOD_SUMMARY: "EOD Summary",
+    EOD_1500: "15-00 EOD Validation",
+}
 
 
 @dataclass(frozen=True)
@@ -35,10 +48,14 @@ class Tab:
     blurb: str
 
 
-#: Exactly the five the brief lists, in its order.
+#: Exactly the six the instruction lists, in its order. `Today's Tasks`
+#: was inserted second on 2026-12-10; the other five keep their order and
+#: their keys, so every existing link still resolves to the same panel.
 TABS = (
     Tab(ASSIGNMENTS, "Today's Assignments",
         "What is assigned today, and where a new task is created."),
+    Tab(TASKS, "Today's Tasks",
+        "The team's own Central Task Queue, whatever created the task."),
     Tab(QA_0900, "09:00 Assignment QA",
         "Whether everyone who should have work actually has it."),
     Tab(ESCALATIONS, "Escalation History",
@@ -120,6 +137,20 @@ def notes_for(team, tab) -> list:
             "system closures are excluded from completions - on seven days "
             "of Team 18 data, 434 of 466 closures were system closures "
             "within 60 seconds of posting.")
+
+    if tab.key == TASKS:
+        notes.append(
+            "Every row here comes from this team's own Central Task Queue "
+            "worksheet. A task's origin is read from its Task Source cell, "
+            "never guessed from its title: a blank cell reads UNKNOWN, "
+            "because a Discord task and a lead's task can be worded the "
+            "same way.")
+        notes.append(
+            "SAVED_TO_SHEET, PENDING_SYNC, PUBLISHED and FAILED are "
+            "different states and are kept apart. A row with a Task ID and "
+            "no BP Ref has been saved and not yet published. Cancelled and "
+            "system-closed rows are shown and labelled, and are never "
+            "counted as employee completions.")
 
     if tab.key == ASSIGNMENTS:
         notes.append(

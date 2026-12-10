@@ -20,8 +20,11 @@ from django.core.exceptions import PermissionDenied
 from django.http import Http404
 from django.shortcuts import render
 
+from urllib.parse import urlencode
+
 from . import (access, alignment, build_stamp, cache_store, contracts,
-               groups, ph_reconcile, ph_report, ph_sheet, ph_teams,
+               groups, ph_reconcile, ph_report, ph_sheet, ph_tabs,
+               ph_teams,
                schedules, service, sheet_registry, sheet_writer, source,
                task_form, workspace)
 from .compat import page_context, signed_in
@@ -446,9 +449,7 @@ def ph_workspace(request):
         notes.insert(0, team_note)
 
     panel = {}
-    if team.can_open and tab.key in (workspace.EOD_SUMMARY,
-                                     workspace.EOD_1500,
-                                     workspace.ASSIGNMENTS):
+    if team.can_open and tab.key in workspace.SOURCE_TAB:
         # THIS team's workbook, and a cache of its own.
         #
         # `cached()` defaults to Team 18's id, and `active_store()`
@@ -491,6 +492,57 @@ def ph_workspace(request):
             notes.append(refusal)
         panel["reading"] = reading
         panel["source_id_tail"] = entry.sheet_id[-4:] if entry.sheet_id else ""
+
+        # The tab's own worksheet, with its own header, every column
+        # kept. `workspace.SOURCE_TAB` names the one worksheet this tab
+        # may read, so a panel cannot drift onto another one and the
+        # final report can say where each figure came from.
+        source_tab = workspace.SOURCE_TAB[tab.key]
+        wanted_date = (request.GET.get("date") or "").strip()
+        table = ph_tabs.table(
+            reading, source_tab,
+            work_date=wanted_date,
+            person=(request.GET.get("emp") or "").strip(),
+            status=(request.GET.get("status") or "").strip(),
+            search=(request.GET.get("q") or "").strip())
+
+        # Role scope, on dict rows. access.filter_rows matches
+        # row.staff_id on report objects and cannot be used here; two of
+        # the six worksheets carry no staff id at all. `narrow` fails
+        # closed, so a SELF reader this tab cannot identify sees nothing
+        # rather than everyone.
+        if scope.kind == access.SELF:
+            own = ""
+            for sid, member in ph_report.roster_for(team):
+                if str(sid) == str(scope.staff_id):
+                    own = member
+                    break
+            table = ph_tabs.narrow(table, staff_id=scope.staff_id, name=own)
+        elif scope.kind == access.NONE:
+            table = ph_tabs.narrow(table, staff_id="", name="")
+
+        panel["table"] = table
+        panel["source_tab"] = source_tab
+        # Queue state counts, for the Today's Tasks panel. Empty for
+        # every other tab, which is why it is safe to compute here.
+        panel["states"] = ph_tabs.queue_states(table)
+        # Dates offered come from the data, never from the clock: on a
+        # Monday the newest date the Sheet holds is Friday's.
+        panel["work_dates"] = table.work_dates
+        panel["work_date"] = wanted_date
+        panel["filters"] = {
+            "date": wanted_date,
+            "emp": (request.GET.get("emp") or "").strip(),
+            "status": (request.GET.get("status") or "").strip(),
+            "q": (request.GET.get("q") or "").strip(),
+        }
+        panel["filtered"] = any(panel["filters"].values())
+        # The current view as a query string, so the column-visibility
+        # link can be added to it without losing the filters.
+        panel["query_base"] = urlencode(
+            [("team", team.slug), ("tab", tab.key)]
+            + [(k, v) for k, v in panel["filters"].items() if v])
+
         if reading.ok:
             # THIS team's roster, for the same reason as the sheet id.
             # `build` defaults to Team 18's, which decides both which
@@ -528,10 +580,17 @@ def ph_workspace(request):
             "than validating against a second copy of the rules, which "
             "would accept tasks the publisher then rejects.")
 
+    # Column visibility, server-side: ?cols=all puts every column in
+    # the table instead of the lead columns plus a per-row detail. A
+    # control, not a default, because 25 columns on a phone is unusable
+    # and 8 with the rest one tap away is not.
+    show_all = (request.GET.get("cols") or "").strip().lower() == "all"
+
     return render(request, "department_eod/ph_workspace.html",
                   _workspace_context(request, team, tab, scope,
                                      notes=notes, panel=panel,
                                      form_fields=(),
+                                     show_all_columns=show_all,
                                      check=None, result=None,
                                      idempotency_key=""))
 
