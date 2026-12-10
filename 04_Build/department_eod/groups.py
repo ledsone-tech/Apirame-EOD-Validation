@@ -293,9 +293,15 @@ def roster_disagreements() -> tuple:
     return tuple(out)
 
 
-def summary() -> dict:
-    """Counts for a page header. Readiness, never a score."""
-    groups = all_groups()
+def summary(groups=None) -> dict:
+    """Counts for a page header. Readiness, never a score.
+
+    `groups` narrows the counts to a given subset. The page passes the
+    list it is actually showing, because a header reading "8 configured
+    groups covering 24 people" above two visible rows reports the whole
+    company's headcount to someone who may read one team of it.
+    """
+    groups = all_groups() if groups is None else tuple(groups)
     return {
         "groups": len(groups),
         "ph_teams": sum(1 for g in groups if g.is_ph_team),
@@ -305,5 +311,7 @@ def summary() -> dict:
         "config_only": sum(1 for g in groups if g.readiness == CONFIG_ONLY),
         "source_blocked": sum(1 for g in groups
                               if g.readiness == SOURCE_BLOCKED),
-        "roster_disagreements": len(roster_disagreements()),
+        "roster_disagreements": sum(
+            1 for d in roster_disagreements()
+            if any(g.key == d[0] for g in groups)),
     }

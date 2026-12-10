@@ -74,7 +74,7 @@ class Department:
         return bool(self.source_staff_ids)
 
 
-#: The five tabs, in display order. Edit this, not a view.
+#: The department tabs, in display order. Edit this, not a view.
 DEPARTMENTS: tuple[Department, ...] = (
     Department(
         slug="ph-utharsika",
@@ -124,6 +124,31 @@ DEPARTMENTS: tuple[Department, ...] = (
             "separate system (the eBay Analytics Dashboard LOD API); this tab "
             "shows the task-board alignment only, not that system's view."),
         mapping_owed="the eBay lead's confirmation of the 9 staff_ids",
+    ),
+    Department(
+        slug="digital-marketing",
+        label="Digital Marketing",
+        source_department="Digital Marketing",
+        mapping_status=PROVISIONAL,
+        mapping_note=(
+            "Added 2026-12-10 so that Digital Marketing is a department "
+            "access can be ASSIGNED to - the requester named it as one of "
+            "the supported departments and it was the only one of the four "
+            "with no entry here, which meant no DEPARTMENT_HEAD could be "
+            "given it. The source department name is taken from the live "
+            "read of 2026-12-08 recorded in this module's own docstring, "
+            "which lists 'Digital Marketing' among the source's "
+            "departments. That read was a list of NAMES: unlike the other "
+            "four entries, no one has since counted this department's "
+            "staff or its rows against the source, because the alignment "
+            "DSN is not present on the machine this was added from. Treat "
+            "the tab's figures as unverified until someone has opened it "
+            "against the live source."),
+        mapping_owed=(
+            "a read of this department against the live source to confirm "
+            "it carries the staff and the rows expected, and then the DM "
+            "lead's confirmation of the staff_ids - the same confirmation "
+            "owed by the other four"),
     ),
     Department(
         slug="graphic-designing",

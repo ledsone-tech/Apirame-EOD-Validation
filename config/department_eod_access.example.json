@@ -2,16 +2,39 @@
   "_README": [
     "Copy to config/department_eod_access.json and fill in. That file is",
     "git-ignored because it names people; this template names nobody.",
-    "Default is DENY: a username absent from 'users' sees no department.",
+    "Default is DENY: a username absent from 'users' sees no department",
+    "and no team.",
     "",
-    "scope: ALL        every department tab",
-    "       DEPARTMENT every row of the departments listed",
-    "       SELF       only this person's own row, and only in those tabs;",
-    "                  requires staff_id, and is DENIED without one",
-    "       NONE       no access (same as being absent)",
+    "THE THREE ROLES, confirmed by the requester 2026-12-10:",
     "",
-    "departments: any of ph-utharsika, amazon-ah, ebay, graphic-designing.",
-    "An unrecognised slug is dropped, not honoured.",
+    "  MAIN_ADMIN       every department and every team.",
+    "  DEPARTMENT_HEAD  the departments listed in 'departments', and every",
+    "                   team inside them.",
+    "  TEAM_LEADER      the teams listed in 'teams', and NO department",
+    "                   page. That is deliberate: a department page is",
+    "                   either department-wide or narrowed to one team's",
+    "                   roster, so giving one to a team leader would show",
+    "                   them another team's rows. They get the PH",
+    "                   Workspace for their own team instead.",
+    "",
+    "No Employee, QA Validator or Supervisor role exists; the requester",
+    "ruled all three out. The older 'scope' spellings (ALL, DEPARTMENT,",
+    "SELF, NONE) still work so that a redeploy cannot lock out whoever",
+    "holds one today. SELF is NOT one of the three roles: it grants one",
+    "person's own rows, and only in the teams whose approved roster",
+    "actually names their staff_id.",
+    "",
+    "An entry may carry 'role' or the older 'scope', but if it carries",
+    "BOTH and they disagree the entry grants NOTHING. Two answers about",
+    "one person's access is a question for a human.",
+    "",
+    "departments: any of ph-utharsika, amazon-ah, ebay, digital-marketing,",
+    "graphic-designing. An unrecognised slug is dropped, not honoured.",
+    "",
+    "teams: any of team18, team19, team20, team22, team23. These are the",
+    "only teams with a registry to check a name against, so TEAM_LEADER",
+    "can be assigned in PH only. An unrecognised key is dropped, and an",
+    "entry left with no usable team grants nothing.",
     "",
     "permission: optional. A Django permission 'app_label.codename' that is",
     "ALSO required. Leave it out until a permission exists and has been",
@@ -19,20 +42,41 @@
     "row for any of the host app's labels, so naming one would lock out",
     "everyone including management. See 04_Build/department_eod/compat.py.",
     "",
-    "A Django superuser sees every tab regardless of this file."
+    "A Django superuser sees every department and every team regardless",
+    "of this file.",
+    "",
+    "To change an assignment, edit this file (or the",
+    "DEPARTMENT_EOD_ACCESS_JSON variable on a deployment) and run",
+    "  python automation/manage_access.py --check",
+    "which validates it and prints what each person would be able to",
+    "open. On Vercel the variable is read at runtime, so a change takes",
+    "effect without a rebuild - but it is still an environment change,",
+    "not a page in the app. See 09_Documentation/RBAC_THREE_ROLES.md."
   ],
   "permission": null,
   "users": {
-    "example-management": {
-      "scope": "ALL"
+    "example-main-admin": {
+      "role": "MAIN_ADMIN"
     },
-    "example-department-lead": {
-      "scope": "DEPARTMENT",
+    "example-department-head": {
+      "role": "DEPARTMENT_HEAD",
       "departments": ["ebay"]
     },
-    "example-employee": {
+    "example-ph-department-head": {
+      "role": "DEPARTMENT_HEAD",
+      "departments": ["ph-utharsika"]
+    },
+    "example-team-leader": {
+      "role": "TEAM_LEADER",
+      "teams": ["team23"]
+    },
+    "example-team-leader-two-teams": {
+      "role": "TEAM_LEADER",
+      "teams": ["team19", "team20"]
+    },
+    "example-legacy-employee": {
       "scope": "SELF",
-      "departments": ["ebay"],
+      "departments": ["ph-utharsika"],
       "staff_id": "000"
     }
   }

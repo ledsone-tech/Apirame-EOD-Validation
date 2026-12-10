@@ -1100,6 +1100,9 @@ mutation-verified.
 | Developer working context | `CLAUDE.md`, `memory/RESUME.md`, `memory/DECISIONS.md` | VERIFIED |
 | Approved scheduler installer | `automation/install_reconciliation_checkpoint_task.ps1` | VERIFIED |
 | PH source health check (logic) | `04_Build/department_eod/source_health.py` | VERIFIED 2026-12-10, live against all five workbooks |
+| Access roles and scopes (the ONE decision point) | `04_Build/department_eod/access.py` | VERIFIED 2026-12-10, three roles + team scope |
+| Access assignment and revocation | `automation/manage_access.py` | VERIFIED 2026-12-10, read-only unless `--write` |
+| The three roles, explained | `09_Documentation/RBAC_THREE_ROLES.md` | 2026-12-10 |
 | The scheduled endpoint and its authorisation | `vercel_app/cron.py`, registered in `vercel.json` `crons` | VERIFIED 2026-12-10 |
 
 Four facts v1.0.0 got wrong or left stale, all **VERIFIED (2026-11-25)**:
@@ -1249,6 +1252,83 @@ Interactive / LeastPrivilege — S4U and Highest are not available.
   data without explicit authorization.
 
 ## 11. Operational failure modes already seen
+
+### Verified 2026-12-10 (the three access roles, and what the old model let through)
+
+1. **A query parameter was a way into another team's workbook.**
+   `views.ph_workspace` resolved its team with
+   `workspace.team_for(request.GET.get("team"))` and checked nothing, so
+   every signed-in reader could page through all five PH teams one query
+   string at a time. The write path read the team from `POST` first, so
+   the form field was a second way in. There is now one resolver,
+   `views._team_for`, reached by both; a test reads the module's source
+   and fails if `workspace.team_for` is ever called from anywhere else.
+
+2. **An error path can be the way round a check.**
+   `workspace.team_for` answers an unrecognised value with the
+   **registry's default team** and a note. Unchecked, that hands Team
+   18's workbook to anyone who types rubbish. Re-check a fallback, not
+   only the happy path.
+
+3. **An unauthorised thing and a nonexistent thing must answer the
+   same.** A 403 on `?team=23` confirms team 23 exists and has a
+   workbook. `Http404` for both. A reader holding nothing at all gets a
+   403 with the reason, because the page's existence is not the secret
+   and a dead end gets reported as a bug.
+
+4. **A default lands people where the registry says, not where they
+   live.** Without a scope-aware default, `/ph/` opens Team 18 for
+   everybody, so the leader of Team 23 is refused on their own home
+   page.
+
+5. **`scope` being passed to a template is not enforcement.** The group
+   overview and the schedule monitor both received it and used it for
+   the navigation only, while rendering all eight groups and all 26
+   Windows jobs to everyone. Check what a page renders, not what it is
+   handed.
+
+6. **A narrowed table under a company-wide header still discloses.**
+   `groups.summary()` counted every group, so a header read "8
+   configured groups covering 24 people" above two visible rows. The
+   summary now takes the subset being shown.
+
+7. **A frozen dataclass whose summaries derive from one field narrows
+   for free.** `schedules.Snapshot` computes `counts()`, `not_covered`
+   and `needing_attention` from `jobs`, so `dataclasses.replace(snapshot,
+   jobs=visible)` narrows the whole page rather than only the table.
+
+8. **An unplaceable record is not nobody's — it is the admin's.**
+   `group_of` returns `""` for a job name it matches to nothing. Such a
+   job is shown to a `MAIN_ADMIN` only: it is infrastructure-wide or
+   misnamed, and neither is a department head's to read.
+
+9. **Two answers about one person's access is a question for a human.**
+   An entry carrying a `role` and a `scope` that disagree grants
+   nothing. Taking the narrower of the two would let a typo in the wider
+   field pass unnoticed.
+
+10. **An empty roster means *not established*, not *nobody*.**
+    `expected_staff_ids` is known for Team 18 only, so a `SELF` holder
+    is given only the teams whose approved roster names them, and a team
+    with no roster is excluded rather than matched.
+
+11. **`.get()` on a value you have not type-checked is a 500, not a
+    deny.** `config["users"]` holding a string raised `AttributeError`,
+    and the access file is read on every request. "Malformed input
+    grants nothing" has to include "the page still loads and says so".
+
+12. **A department you cannot assign is not supported, however much
+    code exists for it.** Digital Marketing had scheduled jobs, a pilot
+    file and a Task ID namespace, but no entry in `contracts.DEPARTMENTS`
+    — so an access assignment naming it was accepted and then silently
+    dropped as an unknown slug.
+
+13. **Validate by resolving, not by re-implementing.**
+    `manage_access.py` asks `access.resolve_scope` what the entry it is
+    about to write would grant, and refuses to write one the application
+    would deny. Two sets of rules about one file is how an admin is told
+    an assignment is correct while the dashboard reads it as no access.
+
 
 Each of these cost a day. **VERIFIED** unless marked.
 

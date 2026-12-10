@@ -5786,3 +5786,319 @@ reopens automatically once its tests pass under a proper role. Running
 step 3 with the right role avoids the problem outright.
 
 Nothing was modified in this investigation; every statement was a SELECT.
+### 1.45 Three access roles, and the team scope that did not exist — IMPLEMENTED 2026-12-10
+
+The requester confirmed on 2026-12-10 that **three** access roles are
+required and no others: `MAIN_ADMIN`, `DEPARTMENT_HEAD`, `TEAM_LEADER`.
+Employee, QA Validator and Supervisor were ruled out by name.
+
+Built on branch `feature/rbac-three-roles`, in a worktree of its own so
+that the automatic-publishing work on
+`feature/all-department-eod-dashboard` was not disturbed. **Not
+deployed** — see "What has to happen before this goes live" below.
+
+#### What was actually wrong
+
+Two of the three roles already existed under other names: `ALL` and
+`DEPARTMENT`. The third did not exist at all, and its absence was a live
+authorization gap rather than a missing feature.
+
+`views.ph_workspace` resolved its team with
+`workspace.team_for(request.GET.get("team"))`. That function honours
+whatever the parameter says and, when the value is not a team at all,
+falls back to the registry's **default** team. Nothing checked the
+result against the reader's scope. So every signed-in reader of the PH
+Workspace could page through all five teams' workbooks one query string
+at a time, and anyone typing rubbish was handed Team 18's. The write
+path read the team from `POST` first, so the form field was a second way
+in. The module's own comment recorded the limitation — "the access model
+has no per-TEAM granularity today" — and the page said so, which is
+honest, but a stated limitation is still a gap.
+
+Two further pages were passed `scope` and never applied it:
+
+* the group overview rendered all eight configured groups to every
+  signed-in user, with their names, roster sizes and readiness, and put
+  the whole company's headcount in its header;
+* the schedule monitor handed over all 26 Windows jobs across every
+  department, with their names, last runs and failures.
+
+#### What the roles mean now
+
+`MAIN_ADMIN` every department and every team. `DEPARTMENT_HEAD` the
+departments named, and every team inside them. `TEAM_LEADER` the teams
+named, and **no department page at all.**
+
+That last point is deliberate and is the one worth re-reading. Every
+department page is either department-wide or narrowed to **one** team's
+roster — `ph-utharsika` is narrowed to Team 18's five people — so giving
+one to the leader of Team 23 would show them another team's rows. A team
+leader gets the per-team workspace, which reads that team's own
+workbook.
+
+A team is spelled as the registry already spells it, `team18` …
+`team23`, derived from `ph_teams.PH_TEAM_IDS` rather than listed a second
+time, so a sixth PH team cannot become unreachable by every role because
+one of two lists was never updated. **Team-level access exists only
+where a team registry does, which is PH.** There is nowhere else a team
+could be checked against anything, and inferring one from a job name or
+a person's name is what the requester ruled out.
+
+#### Default deny, and never a partial widening
+
+An unauthorised team is answered with `Http404`, not `PermissionDenied`:
+a 403 on `?team=23` confirms that team 23 exists and has a workbook,
+which is the first thing worth learning if you are trying the parameter
+at all. An unauthorised team is answered exactly as a nonexistent one. A
+reader who holds **no** team gets a 403 with the reason instead, because
+the page's existence is not the secret and a dead end gets reported as a
+bug.
+
+Three things deny where they previously widened or crashed:
+
+1. **A `role` and a `scope` in one entry that disagree grant nothing.**
+   Not the narrower of the two — that would let a typo in the wider
+   field pass unnoticed until somebody checked.
+2. **`SELF` reaches only the teams whose approved roster names its
+   `staff_id`.** It was previously handed a whole department, and the
+   workspace shows a team's roster and workbook title in the page shell
+   before any row filter applies, so a PH employee could read four other
+   teams' rosters. `expected_staff_ids` is established for Team 18 only,
+   and an empty roster means *not established*, not *nobody*, so such a
+   team is excluded rather than guessed at.
+3. **A malformed `users` value denies instead of raising.** A string or
+   a list there raised `AttributeError`, and the access file is read on
+   every request, so it was a 500 on every page for every user. Never a
+   way in; found by one of the new tests, not by reading the code.
+
+#### Digital Marketing
+
+Registered as a department on 2026-12-10. It was the only one of the
+four departments the requester named that had no entry, which meant an
+assignment naming it was accepted and then **silently dropped as
+unknown**. Its source department name is taken from the live read of
+2026-12-08 already recorded in `contracts.py`. That read was a list of
+**names**: nobody has since counted this department's staff or its rows,
+because the alignment DSN is not present on the machine this was added
+from. The entry is `PROVISIONAL` and says exactly that. Its figures are
+unverified until someone opens the tab against the live source.
+
+#### Assignment, and why it is not a page
+
+`automation/manage_access.py`, read-only unless `--write`. Every entry
+it is about to write is validated by **resolving it through
+`department_eod.access` itself**, and refused if the application would
+not grant what was asked — a tool that checked assignments against its
+own copy of the rules is how you get a file the admin was told is
+correct and the dashboard reads as no access at all.
+
+There is no in-app editor, and the reason is a constraint rather than a
+preference. A page would have to write somewhere: the dashboard's
+database role is `apirame_ro` and READ ONLY (§3.1), the deployment's
+filesystem is ephemeral, and no approved writable store exists. An
+in-app editor would therefore either need a privilege this project does
+not have, or would save assignments that vanish on the next restart.
+Access that silently reverts is worse than access that has to be typed.
+
+#### Enforced by
+
+130 net new tests, all passing. 62 on the model
+(`test_access_roles.py`), 36 through real Django views with real
+requests (`test_rbac_enforcement.py`), 31 on the assignment tool
+(`test_manage_access.py`), and one existing template test split in two.
+Every malformed, unknown, contradictory and half-filled entry asserts
+`NONE` rather than "not `ALL`" — the difference being that the second
+passes on the day a typo quietly promotes a team leader.
+
+Three of the enforcement tests read the module's own source, to pin that
+the check cannot drift back into a template: both PH views reach
+`views._team_for`, `workspace.team_for` is called from exactly one
+place, and `_scope` reads `request.user` and never a parameter.
+
+Full suite, same machine, same environment, both runs reconciling
+exactly against their collected totals:
+
+| | collected | passed | failed | skipped |
+|---|---|---|---|---|
+| baseline `70bb68a` | 5045 | 4994 | 2 | 49 |
+| `feature/rbac-three-roles` | 5175 | 5124 | 2 | 49 |
+
+The two failures are the documented pre-existing pair
+(`test_dm_matches_utharsika_tabs`, `test_live_team18`), identical at the
+branch point. No existing test was deleted; the id sets differ by
+exactly the 131 added and the 1 renamed.
+
+#### What was NOT touched
+
+No Windows scheduled task, no publisher, no publishing gate, no
+schedule, no Google write, no database write, no migration, no
+`vercel.json`, and nothing on the
+`feature/all-department-eod-dashboard` branch. `/admin/` is Django's own
+and is governed by `is_staff`/`is_superuser`, which this file cannot
+narrow — a user given Django staff rights is outside the three-role
+model entirely, and that is stated in the operating note rather than
+implied.
+
+#### What has to happen before this goes live
+
+1. **Read the live access configuration first.**
+   `DEPARTMENT_EOD_ACCESS_JSON` is set in Vercel production as a hidden
+   secret and its contents were **not** read here — it names people.
+   Run `python automation/manage_access.py --check` against the live
+   value and confirm what each person resolves to under the new model.
+   The old `scope` spellings are preserved and tested, so `ALL` and
+   `DEPARTMENT` holders are unaffected; a `SELF` holder loses the team
+   workspaces they were never meant to reach.
+2. **Decide whether `SELF` is withdrawn.** It is not one of the three
+   roles and grants less than any of them. It is kept so that a
+   redeploy cannot lock out whoever holds it today. Withdrawing it is
+   the requester's call, not an engineering one, and it is owed.
+3. Confirm the Digital Marketing mapping against the live source.
+
+#### Still owed — the Developer Standard records, which are NOT drafted here
+
+D1 is not satisfied for this work and none was drafted: §7 DM-7 records
+D1 itself as `AWAITING REQUESTER CONFIRMATION`, and no requester-authored
+binary rule with a number and a date exists for an access model. **D2
+must be written by the developer with no LLM assistance.** The S-series
+results are the developer's to file. No BLOS key is claimed; all 113
+under `department = 'eod engine'` remain `proposed`.
+
+### 1.46 The RBAC production-readiness review — REVIEW 2026-12-10
+
+The three-role model of §1.43 reviewed for production integration. The
+code is ready and compatible; **it was not deployed**, for two reasons
+that are not engineering ones, both recorded here rather than worked
+around.
+
+#### The live configuration cannot be read from a terminal, by design
+
+`DEPARTMENT_EOD_ACCESS_JSON` is a Vercel **secret**. `vercel env pull`
+writes `[SENSITIVE]` in its place and no CLI reads it back, which is
+correct — it names people. So the audit was built to run where the value
+already is, and to emit nothing that identifies anybody:
+`manage_access.py --from-env --check --redact` replaces every username
+with `user-<6 hex of sha256(name)>`.
+
+The first version of `--redact` **leaked every denied user's name**
+anyway: `describe()` prints the resolver's own reason, and that reason
+quotes the username — `no access entry for 'jsmith'`. A pseudonymised
+label is not enough on its own when the text beside it is verbatim. Found
+by running it and grepping the output for each real name, not by reading
+the code. Fixed, and pinned by a test that asserts the absence of four
+names rather than the presence of four pseudonyms.
+
+`--migrate --from-env --write` with no `--file` is refused outright: it
+would write a file naming people into the repository working tree, which
+is the one thing the variable exists to avoid.
+
+#### The migration changes spelling, not access
+
+`ALL → MAIN_ADMIN`, `DEPARTMENT → DEPARTMENT_HEAD`. Every entry is
+resolved **before and after** on `(kind, departments, teams, staff_id)`,
+and if any single one of them would open a different set the **whole**
+migration is refused — all or nothing, because a half-applied access
+migration is the state nobody can reason about. A typo that grants
+nothing keeps granting nothing: preserving access means preserving the
+absence of it, not quietly repairing a slug nobody approved.
+
+**`SELF` is not migrated**, and there is nothing to migrate it to:
+`TEAM_LEADER` would widen one person's own rows to a whole team, and
+deleting the entry would lock the holder out. The guard sits in `migrate`
+*before* the mapping table is consulted, so a later edit to that table
+cannot quietly promote an employee; a test pins exactly that.
+
+#### `/admin/` cannot be narrowed by the access file, and was reviewed separately
+
+* `/admin/` is live on production and registers User and Group — the only
+  models installed, since `dashboard` and `department_eod` declare none.
+* Accounts come from `PH_USERS`, re-applied on every cold start by
+  `ph_host.bootstrap.restore_accounts`, which sets `is_superuser`,
+  `is_staff`, `is_active` and the password and grants **no permission and
+  no group** to anybody. So a bare `staff: true` account reaches the admin
+  index and finds it empty.
+* A `superuser: true` account is scope `ALL` **whatever the access file
+  says**. That is the break-glass path and is deliberate. What it must not
+  be is invisible: role authority otherwise lives in two places, and an
+  audit reading only the access file would report one main admin while
+  production had three. `--check` now reads `PH_USERS` too and lists them
+  as unaudited main admins. The recommendation is one break-glass account
+  and `MAIN_ADMIN` entries for everyone else.
+* Editing the access file cannot demote a superuser. Worth knowing before
+  someone tries; a test pins it.
+
+#### Mappings verified against authorized sources
+
+**The five PH teams: verified live, read-only.** All five resolve from
+`~/.eod_secrets/department_eod_sheets.json` — outside the repository — to
+**five distinct** workbooks, `CONFIGURED`, no duplicate id, and all five
+read `FRESH` for work date 2026-12-09 through `source_health.check()`,
+one worksheet per workbook.
+
+**Digital Marketing: established as a department, mapping still
+unverified.** `config/dm_pilot.json` carries it as "Digital Marketing"
+with a 16-person roster at readiness `CONFIG_ONLY`, and it has its own
+scheduled jobs and its own Task ID namespace (§1.7), so it is a real
+supported department and assignable — which is what §1.43 added it for.
+What is **not** verified is the alignment-table mapping: nobody has
+counted its staff or its rows against `staging_ai.eod_task_alignment_daily`.
+Reading a credential to do so was refused by this environment's own
+guard, and that refusal was not worked around. So Digital Marketing is
+the least verified of the five departments, it is `PROVISIONAL`, its
+`mapping_owed` says what is missing, and a test pins that some template
+surfaces `mapping_note` — without which an unverified tab renders
+indistinguishably from a verified one.
+
+#### Compatible with the publishing work
+
+Merged with `origin/feature/all-department-eod-dashboard` in a throwaway
+worktree. **No code conflict.** The only conflict is in `CONTRACT.md`,
+and it is positional rather than semantic: both branches append sections
+to the end of the same file, so git reports a conflict every time even
+when the content does not overlap. Resolution is to keep both sides in
+order.
+
+Correcting an earlier claim in this file: renumbering these sections does
+**not** make the merge clean. It was renumbered 1.41 → 1.43 to clear a
+duplicate, the other branch then added its own 1.43, and the positional
+conflict was never about the numbers. **The section numbers here are
+provisional and are the merger's to assign.** They currently read 1.45
+and 1.46, clear of that branch at `9912e99`.
+
+Full suite on the merged tree, re-measured against that branch's head
+`9912e99`: **5220 collected = 5169 passed + 2 failed + 49 skipped**, the
+two being the documented pre-existing pair. (An earlier run against
+`bb4e11a` gave 5188 = 5137 + 2 + 49.)
+
+#### Why it was not deployed, and that is the finding
+
+Production ran **`8c6113a`** (`yarl-eod-validation-preview-810j0fgut`),
+deployed from `feature/all-department-eod-dashboard` by the other
+session. That branch had **four commits beyond production** that it had
+not deployed: `b4236f3`, `70bb68a`, `06503f8`, `bb4e11a`. This branch is
+forked from `70bb68a`, already ahead of production.
+
+So deploying it would also have shipped another session's undeployed
+work — the one thing the brief forbids. Which tree goes to production is
+therefore a coordination decision, not an engineering one. The procedure,
+the two gates, the per-role verification matrix and the rollback are
+written up in `09_Documentation/RBAC_DEPLOYMENT_AND_ROLLBACK.md`.
+
+Rollback, for the record, is a promotion of the previous deployment and
+undoes nothing, because this change writes nothing: no migration, no
+table, no column, no record, no Sheet, no scheduled job. If the access
+file is migrated first, the old spellings still resolve on a rolled-back
+build, so the migration is safe to leave in place.
+
+#### Still owed
+
+1. Gate A and Gate B, which need the live secret values — one shell
+   command each, and the output is already redacted.
+2. The requester's decision on whether `SELF` is withdrawn.
+3. Three independent accounts to verify production per role. `PH_USERS`
+   is a secret and these passwords are not held here, so this cannot be
+   done from this terminal.
+4. The Digital Marketing alignment mapping, counted against the live
+   source.
+5. D1 (unsatisfied, §7 DM-7), D2 (the developer's, no LLM), the S-series
+   records. No BLOS key claimed.
