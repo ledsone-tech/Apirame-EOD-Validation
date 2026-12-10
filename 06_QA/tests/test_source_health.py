@@ -270,10 +270,70 @@ def test_an_unconfigured_team_carries_no_source_id_tail():
      source_health.ACCESS),
     ("ConnectionError: [WinError 10054]", source_health.TRANSPORT),
     ("ReadTimeout: timed out", source_health.TRANSPORT),
+    ("none of the requested tabs exists: EOD Summary",
+     source_health.TAB_UNREADABLE),
     ("ValueError: something else entirely", source_health.UNKNOWN),
 ])
 def test_errors_are_classified(message, kind):
     assert source_health.classify_error(message) == kind
+
+
+# --- the production finding of 2026-12-10 ---------------------------------
+#
+# Minutes after the first deploy, teams 22 and 23 - the last two read -
+# came back UNAVAILABLE saying "none of the requested tabs exists: EOD
+# Summary", and the very next call read all five FRESH. The tab had not
+# moved. `read_live` wraps its per-tab fetch in `except Exception` and
+# appends the name to `missing`, so a rate-limited request and a deleted
+# worksheet produce the identical sentence - and with ONE probed tab that
+# sentence becomes "the tab does not exist".
+
+def test_a_tab_the_reader_did_not_return_is_not_reported_as_a_missing_tab():
+    out = source_health.probe_team(
+        team(), entry=configured(),
+        reader=failing_reader(
+            "none of the requested tabs exists: EOD Summary"),
+        reference_date="2026-12-10")
+    assert out.state == source_health.UNAVAILABLE
+    assert out.reason_kind == source_health.TAB_UNREADABLE
+    assert out.reason_kind != source_health.SHAPE
+
+
+def test_that_reason_says_the_two_causes_cannot_be_told_apart_here():
+    meaning = source_health.REASON_MEANING[source_health.TAB_UNREADABLE]
+    assert "ambiguous" in meaning
+    assert "rate limit" in meaning
+    # And it tells the operator what NOT to do, which is the whole point:
+    # the misleading version sent them hunting for a deleted worksheet.
+    assert "do not go looking for a deleted worksheet" in meaning
+
+
+def test_the_report_carries_that_warning_when_any_team_hits_it(monkeypatch):
+    monkeypatch.setattr(sheet_registry, "for_group",
+                        lambda key: configured(key, key.ljust(44, "x")))
+    report = source_health.check(
+        reader=failing_reader(
+            "none of the requested tabs exists: EOD Summary"),
+        reference_date="2026-12-10")
+    assert report.exit_code == source_health.EXIT_SOURCE_UNAVAILABLE
+    assert any("did not return" in n and "ambiguous" in n
+               for n in report.notes)
+
+
+def test_a_genuinely_absent_tab_and_a_failed_read_are_not_distinguishable():
+    """Pinned as a limitation, not papered over.
+
+    If `read_live` is ever changed to tell the two apart - the batched
+    reader checks the worksheet listing first, which would - this test is
+    the place to split `TAB_UNREADABLE` into the two real answers. Until
+    then the honest report is "one of these two, and here is which is
+    likelier".
+    """
+    text = (BUILD / "department_eod" / "ph_sheet.py").read_text(
+        encoding="utf-8")
+    assert "none of the requested tabs exists" in text, (
+        "read_live no longer produces this message; revisit "
+        "TAB_UNREADABLE and whether absence can now be reported as itself")
 
 
 def test_classify_never_raises_on_junk():
