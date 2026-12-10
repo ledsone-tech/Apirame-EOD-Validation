@@ -1,3 +1,56 @@
+# Where we are
+
+**2026-12-10 — PH Workspace six-tab integration: DONE and verified in production.**
+
+Deployed commit `1aa72f5`, deployment `dpl_86MQRcYnxnZugmcAeSNmSyUqPfa6`,
+alias `https://yarl-eod-validation-preview.vercel.app/department-eod/ph/`.
+4799 tests pass locally (2 pre-existing failures, below); 379/379
+authenticated production checks pass across all 30 team/tab
+combinations.
+
+## What changed
+
+Six tabs, `Today's Tasks` inserted second. Every tab renders its
+worksheet's own columns, read by name from its own header row:
+assignments 16, tasks 20, 09:00 QA 17, escalations 22, EOD Summary 25
+(was 9 derived counters), 15:00 validation 23.
+
+Root cause of the "empty tabs": `ph_sheet.TABS` listed five worksheets,
+so three were never read; and `EOD Summary`'s header is on row 1 while
+the other five are on row 4.
+
+New: `04_Build/department_eod/ph_tabs.py` (Table, filters, `narrow`,
+`queue_states`, `display_rows`), `_ph_table.html`, `_ph_filters.html`,
+`_ph_tasks.html`. Contract in `CONTRACT.md` §1.37.
+
+## Carried-forward blockers (unchanged)
+
+1. **SL02 is reachable but not authenticable.** 38 deployment-ready
+   systemd units are in `10_Deployment/sl02_systemd/`; the exact missing
+   access is in its README. 25 of the 26 Windows jobs stay on Windows
+   until the cutover is approved.
+2. **Live PostgreSQL publishing is NOT activated.** No authorization.
+   The Add Task form writes to the Sheet only and says so.
+3. **Teams 19/20/22/23 staff ids remain NOT VERIFIED.**
+   `staging_ai.ph_holder_staff_map` is unconfirmed, fuzzy, stale and
+   incomplete. The pages say so rather than filtering on a guess.
+4. **Vercel's write audit is ephemeral.** The Sheet is the durable
+   duplicate record (`CONTRACT.md` §1.33).
+5. **Two pre-existing test failures**, both live-Google reference
+   checks, unrelated to this work:
+   `test_dm_matches_utharsika_tabs.py::test_the_reference_still_matches_the_live_team18_sheet`
+   and
+   `test_live_team18.py::test_every_url_comes_from_the_registry_and_none_is_composed_by_hand`.
+
+## Next step
+
+Nothing is owed on the PH Workspace. The open decisions are the SL02
+cutover and live publishing, both of which need someone's go-ahead.
+
+---
+
+# Earlier
+
 # RESUME: read this first
 
 **Last updated:** 2026-12-10 (Asia/Colombo). Overwrite this file at every checkpoint. A fuller handoff for a new session:
