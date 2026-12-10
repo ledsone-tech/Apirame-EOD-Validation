@@ -5491,3 +5491,88 @@ is a decision for the database owner, not a side effect.
 
 No permit record was changed, no self-test disabled, no task kind
 reclassified, and no lower-level function called.
+
+### 1.42 KIND:GENERAL recovery previewed — DO NOT COMMIT IT
+
+Previewed 2026-12-10 ~14:59 Asia/Colombo with
+`automation/recover_kind_general.py --i-am-the-database-owner`. Preview
+is the default and the transaction is always rolled back; the run
+reported `rolled back; nothing persisted`. No permit record was changed.
+
+#### It does not work, and it costs another team
+
+```
+BEFORE  LPT-022-L1  FAIL  SENT mirrors=0        KIND:GENERAL = CLOSED
+        fn_leader_promise_run: total=316 pass=292 fail=24
+        fn_job_send_permit_own_tests_reopen: nothing to reopen
+AFTER   LPT-022-L1  FAIL  SENT mirrors=0        KIND:GENERAL = CLOSED
+        scopes OPENED (0): none
+        scopes CLOSED (1): JOB:CONTENT_DELIVERY
+```
+
+So committing would close `JOB:CONTENT_DELIVERY` — currently **OPEN**,
+reopened 2026-11-16 because every self-test of that scope passed — and
+would **still leave `KIND:GENERAL` closed**. There is no upside to
+weigh against the collateral. It must not be committed in this state.
+
+#### THE COLLATERAL IS AN ARTIFACT OF THE CREDENTIAL, NOT A REAL FAILURE
+
+`JOB:CONTENT_DELIVERY` re-ran 13 tests and 10 failed, all with:
+
+    ERROR: permission denied for table listing_sku_index
+
+Verified directly: `staging_ai.listing_sku_index` is owned by
+`mcp_dbhub`, and **`ops_admin` — the writable credential this script
+uses — has no SELECT on it**. The tests did not find a defect in content
+delivery. They failed because of who ran them.
+
+**This is a defect in the recovery route, and it is the important
+finding here.** The self-test bank's verdicts are credential-dependent,
+so running it under a lesser role manufactures failures, and the bank
+closes a scope on each one. A healthy scope guarding another team's
+delivery would be shut by a permission error in the role that happened
+to run the bank — silently, and recorded as a self-test failure
+indistinguishable from a real one.
+
+Anyone committing this route must therefore either run it as a role
+holding SELECT on every table the bank's tests read, or accept that the
+named collateral may be spurious. `--accept-collateral` makes the choice
+explicit, which is why the script refuses without it, but the flag
+cannot tell a real failure from a permission one.
+
+#### Why LPT-022-L1 still fails
+
+`SENT mirrors=0`: the post is sent, and no `LEAD_REVIEW_MIRROR` row is
+created for the lead. The mirror insert in
+`fn_person_board_content_gate` writes an APPROVE row with
+`source_ref = 'LEADREV:'||post_id`, and the test wants one.
+
+PART F is **not** the obstacle, contrary to what
+`recover_kind_general.py`'s own docstring assumes. It reads:
+
+```sql
+AND NOT (sp.reason LIKE 'SELFTEST FAIL%'
+         AND current_setting('staging_ai.lpt_running', true) = 'on'
+         AND v_stack ~ 'function (staging_ai\.)?fn_leader_promise_run\(')
+```
+
+`fn_leader_promise_run` is exactly the runner the script uses, and
+`KIND:GENERAL`'s reason does start `SELFTEST FAIL`, so the closure is
+skipped inside the bank as intended. The permit is not what is stopping
+the mirror.
+
+What is stopping it has not been established. It needs
+`automation/diagnose_lpt022.py`, which calls `fn_lpt_case` twice — plain,
+and with the two session settings `fn_lpt_run_scope` applies — and
+rolls back. Whichever flips the result names the cause. That script's
+own documentation says running it is **a deliberate human act**, because
+the credential's standing approval is scoped to queue publishing only,
+so it was not run here.
+
+#### Where that leaves Team 18
+
+`TMP-18-0011` sits on the queue with its request `FAILED` and its Task
+ID **not spent**, so it publishes under the same reference once the
+scope reopens. Nothing is owed in this repository. The reopen is a
+database-owner decision and, on this evidence, needs the LPT-022-L1
+mirror fault diagnosed first — not the bank run committed.
