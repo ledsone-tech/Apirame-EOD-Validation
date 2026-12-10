@@ -5668,3 +5668,121 @@ repository is owed.
 Also seen: `MYWORK_FEEDBACK_FIRST_HOLD` is enabled with
 `last_status = PERMIT_CLOSED` and `last_run_at` null — a second job
 stopped by a closed permit.
+
+### 1.44 The 24-25 Nov KIND:GENERAL recovery, and why today's is different
+
+Investigated 2026-12-10, read-only. The November recovery was real, but it
+does **not** transfer, and the reason is structural.
+
+#### What caused the 24 Nov failures
+
+`KIND:GENERAL` was CLOSED 2026-11-24 23:03:20 by `dbhub_mcp`, reason
+`SELFTEST FAIL 24 Nov 23:01 SL (RECHECK_AFTER_FAIL)`, naming nine tests:
+LPT-001-N1, LPT-001-V1, LPT-002-L1, LPT-012-L1, LPT-029-L1, LPT-031-N1,
+LPT-038-L1, LPT-050-L1, LPT-059-L1. All nine are `runner = GATE`, all for
+staff 68, and all their own posts resolve to kind GENERAL.
+
+**None of the nine guards `KIND:GENERAL`** (`'KIND:GENERAL' = ANY(scopes)`
+is false for every one). They were downstream casualties — their posts held
+on an already-closed GENERAL — not the cause of the closure.
+
+The original trigger cannot be recovered: `leader_promise_test.last_got`
+and `last_result` are overwritten on every run, and there is **no self-test
+history table**. `send_permit` keeps only the current row; the sole snapshot
+is `send_permit_backup_20261124`.
+
+#### What changed before it reopened
+
+**No test code changed.** `leader_promise_test_fix_log` holds seven entries,
+dated 20 Nov and 4 Dec — **nothing on 24 or 25 Nov**.
+
+The reopen falls between **2026-11-24 23:03:20** (closure) and
+**2026-11-25 01:31:09** (first GENERAL task SENT afterwards).
+`SEND_PERMIT_OWN_TESTS_REOPEN` ran every ~11 minutes across that window.
+So the underlying condition cleared on its own and the automatic reopener
+opened the scope. No permit was edited by hand.
+
+#### Why the precedent does not transfer
+
+`fn_job_send_permit_own_tests_reopen` opens a scope only when, for a scope
+that is in `engine_config.send_permit_own_tests_reopen_scopes` (KIND:GENERAL
+is), is `CLOSED`, and has `reason LIKE 'SELFTEST FAIL%'`:
+
+```sql
+NOT EXISTS (SELECT 1 FROM leader_promise_test t
+            WHERE <scope> = ANY(t.scopes) AND t.runner <> 'MANUAL'
+              AND (t.last_result IS DISTINCT FROM 'PASS'
+                OR t.last_run_at IS DISTINCT FROM v_last))
+-- v_last = max(last_run_at) over ALL non-MANUAL tests
+```
+
+70 non-MANUAL tests guard `KIND:GENERAL`. At the 05:41 DAILY_0530 run today
+**69 PASS and 1 FAIL** — `LPT-022-L1`, which is the **only** one of them that
+both guards the scope and whose own post falls inside it. In November the
+failing tests sat outside the scope they were blamed for, so the scope's own
+guard could still pass. Today it cannot:
+
+* the post is held on the closed permit — `QUALITY_HOLD (MD-067):
+  SEND_PERMIT CLOSED (KIND:GENERAL)` — which sets `v_q`;
+* a non-null `v_q` means the mirror branch is never reached, so `mirrors=0`
+  whatever else is true.
+
+**So `SEND_PERMIT_OWN_TESTS_REOPEN` cannot break this latch.** It only reads
+results; it has no way to make that test pass.
+
+#### Capacity alone is not enough either
+
+Neither `fn_leader_promise_run` nor `fn_lpt_run_scope` sets
+`staging_ai.board_release`, so a test run does **not** bypass the cap guard:
+at 25/25 the mirror is dropped regardless. Capacity must therefore be fixed.
+But fixing it does not clear the latch, because the post is held *before* the
+mirror branch. PART F is the only escape and it requires the call stack to
+name `fn_leader_promise_run` — which `fn_lpt_run_scope`, the daily 05:30
+runner, never satisfies.
+
+A single-test re-run cannot help: the reopener needs all 70 to share the
+**global max** `last_run_at`, and only a bank run produces that.
+
+**Both are required, in order.**
+
+#### The 174 approvals release safely, but slowly
+
+`fn_job_board_hold_release` (every 30 min, 06:00-18:00) skips anyone with
+`v_room <= 0`, releases **oldest first**
+(`ORDER BY held_at, hold_id LIMIT v_room`), re-dates anything already overdue
+to the next SL working day "so they never arrive already overdue", sets
+`board_release='on'` so the re-insert clears the guard, and records
+`released_at` + `released_post_id`, so it is idempotent.
+
+**The trap:** it releases only up to the free room. Jasmini holds **98**
+rows. Close five items and the next tick refills all five — she is back at
+25/25 within thirty minutes. Closing a handful will not hold her under cap
+long enough for the test to pass.
+
+#### Recommended order of operations
+
+1. **Decide the backlog** (management). Of the 620 held rows, **407** are
+   `PH_DAILY_TO_BOARD` `[HIGH POTENTIAL]` suggestions stacked since 23 Nov,
+   **174** are lead approvals, 16 are content delivery. The approvals matter;
+   17-day-old daily suggestions likely should not be delivered at all.
+   Without this decision the backlog simply refills the boards.
+2. **Create real headroom for staff 139** — raise `board_open_task_cap`
+   temporarily, or close enough that Jasmini stays under cap through a
+   release tick. Re-check the open count immediately before step 3.
+3. **Run `recover_kind_general.py --commit`** as a role holding SELECT on
+   what the bank reads — **not `ops_admin`**, which cannot read **414 of
+   2204** `staging_ai` relations, all owned by `mcp_dbhub`. Under `ops_admin`
+   the 10 Dec preview manufactured permission failures and would have closed
+   `JOB:CONTENT_DELIVERY`, a healthy scope (1.42). Name every collateral
+   scope in `--accept-collateral`.
+4. **Let `SEND_PERMIT_OWN_TESTS_REOPEN` open it** — it ticks every 10 minutes
+   and needs only this scope's 70 tests, not the whole 316-test bank. Do not
+   edit the permit by hand.
+5. `TMP-18-0011` then publishes on its unspent Task ID.
+
+Disruption is bounded: `JOB:CONTENT_DELIVERY` and `JOB:LISTING_SKU_INDEX` are
+themselves in the reopen-scopes list, so a spurious closure of either
+reopens automatically once its tests pass under a proper role. Running
+step 3 with the right role avoids the problem outright.
+
+Nothing was modified in this investigation; every statement was a SELECT.
