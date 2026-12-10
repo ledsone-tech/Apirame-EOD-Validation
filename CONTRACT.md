@@ -5304,3 +5304,101 @@ Arming enrolment changes only what happens on a *future* dashboard save.
 It runs no sweep, and `eligible_for_enrolment` takes no client and
 performs no I/O. The existing `PUBLISH_REQUESTED` backlog is empty:
 0 claimable rows on Team 18 today.
+
+### 1.40 Team 18 autopublish — the Task ID step, and what it proved
+
+#### The gap it closes
+
+A task created on the dashboard saved correctly and stopped: it had no
+Task ID, a publish request is keyed on one, and nothing issued ids on a
+schedule. `automation/run_team18_autopublish.py` closes that on the
+authorised machine, where the credentials and the live worker already
+are. It calls `queue_intake`, `issue_task_ids` and `publish_enroll`
+unmodified, holds no DSN, and a test greps it to prove so.
+
+#### It enrols only ids it issued in the same run
+
+Structural, not a filter. A row that already has an id cannot be issued
+one, so it can never enter the enrolment list. `TMP-18-0005` (URGENT,
+2026-11-20, never published) and `TMP-18-0010` (CANCELLED) both already
+have ids, so neither can be reached — asserted by test, and printed by
+`--status` so the exclusion is visible rather than merely true.
+
+#### Serialization, because the index is not applied
+
+The uniqueness migration needs the table owner `dbhub_mcp`; it is not
+applied, so `existing_submission` is still a read-before-insert. Two
+things stand in:
+
+1. **Exactly one writer.** `DEPARTMENT_EOD_ENROL_PUBLISH_TEAM18` was
+   **removed from Vercel**, so no web execution can create a request.
+   The job arms enrolment inside its own process only. This is a
+   standing condition: setting that variable again makes the claim
+   false, and `warn_if_second_writer` says so.
+2. **That one writer is serialized** by an exclusive `O_CREAT|O_EXCL`
+   lockfile on a real filesystem — the thing Vercel lacks — plus
+   `MultipleInstances IgnoreNew`. A stale lock is taken over so a
+   crashed run cannot block the schedule for ever.
+
+#### VERIFIED END TO END, AND NOT A PASS
+
+Run 2026-12-10 14:31–14:32 Asia/Colombo, one controlled task created
+through the production dashboard:
+
+| Step | Result |
+|---|---|
+| Dashboard save | SAVED, readback confirmed, row 34 |
+| Enrolment at save time | `AWAITING_TASK_ID` — correct, no id yet |
+| Task ID issued | `TMP-18-0011` WRITTEN |
+| Re-read | confirmed in the cell |
+| Publish Request | `2026-12-10:REQ:TMP-18-0011:1`, PUBLISH_REQUESTED |
+| Worker claim | PROCESSING at 14:32:13, run `20261210T081120-0a11d3` |
+| Submission | **FAILED at 14:32:22** |
+| PostgreSQL post | **none** — 0 rows for `TEAM18-QUEUE-TMP-18-0011` |
+| BP reference | **none** |
+
+The failure is external and pre-existing: `KIND:GENERAL` is `CLOSED`,
+changed by `dbhub_mcp` at 2026-12-10 05:45:00, reason `SELFTEST FAIL
+10 Dec 05:41 SL (DAILY_0530): LPT-022-L1`, reopening only on a full
+self-test PASS. Verified directly in `staging_ai.send_permit`, not taken
+from the worker's message.
+
+The worker's own detail says *"NOT submitted, and the Task ID is NOT
+spent"*, so `TMP-18-0011` publishes under the same reference once the
+scope reopens. Nothing was lost and nothing was double-written.
+
+**This is not a PASS.** Every step this work owns behaved correctly, and
+no real BP reference exists. The scheduled task is therefore prepared
+(`automation/install_team18_autopublish_task.ps1`, dry run by default,
+`-Remove` to roll back) and **not registered**: running it unattended
+now would accumulate FAILED requests against a shut gate.
+
+#### Two production bugs found by doing this
+
+**`ModuleNotFoundError: No module named 'google_credentials'`.**
+`automation` is not on `sys.path`, so a bare import of the credential
+helper works only if something else walked the tree in the same process.
+`ph_sheet` did; `sheet_writer` and `publish_enroll` did not. So the same
+Add Task saved on one serverless instance and failed on a cold one — and
+the earlier successful write was luck, not a working path. The walk now
+lives in `department_eod/google_client.py`, once, with tests asserting
+no caller imports the helper directly and that the walk exists in
+exactly one module.
+
+**The failure was unreadable.** The handler reported only
+`type(exc).__name__`, which is safe and undiagnosable. `safe_error` now
+keeps the message and masks anything credential-shaped **by value, not
+by key** — an exception message does not label its parts, so a filter
+looking for a `password` key sails past a DSN or a bare OAuth token. The
+first bug was only findable once the second was fixed.
+
+#### Not PC-off
+
+Every job is `LogonType Interactive`, so it stops at logout, not only at
+shutdown. `10_Deployment/CLOUD_MIGRATION_PLAN.md` holds the no-cost
+plan: SL02 as Plan A (38 units ready, blocked on authentication only),
+GitHub Actions as Plan B for enrolment only — Actions cannot host a
+20-second publisher and would move the Google credential off this
+machine. The plan's checklist makes the point that matters: a second
+machine able to publish makes the single-writer lock false, so the
+uniqueness migration must be applied before any publisher moves.
