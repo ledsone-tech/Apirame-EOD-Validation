@@ -90,8 +90,9 @@ section numbers on this branch are provisional and are the merger's to
 assign.** They currently read 1.45 and 1.46, clear of that branch at
 `9912e99`.
 
-Full suite on the merged tree: **5188 collected = 5137 passed + 2 failed +
-49 skipped**, the two failures being the documented pre-existing pair.
+Full suite on the merged tree, measured against that branch's head
+`9912e99`: **5220 collected = 5169 passed + 2 failed + 49 skipped**, the
+two failures being the documented pre-existing pair.
 
 ## 4. What changes for whom
 
