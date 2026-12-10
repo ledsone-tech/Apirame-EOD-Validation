@@ -19,7 +19,15 @@ reason in a `title`, so the page explains itself without a legend.
 {% endblock %}
 
 {% block content %}
-<h1>{{ report.label }} &mdash; EOD Validation</h1>
+<div class="page-head">
+    <div>
+        <h1>{{ report.label }} &mdash; EOD Validation</h1>
+    </div>
+    {% if is_ph %}
+    <a href="{% url 'department_eod:ph_workspace' %}{% if ph_team_slug %}?team={{ ph_team_slug }}{% endif %}"
+       class="button-primary">Open PH Workspace</a>
+    {% endif %}
+</div>
 <p class="lede">
     Read-only. Work date {{ day|date:"D j M Y" }} (Asia/Colombo).
     Source: <code>{{ source_name }}</code>.

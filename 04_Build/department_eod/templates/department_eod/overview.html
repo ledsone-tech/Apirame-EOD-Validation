@@ -25,6 +25,24 @@ page inherits the app's styling and this module ships no CSS.
 </p>
 
 {% include "department_eod/_tabs.html" %}
+
+{% comment %}
+The operational page, offered from the page everyone lands on. This
+overview reports and writes nothing; the workspace is where a PH team's
+day is worked on, and it was reachable only by typing its URL.
+{% endcomment %}
+{% if covers_ph %}
+<div class="callout">
+    <div class="callout-text">
+        <strong>PH Workspace</strong>
+        <p>Five PH teams, the five workflow tabs, and task creation.
+           This overview is read-only.</p>
+    </div>
+    <a class="button-primary"
+       href="{% url 'department_eod:ph_workspace' %}?team={{ ph_default_team.slug }}">Open PH Workspace</a>
+</div>
+{% endif %}
+
 {% include "department_eod/_daypicker.html" %}
 {% include "department_eod/_notes.html" %}
 

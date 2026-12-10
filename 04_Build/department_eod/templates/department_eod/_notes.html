@@ -1,11 +1,24 @@
 {% comment %}
-Statements about the reading itself, in the host's own message styling.
+Statements about the reading itself, in one compact panel.
 
 These are not decoration. Several of them say the tables are incomplete, and
-a reader who cannot see them takes the figures at face value.
+a reader who cannot see them takes the figures at face value. So they are
+gathered, not hidden: the panel is always rendered open and every note is
+on the page. What changed is that four full-width warning banners no longer
+push the data they describe below the fold.
+
+`<details open>` keeps them collapsible for a reader who has read them,
+without ever hiding one from a reader who has not.
 {% endcomment %}
 {% if notes %}
-<div class="messages">
-    {% for note in notes %}<div class="message message-warning">{{ note }}</div>{% endfor %}
-</div>
+<details class="dq" open>
+    <summary>
+        <span class="dq-title">Data quality</span>
+        <span class="dq-count">{{ notes|length }}</span>
+        <span class="dq-hint">about this reading &mdash; not about anyone&rsquo;s work</span>
+    </summary>
+    <ul class="dq-list">
+        {% for note in notes %}<li>{{ note }}</li>{% endfor %}
+    </ul>
+</details>
 {% endif %}

@@ -78,6 +78,11 @@ def index(request):
         source_view=contracts.SOURCE_VIEW,
         tabs=access.visible_departments(scope),
         current_slug="",
+        # The overview reports; the PH Workspace is where PH is worked on.
+        # Offered only to a scope that reaches PH, because a link to a 404
+        # is worse than no link.
+        covers_ph=_covers_ph(scope),
+        ph_default_team=ph_teams.default_team(),
     ))
 
 
@@ -411,6 +416,7 @@ def _workspace_context(request, team, tab, scope, **extra):
         scope=scope,
         tabs=access.visible_departments(scope),
         current_slug="",
+        nav_ph=True,
         **extra)
 
 
