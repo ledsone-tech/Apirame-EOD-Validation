@@ -3,7 +3,52 @@
 **Last updated:** 2026-12-10 (Asia/Colombo). Overwrite this file at every checkpoint. A fuller handoff for a new session:
 `memory/handoff-2026-11-11.md` (older but still valid for background).
 
-## Update 2026-12-10 (latest) - All five PH teams live on the Workspace; the Add Task write path fixed
+## Update 2026-12-10 (latest) - Automation audit, roster reconciled, durable duplicate guard, bounded refresh
+
+Suite **4515 passed, 2 failed, 42 skipped** - the same 2 pre-existing
+failures. Head **`f9364fe`**, pushed and deployed. Production
+**119/119** on `f9364fe`, plus **19/19** on the new refresh control.
+
+Done this session:
+
+- **Jasmini five-vs-six resolved.** `ph_allocation_employee` holds
+  **six** for team 23; `config/teams.json` held five. **Neethira Bens**
+  (alloc 169, staffUserId 273) was missing and so invisible on her own
+  team's page. Added. Five teams now total **24** people, not 23 -
+  **CLAUDE.md still says 23 and needs the owner's one-line fix.**
+- **Duplicate prevention made durable.** `seen_key` reads the write
+  audit, which on Vercel does not outlive the request, so in production
+  the key stopped nothing. `sheet_writer._existing_row` now asks the
+  **Sheet** - same title, person and assignment date is refused as
+  DUPLICATE before the append. CONTRACT.md 1.33.
+- **A bounded hard refresh.** `?refresh=1`, honoured only when the
+  cached reading is older than 90 s, else refused with the reason. The
+  workers took real 429s at 09:04 and 09:06 today, so the bound is the
+  feature. CONTRACT.md 1.34.
+- **Phase 1 + 2 audits written**, in
+  `07_Evidence/2026-12-10_automation_audit/`.
+
+### Blockers to carry forward (stated, not worked around)
+
+1. **No SL02.** No reference to it exists in this repo or
+   `~/.eod_secrets`. Nothing can be migrated off Windows until its
+   host, access method and owner are supplied. **Nothing was migrated.**
+2. **No writable store.** The dashboard is `apirame_ro`, READ ONLY at
+   the server, and CLAUDE.md forbids writing to a source system. So
+   "durable transaction/audit storage" is impossible as configured, and
+   a cross-host publisher lock is impossible for the same reason.
+3. **The staff-id bridge is unconfirmed, fuzzy and stale.**
+   `ph_holder_staff_map` has `confirmed_by` NULL on every row, uses
+   `NAME_NEAR`/`NAME_EXACT_FIRST`, and three staffUserIds have moved in
+   the live dashboard (Thuwaraga 122->229, Paul Roshan 49->123, Saranya
+   66->213). Team 19 resolves 3 of 6. Teams 19/20/22/23 therefore still
+   filter nothing and say so.
+4. **The 1745 queue publisher is still dry-run** - verified in its
+   registered action. Enabling it needs its own approval.
+5. DM, eBay and AH remain **unconfigured** in the dashboard. DM's
+   authoritative source is **PostgreSQL**, not a workbook.
+
+## Update 2026-12-10 (earlier) - All five PH teams live on the Workspace; the Add Task write path fixed
 
 Suite **4488 passed, 2 failed, 42 skipped**; the same 2 failures are
 pre-existing, confirmed failing on a clean tree. Branch
