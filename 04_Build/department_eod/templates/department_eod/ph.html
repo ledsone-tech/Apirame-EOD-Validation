@@ -23,7 +23,18 @@ it). Only the third is verification.
 {% endblock %}
 
 {% block content %}
-<h1>PH / Utharsika &mdash; EOD Validation</h1>
+{% comment %}
+This page reports; the workspace is where the same team is worked on. The
+link is here because the workspace was reachable only by typing its URL,
+so the people who needed it never found it.
+{% endcomment %}
+<div class="page-head">
+    <div>
+        <h1>PH / Utharsika &mdash; EOD Validation</h1>
+    </div>
+    <a class="button-primary"
+       href="{% url 'department_eod:ph_workspace' %}?team=team18">Open PH Workspace</a>
+</div>
 
 <p class="lede">
     Read-only. Source: the approved Google Sheet

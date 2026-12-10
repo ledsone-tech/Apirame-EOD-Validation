@@ -22,7 +22,22 @@ from department_eod import ph_teams, task_form, workspace  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
-def _clear():
+def _clear(monkeypatch, tmp_path):
+    """Team 18 configured in code, nobody else - whatever this PC holds.
+
+    These tests describe what happens to a team **with** a workbook and a
+    team **without** one. They used to read that distinction from whatever
+    `config/sheets.json` happened to exist on the machine, so configuring
+    the other four teams for real turned three behaviour tests red without
+    any behaviour changing. The file is pinned out of reach instead, which
+    leaves Team 18 configured from `ph_sheet.SHEET_ID` and the rest not -
+    the exact shape these tests were written against.
+
+    `test_all_five_teams_configured.py` covers the other direction.
+    """
+    monkeypatch.delenv("DEPARTMENT_EOD_SHEETS_JSON", raising=False)
+    monkeypatch.setenv("DEPARTMENT_EOD_SHEETS_FILE",
+                       str(tmp_path / "absent.json"))
     ph_teams.all_teams.cache_clear()
     yield
     ph_teams.all_teams.cache_clear()
@@ -37,7 +52,10 @@ def test_all_five_ph_teams_are_present():
 def test_each_team_carries_its_own_roster():
     sizes = {t.team_id: t.roster_size for t in ph_teams.all_teams()}
     assert all(n > 0 for n in sizes.values())
-    assert sum(sizes.values()) == 23
+    # 24 since 2026-12-10: Neethira Bens was missing from team 23.
+    # Reconciled against ph_allocation_employee, which this
+    # config's own provenance names as its source.
+    assert sum(sizes.values()) == 24
 
 
 def test_the_teams_are_named_for_their_leads():

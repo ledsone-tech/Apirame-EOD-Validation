@@ -6,6 +6,14 @@ this host does not pretend to have them.
 <a href="{% url 'dashboard:index' %}" class="{% if section == 'dashboard' %}active{% endif %}">
     <svg><use href="#icon-home"></use></svg> Dashboard
 </a>
-<a href="{% url 'department_eod:index' %}" class="{% if section == 'department_eod' %}active{% endif %}">
+<a href="{% url 'department_eod:index' %}" class="{% if section == 'department_eod' and not nav_ph %}active{% endif %}">
     <svg><use href="#icon-report"></use></svg> Department EOD Validation
+</a>
+{% comment %}
+The operational page: five teams, five workflow tabs, Add task. It was
+reachable only by typing its URL, so nobody found it. The namespace is the
+same one the line above resolves, so this cannot fail where that one works.
+{% endcomment %}
+<a href="{% url 'department_eod:ph_workspace' %}" class="{% if nav_ph %}active{% endif %}">
+    <svg><use href="#icon-report"></use></svg> PH Workspace
 </a>

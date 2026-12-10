@@ -76,7 +76,18 @@ class FakeSheet:
         self.rows = [self.headers]
         self.corrupt = corrupt
 
+    def get_values(self, _range):
+        """The writer scans for the header row instead of assuming row 1.
+
+        The live Team 18 queue carries a banner on rows 1-3, so the
+        header is found, not taken on trust. This fake has no banner, so
+        the scan should settle on row 1.
+        """
+        return [list(r) for r in self.rows[:sheet_writer.HEADER_SCAN_ROWS]]
+
     def row_values(self, number):
+        if number > len(self.rows):
+            return []
         row = list(self.rows[number - 1])
         if self.corrupt and number > 1:
             row[2] = "something else entirely"
@@ -85,8 +96,13 @@ class FakeSheet:
     def col_values(self, _index):
         return [r[0] if r else "" for r in self.rows]
 
-    def append_row(self, values, value_input_option=None):
+    def append_row(self, values, value_input_option=None, table_range=None):
         self.rows.append(list(values))
+        # Sheets reports where the row landed; the writer reads the row
+        # number from here rather than counting a column the publisher
+        # leaves blank.
+        landed = len(self.rows)
+        return {"updates": {"updatedRange": f"'Queue'!A{landed}:Z{landed}"}}
 
 
 class FakeClient:
@@ -261,14 +277,44 @@ def test_a_duplicate_reports_the_original_row(good, roster):
 
 
 def test_two_different_keys_do_append_twice(good, roster):
-    """Idempotency must not swallow a genuine second task."""
+    """Idempotency must not swallow a genuine second task.
+
+    "Genuine" now means a *different* task. The row is also matched
+    against the Sheet on title + person + assignment date, because the
+    audit log the key is checked against does not survive a request on
+    the serverless host, so the key alone would stop nothing there. Two
+    keys for two real tasks must still both land - that is what this
+    asserts; the identical case is asserted below.
+    """
     sheet = FakeSheet()
     client = FakeClient(sheet)
-    for key in ("a", "b"):
-        sheet_writer.append_task(good, team_id=TEAM, commit=True,
+    for key, title in (("a", "Reshoot SKU 1234's gallery images"),
+                       ("b", "Reshoot SKU 5678's gallery images")):
+        row = dict(good)
+        row["Task Title"] = title
+        sheet_writer.append_task(row, team_id=TEAM, commit=True,
                                  client=client, assignees=roster,
                                  idempotency_key=key)
-    assert len(sheet.rows) == 3
+    assert len(sheet.rows) == 3, [r[4] for r in sheet.rows[1:]]
+
+
+def test_two_different_keys_cannot_append_the_same_task_twice(good, roster):
+    """The durable half of the guard: the Sheet is asked, not just the log.
+
+    A retry that reaches a fresh serverless instance arrives with a new
+    key and an empty audit log. Without this the second attempt appends
+    a second identical row to the lead's queue.
+    """
+    sheet = FakeSheet()
+    client = FakeClient(sheet)
+    states = []
+    for key in ("a", "b"):
+        out = sheet_writer.append_task(good, team_id=TEAM, commit=True,
+                                       client=client, assignees=roster,
+                                       idempotency_key=key)
+        states.append(out.state)
+    assert states == [sheet_writer.SAVED, sheet_writer.DUPLICATE], states
+    assert len(sheet.rows) == 2, "a second identical row was written"
 
 
 # --- audit -------------------------------------------------------------------

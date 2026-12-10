@@ -133,8 +133,21 @@ def is_ephemeral_host() -> bool:
     return any(os.environ.get(marker) for marker in EPHEMERAL_HOST_MARKERS)
 
 
-def active_store():
+def namespaced_key(namespace: str = "") -> str:
+    """The shared-cache key for one team's workbook.
+
+    Without this every team would read and write the same key, and the
+    five PH teams would overwrite each other's readings in turn - the
+    same leak the file cache avoids with one file per team.
+    """
+    safe = "".join(c for c in str(namespace) if c.isalnum() or c in "-_")
+    return f"{DEFAULT_KEY}:{safe}" if safe else DEFAULT_KEY
+
+
+def active_store(namespace: str = ""):
     """The store this deployment should use, and why.
+
+    `namespace` separates one workbook's cached reading from another's.
 
     Returns ``(store, reason)``. The reason is non-empty only when the
     choice is genuinely weak, and that depends on the host rather than on
@@ -145,10 +158,10 @@ def active_store():
     skip the ones they should.
     """
     if is_shared_cache_configured():
-        return DjangoCacheStore(), ""
+        return DjangoCacheStore(key=namespaced_key(namespace)), ""
     if not is_ephemeral_host():
-        return ph_sheet.FileStore(), ""
-    return ph_sheet.FileStore(), (
+        return ph_sheet.FileStore(namespace=namespace), ""
+    return ph_sheet.FileStore(namespace=namespace), (
         "No shared cache is configured on a host that does not keep its "
         "filesystem, so the reading is cached per instance and the source "
         "is read again on every cold start. That is how a read-quota "

@@ -75,6 +75,15 @@ class Team:
     reason: str = ""
     sheet_configured: bool = False
     sheet_origin: str = ""
+    #: The team's approved canonical staff ids, when they are known.
+    #:
+    #: Known for Team 18 only. `config/teams.json` says so in its own
+    #: provenance note: "sub_team and expected_staff_ids are only known
+    #: for team 18 ... For the other teams they are null until checked
+    #: against staging_ai". An empty tuple therefore means **not
+    #: established**, not "nobody" - and the report must not filter rows
+    #: against a roster it does not have, nor invent one.
+    expected_staff_ids: tuple = ()
 
     @property
     def slug(self) -> str:
@@ -121,6 +130,26 @@ def _members(block: dict) -> tuple:
     return tuple(out)
 
 
+def _expected_ids(block: dict) -> tuple:
+    """The team's approved canonical staff ids, as integers.
+
+    `expected_staff_ids` is null for every team but 18, and an empty
+    tuple is the honest answer for those: the ids have not been checked
+    against `staging_ai` yet. Anything unreadable is dropped rather than
+    guessed.
+    """
+    raw = block.get("expected_staff_ids")
+    if not isinstance(raw, dict):
+        return ()
+    out = []
+    for key in raw:
+        try:
+            out.append(int(str(key).strip()))
+        except (TypeError, ValueError):
+            continue
+    return tuple(sorted(out))
+
+
 @lru_cache(maxsize=1)
 def all_teams() -> tuple:
     """Every PH team, with its roster and whether it can be opened."""
@@ -151,7 +180,8 @@ def all_teams() -> tuple:
             team_id=team_id, key=f"team{team_id}", name=name,
             members=members, status=status, reason=reason,
             sheet_configured=configured,
-            sheet_origin=(entry.origin if entry else "")))
+            sheet_origin=(entry.origin if entry else ""),
+            expected_staff_ids=_expected_ids(block)))
     return tuple(teams)
 
 

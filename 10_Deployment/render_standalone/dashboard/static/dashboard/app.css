@@ -1086,6 +1086,100 @@ table.data th[aria-sort="descending"]::after {
 .field-help[data-detail-total] { font-weight: 600; color: var(--fg-muted); }
 .field-help[data-detail-total].is-short { color: var(--warn-fg, #b45309); }
 
+/* Data quality panel
+   ------------------
+   Notes about a reading used to render as one full-width warning banner
+   each, so four of them pushed the table they describe off the screen.
+   They are gathered into one bordered panel instead: still open, still
+   every word, but one block of the page rather than four.
+
+   Only existing custom properties are used, so neither dark-mode block
+   needs a new token and the two cannot drift apart. */
+.dq {
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--warning);
+    border-radius: var(--radius);
+    background: var(--surface);
+    margin-bottom: 16px;
+}
+.dq > summary {
+    display: flex;
+    align-items: baseline;
+    gap: .5rem;
+    flex-wrap: wrap;
+    padding: .55rem .8rem;
+    cursor: pointer;
+    list-style: none;
+}
+.dq > summary::-webkit-details-marker { display: none; }
+.dq > summary::before {
+    content: "";
+    width: 0; height: 0;
+    border-left: 5px solid var(--fg-muted);
+    border-top: 4px solid transparent;
+    border-bottom: 4px solid transparent;
+    transition: transform .15s ease;
+}
+.dq[open] > summary::before { transform: rotate(90deg); }
+.dq > summary:hover { background: var(--surface-2); }
+.dq > summary:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+}
+.dq-title { font-weight: 600; font-size: .85rem; }
+.dq-count {
+    background: var(--warning-bg);
+    color: var(--warning);
+    border: 1px solid var(--warning);
+    border-radius: 999px;
+    font-size: .7rem;
+    font-weight: 700;
+    padding: 0 .4rem;
+    line-height: 1.5;
+}
+.dq-hint { font-size: .78rem; color: var(--fg-muted); }
+.dq-list {
+    margin: 0;
+    padding: 0 .9rem .7rem 2rem;
+    font-size: .82rem;
+    line-height: 1.5;
+    color: var(--fg-muted);
+}
+.dq-list li { margin: .25rem 0; }
+
+/* The one call to action on a page that otherwise only reports. */
+.callout {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    flex-wrap: wrap;
+    padding: .8rem 1rem;
+    margin-bottom: 16px;
+    border: 1px solid var(--accent-border);
+    background: var(--accent-soft);
+    border-radius: var(--radius);
+}
+.callout-text strong { display: block; font-size: .95rem; }
+.callout-text p { margin: .15rem 0 0; font-size: .82rem; color: var(--fg-muted); }
+
+/* Five chips on one row at a desktop width. Four of the five carry a
+   NOT CONFIGURED pill, and at full size those four pills alone are what
+   pushed the fifth team onto a line of its own - so the pill is made
+   compact here rather than the team name being truncated. The status
+   still reads in full; only its padding shrank. */
+.team-chip { flex: 0 1 auto; min-width: 0; padding: .4rem .55rem; gap: .45rem; }
+.team-chip-text { min-width: 0; }
+.team-chip-text strong,
+.team-chip-text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.team-chip .pill {
+    font-size: .6rem;
+    padding: 0 .35rem;
+    letter-spacing: .02em;
+    white-space: nowrap;
+}
+.team-chip .avatar { flex: 0 0 auto; }
+
 @media (max-width: 640px) {
     .page-head { flex-direction: column; align-items: stretch; }
     .button-primary, .button-ghost { justify-content: center; }
@@ -1097,4 +1191,7 @@ table.data th[aria-sort="descending"]::after {
     .team-chip { width: 100%; }
     .strip-label { margin-bottom: .15rem; }
     .kpi-row { grid-template-columns: 1fr; }
+    .callout { flex-direction: column; align-items: stretch; }
+    .callout .button-primary { justify-content: center; }
+    .dq-list { padding-left: 1.6rem; }
 }

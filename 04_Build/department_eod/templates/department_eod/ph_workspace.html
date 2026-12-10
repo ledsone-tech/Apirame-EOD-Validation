@@ -64,6 +64,22 @@
 {% elif tab.key == 'validation' %}
     {% include "department_eod/_ph_validation.html" %}
 {% endif %}
+
+{% if panel.reading %}
+{% comment %}
+A re-read of this team's own workbook. A link, not a script, because the
+module ships no JavaScript - and the server decides whether the refresh
+is affordable, so the control cannot be clicked into a quota failure.
+{% endcomment %}
+<p class="kpi-note">
+    <a href="?team={{ team.slug }}&amp;tab={{ tab.key }}&amp;refresh=1">Re-read
+    {{ team.short_name }}&rsquo;s workbook</a>
+    &mdash; source {{ panel.reading.state }}{% if panel.refreshed %},
+    just re-read{% endif %}. Allowed once every {{ min_refresh_seconds }}
+    seconds, because the Google read quota is shared with the publish
+    workers.
+</p>
+{% endif %}
 </div>
 
 {% include "department_eod/_notes.html" %}

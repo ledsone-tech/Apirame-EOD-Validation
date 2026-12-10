@@ -1250,6 +1250,54 @@ Interactive / LeastPrivilege — S4U and Highest are not available.
 
 Each of these cost a day. **VERIFIED** unless marked.
 
+- **A header row that is not row 1.** The PH team workbooks put a title banner on
+  row 1, the NOT VERIFIED notice on row 2, a blank row 3 and the real columns on
+  **row 4** — and the layout is not the same on every tab. Anything that reads
+  `row_values(1)` and calls it the header compares the contract against one banner
+  sentence and concludes every column is missing. That is what stopped the PH
+  Workspace Add Task form from ever saving a row to the real `Central Task Queue`:
+  it refused safely, so nothing ever failed loudly. **Find the header row; never
+  assume it.** `department_eod.sheet_writer._find_header` does, in one
+  `get_values` because the quota counts requests. **VERIFIED 2026-12-10.**
+- **A row number counted from a column the publisher fills in.** `Task ID` is
+  column A of the queue and a new row leaves it **blank by design**, so
+  `len(col_values(1))` points at the last row that already had an id. A read-back
+  against that number verifies somebody else's task and reports it as
+  confirmation. Take the row number from Sheets' own `updatedRange`. And when the
+  row number cannot be determined **after** an append, the state is `FAILED`, not
+  `REFUSED`: `REFUSED` says nothing was written and invites the second attempt
+  that makes the duplicate. **VERIFIED 2026-12-10.**
+- **A sentinel in a numeric column.** The team sheets write real text into
+  `Canonical Staff ID`: Thuwaraga's holds `NOT_VERIFIABLE`, Jasmini's holds
+  `NO ID`. `int(cell)` on that raises `ValueError` out of the view and the page is
+  a 500. A sentinel the sheet writes on purpose is not a crash. **VERIFIED
+  2026-12-10.**
+- **A default that is another team's data.** A reader with a default `sheet_id`,
+  or a cache with one key, serves whichever team was read last under whatever name
+  the page is showing — correct roster beside it, nothing failing, no way to see it
+  from the page. While one team is configured the default is invisibly right; the
+  second team makes it wrong. **Pass the id and namespace the cache per team**, and
+  assert it in a test, because the leak cannot be found by looking. **VERIFIED
+  2026-12-10.**
+- **A roster filter that empties the page.** Filtering rows against a roster the
+  team does not have drops every row, and an empty table reads as *"this team filed
+  nothing"* — the one reading this project forbids. Only Team 18 has approved
+  `expected_staff_ids`; `config/teams.json` says the rest are null until checked
+  against `staging_ai`. An unestablished roster means **do not filter and say so**,
+  never filter everything out, and never invent ids to filter against. **VERIFIED
+  2026-12-10.**
+- **An audit log on an ephemeral filesystem.** `sheet_writer.audit_path()`
+  defaults to `~/.eod_secrets/department_eod_writes.jsonl`. On Vercel that is
+  per-invocation, `_audit` swallows its own failure, and `seen_key` therefore finds
+  nothing — so the idempotency guard does not hold across two production requests
+  even though the code is correct. Set `DEPARTMENT_EOD_WRITE_AUDIT` to durable
+  storage before leads use the form. **VERIFIED 2026-12-10.**
+- **A 404 from Sheets under quota pressure.** A read-quota minute can answer
+  `SpreadsheetNotFound` (404), which looks exactly like a wrong id or a missing
+  share. Two team workbooks reported 404 and both read correctly once the 09:00 run
+  had finished. **Re-probe after backing off before concluding anything about an
+  id or a permission** — and do not stop a production publish worker to make room
+  for a probe. **VERIFIED 2026-12-10.**
 - **Gate-held task reported as delivered.** The whole of §5. Symptom: queue row
   `SYNC_FAILED`, request row `SUBMITTED`, nothing on the sheet. Diagnosis: read
   `close_note`.
@@ -1298,6 +1346,57 @@ Each of these cost a day. **VERIFIED** unless marked.
   (`task_identity.is_temp_ref` rejects a `BOT-` id, which is one of the three guards that
   stop a read-only mirror becoming a second task). Neither is a regression; do not "fix"
   them silently.
+
+### Verified 2026-12-10 (automation audit and department integration)
+
+- **Every scheduled job runs as `Interactive` / `Limited`, not `S4U`.**
+  All 26 of them. So they stop at **logout**, not just at shutdown -
+  the PC being on is not sufficient. Six are `Logon`-triggered, which
+  makes it explicit. Read `principal_user` + `logon` before claiming a
+  job survives anything.
+- **A job's name is not its time.** `Team18_All_Teams_EOD_1755` fires
+  at **17:15**; `eBay_EOD_Validation_1745` fires at **17:55**;
+  `DM_Assignment_QA_0600` runs at 06:00 and passes
+  `--checkpoint 0900`. Migrate from the trigger, never the name.
+- **Two jobs carry a second Friday trigger at 17:25**
+  (`Team18_Central_Queue_Publisher_1745`, `DM_Dashboard_EOD_1755`,
+  both Mon-Thu on their first trigger). Copying one trigger loses
+  Friday silently.
+- **One Windows task can span two projects.**
+  `Team18_Daily_0900_Validation` has **two** actions: the PH all-teams
+  09:00 run *and* the Amazon AH sheet-to-Postgres pass, from a
+  different checkout. Count actions before migrating a job.
+- **Vercel Hobby crons run once per day, with ±59 minutes of
+  accuracy.** A sub-daily expression fails at deployment. Measured, not
+  assumed. The PH 09:00 run takes **≈912 s**, so it also exceeds the
+  300 s plan ceiling, let alone `vercel.json`'s `maxDuration: 60`.
+  Exactly one of 26 jobs fits Vercel Cron on this plan.
+- **The workers are already losing read quota to the 09:00 run.**
+  `team18_publish_worker.log`, 2026-12-10: 429 "Read requests per
+  minute" at 09:04:32 and 09:06:35. Six workers at 20-60 s plus five
+  workbooks being read is over the limit. Any new read path on a page
+  must be bounded.
+- **`ph_holder_staff_map` is unconfirmed and stale.** `confirmed_by` is
+  NULL on every row; `match_basis` includes `NAME_NEAR` and
+  `NAME_EXACT_FIRST`; and Thuwaraga/Paul Roshan/Saranya sit under
+  `ph_staff_user_id` values the live PH Dashboard has since changed.
+  Thuwaraga's bridge id (122) is Abinayaa's canonical `staff_id` - join
+  on the wrong column and identities cross teams. Do not promote it to
+  an approved roster.
+- **`config/teams.json` is a dated capture, not live.** It was five
+  people for team 23 where the authoritative table holds six. Check
+  against `ph_allocation_employee` before trusting a roster size - and
+  the automation checkouts keep their **own** copies, so editing the
+  dashboard's does not change what the schedules do.
+- **Not every department uses Sheets as its authoritative source.**
+  Digital Marketing's is PostgreSQL (`eod.daily_reports`,
+  `eod.report_versions`); Amazon AH is a Sheet+Postgres hybrid; eBay is
+  Sheets-only. Pointing a workspace at a DM *sheet* would show a copy,
+  not the record.
+- **The serverless write audit does not outlive the request.** Any
+  guard that consults it - an idempotency key included - protects only
+  against a retry inside one invocation. Ask the durable record (the
+  Sheet) instead.
 
 ## 12. Minimum regression and acceptance tests
 

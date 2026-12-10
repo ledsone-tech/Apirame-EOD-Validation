@@ -1,9 +1,49 @@
 # RESUME: read this first
 
-**Last updated:** 2026-12-09 (Asia/Colombo). Overwrite this file at every checkpoint. A fuller handoff for a new session:
+**Last updated:** 2026-12-10 (Asia/Colombo). Overwrite this file at every checkpoint. A fuller handoff for a new session:
 `memory/handoff-2026-11-11.md` (older but still valid for background).
 
-## Update 2026-12-09 (latest) - Platform priorities 1-3 and 5 delivered, deployed and verified live
+## Update 2026-12-10 (latest) - All five PH teams live on the Workspace; the Add Task write path fixed
+
+Suite **4488 passed, 2 failed, 42 skipped**; the same 2 failures are
+pre-existing, confirmed failing on a clean tree. Branch
+`feature/all-department-eod-dashboard`, head **`cbb4da9`**, pushed.
+Production live on `cbb4da9`, **119/119** authenticated checks.
+Session detail: `memory/sessions/2026-12-10.md`.
+Evidence: `07_Evidence/ui_screenshots/2026-12-10_production_ph_workspace/`
+(git-ignored; it carries employee names).
+
+- **All five PH teams are configured sources**, each read from its own
+  workbook, via the Vercel secret `DEPARTMENT_EOD_SHEETS_JSON`.
+  `config/sheets.json` is deliberately **untouched** - the live EOD
+  publisher reads that file. Four defects had to be fixed first, and none
+  was visible on the page: a default sheet id and one shared cache (every
+  team would have shown Team 18's figures), `int()` on the real sentinels
+  `NOT_VERIFIABLE` / `NO ID` (a 500 on two teams), Team 18's roster
+  filtering out Renuha's and Jubista's rows (an empty page reading as
+  "filed nothing"), and `roster_absent` putting Team 18's staff names on
+  other teams' pages. CONTRACT.md §1.31.
+- **Only Team 18 has approved staff ids.** The other four are null in
+  `config/teams.json` until checked against `staging_ai`, which is owed.
+  An empty roster means *do not filter and say so*, never filter
+  everything out and never invent ids.
+- **The Add Task form had never saved a row.** `sheet_writer` assumed the
+  header was row 1; the live `Central Task Queue` has a banner there and
+  its columns on **row 4**. Also a row number counted from `Task ID`,
+  which new rows leave blank, and a `Value £/week` number input that
+  could not submit `NOT_MEASURED`. CONTRACT.md §1.32.
+- **The approved Team 18 write test passed**, once, through the
+  production UI: 21/21, row 33, all twelve fields read back, exactly one
+  row, `PENDING_SYNC`. **No BP reference is claimed** - the 17:45
+  publisher still carries no `--live`, and enabling it needs its own
+  named approval.
+- **Owed:** `staging_ai` identity resolution for teams 19/20/22/23;
+  `DEPARTMENT_EOD_WRITE_AUDIT` on durable storage (on Vercel the audit
+  path is ephemeral, so the idempotency guard is per-invocation only);
+  Jasmini's sixth person vs the roster file. D1 and the S-series are the
+  developer's to file; **D2 is not drafted anywhere.**
+
+## Update 2026-12-09 - Platform priorities 1-3 and 5 delivered, deployed and verified live
 
 Suite **4307 passed, 2 failed, 42 skipped**; the same 2 failures are
 **pre-existing on `origin/main`**. In-house host 19/19. Branch

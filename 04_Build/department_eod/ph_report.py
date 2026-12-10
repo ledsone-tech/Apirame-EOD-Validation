@@ -189,6 +189,12 @@ class PhReport:
     notes: tuple = ()
     #: Reconciliation against the Postgres board snapshot, or None.
     reconciliation: object = None
+    #: Were the rows checked against an approved staff-id roster?
+    #:
+    #: False when the team's `expected_staff_ids` are not established, so
+    #: the page can say the rows are the workbook's own rather than imply
+    #: a roster check that never ran.
+    roster_filtered: bool = True
 
     @property
     def is_available(self) -> bool:
@@ -316,8 +322,76 @@ def _tasks_for(reading, work_date):
     return out, (a_from, u_from)
 
 
-def build(reading, work_date=None, *, reconciliation=None) -> PhReport:
-    """Assemble the PH page from one cached Sheet reading."""
+def roster_for(team) -> tuple:
+    """`(staff id, name)` pairs for a PH team, or empty when unknown.
+
+    Team 18's ids are approved and pinned in `ROSTER` above. The other
+    four teams' `expected_staff_ids` are null in `config/teams.json`,
+    and its own provenance note says they stay null until checked
+    against `staging_ai`. Empty is the honest answer for those, and
+    `build` reads it as "do not filter, and say so on the page".
+
+    All or nothing, deliberately: a roster missing one person's id would
+    filter that colleague's rows out and report nobody absent for them,
+    which reads as a complete team that is simply short of people.
+    """
+    if getattr(team, "team_id", None) == 18:
+        return ROSTER
+    pairs = []
+    for member in getattr(team, "members", ()) or ():
+        try:
+            pairs.append((int(str(member.staff_id).strip()), member.name))
+        except (TypeError, ValueError):
+            continue
+    members = tuple(getattr(team, "members", ()) or ())
+    return tuple(pairs) if members and len(pairs) == len(members) else ()
+
+
+def _on_roster(staff_id: str, roster_ids) -> bool:
+    """Is this row's staff id one this team is known to own?
+
+    Two things used to go wrong here, and both only show up once a team
+    other than 18 is configured:
+
+    * `int(staff_id)` raised `ValueError` straight out of the view on
+      the real values the other team sheets carry - Thuwaraga's holds
+      `'NOT_VERIFIABLE'` and Jasmini's holds `'NO ID'`. A sentinel the
+      sheet writes on purpose is not a crash.
+    * the ids were compared against Team 18's roster whatever team was
+      being read, so Renuha's and Jubista's rows were all dropped and
+      their pages showed nothing at all.
+
+    An **empty** `roster_ids` means the team's approved ids have not been
+    established (see `ph_teams.Team.expected_staff_ids`). Every row in
+    the workbook belongs to that team already, so nothing is filtered -
+    and `PhReport.roster_filtered` records that it was not, so the page
+    can say so rather than implying a check that did not happen.
+    """
+    if not staff_id or not roster_ids:
+        return True
+    try:
+        return int(float(staff_id)) in tuple(roster_ids)
+    except (TypeError, ValueError):
+        return False
+
+
+def build(reading, work_date=None, *, reconciliation=None,
+          roster=ROSTER) -> PhReport:
+    """Assemble the PH page from one cached Sheet reading.
+
+    `roster` is this team's approved `(staff id, name)` pairs. It
+    defaults to Team 18's so the single-team callers are unchanged; the
+    PH Workspace passes the selected team's own, and an empty roster
+    means the ids are not established - see `_on_roster`.
+
+    It decides two things, and both used to be Team 18's whatever team
+    was being read: which rows are kept, and which people are reported
+    **absent** from the Sheet. The second is the worse one - an empty
+    roster here had the Thuwaraga page naming Utharsika's five staff as
+    missing, which is a colleague's name on another team's page.
+    """
+    roster = tuple(roster or ())
+    roster_ids = tuple(sid for sid, _ in roster)
     if not reading.ok:
         return PhReport(
             work_date=work_date or NOT_VERIFIED,
@@ -354,7 +428,7 @@ def build(reading, work_date=None, *, reconciliation=None) -> PhReport:
         if _cell(row, s_idx, "Work Date") != work_date:
             continue
         staff_id = _cell(row, s_idx, "Canonical Staff ID")
-        if staff_id and int(staff_id) not in ROSTER_IDS:
+        if not _on_roster(staff_id, roster_ids):
             continue
 
         vrow, vidx = validation.get(staff_id, (None, {}))
@@ -404,7 +478,7 @@ def build(reading, work_date=None, *, reconciliation=None) -> PhReport:
 
     built.sort(key=lambda r: r.name)
     present = {r.staff_id for r in built}
-    absent = tuple((sid, name) for sid, name in ROSTER
+    absent = tuple((sid, name) for sid, name in roster
                    if str(sid) not in present)
 
     notes = []
@@ -413,9 +487,19 @@ def build(reading, work_date=None, *, reconciliation=None) -> PhReport:
         # empty string is not a note: appending one would print a blank
         # warning box that a reader cannot act on.
         notes.append(reading.error)
+    if not roster_ids:
+        notes.append(
+            "This team's approved canonical staff ids are not established "
+            "yet - config/teams.json records them for Team 18 only, and "
+            "says the others are null until checked against staging_ai. "
+            "So the rows below are every row this team's own workbook "
+            "holds for the date, unfiltered, and nobody is reported "
+            "absent. They have not been checked against an approved "
+            "roster, and no roster has been invented to check them "
+            "against.")
     if absent:
         notes.append(
-            f"{len(absent)} of {len(ROSTER)} people on the approved roster "
+            f"{len(absent)} of {len(roster)} people on the approved roster "
             f"have no 'EOD Summary' row for {work_date}: "
             + ", ".join(f"{n} ({i})" for i, n in absent)
             + ". They are absent from the Sheet's record, which is not the "
@@ -458,4 +542,5 @@ def build(reading, work_date=None, *, reconciliation=None) -> PhReport:
         roster_absent=absent,
         notes=tuple(notes),
         reconciliation=reconciliation,
+        roster_filtered=bool(roster_ids),
     )

@@ -22,8 +22,8 @@ from django.shortcuts import render
 
 from . import (access, alignment, build_stamp, cache_store, contracts,
                groups, ph_reconcile, ph_report, ph_sheet, ph_teams,
-               schedules, service, sheet_writer, source, task_form,
-               workspace)
+               schedules, service, sheet_registry, sheet_writer, source,
+               task_form, workspace)
 from .compat import page_context, signed_in
 
 #: The nav entry these pages mark as current.
@@ -78,6 +78,11 @@ def index(request):
         source_view=contracts.SOURCE_VIEW,
         tabs=access.visible_departments(scope),
         current_slug="",
+        # The overview reports; the PH Workspace is where PH is worked on.
+        # Offered only to a scope that reaches PH, because a link to a 404
+        # is worse than no link.
+        covers_ph=_covers_ph(scope),
+        ph_default_team=ph_teams.default_team(),
     ))
 
 
@@ -373,6 +378,15 @@ WRITE_SCOPES = (access.ALL, access.DEPARTMENT)
 #: with a check that does not exist.
 PH_DEPARTMENT_SLUG = "ph-utharsika"
 
+#: How old a cached reading must be before `?refresh=1` re-reads Google.
+#:
+#: The bound is the point: the Sheets quota counts **requests per minute
+#: per user** and six publish workers already poll every 20 seconds, so a
+#: refresh control that always re-reads turns one impatient operator into
+#: the 429 that stops the workers. 90 seconds is shorter than any
+#: checkpoint and long enough that repeated clicking costs nothing.
+MIN_REFRESH_SECONDS = 90
+
 
 def _may_write(scope) -> bool:
     """Whether this scope may create a task.
@@ -405,12 +419,14 @@ def _workspace_context(request, team, tab, scope, **extra):
         may_write=_may_write(scope) and task_form.rules_available(),
         rules_available=task_form.rules_available(),
         write_scopes=", ".join(WRITE_SCOPES),
+        min_refresh_seconds=MIN_REFRESH_SECONDS,
         # `notes` is always supplied by the caller, which has already added
         # the team and rules notes to it. Defaulting it here as well passed
         # it twice.
         scope=scope,
         tabs=access.visible_departments(scope),
         current_slug="",
+        nav_ph=True,
         **extra)
 
 
@@ -433,14 +449,67 @@ def ph_workspace(request):
     if team.can_open and tab.key in (workspace.EOD_SUMMARY,
                                      workspace.EOD_1500,
                                      workspace.ASSIGNMENTS):
-        # Team 18 is the only configured workbook, and `ph_report` already
-        # reads it. Nothing is recomputed here.
-        store, _reason = cache_store.active_store()
-        reading = ph_sheet.cached(store=store)
+        # THIS team's workbook, and a cache of its own.
+        #
+        # `cached()` defaults to Team 18's id, and `active_store()`
+        # defaulted to one cache for everybody. While Team 18 was the
+        # only configured team the default was invisibly right; the
+        # moment a second team is configured it serves Team 18's rows
+        # under that team's name, and the page looks perfect while doing
+        # it. Both are passed explicitly, and the team's id comes from
+        # the registry - which never falls back to another team's id.
+        entry = sheet_registry.for_group(team.key)
+        store, _reason = cache_store.active_store(namespace=team.key)
+
+        # A hard refresh, bounded so it cannot become the quota problem
+        # the cache exists to prevent. `?refresh=1` asks for a re-read;
+        # it is honoured only when the cached reading is already older
+        # than MIN_REFRESH_SECONDS, and refused with a reason otherwise.
+        # Without that bound a reload button is an unrestricted read on
+        # every click, and six publish workers already share the
+        # per-minute quota.
+        asked = bool(request.GET.get("refresh"))
+        refreshed, refusal = False, ""
+        if asked:
+            have = store.load()
+            age = ph_sheet.age_of(have)
+            if age is None or age >= MIN_REFRESH_SECONDS:
+                refreshed = True
+            else:
+                refusal = (
+                    f"Not re-read: this reading is {int(age)} seconds old "
+                    f"and a refresh is allowed once every "
+                    f"{MIN_REFRESH_SECONDS}. The Google per-minute read "
+                    f"quota is shared with the publish workers, so a "
+                    f"reload button that always re-reads is how a quota "
+                    f"failure happens. The figures below are unchanged.")
+        reading = ph_sheet.cached(store=store, sheet_id=entry.sheet_id,
+                                  ttl=0 if refreshed else None)
+        panel["refresh_asked"] = asked
+        panel["refreshed"] = refreshed
+        if refusal:
+            notes.append(refusal)
         panel["reading"] = reading
+        panel["source_id_tail"] = entry.sheet_id[-4:] if entry.sheet_id else ""
         if reading.ok:
-            report = ph_report.build(reading)
+            # THIS team's roster, for the same reason as the sheet id.
+            # `build` defaults to Team 18's, which decides both which
+            # rows survive and which people are named as absent.
+            report = ph_report.build(
+                reading, roster=ph_report.roster_for(team))
             panel["report"] = report
+            # The report's own notes belong on the page.
+            #
+            # `ph.html` passes `notes=report.notes` into the data-quality
+            # panel; the workspace included that panel with only the
+            # workspace's notes, so everything `ph_report` says about the
+            # reading was computed and then dropped - the unverified
+            # cutoff, who is absent from the Sheet, and whether the rows
+            # were checked against an approved roster at all. Those are
+            # exactly the statements a reader must not have to assume.
+            for note in report.notes:
+                if note not in notes:
+                    notes.append(note)
             # The same narrowing the Department EOD page applies. Without
             # it a SELF-scoped employee reads every colleague's assigned,
             # claimed-done and overdue figures: the page renders perfectly

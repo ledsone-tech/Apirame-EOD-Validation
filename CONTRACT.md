@@ -3532,6 +3532,384 @@ state-dependent, not green**, and it is an eBay registry concern unrelated
 to this change. Recorded rather than papered over; **not investigated
 here**.
 
+### 1.31 The PH Workspace reads five workbooks, and three things had to change first — IMPLEMENTED 2026-12-10
+
+All five PH teams (18, 19, 20, 22, 23) are now configured sources for the
+**PH Workspace dashboard**, and each is read from its own workbook. Nothing
+about the **publishing** schedules changed; see "What this does NOT touch".
+
+#### Where the configuration lives, and why not `config/sheets.json`
+
+The dashboard reads group ids through `department_eod.sheet_registry`, which
+honours `DEPARTMENT_EOD_SHEETS_JSON` (inline) before
+`DEPARTMENT_EOD_SHEETS_FILE` before `config/sheets.json`.
+
+* **Production** carries the five ids in the Vercel Production secret
+  `DEPARTMENT_EOD_SHEETS_JSON` (387 bytes, five groups, five distinct ids).
+* **This workstation** carries them in
+  `~/.eod_secrets/department_eod_sheets.json`, outside the repo.
+
+`config/sheets.json` was deliberately **not** created. The live EOD
+publisher (`automation/publish_to_sheets.py`) reads that same file, so
+writing it to configure a dashboard would have handed the publisher five
+ids it did not have before. Two concerns, two files.
+
+Each id was taken from that team's own `~/.eod_secrets/teamNN_delivery.json`,
+which carries `approved_by` / `approved_at` provenance. **No id is shared
+and none is inferred**: `sheet_registry` refuses a duplicate and has no
+default, because the only id available to fall back on would be another
+team's.
+
+Provenance as recorded in those files:
+
+| Team | Lead | `approved_by` | `approved_at` |
+|---|---|---|---|
+| 18 | Utharsika | Account owner (Yarl PH Team 18 operator) | 2026-11-19 |
+| 19 | Thuwaraga | Apirame, written instruction | 2026-11-30 |
+| 20 | Renuha | Account owner, written instruction 2026-12-02 | 2026-12-02 |
+| 22 | Jubista | Apirame, written instruction | 2026-11-30 |
+| 23 | Jasmini | Apirame, written instruction | 2026-11-30 |
+
+Team 20's instruction says *"Management approval has now been granted"* but
+**names no approver**, so it is the account owner's own authorisation on the
+same basis as the other three — **not** a named management sign-off.
+
+#### Why configuring them was not enough: four defects, none visible
+
+Every one of these was dormant only because Team 18 was the single
+configured team, so `team.can_open` was false for the other four and the
+code path never ran. Configuring a second team would have published a page
+that looked perfect and was wrong.
+
+1. **One workbook for everybody.** `ph_workspace` called
+   `ph_sheet.cached(store=store)`. `cached` defaults to Team 18's
+   `SHEET_ID`, and `cache_store.active_store()` returned one cache for all
+   callers. Every team would have shown Team 18's assignments, EOD summary
+   and 15:00 validation beside its own roster. The view now takes the id
+   from the registry and namespaces the cache per team — one file, or one
+   shared-cache key, per workbook.
+
+2. **A 500 on two of the five teams.** `ph_report.build` ran
+   `int(staff_id)` on the raw cell. Thuwaraga's sheet holds
+   `NOT_VERIFIABLE` and Jasmini's holds `NO ID` in `Canonical Staff ID` —
+   sentinels those sheets write on purpose — and each raised `ValueError`
+   straight out of the view.
+
+3. **An empty page on two more.** Renuha's and Jubista's staff ids are
+   numbers but not Team 18's, so every row was filtered out and the page
+   showed nothing, with no error. That reads as *"this team filed
+   nothing"*, which is the one reading this project forbids.
+
+4. **A colleague's name on the wrong team's page.** `roster_absent` was
+   built from Team 18's `(id, name)` pairs whatever workbook was open, so
+   Thuwaraga's page would have named Utharsika, Arudchelvi, Abinayaa,
+   Jathisha and Yathushan as absent from *her* Sheet's record.
+
+#### The roster rule, and what is still undefined
+
+`ph_report.build` now takes `roster`, this team's approved
+`(staff id, name)` pairs, and `ph_report.roster_for(team)` supplies it.
+
+**Only Team 18 has approved canonical staff ids.** `config/teams.json` says
+so in its own provenance note: *"sub_team and expected_staff_ids are only
+known for team 18 ... For the other teams they are null until checked
+against staging_ai."* That has not been done, and **no roster was invented
+to fill the gap**.
+
+So an empty roster means **do not filter, and say so** — never "filter
+everything out". The page carries a note naming why the ids are unknown,
+`PhReport.roster_filtered` is `False`, and nobody is reported absent.
+`roster_for` is all-or-nothing on purpose: a roster missing one person's id
+would hide that colleague's rows while reporting the team as complete.
+
+**Open item.** Resolving teams 19, 20, 22 and 23 against `staging_ai` is
+owed. Until it is done, those four tabs are the workbook's own rows,
+unchecked against an approved roster, and say so.
+
+#### The workspace was dropping every statement the report made
+
+`ph.html` includes the data-quality panel with `notes=report.notes`.
+`ph_workspace.html` included the same panel with only the workspace's own
+notes, so everything `ph_report` computed was dropped: the unverified
+cutoff, who is absent from the Sheet, which tabs the detail came from, and
+the roster note above. Verified on production before the fix — the
+Thuwaraga EOD Summary tab rendered six of her own employees with exactly
+one note, and the roster note was not among them. The view now merges them.
+
+#### Verified, on the live workbooks and on production
+
+Read directly from Google, one team at a time with a bounded backoff and a
+pause between teams (the per-minute read quota is shared with six publish
+workers polling every 20 seconds; **no production worker was stopped**):
+
+| Team | Workbook title names | Rows for 2026-12-09 | Roster | Another team's people |
+|---|---|---|---|---|
+| 18 | Utharsika | 5 | filtered, 5 approved ids | none |
+| 19 | Thuwaraga | 6 | not established | none |
+| 20 | Renuha | 4 | not established | none |
+| 22 | Jubista | 3 | not established | none |
+| 23 | Jasmini | 6 | not established | none |
+
+All five answered all five dashboard tabs. An earlier probe reported team20
+and team23 as `404 SpreadsheetNotFound`; re-probing after the 09:00 run had
+finished returned both as readable with their own titles, so **those 404s
+were read-quota artifacts, not permission failures or wrong ids**.
+
+Then 119 authenticated checks in a real browser against the production
+alias: 25 team×tab combinations, each rendering, each marking the right
+current tab, each naming its own lead, and each compared against every
+other team's roster with the team selector removed from the page (the
+selector names all five leads by design, which is a team picker and not
+leaked data). Plus the roster note present on four teams and absent on
+Team 18, search behaviour, the MD-067 field, and 1024px / 390px with no
+horizontal overflow and no JavaScript error.
+
+Jasmini's workbook reports **six** people where `config/teams.json` lists
+**five**. Recorded, not reconciled: the roster file is the approved
+document and changing it is not a dashboard concern.
+
+#### What this does NOT touch
+
+* No publishing schedule, trigger, cutoff or `--live` flag.
+  `Team18_Central_Queue_Publisher_1745` still carries **no `--live`** and
+  remains a dry run.
+* No `config/sheets.json`, so `automation/publish_to_sheets.py` is
+  unchanged.
+* No `collector/` module, and the scheduled automation runs from a separate
+  checkout that contains no `department_eod/` at all.
+* `ph_report.ROSTER` and Team 18's behaviour are unchanged and asserted.
+
+#### Enforced by
+
+* `06_QA/tests/test_all_five_teams_configured.py` — 17 tests: per-team id
+  resolution, no shared id, `cached` passing the id it is given, one cache
+  file and one cache key per team, a namespace that cannot climb out of the
+  cache directory, and the view wiring pinned as source.
+* `06_QA/tests/test_ph_report_per_team_roster.py` — 24 tests: every
+  sentinel id, the empty-roster behaviour, the note's wording, that no name
+  from another roster can reach a page, and that only Team 18 has
+  `expected_staff_ids`.
+* The PH workspace tests no longer read whichever `config/sheets.json`
+  happens to exist on the machine, which is what made three behaviour tests
+  depend on the environment.
+
+Full suite 4486 passed, 42 skipped, 2 failed — both pre-existing and
+confirmed failing on a clean tree:
+`test_dm_matches_utharsika_tabs.py::test_the_reference_still_matches_the_live_team18_sheet`
+(Team 18's live `EOD Summary` header changed from `Summary Key` to
+`Employee Key`, so the reference in that file is stale) and
+`test_live_team18.py::test_every_url_comes_from_the_registry_and_none_is_composed_by_hand`
+(needs `config/team18_mywork_sources.json`, which is git-ignored and absent
+on this checkout). Neither is investigated here.
+
+#### Still owed — the Developer Standard records, which are NOT drafted here
+
+D2 must be written by the developer without an LLM, so it is not drafted in
+this file. D1's dated binary record and the S-series operational results
+are the developer's to file.
+
+### 1.32 Add Task could never have saved a row, and `Value £/week` could not take `NOT_MEASURED` — FIXED 2026-12-10
+
+#### The header row was assumed to be row 1
+
+`sheet_writer.append_task` read `worksheet.row_values(1)` and called it the
+header. The live Team 18 `Central Task Queue` puts a title banner on row 1
+(*"Yarl PH - Utharsika Team Central Task Queue & EOD | Tab 1 of 8 — task
+entry..."*), the NOT VERIFIED notice on row 2, a blank row 3, and the
+twenty columns on **row 4**.
+
+So the writer compared the twelve required columns against one banner
+sentence, found all twelve "missing", and refused every write. **The PH
+Workspace Add Task form had therefore never saved a row to the real
+workbook.** It refused safely rather than writing to the wrong columns,
+which is why it was never noticed.
+
+`_find_header` now scans the first ten rows in a **single** `get_values` —
+the Sheets quota counts requests — and takes the row carrying the columns.
+A workbook with no banner still resolves to row 1. The append is anchored
+with `table_range=f"A{header_row}"` so the banner rows cannot be mistaken
+for the data block.
+
+#### The row number came from a column that new rows leave blank
+
+`row_number = len(worksheet.col_values(1))`. Column A of that tab is
+`Task ID`, which a new row leaves **blank by design** — the publisher
+issues it. So the count returned the last row that already had an id, and
+the read-back would have verified **a different employee's task** and
+reported it as confirmation of this one.
+
+It now comes from Sheets' own `updatedRange`. When that cannot be parsed
+the result is `FAILED`, not `REFUSED`: the append has already happened, and
+`REFUSED` would tell the operator nothing was written and invite a second
+attempt, which is how a duplicate is made.
+
+#### `Value £/week` was rendered as a number field
+
+MD-067 Q2 accepts three different answers, and `queue_rules.is_value_stated`
+is the rule: an amount above zero, a stated time saving (`30 minutes`,
+`2 hrs`), or `NOT_MEASURED`. The form rendered
+`<input type="number">`, which **cannot submit any of the two non-numeric
+answers**. A task whose saving is genuinely not measurable could not be
+created at all, and `0` is refused by the rule — correctly.
+
+The field now has its own kind, renders as `type="text"` with
+`inputmode="decimal"`, and offers the accepted non-numeric answers as
+`<datalist>` suggestions. **The business rule is unchanged**:
+`is_value_stated` still decides, and zero is still not a value.
+
+#### The approved write test
+
+Apirame relayed on 2026-12-10 that **Suman approved the previously proposed
+Team 18 test task** — that exact twelve-field payload, to Team 18's
+`Central Task Queue`, assigned to and published by Utharsika. The approval
+covers **the Sheet write only**.
+
+Executed once, through the production UI, after a read-only pre-flight
+(workbook identity by title, the tab, all twelve columns on the header row,
+the row not already present, the idempotency key unused). 21 of 21 checks
+passed: `SAVED_TO_SHEET`, `Central Task Queue` **row 33**, all twelve
+fields read back from the Sheet matching what was sent, **exactly one row**
+created, `Sync Status` blank (which `queue_intake` reads as
+`PENDING_SYNC`), `BP Ref` empty and `NOT ISSUED` on the page.
+
+**No BP publishing is claimed.** No BP reference was read back, because
+none exists: the 17:45 publisher carries no `--live`.
+
+Cleaned up by the approved method, **not** by deleting the row:
+`Current Status` was set to `CANCELLED`, which is in
+`queue_reconcile.CLOSED_STATUSES`, so `queue_intake` classifies the row
+`CLOSED` and no publisher can act on it. Physical deletion is Utharsika's
+to do — the approved task text asks her to confirm the row and then delete
+it.
+
+#### The production audit log does not survive the request
+
+`sheet_writer.audit_path()` is `~/.eod_secrets/department_eod_writes.jsonl`
+unless `DEPARTMENT_EOD_WRITE_AUDIT` overrides it. On Vercel that path is on
+an **ephemeral** filesystem and the env var is not set, so the
+application's own audit entry does not outlive the invocation — and
+`seen_key` therefore cannot enforce idempotency across two production
+requests. The test row was submitted exactly once and the Sheet was counted
+to prove one row; the attempt, its result and the approval were recorded in
+the audit log on this workstation, explicitly marked as written by the QA
+run rather than by the application.
+
+**Open item.** Point `DEPARTMENT_EOD_WRITE_AUDIT` at durable storage, or
+move the idempotency check to the Sheet, before the form is handed to leads
+for day-to-day use. Until then its duplicate guard is per-invocation only.
+
+#### Enforced by
+
+* `06_QA/tests/test_task_form_value_field.py` — 31 tests: every accepted
+  and refused form of the value asserted against the live rule, the field
+  kind, the rendered input, and end-to-end validation.
+* `06_QA/tests/test_sheet_writer_header_row.py` — 11 tests against a fake
+  worksheet shaped like the real tab, including that the row number is not
+  the count of `Task ID`s and that no publisher-owned column can be
+  written.
+* `06_QA/tests/test_ph_task_write.py` — the existing writer fake updated to
+  the gspread contract it was always standing in for.
+
+### 1.33 Duplicate prevention must ask the Sheet, not only the audit log — FIXED 2026-12-10
+
+`sheet_writer.seen_key` checks the write-audit log for an idempotency
+key before appending. On this PC that log is a file under
+`~/.eod_secrets` and the check works. **On Vercel it does not.**
+`audit_path()` falls back to a path inside the serverless instance, so
+the log does not outlive the request: a retry that lands on a fresh
+instance arrives with a new key and an empty log, and the guard passes.
+The visible effect is a second identical task in a lead's queue, with
+no error anywhere.
+
+The Sheet is the record that survives, so the Sheet is now what gets
+asked. `_existing_row` matches **`TWIN_KEYS = ("Task Title",
+"Assigned To", "Assignment Date")`** against the tab below its header
+row and refuses an identical triple as `DUPLICATE` **before** the
+append. Case and surrounding space are ignored; a blank title matches
+nothing; banner rows above the header are never matched; and a read
+that fails returns 0 rather than blocking the write, because this guard
+is not allowed to be the thing that refuses a legitimate task - the
+append's own read-back still has to agree before anything is reported
+as saved.
+
+It cannot refuse legitimate repeat work. `queue_rules` already refuses
+a repeat task whose wording is identical to an earlier one - the text
+must name the round or the ids - so a genuine second round never
+produces that triple in the first place.
+
+**What this does NOT do:** it is not durable transaction storage. That
+needs a writable store, and the dashboard has none: it connects as
+`apirame_ro`, the session is READ ONLY at the server,
+`assert_read_only` refuses an INSERT before it reaches a cursor, and
+CLAUDE.md forbids writing to a source system. Until a writable store is
+provisioned and the dashboard is explicitly permitted to write to it,
+the Sheet is the only durable record of a write, and the key protects
+only against a retry inside one invocation.
+
+Tests: `06_QA/tests/test_sheet_writer_header_row.py`,
+`06_QA/tests/test_ph_task_write.py`.
+
+### 1.34 A refresh control is an unrestricted Google read unless it is bounded — 2026-12-10
+
+`?refresh=1` re-reads the selected team's workbook, bypassing the cache
+TTL (`ttl=0`). It is honoured **only** when the cached reading is
+already older than `views.MIN_REFRESH_SECONDS` (90); otherwise it is
+refused, the reason is shown as a note, and the cached figures stay on
+the page - they are still true, just not newer.
+
+The bound is the feature. The Sheets quota counts **read requests per
+minute per user**, and six `*_Publish_Request_Worker` jobs already poll
+at 20-60 second intervals against the same quota. This is not
+hypothetical: on 2026-12-10 `team18_publish_worker.log` recorded
+
+```
+2026-12-10 09:04:32   pass failed: APIError: [429]: Quota exceeded for
+                      quota metric 'Read requests' and limit 'Read
+                      requests per minute per ...
+2026-12-10 09:06:35   pass failed: APIError: [429]: ...
+```
+
+while the 09:00 run was reading five workbooks. An unbounded reload
+button turns one impatient operator into that failure.
+
+`ph_sheet.age_of` returns **None**, not 0, when there is no usable
+cached reading - None means "nothing to protect, re-read", whereas 0
+would read as "just now" and refuse. The control is a link, not a
+script: the module ships no JavaScript, and the server, not the
+browser, decides whether the read is affordable.
+
+Tests: `06_QA/tests/test_hard_refresh.py`.
+
+### 1.35 `config/teams.json` is a dated capture, and it has drifted — 2026-12-10
+
+The file's own provenance names its source:
+`ph_dashboard.ph_allocation_team` joined to `ph_allocation_employee`,
+captured **2026-11-09**. It is a snapshot, and the live table has moved
+since.
+
+Reconciled 2026-12-10: team 23 held **five** people and the live table
+holds **six**. **Neethira Bens** (alloc_emp_id 169, staffUserId 273,
+`joinedOn` NULL) was missing, so she was invisible on her own team's
+page. Added. The five teams now total **24** people - 18:5, 19:6, 20:4,
+22:3, 23:6.
+
+**The `staff_user_id` values were deliberately left alone.** They match
+`staging_ai.ph_holder_staff_map`, the bridge that resolves canonical
+staff ids, **not** the live table, which has since moved Thuwaraga
+122->229, Paul Roshan 49->123 and Saranya 66->213. The bridge still
+holds the old values, so "correcting" this file would break identity
+resolution instead of fixing it. Refresh and confirm the bridge first.
+
+The bridge also cannot establish the other four teams'
+`expected_staff_ids`: `confirmed_by` is NULL on every row, several
+matches are fuzzy (`NAME_NEAR`, `NAME_EXACT_FIRST`), and two people
+(Mathumathy, Neethira Bens) have no row at all. Team 19 resolves 3 of
+6. A partial roster would silently hide three people, so a team with no
+established ids still filters nothing and says so.
+
+Evidence:
+`07_Evidence/2026-12-10_automation_audit/PHASE2_DEPARTMENT_INTEGRATION.md`.
+
 ## 2. Checkpoint names are identifiers, not settings
 
 `0900`, `1500`, `1745` and the run keys `ASSIGNMENT_0900` / `EOD_1500` are

@@ -120,6 +120,103 @@ def seen_key(key: str) -> dict | None:
     return None
 
 
+#: How far down to look for the header row. The PH team workbooks put a
+#: title banner on row 1, the NOT VERIFIED notice on row 2, a blank row 3
+#: and the real header on row 4 - and the layout is not the same on every
+#: tab, so the row is found rather than assumed.
+HEADER_SCAN_ROWS = 10
+
+
+def _find_header(worksheet) -> tuple:
+    """(row number, header cells) for the row that carries the columns.
+
+    Reading row 1 and calling it the header is what made this writer
+    refuse every real Team 18 queue: row 1 holds
+    'Yarl PH - Utharsika Team Central Task Queue & EOD | Tab 1 of 8 ...'
+    and the twelve columns live on row 4.
+
+    One `get_values` for the whole scan, because the Sheets quota counts
+    requests and six publish workers already share it.
+    """
+    wanted = [f.column for f in task_form.fields()]
+    try:
+        block = worksheet.get_values(f"A1:ZZ{HEADER_SCAN_ROWS}")
+    except Exception:                                  # noqa: BLE001
+        block = []
+
+    best, best_row, best_score = [], 0, -1
+    for index, cells in enumerate(block, start=1):
+        trimmed = [c.strip() for c in cells]
+        score = sum(1 for column in wanted if column in trimmed)
+        if score > best_score:
+            best, best_row, best_score = trimmed, index, score
+        if score == len(wanted):
+            break
+    return best_row, best
+
+
+#: The three cells that identify a task for the duplicate guard.
+TWIN_KEYS = ("Task Title", "Assigned To", "Assignment Date")
+
+
+def _existing_row(worksheet, header_row: int, headers: list, row: dict) -> int:
+    """Row number of an identical task already on the tab, or 0.
+
+    The **durable** half of the duplicate guard. `seen_key` consults the
+    audit log, and on a serverless host `audit_path()` is per-invocation
+    (see its docstring), so in production it finds nothing: the key then
+    protects only against a retry inside one request. The Sheet is the
+    record that actually survives, so it is what gets asked.
+
+    Same title, same person, same assignment date is the duplicate this
+    is meant to stop, whatever the key says. It cannot refuse legitimate
+    repeat work either: `queue_rules` already refuses a repeat task whose
+    wording is identical to an earlier one - the text has to name the
+    round or the ids - so a genuine second round never produces this
+    triple in the first place.
+
+    One `get_values` for the whole block, because the quota counts
+    requests and six publish workers already share it. A read that fails
+    returns 0: this guard may not be the thing that blocks a write, and
+    the append's own read-back still has to agree before anything is
+    reported as saved.
+    """
+    if any(key not in headers for key in TWIN_KEYS):
+        return 0
+    want = tuple(str(row.get(key, "")).strip().casefold()
+                 for key in TWIN_KEYS)
+    if not want[0]:                       # no title: nothing to match on
+        return 0
+    try:
+        block = worksheet.get_values(f"A{header_row}:ZZ")
+    except Exception:                                  # noqa: BLE001
+        return 0
+    where = [headers.index(key) for key in TWIN_KEYS]
+    for offset, cells in enumerate(block[1:], start=1):
+        got = tuple(str(cells[i]).strip().casefold() if i < len(cells) else ""
+                    for i in where)
+        if got == want:
+            return header_row + offset
+    return 0
+
+
+def _appended_row_number(response, fallback_worksheet=None):
+    """Which row the append actually landed on.
+
+    Taken from Sheets' own `updatedRange` rather than counting column A.
+    Column A of the queue is `Task ID`, which a new row leaves **blank**
+    by design - the publisher issues it - so counting that column returns
+    the last row that already had an id and the read-back then verifies
+    somebody else's task.
+    """
+    try:
+        rng = response["updates"]["updatedRange"]       # "'Tab'!A61:T61"
+        cell = rng.split("!")[-1].split(":")[0]
+        return int("".join(ch for ch in cell if ch.isdigit()))
+    except Exception:                                  # noqa: BLE001
+        return None
+
+
 def _open_tab(sheet_id: str, tab: str, client=None):
     if client is None:
         import google_credentials as gc
@@ -191,7 +288,7 @@ def append_task(row: dict, *, team_id, tab: str = DEFAULT_QUEUE_TAB,
 
     try:
         worksheet = _open_tab(entry.sheet_id, tab, client=client)
-        headers = worksheet.row_values(1)
+        header_row, headers = _find_header(worksheet)
         if not headers:
             return refuse(f"'{tab}' has no header row, so there is no "
                           f"column mapping to write against.")
@@ -200,17 +297,49 @@ def append_task(row: dict, *, team_id, tab: str = DEFAULT_QUEUE_TAB,
                    if f.column not in headers]
         if missing:
             return refuse(
-                f"'{tab}' is missing the column(s) {', '.join(missing)}. "
-                f"Writing by position instead would put values in the "
-                f"wrong columns.")
+                f"'{tab}' is missing the column(s) {', '.join(missing)} "
+                f"on its header row (row {header_row}). Writing by "
+                f"position instead would put values in the wrong columns.")
+
+        # Ask the Sheet, not just the audit log. On production the log
+        # does not outlive the request, so this is the guard that holds.
+        twin = _existing_row(worksheet, header_row, headers, row)
+        if twin:
+            reason = (f"'{tab}' already holds this task on row {twin}: the "
+                      f"same title, for the same person, on the same "
+                      f"assignment date. Nothing was written again.")
+            _audit({"at": stamp, "actor": actor, "team": str(team_id),
+                    "state": DUPLICATE, "sheet_tab": tab,
+                    "row_number": twin, "idempotency_key": idempotency_key,
+                    "title": row.get("Task Title", "")})
+            return WriteResult(DUPLICATE, reason, row_number=twin,
+                               sheet_tab=tab,
+                               idempotency_key=idempotency_key,
+                               readback_ok=True, written=row)
 
         line = ["" for _ in headers]
         for index, header in enumerate(headers):
             if header in row and header not in PROTECTED_COLUMNS:
                 line[index] = row[header]
 
-        worksheet.append_row(line, value_input_option="USER_ENTERED")
-        row_number = len(worksheet.col_values(1))
+        # `table_range` anchors the append to the header's own table, so
+        # the banner rows above it cannot be mistaken for the data block.
+        response = worksheet.append_row(
+            line, value_input_option="USER_ENTERED",
+            table_range=f"A{header_row}")
+        row_number = _appended_row_number(response)
+        if row_number is None:
+            # NOT a refusal: the append already happened. Saying REFUSED
+            # here would tell the operator nothing was written and invite
+            # a second attempt, which is how a duplicate gets made.
+            reason = ("the row was sent and Sheets did not say which row "
+                      "it landed on, so it could not be read back. A row "
+                      "may exist: check the tab before sending it again.")
+            _audit({"at": stamp, "actor": actor, "team": str(team_id),
+                    "state": FAILED, "reason": reason,
+                    "idempotency_key": idempotency_key})
+            return WriteResult(FAILED, reason, sheet_tab=tab,
+                               idempotency_key=idempotency_key, written=row)
 
         # Read it back. An HTTP 200 is not evidence that the row is there.
         written_back = worksheet.row_values(row_number)
