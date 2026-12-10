@@ -3975,6 +3975,22 @@ and 2027 and fails on the first disagreement. **Change
    answer *"is not evidence about the workbook"*. `AUTH` is separate
    again: when every unavailable team failed to authorise, the report says
    the credential is the suspect, not five workbooks.
+
+   **`TAB_UNREADABLE`, added the same day the endpoint went live.** Minutes
+   after the first deploy teams 22 and 23 — the last two read — came back
+   `UNAVAILABLE` saying *"none of the requested tabs exists: EOD Summary"*,
+   and the very next call read all five `FRESH`. The tab had not moved:
+   `read_live` wraps its per-tab fetch in `except Exception` and appends
+   the name to `missing`, so **a rate-limited request and a deleted
+   worksheet produce the identical sentence**. With five tabs one casualty
+   still left four and the reading survived; with **one** tab the same blip
+   becomes "the tab does not exist", and an operator is sent hunting for a
+   worksheet that is right where it was. It is now classified rather than
+   swallowed, and the kind says plainly that the two cannot be told apart
+   at this layer, which is likelier, and not to go looking for a deleted
+   worksheet. The limitation is pinned by a test that fails if `read_live`
+   stops producing that message — at which point absence can finally be
+   reported as itself.
 3. **No team may be probed with another team's id.** The id comes from
    `sheet_registry`, which has no fallback by design, and a team whose
    entry is not `usable` is reported `NOT_CONFIGURED` **with no network

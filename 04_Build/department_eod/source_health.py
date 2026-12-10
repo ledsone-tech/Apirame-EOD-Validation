@@ -107,9 +107,11 @@ QUOTA = "QUOTA"
 ACCESS = "ACCESS"
 TRANSPORT = "TRANSPORT"
 SHAPE = "SHAPE"
+TAB_UNREADABLE = "TAB_UNREADABLE"
 UNKNOWN = "UNKNOWN"
 
-REASON_KINDS = (AUTH, QUOTA, ACCESS, TRANSPORT, SHAPE, UNKNOWN)
+REASON_KINDS = (AUTH, QUOTA, ACCESS, TRANSPORT, SHAPE, TAB_UNREADABLE,
+                UNKNOWN)
 
 #: What each kind means to whoever reads the report. Kept beside the tokens
 #: so the endpoint can hand the operator the sentence, not just the word.
@@ -126,6 +128,16 @@ REASON_MEANING = {
     SHAPE: (f"the workbook opened but its {PROBE_TAB!r} tab is absent or "
             f"carries no recognisable header, so no work date could be "
             f"read from it."),
+    TAB_UNREADABLE: (
+        f"the workbook opened but the reader did not return "
+        f"{PROBE_TAB!r}. **This is ambiguous and must not be read as a "
+        f"missing worksheet.** `ph_sheet.read_live` catches a failed "
+        f"request for a tab and records the tab as absent, so an absent "
+        f"worksheet and a Google failure - a rate limit most often - come "
+        f"back word for word the same. {PROBE_TAB!r} is one of the "
+        f"approved tabs every team workbook carries, so a transient "
+        f"failure is much the likelier of the two. **Re-check before "
+        f"acting, and do not go looking for a deleted worksheet.**"),
     UNKNOWN: "the read failed for a reason this check does not classify.",
 }
 
@@ -134,9 +146,23 @@ REASON_MEANING = {
 #: never a credential. Order matters: a 429 is matched before the generic
 #: APIError, and `could not authorise` before anything else, because a
 #: failure to authorise happens before any workbook is named.
+#:
+#: `TAB_UNREADABLE` sits high for a reason found on production on
+#: 2026-12-10, minutes after the first deploy. Teams 22 and 23 - the last
+#: two read - came back `UNAVAILABLE` saying *"none of the requested tabs
+#: exists: EOD Summary"*, and the very next call read all five `FRESH`.
+#: The tab had not gone anywhere: `read_live` wraps its per-tab fetch in
+#: `except Exception` and appends the name to `missing`, so a rate-limited
+#: request and a deleted worksheet produce the identical sentence. With
+#: five tabs one casualty still left four and the reading survived; with
+#: **one** tab the same blip becomes "the tab does not exist", and an
+#: operator is sent hunting for a worksheet that is right where it was.
+#: Classified, not swallowed: the kind says plainly that the two cannot be
+#: told apart here and which is likelier.
 _SIGNATURES = (
     (AUTH, ("could not authorise", "refreshtoken", "invalid_grant",
             "defaultcredentialserror", "no credential")),
+    (TAB_UNREADABLE, ("none of the requested tabs exists",)),
     (QUOTA, ("429", "quota", "rate limit", "ratelimit", "too many requests",
              "resource_exhausted")),
     (ACCESS, ("404", "403", "permission", "not found", "spreadsheetnotfound",
@@ -442,6 +468,10 @@ def check(*, reader=None, teams=None, reference_date: str = "",
         notes.append(
             "At least one source answered with a Google quota error. "
             + REASON_MEANING[QUOTA])
+    if TAB_UNREADABLE in kinds:
+        notes.append(
+            f"At least one workbook opened but did not return "
+            f"{probe_tab!r}. " + REASON_MEANING[TAB_UNREADABLE])
     if AUTH in kinds and all(t.reason_kind == AUTH for t in results
                              if t.state == UNAVAILABLE):
         notes.append(
