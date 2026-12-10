@@ -535,6 +535,7 @@ ALREADY_REQUESTED = "ALREADY_REQUESTED"
 ALREADY_ON_BOARD = "ALREADY_ON_BOARD"
 CLOSED = "CLOSED"
 NOT_PENDING = "NOT_PENDING"
+NOT_PROMOTED = "NOT_PROMOTED"
 ENROLLABLE = "ENROLLABLE"
 
 
@@ -547,7 +548,7 @@ def eligible_for_enrolment(rows, requests=()) -> dict:
     """
     out = {key: [] for key in (ENROLLABLE, WAITING_FOR_ID,
                                ALREADY_REQUESTED, ALREADY_ON_BOARD,
-                               CLOSED, NOT_PENDING)}
+                               CLOSED, NOT_PENDING, NOT_PROMOTED)}
     open_refs = {str(getattr(r, "temp_ref", "")).strip()
                  for r in requests or () if getattr(r, "open", False)}
 
@@ -565,11 +566,32 @@ def eligible_for_enrolment(rows, requests=()) -> dict:
             out[WAITING_FOR_ID].append(ref)
         elif ref in open_refs:
             out[ALREADY_REQUESTED].append(ref)
-        elif sync not in ("", "PENDING_SYNC"):
+        elif sync and sync != "PENDING_SYNC":
             # The same test `eligible_rows` applies. A row that is not
             # PENDING_SYNC is not publishable by the 17:45 pass either,
             # so enrolling it would queue a refusal.
             out[NOT_PENDING].append(ref)
+        elif not sync:
+            # A BLANK Sync Status is not PENDING_SYNC, and reporting it
+            # as enrollable would be the more expensive mistake.
+            #
+            # `GoogleQueueReader.rows()` does read blank AS PENDING_SYNC,
+            # so such a row genuinely reaches `eligible_rows` - which is
+            # the hazard that function's own docstring names. What stops
+            # it there is the five other tests: an approved publisher,
+            # every required field holding a usable value
+            # (`queue_rules`), and the gate pre-flight. None of those is
+            # applied here, and this function takes no client precisely
+            # so it cannot apply them.
+            #
+            # `queue_intake` promotes a row to PENDING_SYNC only once
+            # all twelve fields are present, so a blank one has not
+            # passed intake. Showing a lead "ENROLLABLE" beside it would
+            # invite a click that the publisher would then refuse - and
+            # where the row is weeks old, as TMP-18-0005 is (assigned
+            # 2026-11-20, URGENT, never published), that click would
+            # deliver a stale urgent task to a real person.
+            out[NOT_PROMOTED].append(ref)
         else:
             out[ENROLLABLE].append(ref)
     return out

@@ -383,7 +383,7 @@ def test_the_module_names_no_dsn_and_no_url():
 
 def queue_row(**kw):
     base = {"Task ID": "TMP-18-0001", "BP Ref (Phase 2)": "",
-            "Sync Status": "", "Current Status": ""}
+            "Sync Status": "PENDING_SYNC", "Current Status": ""}
     base.update(kw)
     return base
 
@@ -457,11 +457,11 @@ def test_the_report_writes_nothing_and_opens_nothing():
 
 
 def test_every_verdict_key_is_always_present():
-    """A missing key reads as 'this cannot happen', and all six can."""
+    """A missing key reads as 'this cannot happen', and all seven can."""
     got = pe.eligible_for_enrolment([])
     assert set(got) == {pe.ENROLLABLE, pe.WAITING_FOR_ID,
                         pe.ALREADY_REQUESTED, pe.ALREADY_ON_BOARD,
-                        pe.CLOSED, pe.NOT_PENDING}
+                        pe.CLOSED, pe.NOT_PENDING, pe.NOT_PROMOTED}
     assert all(v == [] for v in got.values())
 
 
@@ -536,3 +536,39 @@ def test_the_arming_note_says_which_state_it_is_in(monkeypatch):
     monkeypatch.setenv(pe.ENROL_SWITCH, "1")
     assert "ARMED" in pe.arming_note()
     assert "--live" in pe.arming_note()
+
+
+# --- a blank Sync Status is not PENDING_SYNC ---------------------------------
+
+def test_a_blank_sync_status_is_not_reported_enrollable():
+    """`rows()` reads blank AS PENDING_SYNC, so such a row does reach
+    `eligible_rows` - guarded there by the publisher check, `queue_rules`
+    and the pre-flight, none of which this pure function can apply.
+    `queue_intake` promotes to PENDING_SYNC only when all twelve fields
+    are present, so blank means intake has not passed it."""
+    rows = [{"Task ID": "TMP-18-0005", "Sync Status": "",
+             "Current Status": "ASSIGNED", "BP Ref (Phase 2)": ""}]
+    got = pe.eligible_for_enrolment(rows)
+    assert got[pe.NOT_PROMOTED] == ["TMP-18-0005"]
+    assert got[pe.ENROLLABLE] == []
+
+
+def test_pending_sync_is_still_enrollable():
+    rows = [{"Task ID": "TMP-18-0011", "Sync Status": "PENDING_SYNC",
+             "Current Status": "ASSIGNED", "BP Ref (Phase 2)": ""}]
+    got = pe.eligible_for_enrolment(rows)
+    assert got[pe.ENROLLABLE] == ["TMP-18-0011"]
+    assert got[pe.NOT_PROMOTED] == []
+
+
+def test_enrolling_runs_no_sweep_over_history():
+    """Requirement: enabling a worker must not publish historical
+    pending tasks. `eligible_for_enrolment` is pure - it takes no client
+    and opens nothing - and `enrol` acts on ONE named Task ID. There is
+    no code path that walks the queue and enrols what it finds."""
+    import inspect
+    sig = inspect.signature(pe.eligible_for_enrolment).parameters
+    assert set(sig) == {"rows", "requests"}, (
+        "a client parameter would make a sweep possible")
+    assert "temp_ref" in inspect.signature(pe.enrol).parameters, (
+        "enrol acts on one named task, never on a scan")
