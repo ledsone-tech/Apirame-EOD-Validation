@@ -5402,3 +5402,92 @@ GitHub Actions as Plan B for enrolment only — Actions cannot host a
 machine. The plan's checklist makes the point that matters: a second
 machine able to publish makes the single-writer lock false, so the
 uniqueness migration must be applied before any publisher moves.
+
+### 1.41 There is no Team 23 publishing mechanism — INVESTIGATED 2026-12-10
+
+It was reported that Team 23 Jasmini had a publishing mechanism able to
+work while `KIND:GENERAL` was CLOSED, and that Team 18 should reuse it.
+**No such mechanism exists.** Nothing was implemented, because there was
+nothing to reuse.
+
+The belief is understandable: Team 23 published successfully as recently
+as 2026-12-09 09:55, which was before the permit shut at 05:45 the next
+morning. The difference was the date, not the code.
+
+#### What Team 23 actually uses
+
+The same thing every team uses, parameterised by `--team`:
+
+| | Team 18 | Team 23 |
+|---|---|---|
+| script | `automation/publish_request_worker.py` | the same file |
+| checkout | `Peries-EOD-Validation-Team-Configurable` | the same |
+| function | `staging_ai.fn_task_submit` | the same |
+| writer | `PostgresBoardWriter` | the same class |
+| bot | `TEAM18_QUEUE` | `TEAM23_QUEUE` |
+| source_ref | `TEAM18-QUEUE-<Task ID>` | `TEAM23-QUEUE-<Task ID>` |
+
+`PublishProfile` has nine fields and **all nine are identity**: team
+key, source_ref prefix, bot name, log and heartbeat filenames and their
+env overrides, and the publisher overlay. There is no field in which a
+team could differ in *how* it publishes. Pinned by
+`06_QA/tests/test_one_publisher_for_every_team.py`.
+
+`automation/add_team23_fresh_queue_rows.py` is the only Team-23-named
+script, and it is not a publisher: it copies two approved queue rows to
+fresh Task IDs and makes no database call. It exists because
+`TMP-23-0004/0005` were **HELD by the Prime provenance gate** and the
+remedy was new ids for the same approved content — the opposite of a
+bypass.
+
+#### Why Team 23 published and Team 18 did not
+
+The permit is on the **task kind**, and the kind comes from the task's
+own text by regex in `staging_ai.task_kind_rule` (five rules: DESIGN,
+LISTING_CONTENT, PPC, PURCHASE, SALES_PRICING). Text matching none falls
+through to `GENERAL`.
+
+Of Team 23's 11 posts, **nine resolve to `GENERAL`** and were SENT on 2,
+4, 8 and 9 December — while that permit was OPEN. Its other two resolved
+to `LISTING_CONTENT` and were HELD by `PRIME_GATE` anyway.
+
+Since the closure at 2026-12-10 05:45, measured across **every** bot:
+
+| Resolved kind | SENT | HELD |
+|---|---|---|
+| GENERAL | **0** | 92 |
+| LISTING_CONTENT | 9 | 77 |
+| PPC | 0 | 26 |
+| PURCHASE | 0 | 1 |
+| SALES_PRICING | 0 | 9 |
+
+Zero GENERAL tasks have been sent by anything since the gate shut. Team
+23 can no more publish one right now than Team 18 can. `LISTING_CONTENT`
+passing is the gate working correctly, not a route around it.
+
+There is also no per-team `SENDER_JOB` permit: no scope matching the
+queue bots exists, so all seven departments are gated identically at
+`TASK_KIND` and nowhere else.
+
+#### The route that would "work", and why it is not taken
+
+A task whose text genuinely resolves to `LISTING_CONTENT` or another
+open kind publishes today. Rewording a GENERAL task to match one would
+be **misclassification** — expressly excluded by the instruction, and
+the gate exists precisely to stop a task reaching a department that does
+not own that work.
+
+#### The authorised way out
+
+`automation/recover_kind_general.py`, which already exists. It runs the
+whole leader-promise bank through the runner PART F recognises so
+`LPT-022-L1` passes, which is what
+`fn_job_send_permit_own_tests_reopen` requires. It needs
+`--i-am-the-database-owner`, previews by default, and **refuses to
+commit unless each OPEN → CLOSED collateral transition is named**: the
+same run closes scopes whose tests fail, and at least one guards another
+team's delivery. Reopening PH's publishing can stop someone else's. That
+is a decision for the database owner, not a side effect.
+
+No permit record was changed, no self-test disabled, no task kind
+reclassified, and no lower-level function called.
