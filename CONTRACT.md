@@ -3810,6 +3810,106 @@ for day-to-day use. Until then its duplicate guard is per-invocation only.
 * `06_QA/tests/test_ph_task_write.py` — the existing writer fake updated to
   the gspread contract it was always standing in for.
 
+### 1.33 Duplicate prevention must ask the Sheet, not only the audit log — FIXED 2026-12-10
+
+`sheet_writer.seen_key` checks the write-audit log for an idempotency
+key before appending. On this PC that log is a file under
+`~/.eod_secrets` and the check works. **On Vercel it does not.**
+`audit_path()` falls back to a path inside the serverless instance, so
+the log does not outlive the request: a retry that lands on a fresh
+instance arrives with a new key and an empty log, and the guard passes.
+The visible effect is a second identical task in a lead's queue, with
+no error anywhere.
+
+The Sheet is the record that survives, so the Sheet is now what gets
+asked. `_existing_row` matches **`TWIN_KEYS = ("Task Title",
+"Assigned To", "Assignment Date")`** against the tab below its header
+row and refuses an identical triple as `DUPLICATE` **before** the
+append. Case and surrounding space are ignored; a blank title matches
+nothing; banner rows above the header are never matched; and a read
+that fails returns 0 rather than blocking the write, because this guard
+is not allowed to be the thing that refuses a legitimate task - the
+append's own read-back still has to agree before anything is reported
+as saved.
+
+It cannot refuse legitimate repeat work. `queue_rules` already refuses
+a repeat task whose wording is identical to an earlier one - the text
+must name the round or the ids - so a genuine second round never
+produces that triple in the first place.
+
+**What this does NOT do:** it is not durable transaction storage. That
+needs a writable store, and the dashboard has none: it connects as
+`apirame_ro`, the session is READ ONLY at the server,
+`assert_read_only` refuses an INSERT before it reaches a cursor, and
+CLAUDE.md forbids writing to a source system. Until a writable store is
+provisioned and the dashboard is explicitly permitted to write to it,
+the Sheet is the only durable record of a write, and the key protects
+only against a retry inside one invocation.
+
+Tests: `06_QA/tests/test_sheet_writer_header_row.py`,
+`06_QA/tests/test_ph_task_write.py`.
+
+### 1.34 A refresh control is an unrestricted Google read unless it is bounded — 2026-12-10
+
+`?refresh=1` re-reads the selected team's workbook, bypassing the cache
+TTL (`ttl=0`). It is honoured **only** when the cached reading is
+already older than `views.MIN_REFRESH_SECONDS` (90); otherwise it is
+refused, the reason is shown as a note, and the cached figures stay on
+the page - they are still true, just not newer.
+
+The bound is the feature. The Sheets quota counts **read requests per
+minute per user**, and six `*_Publish_Request_Worker` jobs already poll
+at 20-60 second intervals against the same quota. This is not
+hypothetical: on 2026-12-10 `team18_publish_worker.log` recorded
+
+```
+2026-12-10 09:04:32   pass failed: APIError: [429]: Quota exceeded for
+                      quota metric 'Read requests' and limit 'Read
+                      requests per minute per ...
+2026-12-10 09:06:35   pass failed: APIError: [429]: ...
+```
+
+while the 09:00 run was reading five workbooks. An unbounded reload
+button turns one impatient operator into that failure.
+
+`ph_sheet.age_of` returns **None**, not 0, when there is no usable
+cached reading - None means "nothing to protect, re-read", whereas 0
+would read as "just now" and refuse. The control is a link, not a
+script: the module ships no JavaScript, and the server, not the
+browser, decides whether the read is affordable.
+
+Tests: `06_QA/tests/test_hard_refresh.py`.
+
+### 1.35 `config/teams.json` is a dated capture, and it has drifted — 2026-12-10
+
+The file's own provenance names its source:
+`ph_dashboard.ph_allocation_team` joined to `ph_allocation_employee`,
+captured **2026-11-09**. It is a snapshot, and the live table has moved
+since.
+
+Reconciled 2026-12-10: team 23 held **five** people and the live table
+holds **six**. **Neethira Bens** (alloc_emp_id 169, staffUserId 273,
+`joinedOn` NULL) was missing, so she was invisible on her own team's
+page. Added. The five teams now total **24** people - 18:5, 19:6, 20:4,
+22:3, 23:6.
+
+**The `staff_user_id` values were deliberately left alone.** They match
+`staging_ai.ph_holder_staff_map`, the bridge that resolves canonical
+staff ids, **not** the live table, which has since moved Thuwaraga
+122->229, Paul Roshan 49->123 and Saranya 66->213. The bridge still
+holds the old values, so "correcting" this file would break identity
+resolution instead of fixing it. Refresh and confirm the bridge first.
+
+The bridge also cannot establish the other four teams'
+`expected_staff_ids`: `confirmed_by` is NULL on every row, several
+matches are fuzzy (`NAME_NEAR`, `NAME_EXACT_FIRST`), and two people
+(Mathumathy, Neethira Bens) have no row at all. Team 19 resolves 3 of
+6. A partial roster would silently hide three people, so a team with no
+established ids still filters nothing and says so.
+
+Evidence:
+`07_Evidence/2026-12-10_automation_audit/PHASE2_DEPARTMENT_INTEGRATION.md`.
+
 ## 2. Checkpoint names are identifiers, not settings
 
 `0900`, `1500`, `1745` and the run keys `ASSIGNMENT_0900` / `EOD_1500` are

@@ -1347,6 +1347,57 @@ Each of these cost a day. **VERIFIED** unless marked.
   stop a read-only mirror becoming a second task). Neither is a regression; do not "fix"
   them silently.
 
+### Verified 2026-12-10 (automation audit and department integration)
+
+- **Every scheduled job runs as `Interactive` / `Limited`, not `S4U`.**
+  All 26 of them. So they stop at **logout**, not just at shutdown -
+  the PC being on is not sufficient. Six are `Logon`-triggered, which
+  makes it explicit. Read `principal_user` + `logon` before claiming a
+  job survives anything.
+- **A job's name is not its time.** `Team18_All_Teams_EOD_1755` fires
+  at **17:15**; `eBay_EOD_Validation_1745` fires at **17:55**;
+  `DM_Assignment_QA_0600` runs at 06:00 and passes
+  `--checkpoint 0900`. Migrate from the trigger, never the name.
+- **Two jobs carry a second Friday trigger at 17:25**
+  (`Team18_Central_Queue_Publisher_1745`, `DM_Dashboard_EOD_1755`,
+  both Mon-Thu on their first trigger). Copying one trigger loses
+  Friday silently.
+- **One Windows task can span two projects.**
+  `Team18_Daily_0900_Validation` has **two** actions: the PH all-teams
+  09:00 run *and* the Amazon AH sheet-to-Postgres pass, from a
+  different checkout. Count actions before migrating a job.
+- **Vercel Hobby crons run once per day, with ±59 minutes of
+  accuracy.** A sub-daily expression fails at deployment. Measured, not
+  assumed. The PH 09:00 run takes **≈912 s**, so it also exceeds the
+  300 s plan ceiling, let alone `vercel.json`'s `maxDuration: 60`.
+  Exactly one of 26 jobs fits Vercel Cron on this plan.
+- **The workers are already losing read quota to the 09:00 run.**
+  `team18_publish_worker.log`, 2026-12-10: 429 "Read requests per
+  minute" at 09:04:32 and 09:06:35. Six workers at 20-60 s plus five
+  workbooks being read is over the limit. Any new read path on a page
+  must be bounded.
+- **`ph_holder_staff_map` is unconfirmed and stale.** `confirmed_by` is
+  NULL on every row; `match_basis` includes `NAME_NEAR` and
+  `NAME_EXACT_FIRST`; and Thuwaraga/Paul Roshan/Saranya sit under
+  `ph_staff_user_id` values the live PH Dashboard has since changed.
+  Thuwaraga's bridge id (122) is Abinayaa's canonical `staff_id` - join
+  on the wrong column and identities cross teams. Do not promote it to
+  an approved roster.
+- **`config/teams.json` is a dated capture, not live.** It was five
+  people for team 23 where the authoritative table holds six. Check
+  against `ph_allocation_employee` before trusting a roster size - and
+  the automation checkouts keep their **own** copies, so editing the
+  dashboard's does not change what the schedules do.
+- **Not every department uses Sheets as its authoritative source.**
+  Digital Marketing's is PostgreSQL (`eod.daily_reports`,
+  `eod.report_versions`); Amazon AH is a Sheet+Postgres hybrid; eBay is
+  Sheets-only. Pointing a workspace at a DM *sheet* would show a copy,
+  not the record.
+- **The serverless write audit does not outlive the request.** Any
+  guard that consults it - an idempotency key included - protects only
+  against a retry inside one invocation. Ask the durable record (the
+  Sheet) instead.
+
 ## 12. Minimum regression and acceptance tests
 
 1. Five roster staff matched against source ids, exceptions visible.
