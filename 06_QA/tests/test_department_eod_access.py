@@ -174,9 +174,12 @@ def test_the_example_access_file_is_valid_and_loadable():
     cfg = access.load_config(EXAMPLE)
 
     assert cfg, "the template must parse"
-    assert set(cfg["users"]) == {"example-management",
-                                 "example-department-lead",
-                                 "example-employee"}
+    assert set(cfg["users"]) == {"example-main-admin",
+                                 "example-department-head",
+                                 "example-ph-department-head",
+                                 "example-team-leader",
+                                 "example-team-leader-two-teams",
+                                 "example-legacy-employee"}
 
 
 def test_the_example_access_file_names_no_real_person():
@@ -199,11 +202,44 @@ def test_the_real_access_file_is_git_ignored():
     assert "config/department_eod_access.json" in ignore
 
 
-def test_the_examples_three_scopes_resolve_as_documented():
+def test_the_examples_three_roles_resolve_as_documented():
+    """The three the requester approved on 2026-12-10, as the template
+    shows them. A template whose own examples do not resolve is worse
+    than none: it is read as the reference for how to write an entry."""
     cfg = access.load_config(EXAMPLE)
 
-    assert access.resolve_scope("example-management", cfg).kind == access.ALL
-    lead = access.resolve_scope("example-department-lead", cfg)
-    assert lead.kind == access.DEPARTMENT and lead.departments == ("ebay",)
-    emp = access.resolve_scope("example-employee", cfg)
-    assert emp.kind == access.SELF and emp.staff_id == "000"
+    admin = access.resolve_scope("example-main-admin", cfg)
+    assert admin.kind == access.ALL
+    assert admin.role == access.MAIN_ADMIN
+
+    head = access.resolve_scope("example-department-head", cfg)
+    assert head.role == access.DEPARTMENT_HEAD
+    assert head.departments == ("ebay",)
+    assert head.teams == (), "eBay has no team registry, so no team pages"
+
+    ph_head = access.resolve_scope("example-ph-department-head", cfg)
+    assert ph_head.role == access.DEPARTMENT_HEAD
+    assert len(ph_head.teams) == 5, "a PH head holds all five PH teams"
+
+    lead = access.resolve_scope("example-team-leader", cfg)
+    assert lead.role == access.TEAM_LEADER
+    assert lead.teams == ("team23",)
+    assert lead.departments == (), (
+        "a team leader holds no department page - see resolve_scope")
+
+    two = access.resolve_scope("example-team-leader-two-teams", cfg)
+    assert set(two.teams) == {"team19", "team20"}
+
+
+def test_the_templates_legacy_example_is_not_shown_as_one_of_the_roles():
+    """`SELF` predates the three-role decision and grants less than any
+    of them. The template keeps an example of it because the live file
+    uses it, and must not present it as a fourth role."""
+    cfg = access.load_config(EXAMPLE)
+    old = access.resolve_scope("example-legacy-employee", cfg)
+
+    assert old.kind == access.SELF
+    assert old.staff_id == "000"
+    assert old.role == ""
+    assert old.teams == (), (
+        "staff_id 000 is in no approved roster, so no team is reachable")
