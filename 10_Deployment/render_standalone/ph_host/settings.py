@@ -41,13 +41,49 @@ def _flag(name, default=False):
 # published key. Absent in DEBUG only, where it cannot protect anything real.
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY")
 DEBUG = _flag("DJANGO_DEBUG", False)
+
+#: True when no real key was found and a throwaway one is standing in. The
+#: WSGI entrypoint refuses to serve when this is set - see the note below.
+SECRET_KEY_IS_THROWAWAY = False
+
+
+def _in_a_build() -> bool:
+    """Is this import part of a build, rather than a request being served?
+
+    Vercel's Python builder imports the settings module during the build to
+    discover the WSGI application and run `collectstatic`. A **Sensitive**
+    environment variable is not exposed to that step - only at runtime - so
+    `DJANGO_SECRET_KEY` is legitimately absent there, and this file used to
+    refuse the import and fail the whole deployment. On 2026-12-10 that made
+    **every** commit of this project unbuildable, the one already serving
+    production included.
+
+    The guard's point is that nothing may ever be *served* with an invented
+    key. A build serves nothing, so the import is allowed to proceed with a
+    throwaway and `vercel_app/wsgi.py` refuses at the moment it would matter.
+    That is a stricter arrangement than before, not a looser one: the old
+    check could be satisfied by any non-empty value present at import time,
+    while the new one is made at the entrypoint that actually answers
+    requests.
+
+    `CI` is set during a Vercel build and not inside a running function.
+    """
+    return bool(os.environ.get("CI") or os.environ.get("BUILDING"))
+
+
 if not SECRET_KEY:
-    if not DEBUG:
+    if DEBUG:
+        SECRET_KEY = "insecure-debug-key-never-for-a-deployed-site"
+    elif _in_a_build():
+        # Enough to import with, useless for signing anything, and fatal if
+        # it ever reaches a request.
+        SECRET_KEY = "throwaway-build-key-not-for-serving"
+        SECRET_KEY_IS_THROWAWAY = True
+    else:
         raise RuntimeError(
             "DJANGO_SECRET_KEY is not set. Refusing to start: a generated or "
             "default key would log every user out on each restart and would "
             "not be secret.")
-    SECRET_KEY = "insecure-debug-key-never-for-a-deployed-site"
 
 ALLOWED_HOSTS = [h.strip() for h in os.environ.get(
     "DJANGO_ALLOWED_HOSTS", ".onrender.com,127.0.0.1,localhost").split(",")

@@ -19,6 +19,26 @@ from django.core.wsgi import get_wsgi_application  # noqa: E402
 
 application = get_wsgi_application()
 
+# --- a request is never served with an invented signing key ------------------
+#
+# `ph_host.settings` is imported twice in a deployment's life: once by
+# Vercel's builder, which has no Sensitive environment variable and so no
+# `DJANGO_SECRET_KEY`, and once here, in the process that answers requests,
+# which does. The settings module lets the first case through with a
+# throwaway key so the build can finish, and marks it.
+#
+# This is where that mark is fatal. Refusing here rather than at import is
+# the stricter of the two: it is checked in the process that would do the
+# serving, so no build-time condition can satisfy it on a request's behalf.
+from django.conf import settings as _settings  # noqa: E402
+
+if getattr(_settings, "SECRET_KEY_IS_THROWAWAY", False):
+    raise RuntimeError(
+        "DJANGO_SECRET_KEY is not set in this environment. Refusing to serve: "
+        "the key in use is the build-time throwaway, which would sign session "
+        "cookies nobody can rely on. Set DJANGO_SECRET_KEY for this "
+        "environment and redeploy.")
+
 try:
     # The database must exist before accounts can be restored into it.
     from vercel_app import db
