@@ -328,3 +328,84 @@ def test_with_delivery_truncates_rather_than_losing_the_state():
     merged = pr.with_delivery(o, _FakeDelivery("DELIVERY_FAILED", "y" * 400))
     assert len(merged.detail) == 500
     assert merged.state == pr.SUBMITTED
+
+
+# --- concurrency: two appends must not become two publications ---------------
+
+def _req(request_id, temp_ref, state=pr.PUBLISH_REQUESTED, at="09:00",
+         row=2):
+    return pr.Request(request_id=request_id, temp_ref=temp_ref, state=state,
+                      requested_at=at, row_hint=row)
+
+
+def test_duplicate_request_ids_finds_an_id_written_twice():
+    rows = [_req("D:REQ:TMP-18-1:1", "TMP-18-1", row=2),
+            _req("D:REQ:TMP-18-1:1", "TMP-18-1", row=3),
+            _req("D:REQ:TMP-18-2:1", "TMP-18-2", row=4)]
+    dupes = pr.duplicate_request_ids(rows)
+    assert list(dupes) == ["D:REQ:TMP-18-1:1"]
+    assert len(dupes["D:REQ:TMP-18-1:1"]) == 2
+
+
+def test_a_blank_request_id_is_not_counted_as_a_duplicate_of_another():
+    rows = [_req("", "TMP-18-1", row=2), _req("", "TMP-18-2", row=3)]
+    assert pr.duplicate_request_ids(rows) == {}
+
+
+def test_dedupe_claimable_leaves_one_row_for_a_doubled_id():
+    rows = [_req("D:REQ:TMP-18-1:1", "TMP-18-1", row=2),
+            _req("D:REQ:TMP-18-1:1", "TMP-18-1", row=3)]
+    assert len(pr.claimable(rows)) == 2
+    kept = pr.dedupe_claimable(rows)
+    assert len(kept) == 1
+    assert kept[0].row_hint == 2, "the lowest row, deterministically"
+
+
+def test_dedupe_claimable_leaves_one_row_per_task_even_with_different_ids():
+    """Two sequences for one Task ID are still one task."""
+    rows = [_req("D:REQ:TMP-18-1:1", "TMP-18-1", row=2),
+            _req("D:REQ:TMP-18-1:2", "TMP-18-1", row=3)]
+    kept = pr.dedupe_claimable(rows)
+    assert len(kept) == 1
+    assert kept[0].temp_ref == "TMP-18-1"
+
+
+def test_dedupe_claimable_is_stable_across_calls():
+    """Every worker and every retry must choose the same row. An
+    arbitrary choice could work both rows over two passes."""
+    rows = [_req("D:REQ:TMP-18-1:1", "TMP-18-1", row=7),
+            _req("D:REQ:TMP-18-1:1", "TMP-18-1", row=3)]
+    first = pr.dedupe_claimable(rows)
+    second = pr.dedupe_claimable(list(reversed(rows)))
+    assert [r.row_hint for r in first] == [r.row_hint for r in second] == [3]
+
+
+def test_dedupe_claimable_keeps_distinct_tasks():
+    rows = [_req("D:REQ:TMP-18-1:1", "TMP-18-1", row=2),
+            _req("D:REQ:TMP-18-2:1", "TMP-18-2", row=3)]
+    assert len(pr.dedupe_claimable(rows)) == 2
+
+
+def test_superseded_duplicates_are_exactly_what_dedupe_set_aside():
+    rows = [_req("D:REQ:TMP-18-1:1", "TMP-18-1", row=2),
+            _req("D:REQ:TMP-18-1:1", "TMP-18-1", row=3),
+            _req("D:REQ:TMP-18-2:1", "TMP-18-2", row=4)]
+    kept = pr.dedupe_claimable(rows)
+    extra = pr.superseded_duplicates(rows)
+    assert len(kept) == 2 and len(extra) == 1
+    assert extra[0].row_hint == 3
+    assert not ({id(r) for r in kept} & {id(r) for r in extra})
+
+
+def test_dedupe_claimable_still_clears_a_backlog_in_click_order():
+    rows = [_req("D:REQ:TMP-18-2:1", "TMP-18-2", at="10:00", row=2),
+            _req("D:REQ:TMP-18-1:1", "TMP-18-1", at="09:00", row=3)]
+    assert [r.temp_ref for r in pr.dedupe_claimable(rows)] == [
+        "TMP-18-1", "TMP-18-2"]
+
+
+def test_dedupe_claimable_ignores_rows_that_are_not_claimable():
+    rows = [_req("D:REQ:TMP-18-1:1", "TMP-18-1", state=pr.SUBMITTED, row=2),
+            _req("D:REQ:TMP-18-1:2", "TMP-18-1", row=3)]
+    kept = pr.dedupe_claimable(rows)
+    assert len(kept) == 1 and kept[0].row_hint == 3

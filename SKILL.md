@@ -1099,6 +1099,8 @@ mutation-verified.
 | Google OAuth token | `~/.eod_secrets/gsheets_token.json`, via `automation/google_credentials.py` | VERIFIED |
 | Developer working context | `CLAUDE.md`, `memory/RESUME.md`, `memory/DECISIONS.md` | VERIFIED |
 | Approved scheduler installer | `automation/install_reconciliation_checkpoint_task.ps1` | VERIFIED |
+| PH source health check (logic) | `04_Build/department_eod/source_health.py` | VERIFIED 2026-12-10, live against all five workbooks |
+| The scheduled endpoint and its authorisation | `vercel_app/cron.py`, registered in `vercel.json` `crons` | VERIFIED 2026-12-10 |
 
 Four facts v1.0.0 got wrong or left stale, all **VERIFIED (2026-11-25)**:
 
@@ -1368,7 +1370,11 @@ Each of these cost a day. **VERIFIED** unless marked.
   different checkout. Count actions before migrating a job.
 - **Vercel Hobby crons run once per day, with ±59 minutes of
   accuracy.** A sub-daily expression fails at deployment. Measured, not
-  assumed. The PH 09:00 run takes **≈912 s**, so it also exceeds the
+  assumed. **Corrected 2026-12-10:** the *number* of crons is **100 per
+  project** on Hobby, not two - an older limit this file should not have
+  carried. What Hobby restricts is the **cadence** (once a day) and the
+  **precision** (per-hour, ±59 min), not the count. Expressions are
+  always **UTC** and crons fire on **production deployments only**. The PH 09:00 run takes **≈912 s**, so it also exceeds the
   300 s plan ceiling, let alone `vercel.json`'s `maxDuration: 60`.
   Exactly one of 26 jobs fits Vercel Cron on this plan.
 - **The workers are already losing read quota to the 09:00 run.**
@@ -1397,6 +1403,62 @@ Each of these cost a day. **VERIFIED** unless marked.
   guard that consults it - an idempotency key included - protects only
   against a retry inside one invocation. Ask the durable record (the
   Sheet) instead.
+
+### Verified 2026-12-10 (the daily PH source health cron on Vercel Hobby)
+
+- **Vercel routes every request for this project to the Django WSGI app,
+  including `/api/...`.** Probed on production before the route existed:
+  `GET /api/cron/ph-source-health/` returned **Django's own** 404 body
+  with `X-Content-Type-Options: nosniff`, not a platform 404. So adding a
+  scheduled endpoint is a URL pattern, not a second entry point. The
+  `api/index.py` FastAPI module is **not routed** on this project - `/api`
+  and `/api/index` both 404 through Django.
+- **`crons[].path` and the Django pattern are one fact in two files, and
+  nothing compared them until now.** A one-character drift fires a daily
+  404 that the application never notices. `cron.PH_SOURCE_HEALTH_PATH` is
+  the single declaration; `test_cron_ph_source_health.py` reads
+  `vercel.json` and resolves the declared path against the real patterns.
+  **Register both spellings** - with and without the trailing slash:
+  `APPEND_SLASH` answers `301` to the bare one and a redirect is not where
+  to gamble an `Authorization` header.
+- **`CRON_SECRET` is captured at build time**, so set it **before** the
+  deploy that is to use it. Editing the variable afterwards changes
+  nothing until the next deployment - which is how an endpoint can answer
+  401 to every scheduled call while the dashboard shows the right value.
+- **A missing secret must answer 503, not 200 and not 401.** An unset
+  variable must never read as "authorised", and it is a server fault
+  rather than a client one. `api/index.py` already does this for its
+  publish token; the same shape is the house pattern.
+- **Reject `405` before considering the token.** A mistaken `POST`
+  answered `401` looks like a credential problem and sends whoever is
+  debugging to the wrong place.
+- **Probe one tab, not the workbook.** `ph_sheet.TABS` is eight tabs and
+  `read_live` accepts a narrower tuple. Reading only `EOD Summary` and
+  asking `ph_report.available_dates` answers "which dates does this
+  source hold" for five teams in **10.1 s measured**, with no employee
+  task row leaving Google at all.
+- **A health probe must never go through `ph_sheet.cached`.** `cached()`
+  *stores* what it reads, so a one-tab reading written under a team's
+  cache key would leave the PH Workspace rendering an empty KPI row,
+  empty assignments and an empty queue for up to a day. Use `read_live`
+  and no store. This is the shape of bug that passes every test about the
+  check and breaks the page beside it.
+- **`ph_teams.all_teams` is `lru_cache(maxsize=1)`, and a test that calls
+  it poisons the session.** Adding two test files made four of
+  `test_ph_workspace_render.py`'s tests fail, because they set
+  `DEPARTMENT_EOD_SHEETS_JSON` and then inherited a roster resolved before
+  that variable existed - every team `NOT_CONFIGURED`, a "not configured"
+  card rendered, and an assertion hunting a form that was never drawn.
+  Nothing in the failure named the cache. **Any test that resolves the
+  real roster must `cache_clear()` on the way in and on the way out.**
+- **Django settings can be configured once per process, and
+  `test_department_eod_views` owns that configuration.** A second, smaller
+  `settings.configure()` in a new module takes the views tests down if
+  pytest collects it first. Import the owner instead of having an opinion.
+- **A date the Sheet spells unexpectedly is not zero days behind.** A
+  `Work Date` of `09/12/2026` is reported verbatim with
+  `days_behind = None`, never coerced and never defaulted - the same rule
+  as `_int_or_unknown`: a value that cannot be measured is Unknown, not 0.
 
 ## 12. Minimum regression and acceptance tests
 

@@ -39,7 +39,7 @@ from __future__ import annotations
 
 import time
 
-from . import ph_sheet
+from . import ph_sheet, ph_tabs
 from .ph_report import ROSTER
 
 #: Shown on the page, every reading, no way to switch off.
@@ -56,17 +56,28 @@ CUTOFF = "T17:15:00+05:30"
 KPI_HEADER = ["KPI Key", "Work Date", "Team", "Total Verified Employees",
               "EOD Submitted", "EOD Not Submitted", "On-Time Submissions",
               "Late Submissions", "Total Reported Work Cards"]
-SUMMARY_HEADER = ["Employee Key", "Work Date", "Employee Name",
-                  "Canonical Staff ID", "EOD Submission Status",
-                  "Submitted At (Asia/Colombo)", "Timeliness",
-                  "Assigned Task Count", "EOD Work Card Count"]
-VALIDATION_HEADER = [
-    "Work Date", "Cutoff At", "Collected At", "Employee", "Staff ID",
-    "Tasks in scope", "On Employee Sheet", "Not On Sheet", "Overdue",
-    "Claimed done", "Evidence provided", "Evidence checked",
-    "Verified completed", "Partial", "Blocked", "Not done", "No update",
-    "Source unavailable", "System closed",
-    "Unresolved high-priority (feed band)", "Feed", "Decision", "Reason"]
+#: The REAL 25 columns, taken from the verified schema rather than
+#: listed again here. This was nine, which meant the rehearsal host
+#: exercised a narrower table than production renders - so a column
+#: that broke the real page could not break the rehearsal.
+SUMMARY_HEADER = list(ph_tabs.SCHEMA["EOD Summary"])
+VALIDATION_HEADER = list(ph_tabs.SCHEMA["15-00 EOD Validation"])
+QUEUE_HEADER = list(ph_tabs.SCHEMA["Central Task Queue"])
+QA0900_HEADER = list(ph_tabs.SCHEMA["09-00 Assignment QA"])
+ESCALATION_HEADER = list(ph_tabs.SCHEMA["Escalation History"])
+
+#: The request tab's header comes from `collector.publish_requests` where
+#: that is importable, because it is the worker's own column order and a
+#: retyped copy here would let the rehearsal host disagree with the real
+#: tab. Where it is not importable the rehearsal simply omits the tab -
+#: better than inventing a layout the worker would not recognise.
+try:
+    from collector import publish_requests as _pr
+    REQUEST_HEADER = list(_pr.COLUMNS)
+    REQUEST_STATES = (_pr.PUBLISH_REQUESTED, _pr.PROCESSING, _pr.SUBMITTED)
+except Exception:                                      # noqa: BLE001
+    REQUEST_HEADER = []
+    REQUEST_STATES = ()
 ASSIGN_HEADER = ["Work Date", "Assigned At", "Actual Collected At",
                  "Employee", "Staff ID", "BP Task ID",
                  "Task Title / Description", "Priority", "Deadline",
@@ -205,8 +216,72 @@ def reading(*, tabs=None, **_ignored) -> ph_sheet.Reading:
             archives[f"Archive Employee Task Updates {day}"] = (
                 BANNER_ROWS + [UPDATE_HEADER] + upd)
 
+    # The three tabs added 2026-12-10. Invented rows, real headers, so
+    # every panel the production page renders is rendered here too - a
+    # rehearsal host that offered a tab no columns is a rehearsal of
+    # nothing.
+    queue, qa0900, escalations = [], [], []
+    for index, (staff_id, person) in enumerate(ROSTER):
+        row = [""] * len(QUEUE_HEADER)
+        row[QUEUE_HEADER.index("Task ID")] = f"TMP-SYN-{index:04d}"
+        row[QUEUE_HEADER.index("Assigned To")] = person
+        row[QUEUE_HEADER.index("Publisher")] = "SYNTHETIC"
+        row[QUEUE_HEADER.index("Task Title")] = (
+            "Invented task, not a real assignment")
+        row[QUEUE_HEADER.index("Priority")] = "TASK"
+        row[QUEUE_HEADER.index("Assignment Date")] = WORK_DATES[0]
+        row[QUEUE_HEADER.index("Current Status")] = "OPEN"
+        row[QUEUE_HEADER.index("Sync Status")] = (
+            ["PENDING_SYNC", "SYNCED", "SYNC_FAILED"][index % 3])
+        row[QUEUE_HEADER.index("Task Source")] = (
+            ["DISCORD_BOT", "TEAM_LEAD", "DASHBOARD", ""][index % 4])
+        if row[QUEUE_HEADER.index("Sync Status")] == "SYNCED":
+            row[QUEUE_HEADER.index("BP Ref (Phase 2)")] = f"BP-SYN-{index}"
+        queue.append(row)
+
+        qa = [""] * len(QA0900_HEADER)
+        qa[QA0900_HEADER.index("Work Date")] = WORK_DATES[0]
+        qa[QA0900_HEADER.index("Snapshot At")] = WORK_DATES[0] + "T09:00:01"
+        qa[QA0900_HEADER.index("Employee")] = person
+        qa[QA0900_HEADER.index("Staff ID")] = str(staff_id)
+        qa[QA0900_HEADER.index("Feed Health")] = "SYNTHETIC"
+        qa[QA0900_HEADER.index("Assignment QA Result")] = "NOT VERIFIED"
+        qa[QA0900_HEADER.index("Snapshot Basis")] = "SYNTHETIC_NOT_A_SNAPSHOT"
+        qa0900.append(qa)
+
+    esc = [""] * len(ESCALATION_HEADER)
+    esc[ESCALATION_HEADER.index("Escalation ID")] = "ESC-SYN-0001"
+    esc[ESCALATION_HEADER.index("Work Date")] = WORK_DATES[0]
+    esc[ESCALATION_HEADER.index("Employee")] = ROSTER[0][1]
+    esc[ESCALATION_HEADER.index("Trigger")] = "SYNTHETIC"
+    esc[ESCALATION_HEADER.index("State")] = "INVENTED"
+    esc[ESCALATION_HEADER.index("Source")] = "SYNTHETIC"
+    escalations.append(esc)
+
+    # The request tab. Header at row 1, as the worker writes it.
+    requests = []
+    if REQUEST_HEADER:
+        for index, (_staff_id, _person) in enumerate(ROSTER[:3]):
+            row = [""] * len(REQUEST_HEADER)
+            ref = f"TMP-SYN-{index:04d}"
+            row[REQUEST_HEADER.index("Request ID")] = (
+                f"{WORK_DATES[0]}:REQ:{ref}:1")
+            row[REQUEST_HEADER.index("Task ID")] = ref
+            row[REQUEST_HEADER.index("Requested By")] = "SYNTHETIC"
+            row[REQUEST_HEADER.index("Requested At")] = (
+                WORK_DATES[0] + "T09:05:00")
+            row[REQUEST_HEADER.index("State")] = REQUEST_STATES[
+                index % len(REQUEST_STATES)]
+            row[REQUEST_HEADER.index("Attempts")] = 0
+            requests.append(row)
+
     built = {
         "EOD Dashboard KPIs": [KPI_HEADER] + kpis,
+        "Central Task Queue": BANNER_ROWS + [QUEUE_HEADER] + queue,
+        "09-00 Assignment QA": BANNER_ROWS + [QA0900_HEADER] + qa0900,
+        "Escalation History": BANNER_ROWS + [ESCALATION_HEADER] + escalations,
+        **({"Publish Requests": [REQUEST_HEADER] + requests}
+           if REQUEST_HEADER else {}),
         "EOD Summary": [SUMMARY_HEADER] + summary,
         "15-00 EOD Validation": BANNER_ROWS + [VALIDATION_HEADER] + validation,
         "Today's Assignments": BANNER_ROWS + [ASSIGN_HEADER] + assignments,

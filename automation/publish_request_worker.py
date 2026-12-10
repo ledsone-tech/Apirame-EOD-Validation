@@ -621,8 +621,34 @@ def one_pass(*, tab, cfg, live: bool, run_id: str, audit,
             f"NOT retried: the task may exist. Check source_ref "
             f"{PROFILE.queue_ref_prefix}{r.temp_ref}.")
 
-    todo = pr.claimable(requests)
+    # `dedupe_claimable`, not `claimable`: at most one row per Request
+    # ID and per Task ID, tie-broken on row position so this pass and
+    # the next one choose the same row.
+    #
+    # The dashboard can now create requests too, and it runs on Vercel,
+    # where there is no medium to lock against - no durable filesystem,
+    # a per-process cache, a READ ONLY database credential, and no KV.
+    # So two concurrent executions can append two rows. They carry the
+    # SAME deterministic Request ID, which is what makes them
+    # recognisable here.
+    #
+    # This can only ever NARROW what is worked. `source_ref` in
+    # `person_board_post` remains the guarantee that nothing is
+    # submitted twice; this just stops the second row being attempted
+    # at all, which saves a Task ID and a gate check.
+    todo = pr.dedupe_claimable(requests)
+    duplicates = pr.superseded_duplicates(requests)
+    for r in duplicates:
+        log(f"  WARNING request {r.request_id} (row {r.row_hint}) is a "
+            f"duplicate of one already being worked for {r.temp_ref}. "
+            f"NOT claimed. Two appends, one publication.")
+    for request_id, rows in pr.duplicate_request_ids(requests).items():
+        log(f"  WARNING request id {request_id} appears on "
+            f"{len(rows)} rows ({', '.join(str(r.row_hint) for r in rows)})"
+            f" - concurrent writers. One is worked; the rest are not.")
+
     summary = {"read": len(requests), "claimable": len(todo),
+               "superseded_duplicates": len(duplicates),
                "stale_processing": len(stale), "unknown_state": len(unknown),
                "outcomes": {}}
     if not todo:

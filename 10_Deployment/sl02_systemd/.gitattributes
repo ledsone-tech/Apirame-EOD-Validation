@@ -1,0 +1,12 @@
+# These files are consumed by Linux, so they must keep LF endings.
+#
+# A shell script checked out with CRLF fails as
+#   bash: ./install.sh: /usr/bin/env: bad interpreter
+# and systemd rejects a unit whose directives carry a trailing CR.
+# Git on this Windows PC converts LF to CRLF by default, so the
+# conversion is disabled here rather than relied on not to happen.
+install.sh      text eol=lf
+*.service       text eol=lf
+*.timer         text eol=lf
+eod.env.example text eol=lf
+build_units.py  text eol=lf

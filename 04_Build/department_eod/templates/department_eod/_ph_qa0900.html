@@ -1,32 +1,51 @@
-{% comment %}09:00 Assignment QA — quality of assignment, not escalation.{% endcomment %}
-<div class="card">
-    <h2>Who has work, and who does not</h2>
-    <p class="lede">An employee with no task in scope at 09:00 is the finding
-       this tab exists for. Nothing here escalates anything.</p>
-    <table class="data">
-        <thead>
-            <tr>
-                <th scope="col">Employee</th><th scope="col">Assigned</th>
-                <th scope="col">In scope</th><th scope="col">Assignment QA</th>
-                <th scope="col">Escalation</th>
-            </tr>
-        </thead>
-        <tbody>
-        {% for r in panel.rows %}
-            <tr>
-                <td>{{ r.name }}</td>
-                <td>{{ r.assigned_tasks }}</td>
-                <td>{{ r.tasks_in_scope }}</td>
-                <td>
-                    {% if r.tasks_in_scope %}<span class="pill pill-ok">HAS WORK</span>
-                    {% else %}<span class="pill pill-bad">NO TASK IN SCOPE</span>{% endif %}
-                </td>
-                <td><span class="pill pill-muted">NOT VERIFIED</span></td>
-            </tr>
-        {% endfor %}
-        </tbody>
-    </table>
-    <p class="lede">The Escalation column reads NOT VERIFIED for every row
-       because no approved 09:00 escalation rule exists in engine_config.
-       It is not a count of zero.</p>
+{% comment %}
+09:00 Assignment QA — all 17 columns of the team's own worksheet.
+
+This panel used to show a handful of derived counters while the
+worksheet held seventeen columns per employee. The columns below are the
+worksheet's own, read by name from its header on row 4.
+{% endcomment %}
+<div class="kpi-row">
+    <div class="kpi">
+        <p class="kpi-label">Employees reported</p>
+        <div class="kpi-value">{{ panel.table.rows|length }}</div>
+        <p class="kpi-note">rows in the 09:00 snapshot</p>
+    </div>
+    <div class="kpi">
+        <p class="kpi-label">Work date</p>
+        <div class="kpi-value">{{ panel.filters.date|default:"every date" }}</div>
+        <p class="kpi-note">from the worksheet</p>
+    </div>
+    <div class="kpi">
+        <p class="kpi-label">Columns</p>
+        <div class="kpi-value">{{ panel.table.columns|length }}</div>
+        <p class="kpi-note">all rendered</p>
+    </div>
+    <div class="kpi">
+        <p class="kpi-label">Source</p>
+        <div class="kpi-value is-absent">{{ panel.table.state }}</div>
+        <p class="kpi-note">{{ panel.source_tab }}</p>
+    </div>
 </div>
+
+<div class="card">
+    <h2>What this tab is, and is not</h2>
+    <p class="lede"><strong>Assignment QA Result</strong> and
+       <strong>Feed Health</strong> are the worksheet&rsquo;s own values,
+       written by the 09:00 run. No threshold, score or PASS/FAIL is
+       computed here &mdash; none has been approved &mdash; and nothing on
+       this tab escalates anything.</p>
+    <p class="lede"><strong>Snapshot Basis</strong> is worth reading before
+       the numbers. A row produced by a later replay rather than by the
+       09:00 run itself says so there, and a reading marked
+       <code>RETROSPECTIVE_NOT_A_CHECKPOINT_SNAPSHOT</code> is a
+       reconstruction: it describes the whole work date, not the state at
+       09:00, so <strong>New Assignments Today</strong> will include work
+       created after the cutoff.</p>
+    <p class="lede">A missing row is not a person with no work. If the
+       09:00 run did not complete, the worksheet has no row for that
+       person and this tab shows none &mdash; which is
+       <code>SOURCE_UNAVAILABLE</code>, not zero assignments.</p>
+</div>
+
+{% include "department_eod/_ph_table.html" %}

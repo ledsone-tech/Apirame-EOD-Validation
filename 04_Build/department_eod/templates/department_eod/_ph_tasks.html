@@ -1,0 +1,179 @@
+{% comment %}
+Today's Tasks — the team's own Central Task Queue.
+
+Whatever created the task: a Discord/bot assignment, a team leader, the
+Add Task form on this dashboard, or any other process that genuinely
+writes to this worksheet. The origin is read from the Task Source cell,
+never guessed from the title.
+{% endcomment %}
+<div class="kpi-row">
+    <div class="kpi">
+        <p class="kpi-label">Tasks shown</p>
+        <div class="kpi-value">{{ panel.states.total }}</div>
+        <p class="kpi-note">of {{ panel.table.total_rows }} in the worksheet</p>
+    </div>
+    <div class="kpi">
+        <p class="kpi-label">Published to board</p>
+        <div class="kpi-value">{{ panel.states.published }}</div>
+        <p class="kpi-note">a BP reference is present</p>
+    </div>
+    <div class="kpi">
+        <p class="kpi-label">Pending sync</p>
+        <div class="kpi-value">{{ panel.states.pending_sync }}</div>
+        <p class="kpi-note">saved, not yet published</p>
+    </div>
+    <div class="kpi">
+        <p class="kpi-label">System closed</p>
+        <div class="kpi-value is-absent">{{ panel.states.system_closed }}</div>
+        <p class="kpi-note">never an employee completion</p>
+    </div>
+</div>
+
+<div class="card">
+    <h2>What created these tasks</h2>
+    <p class="lede">Read from each row&rsquo;s <code>Task Source</code>
+       cell. A blank cell reads <strong>UNKNOWN</strong> and is left that
+       way: a Discord task and a lead&rsquo;s task can be worded
+       identically, so a title is not evidence of an origin.</p>
+    {% if panel.states.by_source %}
+    <table class="data" data-no-enhance>
+        <thead><tr><th scope="col">Task Source</th><th scope="col">Tasks</th></tr></thead>
+        <tbody>
+        {% for source, count in panel.states.by_source.items %}
+            <tr>
+                <td>{% if source == 'UNKNOWN' %}<span class="pill pill-muted">UNKNOWN</span>{% else %}{{ source }}{% endif %}</td>
+                <td>{{ count }}</td>
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <p class="lede">No rows in scope, so no origins to report.</p>
+    {% endif %}
+</div>
+
+<div class="card">
+    <h2>States, kept apart</h2>
+    <p class="lede">A successful Sheet write is not a successful
+       PostgreSQL publish, so these are separate counts and not a single
+       progress bar.</p>
+    <table class="data" data-no-enhance>
+        <thead><tr><th scope="col">State</th><th scope="col">Tasks</th><th scope="col">What it means</th></tr></thead>
+        <tbody>
+            <tr>
+                <td><span class="pill pill-muted">AWAITING TASK ID</span></td>
+                <td>{{ panel.states.awaiting_id }}</td>
+                <td>A row with no Task ID &mdash; typically one a lead has
+                    just typed. It is read, not skipped.</td>
+            </tr>
+            <tr>
+                <td><span class="pill">SAVED_TO_SHEET</span></td>
+                <td>{{ panel.states.saved_to_sheet }}</td>
+                <td>In the worksheet with a Task ID. Nothing has reached
+                    PostgreSQL yet.</td>
+            </tr>
+            <tr>
+                <td><span class="pill pill-warn">PENDING_SYNC</span></td>
+                <td>{{ panel.states.pending_sync }}</td>
+                <td>Waiting for the existing 17:45 publisher. A blank
+                    Sync Status reads as this, but only once the row has
+                    its Task ID.</td>
+            </tr>
+            <tr>
+                <td><span class="pill pill-ok">PUBLISHED</span></td>
+                <td>{{ panel.states.published }}</td>
+                <td>A BP reference is present, read back from the board.
+                    This is the only count that means PostgreSQL has the
+                    task &mdash; it is decided by the reference itself,
+                    not by a Sync Status cell claiming success.</td>
+            </tr>
+            <tr>
+                <td><span class="pill pill-warn">FAILED</span></td>
+                <td>{{ panel.states.failed }}</td>
+                <td>The publisher tried and did not succeed.</td>
+            </tr>
+            <tr>
+                <td><span class="pill pill-muted">CLOSED / CANCELLED</span></td>
+                <td>{{ panel.states.system_closed }}</td>
+                <td>Cancelled, withdrawn, superseded, system-closed or on
+                    QUALITY_HOLD. Shown, labelled, and <strong>never
+                    counted as employee completions</strong> &mdash; on
+                    seven days of Team 18 data, 434 of 466 closures were
+                    system closures within 60 seconds of posting.</td>
+            </tr>
+        </tbody>
+    </table>
+</div>
+
+<div class="card">
+    <h2>Publishing state, per task</h2>
+    {% if panel.requests_available %}
+    <p class="lede">Read from this workbook&rsquo;s own
+       <code>Publish Requests</code> tab together with the queue row.
+       <strong>PUBLISHED appears only where a BP reference has been read
+       back from PostgreSQL</strong> &mdash; never from a
+       <code>Sync Status</code> cell claiming success, because that cell
+       is written by the same code that would be wrong about it.</p>
+    {% else %}
+    <div class="state state-warn">
+        <strong>The <code>Publish Requests</code> tab was not read, so no
+            in-flight state is shown.</strong>
+        <p>That is not the same as no requests existing. A task may be
+           queued or being published right now and would read here as
+           <code>PENDING_SYNC</code>. The states below are therefore
+           what the queue row alone can evidence.</p>
+    </div>
+    {% endif %}
+
+    <table class="data" data-no-enhance>
+        <thead><tr><th scope="col">State</th><th scope="col">Tasks</th></tr></thead>
+        <tbody>
+        {% for state, count in panel.publish_counts.items %}
+            <tr>
+                <td>{{ state }}</td>
+                <td>{{ count }}</td>
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+
+    {% if panel.publish %}
+    <div class="table-scroll">
+        <table class="data">
+            <thead>
+                <tr>
+                    <th scope="col">Task ID</th>
+                    <th scope="col">State</th>
+                    <th scope="col">BP Ref</th>
+                    <th scope="col">Request</th>
+                    <th scope="col">Attempts</th>
+                    <th scope="col">What it means</th>
+                </tr>
+            </thead>
+            <tbody>
+            {% for item in panel.publish %}
+                {% with state=item.state %}
+                <tr>
+                    <td>{% if item.task_id %}<code>{{ item.task_id }}</code>{% else %}<span class="pill pill-muted">none yet</span>{% endif %}</td>
+                    <td><span class="pill {{ state.pill }}">{{ state.state }}</span></td>
+                    <td>{% if state.has_reference %}<code>{{ state.bp_ref }}</code>{% else %}<span class="pill pill-muted">&mdash;</span>{% endif %}</td>
+                    <td>{% if state.request_id %}<code>{{ state.request_id }}</code><br>{{ state.request_state }}{% else %}<span class="pill pill-muted">none</span>{% endif %}</td>
+                    <td>{{ state.attempts }}</td>
+                    <td>{{ state.detail }}
+                        {% if state.error %}
+                        <details>
+                            <summary>Exact error</summary>
+                            <p><code>{{ state.error }}</code></p>
+                        </details>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endwith %}
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% endif %}
+</div>
+
+{% include "department_eod/_ph_table.html" %}

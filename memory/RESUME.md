@@ -1,9 +1,336 @@
+# Where we are
+
+**2026-12-10 - the publishing chain is verified end to end and is NOT a
+PASS: no BP reference, because the board scope is shut.**
+
+Deployed `8c6113a`. 5001 tests pass (2 pre-existing live-Google
+failures).
+
+## The end-to-end run, 14:31-14:32 Asia/Colombo
+
+One controlled task through the production dashboard:
+
+| Step | Result |
+|---|---|
+| Dashboard save | SAVED, readback confirmed, row 34 |
+| Enrolment at save | `AWAITING_TASK_ID` - correct, no id yet |
+| Task ID | `TMP-18-0011` WRITTEN by the job |
+| Re-read | confirmed in the cell |
+| Request | `2026-12-10:REQ:TMP-18-0011:1` PUBLISH_REQUESTED |
+| Worker | PROCESSING 14:32:13, run `20261210T081120-0a11d3` |
+| Submission | **FAILED 14:32:22** |
+| PostgreSQL | **0 rows** for `TEAM18-QUEUE-TMP-18-0011` |
+
+**Cause, verified in `staging_ai.send_permit` and not taken from the
+worker's message:** `KIND:GENERAL` is `CLOSED`, changed by `dbhub_mcp`
+at 2026-12-10 05:45:00, `SELFTEST FAIL 10 Dec 05:41 SL (DAILY_0530):
+LPT-022-L1`. Reopens only on a full self-test PASS.
+
+The worker says the Task ID is **NOT spent**, so `TMP-18-0011` publishes
+under the same reference once the scope reopens. It sits on row 34 of
+the live Team 18 queue, assigned to Utharsika, priority LATER.
+
+## What is installed, and what is not
+
+* `automation/run_team18_autopublish.py` - works, verified live.
+* `automation/install_team18_autopublish_task.ps1` - **prepared, NOT
+  registered.** Unattended runs now would pile up FAILED requests
+  against the shut gate. Dry run by default; `-Remove` rolls back.
+* `DEPARTMENT_EOD_ENROL_PUBLISH_TEAM18` was **removed from Vercel** so
+  the job is the only writer of requests. That is a standing condition
+  of the serialization claim - setting it again makes it false.
+
+## Two production bugs found by doing this
+
+1. **`No module named 'google_credentials'`.** `automation` is not on
+   sys.path; a bare import worked only if something else had walked the
+   tree in the same process. `ph_sheet` did, `sheet_writer` and
+   `publish_enroll` did not - so the same Add Task saved on a warm
+   instance and failed on a cold one, and the earlier successful write
+   was luck. The walk now lives in `department_eod/google_client.py`,
+   once.
+2. **The failure was unreadable** - the handler reported only the
+   exception class. `sheet_writer.safe_error` keeps the message and
+   masks credential shapes BY VALUE. Bug 1 was only findable after this.
+
+## Next step
+
+Nothing is owed in code. The open decisions:
+
+1. Reopen `KIND:GENERAL` (needs a full self-test PASS), then re-run the
+   job - `TMP-18-0011` should publish and get a real BP reference.
+2. Register the scheduled task, once a publish has actually succeeded.
+3. Apply `05_Database/migrations/2026-12-10_queue_source_ref_unique.sql`
+   - needs table owner `dbhub_mcp` or a superuser.
+4. Update the live workers' checkout for `dedupe_claimable`.
+5. PC-off: `10_Deployment/CLOUD_MIGRATION_PLAN.md`. SL02 is Plan A, 38
+   units ready, blocked on authentication only.
+
+---
+
+# Earlier
+
+**2026-12-10 - automatic publishing: Team 18 ARMED in production; the
+chain is NOT yet end-to-end automatic.**
+
+Deployed `0bbc738`, deployment `dpl_41yE2zCUTEQLNk1Lj68Kh8fRHGJS`.
+4956 tests pass (2 pre-existing live-Google failures). 379/379 + 17/17
++ 7/7 production checks pass.
+
+`DEPARTMENT_EOD_ENROL_PUBLISH_TEAM18` is set in Vercel production and
+deployed, so a confirmed Team 18 dashboard save now writes a real
+`PUBLISH_REQUESTED` row. `CONTRACT.md` 1.38, 1.39.
+
+## THE ONE REMAINING GAP, precisely
+
+A dashboard save cannot get a Task ID, and a publish request is keyed on
+one. The chain today is:
+
+    save (no Task ID) -> AWAITING_TASK_ID -> [nothing] -> stalled
+
+Two facts establish it:
+
+* `issue_task_ids.py` is **not registered as a scheduled task** at all.
+  Nothing issues ids automatically; a human runs it.
+* `enrol` is called only inside the Add Task POST handler. A row whose
+  id arrives later is never enrolled by the dashboard.
+
+Verified NOT to be blockers, against earlier guesses of mine:
+
+* The 19 legacy `BOT-BP-*` rows do **not** block issuance. The message
+  "nothing is issued while any of these stand" is only a print; for an
+  AUTOMATIC namespace the issuer proceeds. `plan_id_issue` on a
+  synthetic id-less row returns `ID_ISSUED`, `writes=True`.
+* The 17:45 pass does **not** publish. Both
+  `Team18_Central_Queue_Publisher_1745/_0830` are installed WITHOUT
+  `--live`. Earlier notes of mine said the 17:45 pass still publishes
+  every eligible row - that is wrong. The ONLY live path is
+  `Team18_Publish_Request_Worker --live`, which is how all 36 existing
+  posts were published.
+
+Closing it needs one of: a scheduled id issuer that also enrols (on the
+authorised machine, where the credentials already are), or an enrolment
+sweep over rows that are genuinely PENDING_SYNC. Neither is installed.
+
+## Verified facts worth not re-deriving
+
+* **All six workers run `--live`**, 20s interval: DM, Team 18, 19, 20,
+  22, 23. No eBay worker exists.
+* **They run a DIFFERENT checkout**: the five PH ones from
+  `Peries-EOD-Validation-Team-Configurable` (`feature/team18-three-source-eod`,
+  `03fa3fe`), DM from `dm-eod-d1`. The request contract was compared
+  field by field across all three: TAB, COLUMNS, STATES, CLAIMABLE,
+  OPEN, TERMINAL, MAX_ATTEMPTS, HEARTBEAT_CELL,
+  STALE_PROCESSING_MINUTES and the Request ID format are IDENTICAL.
+  Only `dedupe_claimable` differs, as an addition - so duplicate
+  resolution is weaker there until that checkout is updated, while
+  duplicate publication is not.
+* **Only team18's Task ID namespace is AUTOMATIC.** `TMP-19-`, `TMP-20-`,
+  `TMP-22-`, `TMP-23-`, `TMP-DM-`, `TMP-EBAY-` are all MANUAL_ONLY by
+  dated written approval. That, not a list in code, is what blocks the
+  other six from automatic enrolment.
+* **There is NO unique constraint on `source_ref`.** The pkey is on
+  `post_id`; `person_board_post_source_ref_idx` is not unique; the one
+  unique index is scoped to `'Daily gap ledger'`.
+  `05_Database/migrations/2026-12-10_queue_source_ref_unique.sql` adds a
+  partial unique index over the `_QUEUE` bots. **Not applied**:
+  `CREATE INDEX` needs the table owner `dbhub_mcp` or a superuser, and
+  `mcp_dbhub` has schema CREATE but no ownership, read-only besides.
+  Not table-wide on purpose - 54 groups and 80 excess rows legitimately
+  share a `(source_ref, staff_id)` under other bots.
+* **TMP-18-0005 is a live hazard that is now held back.** Assigned
+  2026-11-20, URGENT, Jathisha, Sync Status BLANK, never published.
+  `rows()` reads blank AS PENDING_SYNC, so it reaches `eligible_rows`.
+  It now reports `NOT_PROMOTED`, and the live queue shows ZERO
+  enrollable rows - the evidence that arming publishes no backlog.
+* **TMP-18-0010 stays excluded**: request FAILED, 1 of 3, no bp_ref,
+  behind a shut KIND:GENERAL (LPT-022-L1). `CLAIMABLE` is
+  `(PUBLISH_REQUESTED,)` so nothing retries it.
+
+## Open decisions (none are code)
+
+1. Install a scheduled Task ID issuer + enrolment on the authorised
+   machine, to close the gap above. Writes to the lead's live workbook
+   on a timer.
+2. Apply the atomic index - needs `dbhub_mcp` or a superuser.
+3. Update the live workers' checkout to pick up `dedupe_claimable`.
+4. Approve `TMP-19/20/22/23/DM/EBAY-` for AUTOMATIC issuing, if the
+   other six are to enrol automatically.
+5. PC-OFF remains unsolved: every worker is Windows-bound and
+   `Interactive`, so they stop at logout, not only shutdown.
+   `10_Deployment/sl02_systemd/` holds 38 ready units; SL02 is
+   reachable but not authenticable.
+
+---
+
+# Earlier
+
+**2026-12-10 - automatic publishing: implemented, writes DISARMED.**
+
+Deployed `322cd80`, deployment `dpl_723ZQ1daU99H6rp8BAQgg2KzTMT5`.
+4915 tests pass locally (2 pre-existing failures); 379/379 + 17/17
+production checks pass.
+
+The dashboard's Add Task now enrols a saved task for publication by
+appending a `PUBLISH_REQUESTED` row - the one step the chain was
+missing. New: `04_Build/department_eod/publish_enroll.py`,
+`ph_tabs.publish_state` (7 states), `publish_requests.dedupe_claimable`.
+`CONTRACT.md` 1.38.
+
+## THREE FINDINGS THAT CHANGE THE RISK
+
+1. **The Team 18 worker is running RIGHT NOW with `--live`.**
+   `Team18_Publish_Request_Worker`, interval 20s, heartbeat ALIVE, mode
+   LIVE. So a `PUBLISH_REQUESTED` row on the Team 18 tab is submitted to
+   PostgreSQL within ~20 seconds. This is why
+   `DEPARTMENT_EOD_ENROL_PUBLISH` defaults to OFF and must stay off
+   until Suman approves: arming it IS enabling live publishing.
+
+2. **The live worker runs a DIFFERENT checkout and branch.**
+   `C:\Users\LED 222\Peries-EOD-Validation-Team-Configurable`,
+   branch `feature/team18-three-source-eod`, head `03fa3fe`. Same
+   remote. It does **not** contain `dedupe_claimable`, so the
+   concurrency narrowing is NOT in effect for the running worker. Making
+   it effective means updating that checkout and restarting a live
+   publisher - a deployment decision, not done.
+
+3. **TMP-18-0010 is safe, and here is why.** Its request is `FAILED`,
+   attempts 1 of 3, `bp_ref` empty. It failed because KIND:GENERAL was
+   CLOSED (SELFTEST FAIL LPT-022-L1, 05:41, closed by dbhub_mcp 05:45).
+   `CLAIMABLE` is `(PUBLISH_REQUESTED,)` only, so nothing retries a
+   FAILED row automatically - `retryable` is advisory, meaning a human
+   may click Publish again to create a NEW request. Its queue row is
+   CANCELLED, so `eligible_rows` would skip it anyway. Pinned by test.
+
+## Carried-forward blockers
+
+1. **Live publishing from the dashboard is NOT enabled.** Needs Suman's
+   approval, confirmed DB write permissions, duplicate-prevention
+   sign-off. The switch is the only thing to change.
+2. **No lock is available on Vercel.** No durable filesystem, LocMem
+   cache, READ ONLY DB credential, no KV/Redis/Blob. Determinism +
+   dedupe + `source_ref` carry it instead; true mutual exclusion at
+   request-creation time is not achievable with approved resources.
+3. **The dashboard cannot issue a Task ID** (PROTECTED_COLUMNS), so a
+   row saved without one is AWAITING_TASK_ID and is not enrolled.
+4. **SL02 reachable, not authenticable** - 38 units ready in
+   `10_Deployment/sl02_systemd/`.
+5. **Teams 19/20/22/23 staff ids NOT VERIFIED**; only Team 18 is
+   enrolled for publishing.
+6. Two pre-existing test failures, both live-Google reference checks.
+
+## Next step
+
+Nothing is owed in code. The open decisions are arming the switch,
+updating the live worker's checkout, the SL02 cutover, and live
+publishing - all of which need someone's go-ahead.
+
+---
+
+# Earlier
+
+**2026-12-10 — PH Workspace six-tab integration: DONE and verified in production.**
+
+Deployed commit `1aa72f5`, deployment `dpl_86MQRcYnxnZugmcAeSNmSyUqPfa6`,
+alias `https://yarl-eod-validation-preview.vercel.app/department-eod/ph/`.
+4799 tests pass locally (2 pre-existing failures, below); 379/379
+authenticated production checks pass across all 30 team/tab
+combinations.
+
+## What changed
+
+Six tabs, `Today's Tasks` inserted second. Every tab renders its
+worksheet's own columns, read by name from its own header row:
+assignments 16, tasks 20, 09:00 QA 17, escalations 22, EOD Summary 25
+(was 9 derived counters), 15:00 validation 23.
+
+Root cause of the "empty tabs": `ph_sheet.TABS` listed five worksheets,
+so three were never read; and `EOD Summary`'s header is on row 1 while
+the other five are on row 4.
+
+New: `04_Build/department_eod/ph_tabs.py` (Table, filters, `narrow`,
+`queue_states`, `display_rows`), `_ph_table.html`, `_ph_filters.html`,
+`_ph_tasks.html`. Contract in `CONTRACT.md` §1.37.
+
+## Carried-forward blockers (unchanged)
+
+1. **SL02 is reachable but not authenticable.** 38 deployment-ready
+   systemd units are in `10_Deployment/sl02_systemd/`; the exact missing
+   access is in its README. 25 of the 26 Windows jobs stay on Windows
+   until the cutover is approved.
+2. **Live PostgreSQL publishing is NOT activated.** No authorization.
+   The Add Task form writes to the Sheet only and says so.
+3. **Teams 19/20/22/23 staff ids remain NOT VERIFIED.**
+   `staging_ai.ph_holder_staff_map` is unconfirmed, fuzzy, stale and
+   incomplete. The pages say so rather than filtering on a guess.
+4. **Vercel's write audit is ephemeral.** The Sheet is the durable
+   duplicate record (`CONTRACT.md` §1.33).
+5. **Two pre-existing test failures**, both live-Google reference
+   checks, unrelated to this work:
+   `test_dm_matches_utharsika_tabs.py::test_the_reference_still_matches_the_live_team18_sheet`
+   and
+   `test_live_team18.py::test_every_url_comes_from_the_registry_and_none_is_composed_by_hand`.
+
+## Next step
+
+Nothing is owed on the PH Workspace. The open decisions are the SL02
+cutover and live publishing, both of which need someone's go-ahead.
+
+---
+
+# Earlier
+
 # RESUME: read this first
 
 **Last updated:** 2026-12-10 (Asia/Colombo). Overwrite this file at every checkpoint. A fuller handoff for a new session:
 `memory/handoff-2026-11-11.md` (older but still valid for background).
 
-## Update 2026-12-10 (latest) - All five PH teams live on the Workspace; the Add Task write path fixed
+## Update 2026-12-10 (latest) - Automation audit, roster reconciled, durable duplicate guard, bounded refresh
+
+Suite **4515 passed, 2 failed, 42 skipped** - the same 2 pre-existing
+failures. Head **`f9364fe`**, pushed and deployed. Production
+**119/119** on `f9364fe`, plus **19/19** on the new refresh control.
+
+Done this session:
+
+- **Jasmini five-vs-six resolved.** `ph_allocation_employee` holds
+  **six** for team 23; `config/teams.json` held five. **Neethira Bens**
+  (alloc 169, staffUserId 273) was missing and so invisible on her own
+  team's page. Added. Five teams now total **24** people, not 23 -
+  **CLAUDE.md still says 23 and needs the owner's one-line fix.**
+- **Duplicate prevention made durable.** `seen_key` reads the write
+  audit, which on Vercel does not outlive the request, so in production
+  the key stopped nothing. `sheet_writer._existing_row` now asks the
+  **Sheet** - same title, person and assignment date is refused as
+  DUPLICATE before the append. CONTRACT.md 1.33.
+- **A bounded hard refresh.** `?refresh=1`, honoured only when the
+  cached reading is older than 90 s, else refused with the reason. The
+  workers took real 429s at 09:04 and 09:06 today, so the bound is the
+  feature. CONTRACT.md 1.34.
+- **Phase 1 + 2 audits written**, in
+  `07_Evidence/2026-12-10_automation_audit/`.
+
+### Blockers to carry forward (stated, not worked around)
+
+1. **No SL02.** No reference to it exists in this repo or
+   `~/.eod_secrets`. Nothing can be migrated off Windows until its
+   host, access method and owner are supplied. **Nothing was migrated.**
+2. **No writable store.** The dashboard is `apirame_ro`, READ ONLY at
+   the server, and CLAUDE.md forbids writing to a source system. So
+   "durable transaction/audit storage" is impossible as configured, and
+   a cross-host publisher lock is impossible for the same reason.
+3. **The staff-id bridge is unconfirmed, fuzzy and stale.**
+   `ph_holder_staff_map` has `confirmed_by` NULL on every row, uses
+   `NAME_NEAR`/`NAME_EXACT_FIRST`, and three staffUserIds have moved in
+   the live dashboard (Thuwaraga 122->229, Paul Roshan 49->123, Saranya
+   66->213). Team 19 resolves 3 of 6. Teams 19/20/22/23 therefore still
+   filter nothing and say so.
+4. **The 1745 queue publisher is still dry-run** - verified in its
+   registered action. Enabling it needs its own approval.
+5. DM, eBay and AH remain **unconfigured** in the dashboard. DM's
+   authoritative source is **PostgreSQL**, not a workbook.
+
+## Update 2026-12-10 (earlier) - All five PH teams live on the Workspace; the Add Task write path fixed
 
 Suite **4488 passed, 2 failed, 42 skipped**; the same 2 failures are
 pre-existing, confirmed failing on a clean tree. Branch

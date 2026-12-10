@@ -3910,6 +3910,240 @@ established ids still filters nothing and says so.
 Evidence:
 `07_Evidence/2026-12-10_automation_audit/PHASE2_DEPARTMENT_INTEGRATION.md`.
 
+### 1.36 A daily PH source health check on Vercel Hobby Cron — IMPLEMENTED 2026-12-10
+
+`GET /api/cron/ph-source-health/`, once a day, read-only. It answers one
+question per PH team: **is the approved workbook configured, reachable with
+this deployment's credential, and does it carry EOD rows for the last
+working day?** Code: `04_Build/department_eod/source_health.py` (the
+decisions) and `vercel_app/cron.py` (transport and authorisation only).
+
+#### What it may conclude, and what it may not
+
+Four verdicts, and they are the four this package already uses — no fifth
+word was coined: `FRESH`, `STALE`, `UNAVAILABLE` (from `ph_sheet`) and
+`NOT_CONFIGURED` (from `sheet_registry`). The run as a whole reports
+`OK` / `ATTENTION` / `NOT_CHECKED` plus an **exit code in §5.1's
+vocabulary**: `0` ok, `2` setup error (a synthetic deployment checked
+nothing), `3` a human is owed an action (stale or unconfigured), `4` a
+source was unavailable.
+
+**No score, no rank, no PASS, and no statement about any person.** A
+`STALE` source is a fact about a workbook. Nobody is late because a
+spreadsheet is behind, and the wording says so on the row itself:
+*"This is a statement about the workbook, not about the team."*
+`test_source_health.py` asserts that no team entry ever carries `PASS`,
+`FAIL`, `rank`, `score`, `late` or `overdue`.
+
+`sheet_registry`'s four-way configuration verdict is **not collapsed**.
+`CONFIGURED` / `NOT_CONFIGURED` / `INVALID` / `DUPLICATE` are four
+different facts and the registry refuses to flatten them; the health row
+carries the registry's own word in `config_status` beside its own
+`state`.
+
+#### The freshness rule carries no new number
+
+`FRESH` means the newest work date in the workbook is **on or after the
+previous working day**. That is not a threshold anybody chose: the run
+that writes these rows is the evening one, and this check fires at 06:00
+before the day's 09:00 run, so the previous working day is the newest
+date that *can* be present. Anything older is behind, and **by how many
+days is reported rather than judged**. There is no tolerance, no grace
+period and no configurable allowance — there is no approved policy to set
+one from, and a developer choosing one would be writing a business rule.
+
+`previous_business_date` and `is_working_day` are **mirrored** from
+`collector.eod_previous_day`, for the reason `readonly.py` gives: this
+package is vendored into a Django application where `collector` does not
+exist. `HOLIDAYS` is empty in both, because **no approved holiday
+calendar exists in this system**. A parity test walks every day of 2026
+and 2027 and fails on the first disagreement. **Change
+`collector/eod_previous_day.py` first.**
+
+#### Three hazards it is shaped around
+
+1. **It must never write the page cache.** `ph_sheet.cached()` stores what
+   it reads. A reading holding only `EOD Summary` stored under a team's
+   cache key would leave the PH Workspace rendering an empty KPI row,
+   empty assignments and an empty queue for up to a day — a health check
+   that breaks the page it checks. So it calls `read_live` directly and
+   never a store; the test monkeypatches `cached`, `save_cache` and
+   `FileStore` to raise.
+2. **A 429 is a Google failure, not a source failure** — the distinction
+   the 2026-11-19 `PARTIAL_WRITE` incident turned on. `reason_kind` tells
+   `QUOTA` apart from `ACCESS`, and the report says in words that a quota
+   answer *"is not evidence about the workbook"*. `AUTH` is separate
+   again: when every unavailable team failed to authorise, the report says
+   the credential is the suspect, not five workbooks.
+
+   **`TAB_UNREADABLE`, added the same day the endpoint went live.** Minutes
+   after the first deploy teams 22 and 23 — the last two read — came back
+   `UNAVAILABLE` saying *"none of the requested tabs exists: EOD Summary"*,
+   and the very next call read all five `FRESH`. The tab had not moved:
+   `read_live` wraps its per-tab fetch in `except Exception` and appends
+   the name to `missing`, so **a rate-limited request and a deleted
+   worksheet produce the identical sentence**. With five tabs one casualty
+   still left four and the reading survived; with **one** tab the same blip
+   becomes "the tab does not exist", and an operator is sent hunting for a
+   worksheet that is right where it was. It is now classified rather than
+   swallowed, and the kind says plainly that the two cannot be told apart
+   at this layer, which is likelier, and not to go looking for a deleted
+   worksheet. The limitation is pinned by a test that fails if `read_live`
+   stops producing that message — at which point absence can finally be
+   reported as itself.
+3. **No team may be probed with another team's id.** The id comes from
+   `sheet_registry`, which has no fallback by design, and a team whose
+   entry is not `usable` is reported `NOT_CONFIGURED` **with no network
+   call at all** — asserted by `reader.calls == []`. There is no code path
+   on which an unconfigured team is read.
+
+#### One tab, not the workbook
+
+`ph_sheet.TABS` is eight tabs. This check reads **one**, `EOD Summary`,
+and asks `ph_report.available_dates` — the same function the workspace
+page uses to decide which dates a workbook holds. Five workbooks, one tab
+each, once a day. The reason is measured, not theoretical: the six publish
+workers took Sheets **429** answers at 09:04:32 and 09:06:35 on
+2026-12-10, and a scheduled run was already lost to a read quota in
+November.
+
+Measured cost, live, 2026-12-10: **10.1 s** for all five workbooks,
+against `vercel.json`'s `maxDuration: 60`. The PH 09:00 run takes ≈912 s
+and could never be this endpoint.
+
+#### Authorisation
+
+Vercel sends `Authorization: Bearer <CRON_SECRET>`, from the
+**deployment's own copy captured at build time** — so the variable must be
+set *before* the deploy that is to use it.
+
+* **No secret configured is `503`, never `200`.** A missing variable must
+  never read as "authorised". This mirrors `api/index.py`, which answers
+  503 when no publish token is configured.
+* **A secret shorter than 16 characters is also `503`.** Vercel's own
+  guidance is at least 16 random characters; the URL is public and the
+  data behind it is five teams' operational workbooks. Refused, not warned
+  about.
+* `hmac.compare_digest`, so response time carries no partial-match signal.
+* **The token is read from the header only** — never a query string, which
+  is recorded in access logs and browser history. **This is not
+  theoretical.** On 2026-12-10 the first production smoke test probed the
+  refusal by putting the live secret in a query string, and Vercel's request
+  log and Django's access log both recorded the URL verbatim:
+  `"GET /api/cron/ph-source-health/?secret=<the secret> HTTP/1.1" 401`.
+  The refusal worked; the probe did not. **The secret was rotated and the
+  deployment remade**, and the smoke script now sends a decoy value for that
+  probe. A bearer token in a header is not logged; one in a URL always is.
+* `GET`/`HEAD` only, and the view's `405` is returned **before**
+  authorisation is considered, so a mistaken `POST` cannot read as a
+  credential problem. **Measured on production 2026-12-10: every unsafe
+  method actually answers `403`, not `405`** — Django's
+  `CsrfViewMiddleware` rejects it before the view is reached
+  (`Forbidden (Referer checking failed - no Referer.)`), for `POST`, `PUT`,
+  `PATCH` and `DELETE` alike. The view's `405` is defence in depth behind
+  that, and is what the tests exercise. Either way no unsafe method reaches
+  any code; the recorded behaviour is the middleware's.
+* A `401` says `{"error": "unauthorized"}` and nothing else. Whether the
+  header was absent, malformed or wrong is not the caller's business.
+* **Nothing about the secret is logged or returned** — not its value, not
+  its length, not how far a presented token matched. The log line records
+  the outcome and the user agent, which is the evidence an operator needs.
+* The `vercel-cron/1.0` user agent is **reported as evidence and decides
+  nothing**: it is trivially spoofable, and a request carrying it with no
+  token is still a `401`.
+
+#### HTTP 200 is not a health claim
+
+The status code says the check **ran**; the body says what it found. An
+unavailable source still answers `200` with `status: ATTENTION` and
+`exit_code: 4`, and the body carries the sentence
+`"the check ran to completion. It does NOT mean the sources are healthy"`.
+Collapsing the two would be §5.1's mistake again — and the
+2026-12-09 schedule monitor's, which turned nine different outcomes into
+nine undifferentiated reds.
+
+#### What does not travel in the answer
+
+No employee name, no roster, no task row, and **not the spreadsheet id** —
+only its last four characters, as the workspace page already shows.
+Enough to tell two teams' sources apart in a report; not enough to open
+one. Two tests assert it, one of them by planting a name and an id and
+searching the serialised body for them.
+
+#### No durable run record exists, and none is claimed
+
+**There is no writable store in this deployment.** The dashboard role is
+`apirame_ro`, §3.1 forbids writing to a source system, and the serverless
+filesystem does not outlive the request (§1.32). So this check keeps **no
+audit trail of its own**. Its only evidence is Vercel's execution logs,
+which are bounded retention and not an audit store, and the answer the
+caller holds. Nothing here may be read as persistent run history; a
+durable record needs the shared-store decision that is still open in §7.
+
+#### The schedule, and the plan it fits
+
+`"schedule": "30 0 * * *"` — 00:30 **UTC**, which is 06:00 Asia/Colombo
+all year (Vercel cron expressions are always UTC; Asia/Colombo has no
+daylight saving). Verified against Vercel's documentation 2026-12-10: a
+**Hobby** account's crons may run **once per day** — a more frequent
+expression "will fail during deployment" — and scheduling precision is
+**per-hour (±59 min)**. So **the time of execution is not guaranteed**:
+a run configured for 06:00 may fire anywhere up to 06:59, and no claim of
+exact-time execution is made anywhere in this implementation. Crons run
+on **production deployments only**.
+
+`vercel.json` is the registration, and the Django URL pattern is the same
+fact in a second file. `test_cron_ph_source_health.py` compares them, and
+`cron.PH_SOURCE_HEALTH_PATH` is the single declaration both read — a
+one-character drift would fire a daily `404` that nothing in the
+application would notice. Both spellings of the path are registered,
+with and without the trailing slash: `APPEND_SLASH` answers `301` to the
+bare one, and a redirect is not where to gamble an `Authorization`
+header.
+
+#### What was NOT touched
+
+No Windows scheduled task, no existing publisher, no schedule and no gate.
+Nothing was enabled for live publishing. `vercel.json`'s function block is
+byte-identical and a test asserts it. The 17:45 queue publisher is still
+dry-run. No PostgreSQL publishing was enabled. The `crons` array is the
+only addition, and it is the project's **first** cron — none was deleted,
+because there was none.
+
+#### Enforced by
+
+* `06_QA/tests/test_source_health.py` — 46 tests: the four borrowed
+  states, §5.1's exit codes, one-tab probing, the freshness boundary
+  including Monday→Friday, a date the Sheet spells unexpectedly, a
+  readable tab with no work date (shape, never "0 days behind"), every
+  error classification, the three unusable registry verdicts costing no
+  request, five teams getting five distinct ids, no employee name and no
+  full id in the output, the cache-write refusal, and the day-for-day
+  calendar parity with `collector`.
+* `06_QA/tests/test_cron_ph_source_health.py` — 53 tests: every
+  authorisation path including a prefix token and a superstring token, the
+  two 503 server faults, `405` before authorisation, the secret absent
+  from every response and every log line, the security headers, the
+  `vercel.json` ↔ Django path comparison, a real `resolve()` of the
+  declared path, the Hobby one-run-per-day arithmetic, and that 00:30 UTC
+  is 06:00 Colombo in both December and July.
+
+#### Still owed — the Developer Standard records, which are NOT drafted here
+
+**D1 is not satisfied for this work.** §7's DM-7 records that D1 itself is
+`AWAITING REQUESTER CONFIRMATION`, and no requester-authored binary
+pass/fail rule carrying a number and a date exists on the Developer
+Dashboard for a source health check. None is drafted here: a rule written
+by the developer or by an LLM is a false compliance record. **D2 must be
+written by the developer in their own words with no LLM**, naming the
+existing capability extended (`department_eod.ph_sheet` /
+`sheet_registry` / `ph_report`), the code tool, its `CONTRACT.md` and its
+`SKILL.md`. The S-series operational results are the developer's to file.
+
+**No BLOS key is claimed.** All 113 keys under `department = 'eod engine'`
+are still `proposed`, so this check issues no validated figure — which is
+consistent with it issuing no score at all.
+
 ## 2. Checkpoint names are identifiers, not settings
 
 `0900`, `1500`, `1745` and the run keys `ASSIGNMENT_0900` / `EOD_1500` are
@@ -4682,3 +4916,489 @@ the D1 v3 annex's history-loss blocker was already fixed by
 **No production database row and no Google cell was created, changed or
 deleted.** No approval is recorded here that has not been given: D1 itself is
 `AWAITING REQUESTER CONFIRMATION` (DM-7).
+
+### 1.37 The PH Workspace renders the worksheet, not a summary of it — IMPLEMENTED 2026-12-10
+
+#### Six tabs, one worksheet each
+
+`workspace.SOURCE_TAB` maps each tab to exactly one worksheet, and
+`workspace.TABS` carries six in this order: Today's Assignments,
+**Today's Tasks**, 09:00 Assignment QA, Escalation History, EOD Summary,
+15:00 EOD Validation. The five original keys are unchanged, so a URL
+anyone has already shared still opens the same panel.
+
+| Tab | Worksheet | Header row | Columns |
+|---|---|---|---|
+| assignments | `Today's Assignments` | 4 | 16 |
+| tasks | `Central Task Queue` | 4 | 20 |
+| qa0900 | `09-00 Assignment QA` | 4 | 17 |
+| escalations | `Escalation History` | 4 | 22 |
+| summary | `EOD Summary` | **1** | 25 |
+| validation | `15-00 EOD Validation` | 4 | 23 |
+
+#### Why the page was showing summaries
+
+Not the templates. `ph_sheet.TABS` listed five worksheets, so three were
+never read at all; and `EOD Summary` has no banner, so its header is on
+row 1 while the other five are on row 4. One hard-coded header row is
+wrong for both — it eats the banner as data or the header as a banner.
+
+#### Headers are read by name, every time
+
+`ph_tabs.SCHEMA` is the capture verified against all five live workbooks
+on 2026-12-10. It is used **only to report drift**, never to decide what
+to render: the columns shown are the worksheet's own, in its own order,
+read from its own header row. A renamed column therefore appears under
+its new name beside a `SCHEMA_DRIFT` warning, instead of vanishing.
+
+Verified: one header signature per worksheet across all five teams. No
+team needed a special case, and none is coded.
+
+#### One batched read
+
+`read_live` fetches every worksheet in a single `values_batch_get`.
+Eight worksheets per team would otherwise be eight requests against a
+per-minute read quota already shared with six publish workers.
+
+#### Role scope on dict rows, failing closed
+
+`access.filter_rows` matches `row.staff_id` on report objects and cannot
+be used on worksheet rows; two of the six worksheets carry no staff id
+at all. `ph_tabs.narrow` uses the id column where the worksheet has one
+and the person's name where it does not, and when it can identify the
+reader by **neither** it returns **no rows** with a note saying so.
+Showing every colleague's figures to someone scoped to their own renders
+perfectly and is the reason this fails closed rather than open.
+
+#### What a published task is
+
+`ph_tabs.queue_states` counts SAVED_TO_SHEET, PENDING_SYNC, PUBLISHED,
+FAILED and system-closed separately. **PUBLISHED is decided by a BP
+reference being present**, never by a `Sync Status` cell claiming
+success — the cell is written by the same code that would be wrong about
+it. A row with no Task ID is counted, not skipped: that skip once hid an
+URGENT task for a whole day. Cancelled, withdrawn, superseded,
+system-closed and QUALITY_HOLD rows are shown, labelled, and are never
+employee completions.
+
+#### Task origin is read, never inferred
+
+From the worksheet's own `Task Source` cell. A blank cell reads
+**UNKNOWN** and stays that way. A Discord task and a lead's task can be
+worded identically, so a title is not evidence of an origin.
+
+#### No CSS and no JavaScript were added
+
+The module ships neither (§1.1), including inline `style` attributes.
+The instruction's expandable rows and column-visibility control are met
+with `<details>`, a server-side `?cols=all`, the host's existing
+`.table-scroll`, and a plain GET form for the filters.
+
+A template filter was built for the dynamic columns and then **removed**:
+`{% load %}` resolves only from an installed app's `templatetags`, and
+this module is vendored into hosts whose `INSTALLED_APPS` and template
+`libraries` it does not control. `Table.display_rows` pairs each column
+with its value in Python instead. It rendered locally and would have
+raised `TemplateSyntaxError` in production; the render tests caught it.
+
+#### The work date travels
+
+With every tab link and every team link. Choosing a date and changing
+tab must not reset to every date, because the next tab then reads as a
+much busier day than the one being looked at. A date another team has no
+rows on shows as "no rows match" with a way to clear it — never as a
+different day's work.
+
+The dates offered are the worksheet's own, never the clock: on a Monday
+the newest date it holds is Friday's. The default is **every date**, so
+Escalation History shows the history the instruction asks for; no date
+is invented and no new business limit is introduced.
+
+#### A refresh is bounded, filtering is free
+
+Filtering narrows the cached reading and costs no Google quota. Only
+`?refresh=1` re-reads, and only once every `MIN_REFRESH_SECONDS` (§1.34).
+
+#### A form save is still not a publish
+
+`ph_add_task` reports the Sheet write, the readback, `PENDING_SYNC`, and
+`NOT ISSUED` for the Task ID and BP reference, and now links to Today's
+Tasks. That link is the only step a reader can verify independently: the
+readback re-reads the row it just wrote, whereas the queue tab reads the
+worksheet from the start. No publisher is activated and no dry-run
+restriction is bypassed.
+
+### 1.38 Dashboard Add Task enrols for publication — IMPLEMENTED 2026-12-10
+
+#### The step that was missing
+
+The chain existed from a lead's Apps Script click
+(`09_Documentation/team18_queue_request.gs` appends a
+`PUBLISH_REQUESTED` row) and **not** from the dashboard's Add Task form,
+which wrote the queue row and stopped. A task created on the dashboard
+waited for someone to open the spreadsheet and click. `publish_enroll`
+closes that gap and nothing else.
+
+#### It is not a publisher
+
+It writes ONE row, on ONE tab, and that row is an intent. Only
+`staging_ai.fn_task_submit` returning a `post_id` makes a task, and only
+`automation/publish_request_worker.py`, on the authorised machine, may
+call it. `publish_enroll` holds no DSN and no URL — asserted by a test
+that greps its own source — and writes no `Task ID`, `BP Ref`,
+`Sync Status` or `Current Status`.
+
+Every column name, state and id format is **imported** from
+`collector.publish_requests`. None is retyped: a second spelling of
+`Request ID` is how the Apps Script mirror and the Python worker would
+drift.
+
+#### The Task ID is a prerequisite, not an output
+
+A request is keyed `<work date>:REQ:<Task ID>:<n>` and the worker rejects
+a queue row carrying no `Task ID`. The dashboard cannot issue one —
+`sheet_writer.PROTECTED_COLUMNS` forbids it, because a form that can
+write `Task ID`, `BP Ref` and `Sync Status` can fake a publishing state.
+A row saved without one is `AWAITING_TASK_ID`: nothing is written, the
+reason says what has to happen, and `enrol` is idempotent so calling it
+again once the id exists is how the row is picked up.
+
+#### Concurrency: no lock is available, and none is pretended
+
+The dashboard runs on Vercel, where the filesystem does not outlive the
+request, the Django cache is `LocMemCache`, the only PostgreSQL
+credential opens **READ ONLY** sessions at the server, and no Redis, KV
+or Blob store is provisioned. The Google Sheet is the only durable medium
+it can write, and the Sheets API has no compare-and-swap.
+
+So three things carry the weight instead:
+
+1. **The Request ID is deterministic** — sequence pinned to 1 — so two
+   concurrent executions compute the *same* id. Identical ids collide and
+   are caught by `publish_requests.duplicate_request_ids`; `:1` and `:2`
+   would look like two legitimate requests and be worked twice.
+2. **`dedupe_claimable` leaves at most one claimable row per Request ID
+   and per Task ID**, tie-broken on row position so every worker and
+   every retry chooses the same row. `superseded_duplicates` returns the
+   rest so they can be marked rather than left looking unprocessed.
+3. **`task_delivery.existing_submission` on `source_ref` remains
+   load-bearing** and is not reimplemented. Two duplicate requests cannot
+   become two tasks; the second is `RECOVERED`, not inserted.
+
+#### The seven states, all mapped to something that already exists
+
+`ph_tabs.publish_state` returns one of `AWAITING_TASK_ID`,
+`SAVED_TO_SHEET`, `PENDING_SYNC`, `PUBLISH_REQUESTED`, `PUBLISHING`,
+`PUBLISHED`, `FAILED`, `CLOSED`. No new state is written anywhere:
+`PUBLISHING` is a display label for `publish_requests.PROCESSING`, and
+nothing writes the word.
+
+Precedence is **closure, then reference, then request, then cell**. A
+withdrawn task is not publishable however recently someone asked; a BP
+reference outranks every cell because it means the board has the task.
+
+`PUBLISHED` is decided by a reference, never by `Sync Status = SYNCED`.
+`PublishState.has_reference` is deliberately not called `published`:
+`state == PUBLISHED` with `has_reference` False is correct and real — a
+`SUBMITTED` or `WRITEBACK_PENDING` request means the task exists while
+the reference has not reached the row yet, and one flag would force those
+two facts into one.
+
+#### `Publish Requests` is read, never written, by the dashboard
+
+Added to `ph_sheet.TABS` read-only, header on row 1, so the page can
+report `PUBLISH_REQUESTED` and `PUBLISHING` at all. `assert_no_write`
+still guards every call. `requests_from` returns **None** when the tab
+was not read and `()` when it was read and is empty — collapsing them
+would make a stopped reader look like an empty queue.
+
+#### Hand-typed queue rows are NOT enrolled, and do not need to be
+
+`run_queue_publisher.eligible_rows` requires only a usable `Task ID` and
+`Sync Status = PENDING_SYNC`; it does **not** require a request. So the
+17:45 pass already publishes every eligible row however it got there.
+Enrolment buys immediacy, not coverage.
+
+A blanket sweep was investigated and rejected: a Sheet write per row
+against a quota already shared with six publish workers, and a request
+for a row a lead is still typing — a hand-typed row is edited over
+minutes, so enrolling it the moment a Task ID appears would queue a
+publication of a half-written task that `queue_rules` then REJECTS,
+which reads as "the system refused my task". `eligible_for_enrolment`
+therefore only reports, takes no client and performs no I/O.
+
+Apps Script `onEdit` is not an alternative: Google does not fire it for
+API writes, so a trigger-based design would miss every row the dashboard
+and the bots create — exactly the rows at issue.
+
+#### Team 18 only
+
+`ENROLLED_TEAMS = ("team18",)`. The other four keep their existing
+workflow: their publisher contracts, identity mappings and
+authorisations are unverified, and a task enrolled for a publisher who
+may not be allowed to publish it would fail at submission time, on real
+work, in front of a lead.
+
+#### This is not PC-independent
+
+`worker_health` reads the worker's own `HEARTBEAT_CELL` off the request
+tab, because a local log file proves nothing to a dashboard. `ALIVE`,
+`STALE`, `NEVER_SEEN` and `UNKNOWN` are four different answers, and
+`UNKNOWN` is never reported as `STALE` — saying "the worker is down" on
+a failed read would be a guess.
+
+While the authorised machine is off or logged out, a request stays
+`PUBLISH_REQUESTED` and nothing publishes. Every one of those jobs runs
+`Interactive`, so it stops at logout, not only at shutdown. The page
+says this where a request has been queued.
+
+#### Writes are OFF until armed — §12 of the instruction
+
+`DEPARTMENT_EOD_ENROL_PUBLISH` must be explicitly set to `1/true/yes/on`
+before any request row is written. Unset — the production default — the
+request is computed, shown in full, and **not written**; the task itself
+saves normally and the 17:45 pass still publishes it.
+
+Writing a request is not itself a publication, but a tab accumulating
+real requests would publish them all the moment a worker started with
+`--live`, and nobody would have approved those tasks individually.
+`commit` alone cannot arm it: `commit` means the user confirmed, the
+switch means this deployment may write requests, and both are required.
+Arming does not bypass any refusal.
+
+### 1.39 Automatic enrolment, per department — IMPLEMENTED 2026-12-10
+
+Management approval for automatic task publishing was confirmed on
+2026-12-10. The instruction was to extend enrolment to all five PH teams
+and every other supported department, using each one's verified
+publishing contract, and to leave a department DISABLED with its exact
+blocker where that contract is not verified.
+
+#### Seven departments, three gates, and a list nobody can edit
+
+`publish_departments` judges each department against gates, not against
+a roster. Adding a department is not a code change; it is approving that
+department's Task ID namespace and arming its switch. Nothing below can
+be satisfied by editing the module.
+
+1. **A publishing contract.** `publish_profile` must know the
+   department, which gives its bot identity and `source_ref` prefix.
+   Without both there is no request the worker could act on and nothing
+   that could recognise the task again.
+2. **A Task ID namespace approved for AUTOMATIC issuing.**
+3. **That department's own armed switch**,
+   `DEPARTMENT_EOD_ENROL_PUBLISH_<KEY>`.
+
+The switch is deliberately **last**. Arming a department whose namespace
+is MANUAL_ONLY does not enable it, and a test asserts that.
+
+#### The real blocker, measured
+
+| Department | Contract | Namespace | Enrolment |
+|---|---|---|---|
+| Team 18 / Utharsika | `TEAM18_QUEUE` | `TMP-18-` **AUTOMATIC** | **ENABLED** |
+| Team 19 / Thuwaraga | `TEAM19_QUEUE` | `TMP-19-` MANUAL_ONLY | blocked |
+| Team 20 / Renuha | `TEAM20_QUEUE` | `TMP-20-` MANUAL_ONLY | blocked |
+| Team 22 / Jubista | `TEAM22_QUEUE` | `TMP-22-` MANUAL_ONLY | blocked |
+| Team 23 / Jasmini | `TEAM23_QUEUE` | `TMP-23-` MANUAL_ONLY | blocked |
+| Digital Marketing | `DM_QUEUE` | `TMP-DM-` MANUAL_ONLY | blocked |
+| eBay | `EBAY_QUEUE` | `TMP-EBAY-` MANUAL_ONLY | blocked |
+
+Six of the seven are blocked by **gate 2**, and that is not a
+technicality. A publish request is keyed on a Task ID; the worker
+rejects a queue row without one; and the dashboard cannot issue one
+because `sheet_writer.PROTECTED_COLUMNS` forbids it — a form that can
+write `Task ID`, `BP Ref` and `Sync Status` can fake a publishing state.
+Under MANUAL_ONLY the issuer writes **no cell** and exits 3, by a dated
+written approval per team (Apirame, 2026-11-27 to 2026-12-04).
+
+So those six have no route from "saved on the dashboard" to "has an id",
+and enrolling them would produce requests the worker must refuse — on
+real work, in front of a lead. Flipping MANUAL_ONLY to AUTOMATIC is a
+decision about **who may mint identifiers on a shared board**, taken per
+team and recorded with its approver. It is not implied by approval to
+publish automatically, and the module will not infer it.
+
+Their existing workflow is unchanged and is not broken: a lead's Apps
+Script Publish menu still works, and the 17:45 pass still publishes
+every eligible row.
+
+#### Worker liveness is reported, not gated
+
+A request for a department whose worker is stopped is not wrong, it is
+waiting: the row is durable and is claimed when the worker next runs.
+Gating on liveness would mean refusing to record intent during a
+restart. Verified 2026-12-10: all six `*_Publish_Request_Worker` tasks
+(DM, Team 18, 19, 20, 22, 23) are Running with `--live` on a 20s
+interval. There is no eBay worker, so eBay would not have a 20-second
+path even with its namespace approved.
+
+#### The running workers are a DIFFERENT checkout, and were verified
+
+The five PH workers run from `Peries-EOD-Validation-Team-Configurable`
+(branch `feature/team18-three-source-eod`, head `03fa3fe`) and DM from
+`dm-eod-d1` — not from this repo. The request contract was therefore
+compared field by field across all three checkouts before arming
+anything: `TAB`, `COLUMNS`, `STATES`, `CLAIMABLE`, `OPEN`, `TERMINAL`,
+`MAX_ATTEMPTS`, `HEARTBEAT_CELL`, `STALE_PROCESSING_MINUTES` and the
+`Request ID` format are **identical**. The only difference is
+`dedupe_claimable`, which exists here and not there: an addition, so the
+live workers read a dashboard-written row correctly.
+
+The consequence is honest: duplicate *resolution* is weaker on the live
+workers until that checkout is updated, because they claim with
+`claimable`. Duplicate *publication* is unaffected, since
+`existing_submission` is in all three.
+
+#### Atomic duplicate prevention: PREPARED, NOT APPLIED
+
+The instruction said never to treat a read-before-insert lookup alone as
+a guaranteed concurrency lock. Measured on `staging_ai.person_board_post`
+in `order_management_copy`:
+
+- `person_board_post_pkey` is on `post_id`, not `source_ref`.
+- `person_board_post_source_ref_idx` is `(staff_id, source_ref)` and is
+  **NOT unique**.
+- `person_board_post_gap_ledger_src_uk` IS unique on
+  `(source_ref, staff_id)` but only `WHERE created_by = 'Daily gap
+  ledger'`, which excludes every queue bot.
+
+So there is no atomic guard today, and `existing_submission` is exactly
+the read-before-insert the instruction names. In practice it has held —
+36 queue posts across TEAM18/20/22/23, zero duplicates — but practice
+is not a constraint.
+
+`05_Database/migrations/2026-12-10_queue_source_ref_unique.sql` adds the
+real one, scoped `WHERE created_by LIKE '%\_QUEUE via fn\_task\_submit'`.
+It is **not table-wide on purpose**: across all 27,752 rows, 54 groups
+and 80 excess rows share a `(source_ref, staff_id)` under other bots —
+`Grok Bot t35u` has 15 posts on one `source_ref` — so a table-wide
+unique index would be a false statement about the data and would fail to
+build. The `_QUEUE` bots are strictly 1:1.
+
+It is **not applied**: `CREATE INDEX` needs ownership of the table,
+which belongs to `dbhub_mcp`. This session's role, `mcp_dbhub`, has
+schema CREATE but is not the owner, and its connection is read-only in
+any case. Applying it needs `dbhub_mcp` or a superuser in a read-write
+session.
+
+Once applied, a race ends correctly: `fn_task_submit` is a bare INSERT
+with no `ON CONFLICT` and no exception block, so the loser gets a unique
+violation recorded as FAILED, and its retry finds the winner's post and
+returns RECOVERED. One task, one post, one reference, and the near-miss
+becomes visible instead of silent.
+
+#### TMP-18-0010 stays excluded, with evidence
+
+Its request is `FAILED`, attempts 1 of 3, `bp_ref` empty — it failed
+because KIND:GENERAL was CLOSED (SELFTEST FAIL LPT-022-L1 at 05:41,
+closed by `dbhub_mcp` at 05:45). `CLAIMABLE` is `(PUBLISH_REQUESTED,)`
+only, so nothing retries a FAILED row on its own; `retryable` is
+advisory, meaning a human may click Publish again to make a NEW request.
+Its queue row is CANCELLED, so `eligible_rows` skips it regardless.
+Pinned by a test asserting such a row does not even open a connection.
+
+#### Enabling a worker publishes no backlog
+
+Arming enrolment changes only what happens on a *future* dashboard save.
+It runs no sweep, and `eligible_for_enrolment` takes no client and
+performs no I/O. The existing `PUBLISH_REQUESTED` backlog is empty:
+0 claimable rows on Team 18 today.
+
+### 1.40 Team 18 autopublish — the Task ID step, and what it proved
+
+#### The gap it closes
+
+A task created on the dashboard saved correctly and stopped: it had no
+Task ID, a publish request is keyed on one, and nothing issued ids on a
+schedule. `automation/run_team18_autopublish.py` closes that on the
+authorised machine, where the credentials and the live worker already
+are. It calls `queue_intake`, `issue_task_ids` and `publish_enroll`
+unmodified, holds no DSN, and a test greps it to prove so.
+
+#### It enrols only ids it issued in the same run
+
+Structural, not a filter. A row that already has an id cannot be issued
+one, so it can never enter the enrolment list. `TMP-18-0005` (URGENT,
+2026-11-20, never published) and `TMP-18-0010` (CANCELLED) both already
+have ids, so neither can be reached — asserted by test, and printed by
+`--status` so the exclusion is visible rather than merely true.
+
+#### Serialization, because the index is not applied
+
+The uniqueness migration needs the table owner `dbhub_mcp`; it is not
+applied, so `existing_submission` is still a read-before-insert. Two
+things stand in:
+
+1. **Exactly one writer.** `DEPARTMENT_EOD_ENROL_PUBLISH_TEAM18` was
+   **removed from Vercel**, so no web execution can create a request.
+   The job arms enrolment inside its own process only. This is a
+   standing condition: setting that variable again makes the claim
+   false, and `warn_if_second_writer` says so.
+2. **That one writer is serialized** by an exclusive `O_CREAT|O_EXCL`
+   lockfile on a real filesystem — the thing Vercel lacks — plus
+   `MultipleInstances IgnoreNew`. A stale lock is taken over so a
+   crashed run cannot block the schedule for ever.
+
+#### VERIFIED END TO END, AND NOT A PASS
+
+Run 2026-12-10 14:31–14:32 Asia/Colombo, one controlled task created
+through the production dashboard:
+
+| Step | Result |
+|---|---|
+| Dashboard save | SAVED, readback confirmed, row 34 |
+| Enrolment at save time | `AWAITING_TASK_ID` — correct, no id yet |
+| Task ID issued | `TMP-18-0011` WRITTEN |
+| Re-read | confirmed in the cell |
+| Publish Request | `2026-12-10:REQ:TMP-18-0011:1`, PUBLISH_REQUESTED |
+| Worker claim | PROCESSING at 14:32:13, run `20261210T081120-0a11d3` |
+| Submission | **FAILED at 14:32:22** |
+| PostgreSQL post | **none** — 0 rows for `TEAM18-QUEUE-TMP-18-0011` |
+| BP reference | **none** |
+
+The failure is external and pre-existing: `KIND:GENERAL` is `CLOSED`,
+changed by `dbhub_mcp` at 2026-12-10 05:45:00, reason `SELFTEST FAIL
+10 Dec 05:41 SL (DAILY_0530): LPT-022-L1`, reopening only on a full
+self-test PASS. Verified directly in `staging_ai.send_permit`, not taken
+from the worker's message.
+
+The worker's own detail says *"NOT submitted, and the Task ID is NOT
+spent"*, so `TMP-18-0011` publishes under the same reference once the
+scope reopens. Nothing was lost and nothing was double-written.
+
+**This is not a PASS.** Every step this work owns behaved correctly, and
+no real BP reference exists. The scheduled task is therefore prepared
+(`automation/install_team18_autopublish_task.ps1`, dry run by default,
+`-Remove` to roll back) and **not registered**: running it unattended
+now would accumulate FAILED requests against a shut gate.
+
+#### Two production bugs found by doing this
+
+**`ModuleNotFoundError: No module named 'google_credentials'`.**
+`automation` is not on `sys.path`, so a bare import of the credential
+helper works only if something else walked the tree in the same process.
+`ph_sheet` did; `sheet_writer` and `publish_enroll` did not. So the same
+Add Task saved on one serverless instance and failed on a cold one — and
+the earlier successful write was luck, not a working path. The walk now
+lives in `department_eod/google_client.py`, once, with tests asserting
+no caller imports the helper directly and that the walk exists in
+exactly one module.
+
+**The failure was unreadable.** The handler reported only
+`type(exc).__name__`, which is safe and undiagnosable. `safe_error` now
+keeps the message and masks anything credential-shaped **by value, not
+by key** — an exception message does not label its parts, so a filter
+looking for a `password` key sails past a DSN or a bare OAuth token. The
+first bug was only findable once the second was fixed.
+
+#### Not PC-off
+
+Every job is `LogonType Interactive`, so it stops at logout, not only at
+shutdown. `10_Deployment/CLOUD_MIGRATION_PLAN.md` holds the no-cost
+plan: SL02 as Plan A (38 units ready, blocked on authentication only),
+GitHub Actions as Plan B for enrolment only — Actions cannot host a
+20-second publisher and would move the Google credential off this
+machine. The plan's checklist makes the point that matters: a second
+machine able to publish makes the single-writer lock false, so the
+uniqueness migration must be applied before any publisher moves.

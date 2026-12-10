@@ -1,0 +1,144 @@
+{% comment %}
+One worksheet, every column.
+
+The columns come from the worksheet's own header row, read by name, so a
+column added or renamed in the Sheet appears here under its real name
+and in its real position. Nothing is dropped to make the table fit: the
+lead columns are on screen first and the rest are in the per-row detail,
+or all of them at once with ?cols=all.
+
+Wrapped in .table-scroll, which the host styles with overflow-x and a
+sticky header - so a 25-column table scrolls sideways inside its card
+instead of reflowing and losing its row relationships.
+{% endcomment %}
+
+{% if panel.table.state == 'SOURCE_UNAVAILABLE' %}
+    <div class="state state-error">
+        <strong>The source did not answer, so no rows are shown.</strong>
+        <p>{{ panel.table.note }}</p>
+        <p>This is not a quiet day and it is not zero rows. An empty table
+           here would read as &ldquo;nobody had work&rdquo;, which is a
+           different and much worse claim.</p>
+    </div>
+
+{% elif panel.table.state == 'ABSENT' %}
+    <div class="state state-warn">
+        <strong>This worksheet is not available for {{ team.short_name }}.</strong>
+        <p>{{ panel.table.note }}</p>
+    </div>
+
+{% else %}
+
+{% if panel.table.state == 'SCHEMA_DRIFT' %}
+    <div class="state state-warn">
+        <strong>The worksheet&rsquo;s columns have changed since they were
+            verified on 2026-12-10.</strong>
+        <p>{{ panel.table.note }}</p>
+    </div>
+{% endif %}
+
+<div class="card">
+    <h2>{{ panel.source_tab }}</h2>
+    <p class="lede">
+        {{ panel.table.rows|length }} of {{ panel.table.total_rows }} row(s)
+        from the <code>{{ panel.source_tab }}</code> worksheet of
+        {{ team.short_name }}&rsquo;s own workbook
+        (&hellip;{{ panel.source_id_tail }}), header on row
+        {{ panel.table.header_row }}, {{ panel.table.columns|length }}
+        column(s). Source {{ panel.reading.state }}.
+    </p>
+
+    {% include "department_eod/_ph_filters.html" %}
+
+    {% if panel.table.has_rows %}
+    <div class="table-scroll">
+        {% comment %}
+        data-source-tab names the worksheet these columns came from. It
+        is an attribute, not a style or a script: it lets a reader and
+        the production checks tell this table apart from a panel's own
+        summary table on the same page, which is how the first run of
+        those checks counted 8 + 16 columns and called a correct page
+        wrong.
+        {% endcomment %}
+        <table class="data" data-source-tab="{{ panel.source_tab }}">
+            <thead>
+                <tr>
+                {% if show_all_columns %}
+                    {% for c in panel.table.columns %}
+                        <th scope="col">{{ c }}</th>
+                    {% endfor %}
+                {% else %}
+                    {% for c in panel.table.lead_columns %}
+                        <th scope="col">{{ c }}</th>
+                    {% endfor %}
+                    {% if panel.table.rest_columns %}
+                        <th scope="col">All {{ panel.table.columns|length }} fields</th>
+                    {% endif %}
+                {% endif %}
+                </tr>
+            </thead>
+            <tbody>
+            {% for row in panel.table.display_rows %}
+                <tr>
+                {% if show_all_columns %}
+                    {% for c, v in row.all %}
+                        <td>{% if v %}{{ v }}{% else %}<span class="pill pill-muted">&mdash;</span>{% endif %}</td>
+                    {% endfor %}
+                {% else %}
+                    {% for c, v in row.lead %}
+                        <td>{% if v %}{{ v }}{% else %}<span class="pill pill-muted">&mdash;</span>{% endif %}</td>
+                    {% endfor %}
+                    {% if panel.table.rest_columns %}
+                    <td>
+                        {% comment %}
+                        A native <details>: expandable without a line of
+                        JavaScript, and it still works with the page
+                        printed or read by a screen reader.
+                        {% endcomment %}
+                        <details>
+                            <summary>Open</summary>
+                            <dl>
+                            {% for c, v in row.all %}
+                                <dt>{{ c }}</dt>
+                                <dd>{% if v %}{{ v }}{% else %}<em>blank in the Sheet</em>{% endif %}</dd>
+                            {% endfor %}
+                            </dl>
+                        </details>
+                    </td>
+                    {% endif %}
+                {% endif %}
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    <p class="kpi-note">
+        {% if show_all_columns %}
+            All {{ panel.table.columns|length }} columns shown.
+            <a href="?{{ panel.query_base }}">Show the lead columns only</a>
+            and keep the rest in each row&rsquo;s detail.
+        {% else %}
+            {{ panel.table.lead_columns|length }} of
+            {{ panel.table.columns|length }} columns shown; every other
+            column is in each row&rsquo;s <strong>Open</strong> detail.
+            <a href="?{{ panel.query_base }}&amp;cols=all">Show all columns</a>
+            in the table instead, all
+            {{ panel.table.columns|length }} of them.
+        {% endif %}
+    </p>
+
+    {% else %}
+    <div class="state state-warn">
+        <strong>No rows match.</strong>
+        <p>{{ panel.table.note|default:"This worksheet has no rows for the current filter." }}</p>
+        {% if panel.filtered %}
+            <p>
+                <a href="?team={{ team.slug }}&amp;tab={{ tab.key }}">Clear every filter</a>
+                and show what the worksheet holds.
+            </p>
+        {% endif %}
+    </div>
+    {% endif %}
+</div>
+{% endif %}

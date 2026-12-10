@@ -1,15 +1,23 @@
 {% comment %}
 Team selector + horizontal workflow tabs. Host CSS only.
 
-The tabs are links carrying ?team= and ?tab=, so the server renders one
-panel: linkable, refresh-proof, and working without JavaScript. A
-client-side toggle would lose all three the moment someone shares a URL.
+The tabs are links carrying ?team=, ?tab= and the chosen work date, so
+the server renders one panel: linkable, refresh-proof, and working
+without JavaScript. A client-side toggle would lose all three the moment
+someone shares a URL.
+
+The work date travels with BOTH navigations. Without it, choosing a date
+and then changing tab silently resets to every date - and the next tab
+reads as a much busier day than the one that was being looked at.
+Another team may hold no rows on that date; that shows as "no rows
+match" with a way to clear it, which is honest, rather than quietly
+showing a different day's work.
 {% endcomment %}
 <nav class="team-strip" aria-label="PH teams">
     <span class="strip-label">Team</span>
     {% for t in teams %}
     <a class="team-chip{% if t.key == team.key %} is-current{% endif %}"
-       href="?team={{ t.slug }}&amp;tab={{ tab.key }}"
+       href="?team={{ t.slug }}&amp;tab={{ tab.key }}{% if panel.filters.date %}&amp;date={{ panel.filters.date }}{% endif %}"
        {% if t.key == team.key %}aria-current="page"{% endif %}>
         <span class="avatar" aria-hidden="true">{{ t.short_name|slice:":2"|upper }}</span>
         <span class="team-chip-text">
@@ -25,7 +33,7 @@ client-side toggle would lose all three the moment someone shares a URL.
 <nav class="workflow-tabs" role="tablist" aria-label="PH workflow">
     {% for item in tabs_ph %}
     <a class="workflow-tab{% if item.key == tab.key %} is-current{% endif %}"
-       role="tab" href="?team={{ team.slug }}&amp;tab={{ item.key }}"
+       role="tab" href="?team={{ team.slug }}&amp;tab={{ item.key }}{% if panel.filters.date %}&amp;date={{ panel.filters.date }}{% endif %}"
        aria-selected="{% if item.key == tab.key %}true{% else %}false{% endif %}">
         {{ item.label }}
     </a>

@@ -106,10 +106,41 @@ def test_initials_survive_a_one_word_name():
 
 # --- the five tabs -----------------------------------------------------------
 
-def test_exactly_five_tabs_in_the_briefs_order():
+def test_exactly_six_tabs_in_the_instructions_order():
+    """Six since 2026-12-10. `Today's Tasks` was inserted SECOND, on the
+    written instruction; the other five keep their order and their keys,
+    so every existing link still resolves to the same panel."""
     assert [t.label for t in workspace.TABS] == [
-        "Today's Assignments", "09:00 Assignment QA", "Escalation History",
-        "EOD Summary", "15:00 EOD Validation"]
+        "Today's Assignments", "Today's Tasks", "09:00 Assignment QA",
+        "Escalation History", "EOD Summary", "15:00 EOD Validation"]
+
+
+def test_the_new_tab_sits_immediately_after_todays_assignments():
+    keys = [t.key for t in workspace.TABS]
+    assert keys.index(workspace.TASKS) == keys.index(
+        workspace.ASSIGNMENTS) + 1
+
+
+def test_the_original_five_keys_are_unchanged():
+    """A shared link must not land on a different panel."""
+    keys = [t.key for t in workspace.TABS]
+    for key in ("assignments", "qa0900", "escalations", "summary",
+                "validation"):
+        assert key in keys
+
+
+def test_every_tab_names_exactly_one_source_worksheet():
+    """So a panel cannot drift onto another worksheet, and the report can
+    say where each figure came from."""
+    for tab in workspace.TABS:
+        assert tab.key in workspace.SOURCE_TAB, tab.key
+    assert len(set(workspace.SOURCE_TAB.values())) == len(workspace.TABS)
+
+
+def test_every_source_worksheet_is_on_the_readers_allow_list():
+    from department_eod import ph_sheet
+    for tab, sheet in workspace.SOURCE_TAB.items():
+        assert sheet in ph_sheet.TABS, (tab, sheet)
 
 
 def test_an_unknown_tab_falls_back_rather_than_erroring():

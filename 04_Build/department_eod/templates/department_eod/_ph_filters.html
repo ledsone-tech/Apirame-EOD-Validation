@@ -1,0 +1,60 @@
+{% comment %}
+Work date, employee, status and search — a plain GET form.
+
+Server-side, so each filtered view is a shareable URL that survives a
+refresh, and so the module still ships no JavaScript. The team and tab
+travel as hidden inputs, which is what keeps the selected team and work
+date across a tab change.
+
+Every option offered comes from the data that is actually there: the
+dates are the dates the worksheet holds, the names are the names in its
+own person column. Nothing is offered that would return nothing.
+{% endcomment %}
+<form method="get" action="">
+    <input type="hidden" name="team" value="{{ team.slug }}">
+    <input type="hidden" name="tab" value="{{ tab.key }}">
+    {% if show_all_columns %}<input type="hidden" name="cols" value="all">{% endif %}
+
+    <p>
+        <label for="f-date">Work date</label>
+        <select id="f-date" name="date">
+            <option value="">every date ({{ panel.table.work_dates|length }} in this worksheet)</option>
+            {% for d in panel.table.work_dates %}
+                <option value="{{ d }}"{% if d == panel.filters.date %} selected{% endif %}>{{ d }}</option>
+            {% endfor %}
+        </select>
+
+        <label for="f-emp">Employee</label>
+        <select id="f-emp" name="emp">
+            <option value="">everyone on this worksheet</option>
+            {% for p in panel.table.people %}
+                <option value="{{ p }}"{% if p == panel.filters.emp %} selected{% endif %}>{{ p }}</option>
+            {% endfor %}
+        </select>
+
+        {% if panel.table.statuses %}
+        <label for="f-status">Status</label>
+        <select id="f-status" name="status">
+            <option value="">every status</option>
+            {% for s in panel.table.statuses %}
+                <option value="{{ s }}"{% if s == panel.filters.status %} selected{% endif %}>{{ s }}</option>
+            {% endfor %}
+        </select>
+        {% endif %}
+
+        <label for="f-q">Search</label>
+        <input type="search" id="f-q" name="q" value="{{ panel.filters.q }}"
+               placeholder="any text in any column">
+
+        <button type="submit">Apply</button>
+        {% if panel.filtered %}
+            <a href="?team={{ team.slug }}&amp;tab={{ tab.key }}">Clear</a>
+        {% endif %}
+    </p>
+    <p class="kpi-note">
+        The date list is taken from this worksheet, not from the clock: on
+        a Monday the newest date it holds is Friday&rsquo;s. Filtering
+        never re-reads Google &mdash; it narrows the reading already
+        cached, so it costs no quota.
+    </p>
+</form>

@@ -1,54 +1,75 @@
-{% comment %}15:00 EOD Validation — evidence, and three distinct times.{% endcomment %}
+{% comment %}
+15:00 EOD Validation — all 23 columns of the team's own worksheet.
+
+Employee-level, straight from the worksheet, with its real decisions
+kept verbatim: NO_UPDATE_FOUND, DONE_WITHOUT_PROOF, SOURCE_UNAVAILABLE
+and the rest are the worksheet's own values, not categories invented
+here.
+{% endcomment %}
+<div class="kpi-row">
+    <div class="kpi">
+        <p class="kpi-label">Employees</p>
+        <div class="kpi-value">{{ panel.table.rows|length }}</div>
+        <p class="kpi-note">rows at the cutoff</p>
+    </div>
+    <div class="kpi">
+        <p class="kpi-label">Work date</p>
+        <div class="kpi-value">{{ panel.filters.date|default:"every date" }}</div>
+        <p class="kpi-note">from the worksheet</p>
+    </div>
+    <div class="kpi">
+        <p class="kpi-label">Columns</p>
+        <div class="kpi-value">{{ panel.table.columns|length }}</div>
+        <p class="kpi-note">all rendered</p>
+    </div>
+    <div class="kpi">
+        <p class="kpi-label">Source</p>
+        <div class="kpi-value is-absent">{{ panel.table.state }}</div>
+        <p class="kpi-note">{{ panel.source_tab }}</p>
+    </div>
+</div>
+
 <div class="card">
-    <h2>The three times, which are not the same value</h2>
+    <h2>Four times, and they are not interchangeable</h2>
     <table class="data" data-no-enhance>
+        <thead><tr><th scope="col">Time</th><th scope="col">What it is</th></tr></thead>
         <tbody>
-            <tr><th scope="row">Approved EOD deadline</th><td>15:00 Asia/Colombo, working days</td></tr>
-            <tr><th scope="row">Sheet reconciliation cutoff</th><td><code>{{ panel.report.cutoff_at|default:"NOT VERIFIED" }}</code> &mdash; the Sheet's own</td></tr>
-            <tr><th scope="row">Board snapshot</th><td>about 15:10 Asia/Colombo</td></tr>
+            <tr><td><strong>15:00</strong></td>
+                <td>The approved EOD deadline. A submission after it is
+                    <em>late</em>, and late is not missing &mdash;
+                    <strong>Timeliness</strong> records which.</td></tr>
+            <tr><td><strong>15:10</strong></td>
+                <td>The board snapshot. What PostgreSQL held, not when
+                    anyone was due.</td></tr>
+            <tr><td><strong>17:15</strong></td>
+                <td>The reconciliation cutoff, which is the worksheet&rsquo;s
+                    own <strong>Cutoff At</strong>.</td></tr>
+            <tr><td><strong>17:45</strong></td>
+                <td>The documented submission and publishing rule for the
+                    central queue &mdash; a separate concept again, and
+                    Friday&rsquo;s is 17:25.</td></tr>
         </tbody>
     </table>
+    <p class="kpi-note"><strong>Collected At</strong> is when the run read
+       the sources. It is not the deadline and not the snapshot.</p>
 </div>
 
 <div class="card">
-    <h2>Submission and evidence</h2>
-    <table class="data">
-        <thead>
-            <tr>
-                <th scope="col">Employee</th><th scope="col">Submission</th>
-                <th scope="col">Submitted at</th><th scope="col">Timeliness</th>
-                <th scope="col">Claimed done</th><th scope="col">Proof provided</th>
-                <th scope="col">Proof checked</th><th scope="col">Verified</th>
-                <th scope="col">Decision</th>
-            </tr>
-        </thead>
-        <tbody>
-        {% for r in panel.rows %}
-            <tr>
-                <td>{{ r.name }}</td>
-                <td><span class="pill {% if r.submission_status == 'SUBMITTED' %}pill-ok{% else %}pill-muted{% endif %}">{{ r.submission_status }}</span></td>
-                <td>{{ r.submitted_at|default:"NOT VERIFIED" }}</td>
-                <td><span class="pill {% if r.timeliness == 'LATE' %}pill-warn{% else %}pill-muted{% endif %}">{{ r.timeliness|default:"NOT VERIFIED" }}</span></td>
-                <td>{{ r.claimed_done }}</td>
-                <td>{{ r.evidence_provided }}</td>
-                <td>{{ r.evidence_checked }}</td>
-                <td><span class="pill pill-muted">NOT VERIFIED</span></td>
-                <td>{{ r.decision|default:"&mdash;" }}</td>
-            </tr>
-        {% endfor %}
-        </tbody>
-    </table>
+    <h2>How to read the decisions</h2>
+    <p class="lede"><strong>Decision</strong> and <strong>Reason</strong>
+       are the worksheet&rsquo;s own, verbatim.
+       <code>NO_UPDATE_FOUND</code> means nothing was found to read, not
+       that nothing was done. <code>DONE_WITHOUT_PROOF</code> means the
+       work was claimed and no evidence was attached.
+       <code>SOURCE_UNAVAILABLE</code> means a feed did not answer &mdash;
+       which is why it is a decision in its own right and never counted
+       as zero.</p>
+    <p class="lede"><strong>Claimed done</strong> is not
+       <strong>Verified completed</strong>, and
+       <strong>Evidence provided</strong> is not <strong>Evidence
+       checked</strong>. <strong>System closed</strong> is reported and is
+       never an employee completion: on seven days of Team 18 data, 434 of
+       466 closures were system closures within 60 seconds of posting.</p>
 </div>
 
-<div class="card">
-    <h2>Why no employee reads PASS</h2>
-    <p class="lede">
-        DONE is not VERIFIED and <code>closed_at</code> is not employee
-        completion. On seven days of Team 18 data, 434 of 466 closures were
-        system closures within 60 seconds of posting &mdash; mostly
-        QUALITY_HOLD, where the task was refused at submission and the
-        employee never saw it. Counting those would have reported 466
-        completions. No score, rank or PASS threshold has been approved, so
-        every verification result reads NOT VERIFIED by design.
-    </p>
-</div>
+{% include "department_eod/_ph_table.html" %}

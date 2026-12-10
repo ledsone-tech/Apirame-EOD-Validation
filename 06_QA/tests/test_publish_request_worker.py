@@ -322,8 +322,8 @@ def test_an_empty_tab_reads_nothing_and_builds_no_dependencies(monkeypatch):
     tab = FakeTab([])
     s = w.one_pass(tab=tab, cfg=Cfg(), live=False, run_id="r",
                    audit=FakeAudit(), now=NOW)
-    assert s == {"read": 0, "claimable": 0, "stale_processing": 0,
-                 "unknown_state": 0, "outcomes": {}}
+    assert s == {"read": 0, "claimable": 0, "superseded_duplicates": 0,
+                 "stale_processing": 0, "unknown_state": 0, "outcomes": {}}
     assert built == [], "a poll with nothing to do must not connect"
     assert tab.writes == []
 
@@ -679,3 +679,63 @@ def test_an_already_pending_row_is_left_alone():
         queue=q, live=True, audit=FakeAudit(), run_id="r")
     assert got is None
     assert q.writes == []
+
+
+# --- two concurrent appends, one claim ---------------------------------------
+
+def test_a_duplicated_request_is_claimed_once(monkeypatch):
+    """The dashboard can create requests now, and it runs where there is
+    nothing to lock against. Two rows with the same deterministic id
+    must cost one submission attempt, not two."""
+    built = []
+    monkeypatch.setattr(w.dw, "build_dependencies",
+                        lambda *a, **k: built.append(1) or (None, None, None))
+    monkeypatch.setattr(w.tq, "load_pilot_config", lambda **k: {})
+    monkeypatch.setattr(w, "process_one",
+                        lambda req, **k: w.pr.Outcome(w.pr.REJECTED, "stop"))
+
+    rid = "2026-12-10:REQ:TMP-18-0001:1"
+    rows = [w.pr.Request(request_id=rid, temp_ref="TMP-18-0001",
+                         requested_at="09:00", row_hint=2),
+            w.pr.Request(request_id=rid, temp_ref="TMP-18-0001",
+                         requested_at="09:00", row_hint=3)]
+    s = w.one_pass(tab=FakeTab(rows), cfg=Cfg(), live=False, run_id="r",
+                   audit=FakeAudit(), now=NOW)
+    assert s["claimable"] == 1
+    assert s["superseded_duplicates"] == 1
+
+
+def test_distinct_tasks_are_both_still_claimed(monkeypatch):
+    """Deduping must not swallow real work."""
+    monkeypatch.setattr(w.dw, "build_dependencies",
+                        lambda *a, **k: (None, None, None))
+    monkeypatch.setattr(w.tq, "load_pilot_config", lambda **k: {})
+    monkeypatch.setattr(w, "process_one",
+                        lambda req, **k: w.pr.Outcome(w.pr.REJECTED, "stop"))
+    rows = [w.pr.Request(request_id="D:REQ:TMP-18-0001:1",
+                         temp_ref="TMP-18-0001", requested_at="09:00",
+                         row_hint=2),
+            w.pr.Request(request_id="D:REQ:TMP-18-0002:1",
+                         temp_ref="TMP-18-0002", requested_at="09:01",
+                         row_hint=3)]
+    s = w.one_pass(tab=FakeTab(rows), cfg=Cfg(), live=False, run_id="r",
+                   audit=FakeAudit(), now=NOW)
+    assert s["claimable"] == 2
+    assert s["superseded_duplicates"] == 0
+
+
+def test_a_FAILED_request_is_never_claimed(monkeypatch):
+    """TMP-18-0010 is FAILED on the live tab with attempts 1 of 3.
+    `retryable` is advisory: a human clicks Publish again, which makes a
+    NEW request. Nothing here may pick a FAILED row up on its own."""
+    built = []
+    monkeypatch.setattr(w.dw, "build_dependencies",
+                        lambda *a, **k: built.append(1) or (None, None, None))
+    row = w.pr.Request(request_id="2026-12-10:REQ:TMP-18-0010:1",
+                       temp_ref="TMP-18-0010", state=w.pr.FAILED,
+                       attempts=1, requested_at="09:00", row_hint=2)
+    assert row.retryable is True
+    s = w.one_pass(tab=FakeTab([row]), cfg=Cfg(), live=True, run_id="r",
+                   audit=FakeAudit(), now=NOW)
+    assert s["claimable"] == 0
+    assert built == [], "a FAILED row must not even open a connection"

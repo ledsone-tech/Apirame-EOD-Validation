@@ -33,6 +33,8 @@ mistake in a caller cannot write.
 
 from __future__ import annotations
 
+import re
+
 import json
 import os
 import time
@@ -40,6 +42,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import google_client
 from . import ph_teams, sheet_registry, task_form
 
 #: The tab a task queue lives on. Overridable because team workbooks may
@@ -59,6 +62,42 @@ SAVED = "SAVED_TO_SHEET"
 REFUSED = "REFUSED"
 FAILED = "FAILED"
 DUPLICATE = "DUPLICATE"
+
+
+#: Anything that looks like a secret, whatever key it arrived under.
+#: Matched by VALUE, not by name: an exception message does not label
+#: its parts, so a key-based filter would miss a bare token entirely.
+_SECRET_SHAPES = (
+    re.compile(r"(?i)\b(?:AIza|ya29\.|1//)[\w\-./+]{10,}"),
+    re.compile(r"(?i)-----BEGIN[^-]{0,40}PRIVATE KEY-----.*?-----END[^-]{0,40}-----",
+               re.DOTALL),
+    re.compile(r"(?i)\b[\w.+-]+@[\w-]+\.iam\.gserviceaccount\.com\b"),
+    re.compile(r"(?i)(?:password|passwd|secret|token|api[_-]?key)"
+               r"\s*[=:]\s*\S+"),
+    re.compile(r"(?i)postgres(?:ql)?://\S+"),
+)
+
+
+def safe_error(exc: BaseException, *, limit: int = 300) -> str:
+    """The exception's type AND its message, with secrets masked.
+
+    The type alone was all this reported, which is safe and
+    undiagnosable: "ModuleNotFoundError" does not say which module, so a
+    real production failure could not be acted on. The message is the
+    useful half.
+
+    Masking is by value rather than by key, because an exception message
+    does not label its parts - a filter looking for a `password` key
+    would sail straight past a DSN or a bare OAuth token that some
+    library pasted into a message.
+    """
+    text = str(exc).strip()
+    for shape in _SECRET_SHAPES:
+        text = shape.sub("[redacted]", text)
+    if len(text) > limit:
+        text = text[:limit] + "..."
+    name = type(exc).__name__
+    return f"{name}: {text}" if text else name
 
 
 def audit_path() -> Path:
@@ -218,10 +257,12 @@ def _appended_row_number(response, fallback_worksheet=None):
 
 
 def _open_tab(sheet_id: str, tab: str, client=None):
-    if client is None:
-        import google_credentials as gc
-
-        client = gc.authorize(os.environ.get("EOD_GSHEETS_CRED_FILE") or None)
+    # Via `google_client`, not a bare import: `automation` is not on
+    # sys.path, and a bare import here only worked when some other
+    # module had already walked the tree in the same process. A cold
+    # instance handling only this POST had not, so a valid task
+    # reported a failed save.
+    client = google_client.authorize(client)
     book = client.open_by_key(sheet_id)
     return book.worksheet(tab)
 
@@ -359,7 +400,7 @@ def append_task(row: dict, *, team_id, tab: str = DEFAULT_QUEUE_TAB,
                              idempotency_key=idempotency_key,
                              readback_ok=readback_ok, written=row)
     except Exception as exc:                           # noqa: BLE001
-        reason = f"the write failed: {type(exc).__name__}"
+        reason = f"the write failed: {safe_error(exc)}"
         _audit({"at": stamp, "actor": actor, "team": str(team_id),
                 "state": FAILED, "reason": reason,
                 "idempotency_key": idempotency_key})
