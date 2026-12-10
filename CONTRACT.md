@@ -3910,6 +3910,210 @@ established ids still filters nothing and says so.
 Evidence:
 `07_Evidence/2026-12-10_automation_audit/PHASE2_DEPARTMENT_INTEGRATION.md`.
 
+### 1.36 A daily PH source health check on Vercel Hobby Cron — IMPLEMENTED 2026-12-10
+
+`GET /api/cron/ph-source-health/`, once a day, read-only. It answers one
+question per PH team: **is the approved workbook configured, reachable with
+this deployment's credential, and does it carry EOD rows for the last
+working day?** Code: `04_Build/department_eod/source_health.py` (the
+decisions) and `vercel_app/cron.py` (transport and authorisation only).
+
+#### What it may conclude, and what it may not
+
+Four verdicts, and they are the four this package already uses — no fifth
+word was coined: `FRESH`, `STALE`, `UNAVAILABLE` (from `ph_sheet`) and
+`NOT_CONFIGURED` (from `sheet_registry`). The run as a whole reports
+`OK` / `ATTENTION` / `NOT_CHECKED` plus an **exit code in §5.1's
+vocabulary**: `0` ok, `2` setup error (a synthetic deployment checked
+nothing), `3` a human is owed an action (stale or unconfigured), `4` a
+source was unavailable.
+
+**No score, no rank, no PASS, and no statement about any person.** A
+`STALE` source is a fact about a workbook. Nobody is late because a
+spreadsheet is behind, and the wording says so on the row itself:
+*"This is a statement about the workbook, not about the team."*
+`test_source_health.py` asserts that no team entry ever carries `PASS`,
+`FAIL`, `rank`, `score`, `late` or `overdue`.
+
+`sheet_registry`'s four-way configuration verdict is **not collapsed**.
+`CONFIGURED` / `NOT_CONFIGURED` / `INVALID` / `DUPLICATE` are four
+different facts and the registry refuses to flatten them; the health row
+carries the registry's own word in `config_status` beside its own
+`state`.
+
+#### The freshness rule carries no new number
+
+`FRESH` means the newest work date in the workbook is **on or after the
+previous working day**. That is not a threshold anybody chose: the run
+that writes these rows is the evening one, and this check fires at 06:00
+before the day's 09:00 run, so the previous working day is the newest
+date that *can* be present. Anything older is behind, and **by how many
+days is reported rather than judged**. There is no tolerance, no grace
+period and no configurable allowance — there is no approved policy to set
+one from, and a developer choosing one would be writing a business rule.
+
+`previous_business_date` and `is_working_day` are **mirrored** from
+`collector.eod_previous_day`, for the reason `readonly.py` gives: this
+package is vendored into a Django application where `collector` does not
+exist. `HOLIDAYS` is empty in both, because **no approved holiday
+calendar exists in this system**. A parity test walks every day of 2026
+and 2027 and fails on the first disagreement. **Change
+`collector/eod_previous_day.py` first.**
+
+#### Three hazards it is shaped around
+
+1. **It must never write the page cache.** `ph_sheet.cached()` stores what
+   it reads. A reading holding only `EOD Summary` stored under a team's
+   cache key would leave the PH Workspace rendering an empty KPI row,
+   empty assignments and an empty queue for up to a day — a health check
+   that breaks the page it checks. So it calls `read_live` directly and
+   never a store; the test monkeypatches `cached`, `save_cache` and
+   `FileStore` to raise.
+2. **A 429 is a Google failure, not a source failure** — the distinction
+   the 2026-11-19 `PARTIAL_WRITE` incident turned on. `reason_kind` tells
+   `QUOTA` apart from `ACCESS`, and the report says in words that a quota
+   answer *"is not evidence about the workbook"*. `AUTH` is separate
+   again: when every unavailable team failed to authorise, the report says
+   the credential is the suspect, not five workbooks.
+3. **No team may be probed with another team's id.** The id comes from
+   `sheet_registry`, which has no fallback by design, and a team whose
+   entry is not `usable` is reported `NOT_CONFIGURED` **with no network
+   call at all** — asserted by `reader.calls == []`. There is no code path
+   on which an unconfigured team is read.
+
+#### One tab, not the workbook
+
+`ph_sheet.TABS` is eight tabs. This check reads **one**, `EOD Summary`,
+and asks `ph_report.available_dates` — the same function the workspace
+page uses to decide which dates a workbook holds. Five workbooks, one tab
+each, once a day. The reason is measured, not theoretical: the six publish
+workers took Sheets **429** answers at 09:04:32 and 09:06:35 on
+2026-12-10, and a scheduled run was already lost to a read quota in
+November.
+
+Measured cost, live, 2026-12-10: **10.1 s** for all five workbooks,
+against `vercel.json`'s `maxDuration: 60`. The PH 09:00 run takes ≈912 s
+and could never be this endpoint.
+
+#### Authorisation
+
+Vercel sends `Authorization: Bearer <CRON_SECRET>`, from the
+**deployment's own copy captured at build time** — so the variable must be
+set *before* the deploy that is to use it.
+
+* **No secret configured is `503`, never `200`.** A missing variable must
+  never read as "authorised". This mirrors `api/index.py`, which answers
+  503 when no publish token is configured.
+* **A secret shorter than 16 characters is also `503`.** Vercel's own
+  guidance is at least 16 random characters; the URL is public and the
+  data behind it is five teams' operational workbooks. Refused, not warned
+  about.
+* `hmac.compare_digest`, so response time carries no partial-match signal.
+* **The token is read from the header only** — never a query string, which
+  is recorded in access logs and browser history.
+* `GET`/`HEAD` only, and the `405` is returned **before** authorisation is
+  considered, so a mistaken `POST` cannot read as a credential problem.
+* A `401` says `{"error": "unauthorized"}` and nothing else. Whether the
+  header was absent, malformed or wrong is not the caller's business.
+* **Nothing about the secret is logged or returned** — not its value, not
+  its length, not how far a presented token matched. The log line records
+  the outcome and the user agent, which is the evidence an operator needs.
+* The `vercel-cron/1.0` user agent is **reported as evidence and decides
+  nothing**: it is trivially spoofable, and a request carrying it with no
+  token is still a `401`.
+
+#### HTTP 200 is not a health claim
+
+The status code says the check **ran**; the body says what it found. An
+unavailable source still answers `200` with `status: ATTENTION` and
+`exit_code: 4`, and the body carries the sentence
+`"the check ran to completion. It does NOT mean the sources are healthy"`.
+Collapsing the two would be §5.1's mistake again — and the
+2026-12-09 schedule monitor's, which turned nine different outcomes into
+nine undifferentiated reds.
+
+#### What does not travel in the answer
+
+No employee name, no roster, no task row, and **not the spreadsheet id** —
+only its last four characters, as the workspace page already shows.
+Enough to tell two teams' sources apart in a report; not enough to open
+one. Two tests assert it, one of them by planting a name and an id and
+searching the serialised body for them.
+
+#### No durable run record exists, and none is claimed
+
+**There is no writable store in this deployment.** The dashboard role is
+`apirame_ro`, §3.1 forbids writing to a source system, and the serverless
+filesystem does not outlive the request (§1.32). So this check keeps **no
+audit trail of its own**. Its only evidence is Vercel's execution logs,
+which are bounded retention and not an audit store, and the answer the
+caller holds. Nothing here may be read as persistent run history; a
+durable record needs the shared-store decision that is still open in §7.
+
+#### The schedule, and the plan it fits
+
+`"schedule": "30 0 * * *"` — 00:30 **UTC**, which is 06:00 Asia/Colombo
+all year (Vercel cron expressions are always UTC; Asia/Colombo has no
+daylight saving). Verified against Vercel's documentation 2026-12-10: a
+**Hobby** account's crons may run **once per day** — a more frequent
+expression "will fail during deployment" — and scheduling precision is
+**per-hour (±59 min)**. So **the time of execution is not guaranteed**:
+a run configured for 06:00 may fire anywhere up to 06:59, and no claim of
+exact-time execution is made anywhere in this implementation. Crons run
+on **production deployments only**.
+
+`vercel.json` is the registration, and the Django URL pattern is the same
+fact in a second file. `test_cron_ph_source_health.py` compares them, and
+`cron.PH_SOURCE_HEALTH_PATH` is the single declaration both read — a
+one-character drift would fire a daily `404` that nothing in the
+application would notice. Both spellings of the path are registered,
+with and without the trailing slash: `APPEND_SLASH` answers `301` to the
+bare one, and a redirect is not where to gamble an `Authorization`
+header.
+
+#### What was NOT touched
+
+No Windows scheduled task, no existing publisher, no schedule and no gate.
+Nothing was enabled for live publishing. `vercel.json`'s function block is
+byte-identical and a test asserts it. The 17:45 queue publisher is still
+dry-run. No PostgreSQL publishing was enabled. The `crons` array is the
+only addition, and it is the project's **first** cron — none was deleted,
+because there was none.
+
+#### Enforced by
+
+* `06_QA/tests/test_source_health.py` — 46 tests: the four borrowed
+  states, §5.1's exit codes, one-tab probing, the freshness boundary
+  including Monday→Friday, a date the Sheet spells unexpectedly, a
+  readable tab with no work date (shape, never "0 days behind"), every
+  error classification, the three unusable registry verdicts costing no
+  request, five teams getting five distinct ids, no employee name and no
+  full id in the output, the cache-write refusal, and the day-for-day
+  calendar parity with `collector`.
+* `06_QA/tests/test_cron_ph_source_health.py` — 53 tests: every
+  authorisation path including a prefix token and a superstring token, the
+  two 503 server faults, `405` before authorisation, the secret absent
+  from every response and every log line, the security headers, the
+  `vercel.json` ↔ Django path comparison, a real `resolve()` of the
+  declared path, the Hobby one-run-per-day arithmetic, and that 00:30 UTC
+  is 06:00 Colombo in both December and July.
+
+#### Still owed — the Developer Standard records, which are NOT drafted here
+
+**D1 is not satisfied for this work.** §7's DM-7 records that D1 itself is
+`AWAITING REQUESTER CONFIRMATION`, and no requester-authored binary
+pass/fail rule carrying a number and a date exists on the Developer
+Dashboard for a source health check. None is drafted here: a rule written
+by the developer or by an LLM is a false compliance record. **D2 must be
+written by the developer in their own words with no LLM**, naming the
+existing capability extended (`department_eod.ph_sheet` /
+`sheet_registry` / `ph_report`), the code tool, its `CONTRACT.md` and its
+`SKILL.md`. The S-series operational results are the developer's to file.
+
+**No BLOS key is claimed.** All 113 keys under `department = 'eod engine'`
+are still `proposed`, so this check issues no validated figure — which is
+consistent with it issuing no score at all.
+
 ## 2. Checkpoint names are identifiers, not settings
 
 `0900`, `1500`, `1745` and the run keys `ASSIGNMENT_0900` / `EOD_1500` are
