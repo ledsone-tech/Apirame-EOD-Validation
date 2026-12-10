@@ -24,7 +24,7 @@ from urllib.parse import urlencode
 
 from . import (access, alignment, build_stamp, cache_store, contracts,
                groups, ph_reconcile, ph_report, ph_sheet,
-               publish_enroll, ph_tabs,
+               publish_departments, publish_enroll, ph_tabs,
                ph_teams,
                schedules, service, sheet_registry, sheet_writer, source,
                task_form, workspace)
@@ -733,8 +733,10 @@ def ph_add_task(request):
                                      check=check, result=result,
                                      enrolment=enrolment,
                                      enrol_armed=publish_enroll
-                                     .enrolment_armed(),
+                                     .enrolment_armed(team.key),
                                      enrol_note=publish_enroll
-                                     .arming_note(),
+                                     .arming_note(team.key),
+                                     enrol_ready=publish_departments
+                                     .readiness(team.key),
                                      worker=worker_health,
                                      idempotency_key=key, panel={}))

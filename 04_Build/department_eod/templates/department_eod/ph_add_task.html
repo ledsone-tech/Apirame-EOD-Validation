@@ -79,8 +79,22 @@
 <div class="card">
     <h2>Publish request</h2>
     <div class="state {% if enrol_armed %}state-warn{% else %}state-ok{% endif %}">
-        <strong>{% if enrol_armed %}Requests are armed.{% else %}Requests are in dry run.{% endif %}</strong>
+        <strong>{% if enrol_armed %}Requests are armed for
+            {{ enrol_ready.label }}.{% else %}Requests are in dry run for
+            {{ enrol_ready.label }}.{% endif %}</strong>
         <p>{{ enrol_note }}</p>
+        {% if enrol_ready %}
+        <p>Gates for this department: publishing contract
+           <strong>{% if enrol_ready.has_contract %}{{ enrol_ready.bot }}{% else %}none{% endif %}</strong>,
+           Task ID namespace
+           <strong>{{ enrol_ready.namespace_prefix|default:"-" }}
+               {{ enrol_ready.issuing|default:"UNKNOWN" }}</strong>,
+           switch <code>{{ enrol_ready.switch }}</code>
+           <strong>{% if enrol_ready.armed %}set{% else %}not set{% endif %}</strong>.
+           All three are required, and the switch is the last of them:
+           arming a department whose namespace issues no id would not
+           enable it.</p>
+        {% endif %}
     </div>
     <p class="lede">A request is an intent, not a publication. Only
        <code>fn_task_submit</code> returning a post id makes a task, and

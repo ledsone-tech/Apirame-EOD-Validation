@@ -56,53 +56,50 @@ from collector import publish_requests as pr
 from collector import task_identity as ti
 
 from . import ph_teams, sheet_registry
+from . import publish_departments as pdept
 
-#: Team 18 only, on the written instruction. The other four teams have
-#: their own workbooks and their own Apps Script request files, but their
-#: publisher contracts, identity mappings and authorisations have not
-#: been verified, and enrolling a task for a publisher that may not be
-#: allowed to publish it would be discovered at submission time, on a
-#: real task, in front of a lead.
-ENROLLED_TEAMS = ("team18",)
-
-#: The switch that lets this write anything at all, OFF unless set.
+#: Which departments may enrol is decided by `publish_departments`,
+#: against three gates: a publishing contract, a Task ID namespace
+#: approved for AUTOMATIC issuing, and that department's own armed
+#: switch. It is deliberately not a list here - a department cannot be
+#: enabled by editing this module.
 #:
-#: Requirement 12: live production publishing stays off until Suman's
-#: specific approval, the database write permissions and the
-#: duplicate-prevention requirements are confirmed. Writing a
-#: PUBLISH_REQUESTED row is not itself a publication - the worker is
-#: dry-run unless started with `--live`, and both Central Queue jobs are
-#: installed without it - but a tab accumulating real requests WOULD
-#: publish them the moment a live worker started, and nobody would have
-#: approved those tasks individually. So the default is a dry run that
-#: reports exactly what it would have written.
-#:
-#: Set DEPARTMENT_EOD_ENROL_PUBLISH=1 in the environment to arm it. It is
-#: an environment variable rather than a config file because this host's
-#: filesystem does not outlive the request, and a flag that silently
-#: resets to ON after a redeploy would be worse than no flag.
-ENROL_SWITCH = "DEPARTMENT_EOD_ENROL_PUBLISH"
+#: Kept as a name because the tests and the page both ask "which are
+#: enrolled right now", and the answer has to come from the gates.
+def enrolled_teams() -> tuple:
+    """The departments that may write a request at this moment."""
+    return pdept.enrolled_departments()
 
 
-def enrolment_armed() -> bool:
-    """True only when the switch is explicitly set to an on-value."""
-    return os.environ.get(ENROL_SWITCH, "").strip().lower() in (
-        "1", "true", "yes", "on")
+ENROL_SWITCH = pdept.GLOBAL_SWITCH
 
 
-def arming_note() -> str:
-    """What the page should say about the switch, either way."""
-    if enrolment_armed():
-        return (f"Automatic publish requests are ARMED ({ENROL_SWITCH} is "
-                f"set): a confirmed save writes a real PUBLISH_REQUESTED "
-                f"row. Nothing is published by that row until a worker "
-                f"started with --live claims it.")
-    return (f"Automatic publish requests are in DRY RUN: {ENROL_SWITCH} "
-            f"is not set, so the request row is computed and shown and "
-            f"NOT written. The task itself is saved normally and the "
-            f"17:45 pass still publishes it. Arming this needs Suman's "
-            f"approval, confirmed database write permissions and the "
-            f"duplicate-prevention requirements signed off.")
+def enrolment_armed(team_key: str = pdept.GLOBAL_SWITCH_TEAM) -> bool:
+    """True only when THIS department's switch is set to an on-value.
+
+    Requirement 12 held writes off until the approval, the database
+    write permissions and the duplicate-prevention requirements were
+    confirmed. Approval has now been given for automatic publishing, but
+    it is still per department: the switch is what records that a given
+    department's mapping and publisher have been checked, and arming one
+    must not arm another.
+    """
+    return pdept.is_armed(team_key)
+
+
+def arming_note(team_key: str = pdept.GLOBAL_SWITCH_TEAM) -> str:
+    """What the page should say about this department, either way."""
+    r = pdept.readiness(team_key)
+    if r.enrollable:
+        return (f"Automatic publish requests are ARMED for {r.label} "
+                f"({r.switch} is set): a confirmed save writes a real "
+                f"PUBLISH_REQUESTED row for {r.bot}. That row is "
+                f"published only when a worker started with --live "
+                f"claims it.")
+    return (f"Automatic publish requests are in DRY RUN for {r.label}: "
+            f"the request row is computed and shown and NOT written. "
+            f"The task itself is saved normally and the 17:45 pass still "
+            f"publishes it. {r.reason}")
 
 
 #: Outcomes. Only `ENROLLED` means a request row now exists.
@@ -152,7 +149,13 @@ class Enrolment:
 
 
 def is_enrolled_team(team_key: str) -> bool:
-    return str(team_key) in ENROLLED_TEAMS
+    """Whether this department may write a request right now.
+
+    Delegates to the gates. The name is kept because it reads as the
+    question the page asks, but the answer is no longer a membership
+    test against a list in this file.
+    """
+    return pdept.readiness(team_key).enrollable
 
 
 def _now(now=None) -> datetime:
@@ -206,15 +209,12 @@ def enrol(*, team_id, temp_ref: str, work_date: str, requested_by: str,
 
     if team is None:
         return no(REFUSED, f"'{team_id}' is not a PH team.")
-    if not is_enrolled_team(team.key):
-        return no(NOT_ENROLLED_TEAM,
-                  f"Automatic publishing is enabled for Team 18 only. "
-                  f"{team.short_name} keeps its existing workflow "
-                  f"unchanged: its publisher contract, identity mapping "
-                  f"and authorisation have not been verified, and a task "
-                  f"enrolled for a publisher who may not be allowed to "
-                  f"publish it would fail at submission time, on real "
-                  f"work, in front of a lead.")
+    ready = pdept.readiness(team.key)
+    if not ready.enrollable and ready.state != pdept.NOT_ARMED:
+        # A contract or namespace blocker is a refusal, not a dry run:
+        # there is no arming that would make this department work, so
+        # saying "would have written" would be false.
+        return no(NOT_ENROLLED_TEAM, ready.reason)
 
     entry = sheet_registry.for_group(team.key)
     if not entry.usable:
@@ -263,7 +263,7 @@ def enrol(*, team_id, temp_ref: str, work_date: str, requested_by: str,
     # arm it by passing commit: `commit` says "the user confirmed", the
     # switch says "this deployment is allowed to write requests", and
     # both are required.
-    if commit and not enrolment_armed():
+    if commit and not enrolment_armed(team.key):
         commit = False
 
     request_id = pr.request_id(str(work_date).strip(), ref, 1)
@@ -325,7 +325,8 @@ def enrol(*, team_id, temp_ref: str, work_date: str, requested_by: str,
     if not commit:
         return Enrolment(
             DRY_RUN,
-            f"Request {request_id} was NOT written. {arming_note()}",
+            f"Request {request_id} was NOT written. "
+            f"{arming_note(team.key)}",
             request_id=request_id, temp_ref=ref, work_date=work_date,
             written=cells)
 
@@ -424,7 +425,7 @@ def worker_health(*, team_id=18, client=None, now=None) -> WorkerHealth:
     telling a lead their task is stuck when it may be publishing.
     """
     team = ph_teams.team(team_id)
-    if team is None or not is_enrolled_team(team.key):
+    if team is None or not pdept.readiness(team.key).has_contract:
         return WorkerHealth(WORKER_UNKNOWN,
                             "Automatic publishing is Team 18 only, so no "
                             "worker is expected for this team.")

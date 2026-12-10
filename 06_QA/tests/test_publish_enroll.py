@@ -14,6 +14,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "04_Build"))
 
 from collector import publish_requests as pr                    # noqa: E402
+from department_eod import publish_departments as pdept
 from department_eod import publish_enroll as pe                  # noqa: E402
 
 DAY = "2026-12-10"
@@ -260,15 +261,35 @@ def test_no_work_date_means_no_request_id_and_no_row():
 # --- team isolation ----------------------------------------------------------
 
 @pytest.mark.parametrize("team_id", [19, 20, 22, 23])
-def test_only_team18_is_enrolled(team_id):
-    """Requirement 9: the other four keep their existing workflow."""
+def test_a_manual_only_namespace_is_not_enrolled(team_id):
+    """Those four keep their existing workflow, and the reason is their
+    Task ID namespace, not a list in the enrolment module.
+
+    A publish request is keyed on a Task ID. Under MANUAL_ONLY the
+    issuer writes no cell, so a dashboard save never receives one, and
+    the request could only name an id that does not exist."""
     ws = FakeWorksheet()
     got = pe.enrol(team_id=team_id, temp_ref="TMP-18-0001", work_date=DAY,
                    requested_by="mgmt", commit=True,
                    client=FakeClient(ws))
     assert got.state == pe.NOT_ENROLLED_TEAM
     assert ws.appended == []
-    assert "Team 18 only" in got.reason
+    assert "MANUAL_ONLY" in got.reason
+
+
+@pytest.mark.parametrize("team_id", [19, 20, 22, 23])
+def test_arming_a_manual_only_team_does_not_enrol_it(team_id, monkeypatch):
+    """The switch is the LAST gate, never the only one. Setting a
+    department's flag must not buy it a capability its namespace
+    approval does not give it."""
+    key = f"team{team_id}"
+    monkeypatch.setenv(pdept.switch_for(key), "1")
+    ws = FakeWorksheet()
+    got = pe.enrol(team_id=team_id, temp_ref=f"TMP-{team_id}-0001",
+                   work_date=DAY, requested_by="mgmt", commit=True,
+                   client=FakeClient(ws))
+    assert got.state == pe.NOT_ENROLLED_TEAM
+    assert ws.appended == []
 
 
 def test_an_unknown_team_is_refused():
@@ -280,11 +301,30 @@ def test_an_unknown_team_is_refused():
     assert ws.appended == []
 
 
-def test_the_enrolled_team_list_is_exactly_team18():
-    assert pe.ENROLLED_TEAMS == ("team18",)
+def test_nothing_is_enrolled_until_its_own_switch_is_armed(monkeypatch):
+    """Team 18 passes the contract and namespace gates, so the switch is
+    all that stands between it and writing - which is the point."""
+    for key in pdept.known_departments():
+        monkeypatch.delenv(pdept.switch_for(key), raising=False)
+    monkeypatch.delenv(pdept.GLOBAL_SWITCH, raising=False)
+    assert pe.enrolled_teams() == ()
+
+    monkeypatch.setenv(pdept.switch_for("team18"), "1")
+    assert pe.enrolled_teams() == ("team18",)
     assert pe.is_enrolled_team("team18") is True
-    for other in ("team19", "team20", "team22", "team23"):
+    for other in ("team19", "team20", "team22", "team23", "dm", "ebay"):
         assert pe.is_enrolled_team(other) is False
+
+
+def test_the_global_switch_arms_team18_and_nothing_else(monkeypatch):
+    """The flag already set in production was introduced for Team 18.
+    It must not silently arm a department nobody has approved."""
+    for key in pdept.known_departments():
+        monkeypatch.delenv(pdept.switch_for(key), raising=False)
+    monkeypatch.setenv(pdept.GLOBAL_SWITCH, "1")
+    assert pdept.is_armed("team18") is True
+    for other in ("team19", "team20", "team22", "team23", "dm", "ebay"):
+        assert pdept.is_armed(other) is False
 
 
 # --- failures are reported, never guessed ------------------------------------

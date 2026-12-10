@@ -5165,3 +5165,142 @@ real requests would publish them all the moment a worker started with
 `commit` alone cannot arm it: `commit` means the user confirmed, the
 switch means this deployment may write requests, and both are required.
 Arming does not bypass any refusal.
+
+### 1.39 Automatic enrolment, per department — IMPLEMENTED 2026-12-10
+
+Management approval for automatic task publishing was confirmed on
+2026-12-10. The instruction was to extend enrolment to all five PH teams
+and every other supported department, using each one's verified
+publishing contract, and to leave a department DISABLED with its exact
+blocker where that contract is not verified.
+
+#### Seven departments, three gates, and a list nobody can edit
+
+`publish_departments` judges each department against gates, not against
+a roster. Adding a department is not a code change; it is approving that
+department's Task ID namespace and arming its switch. Nothing below can
+be satisfied by editing the module.
+
+1. **A publishing contract.** `publish_profile` must know the
+   department, which gives its bot identity and `source_ref` prefix.
+   Without both there is no request the worker could act on and nothing
+   that could recognise the task again.
+2. **A Task ID namespace approved for AUTOMATIC issuing.**
+3. **That department's own armed switch**,
+   `DEPARTMENT_EOD_ENROL_PUBLISH_<KEY>`.
+
+The switch is deliberately **last**. Arming a department whose namespace
+is MANUAL_ONLY does not enable it, and a test asserts that.
+
+#### The real blocker, measured
+
+| Department | Contract | Namespace | Enrolment |
+|---|---|---|---|
+| Team 18 / Utharsika | `TEAM18_QUEUE` | `TMP-18-` **AUTOMATIC** | **ENABLED** |
+| Team 19 / Thuwaraga | `TEAM19_QUEUE` | `TMP-19-` MANUAL_ONLY | blocked |
+| Team 20 / Renuha | `TEAM20_QUEUE` | `TMP-20-` MANUAL_ONLY | blocked |
+| Team 22 / Jubista | `TEAM22_QUEUE` | `TMP-22-` MANUAL_ONLY | blocked |
+| Team 23 / Jasmini | `TEAM23_QUEUE` | `TMP-23-` MANUAL_ONLY | blocked |
+| Digital Marketing | `DM_QUEUE` | `TMP-DM-` MANUAL_ONLY | blocked |
+| eBay | `EBAY_QUEUE` | `TMP-EBAY-` MANUAL_ONLY | blocked |
+
+Six of the seven are blocked by **gate 2**, and that is not a
+technicality. A publish request is keyed on a Task ID; the worker
+rejects a queue row without one; and the dashboard cannot issue one
+because `sheet_writer.PROTECTED_COLUMNS` forbids it — a form that can
+write `Task ID`, `BP Ref` and `Sync Status` can fake a publishing state.
+Under MANUAL_ONLY the issuer writes **no cell** and exits 3, by a dated
+written approval per team (Apirame, 2026-11-27 to 2026-12-04).
+
+So those six have no route from "saved on the dashboard" to "has an id",
+and enrolling them would produce requests the worker must refuse — on
+real work, in front of a lead. Flipping MANUAL_ONLY to AUTOMATIC is a
+decision about **who may mint identifiers on a shared board**, taken per
+team and recorded with its approver. It is not implied by approval to
+publish automatically, and the module will not infer it.
+
+Their existing workflow is unchanged and is not broken: a lead's Apps
+Script Publish menu still works, and the 17:45 pass still publishes
+every eligible row.
+
+#### Worker liveness is reported, not gated
+
+A request for a department whose worker is stopped is not wrong, it is
+waiting: the row is durable and is claimed when the worker next runs.
+Gating on liveness would mean refusing to record intent during a
+restart. Verified 2026-12-10: all six `*_Publish_Request_Worker` tasks
+(DM, Team 18, 19, 20, 22, 23) are Running with `--live` on a 20s
+interval. There is no eBay worker, so eBay would not have a 20-second
+path even with its namespace approved.
+
+#### The running workers are a DIFFERENT checkout, and were verified
+
+The five PH workers run from `Peries-EOD-Validation-Team-Configurable`
+(branch `feature/team18-three-source-eod`, head `03fa3fe`) and DM from
+`dm-eod-d1` — not from this repo. The request contract was therefore
+compared field by field across all three checkouts before arming
+anything: `TAB`, `COLUMNS`, `STATES`, `CLAIMABLE`, `OPEN`, `TERMINAL`,
+`MAX_ATTEMPTS`, `HEARTBEAT_CELL`, `STALE_PROCESSING_MINUTES` and the
+`Request ID` format are **identical**. The only difference is
+`dedupe_claimable`, which exists here and not there: an addition, so the
+live workers read a dashboard-written row correctly.
+
+The consequence is honest: duplicate *resolution* is weaker on the live
+workers until that checkout is updated, because they claim with
+`claimable`. Duplicate *publication* is unaffected, since
+`existing_submission` is in all three.
+
+#### Atomic duplicate prevention: PREPARED, NOT APPLIED
+
+The instruction said never to treat a read-before-insert lookup alone as
+a guaranteed concurrency lock. Measured on `staging_ai.person_board_post`
+in `order_management_copy`:
+
+- `person_board_post_pkey` is on `post_id`, not `source_ref`.
+- `person_board_post_source_ref_idx` is `(staff_id, source_ref)` and is
+  **NOT unique**.
+- `person_board_post_gap_ledger_src_uk` IS unique on
+  `(source_ref, staff_id)` but only `WHERE created_by = 'Daily gap
+  ledger'`, which excludes every queue bot.
+
+So there is no atomic guard today, and `existing_submission` is exactly
+the read-before-insert the instruction names. In practice it has held —
+36 queue posts across TEAM18/20/22/23, zero duplicates — but practice
+is not a constraint.
+
+`05_Database/migrations/2026-12-10_queue_source_ref_unique.sql` adds the
+real one, scoped `WHERE created_by LIKE '%\_QUEUE via fn\_task\_submit'`.
+It is **not table-wide on purpose**: across all 27,752 rows, 54 groups
+and 80 excess rows share a `(source_ref, staff_id)` under other bots —
+`Grok Bot t35u` has 15 posts on one `source_ref` — so a table-wide
+unique index would be a false statement about the data and would fail to
+build. The `_QUEUE` bots are strictly 1:1.
+
+It is **not applied**: `CREATE INDEX` needs ownership of the table,
+which belongs to `dbhub_mcp`. This session's role, `mcp_dbhub`, has
+schema CREATE but is not the owner, and its connection is read-only in
+any case. Applying it needs `dbhub_mcp` or a superuser in a read-write
+session.
+
+Once applied, a race ends correctly: `fn_task_submit` is a bare INSERT
+with no `ON CONFLICT` and no exception block, so the loser gets a unique
+violation recorded as FAILED, and its retry finds the winner's post and
+returns RECOVERED. One task, one post, one reference, and the near-miss
+becomes visible instead of silent.
+
+#### TMP-18-0010 stays excluded, with evidence
+
+Its request is `FAILED`, attempts 1 of 3, `bp_ref` empty — it failed
+because KIND:GENERAL was CLOSED (SELFTEST FAIL LPT-022-L1 at 05:41,
+closed by `dbhub_mcp` at 05:45). `CLAIMABLE` is `(PUBLISH_REQUESTED,)`
+only, so nothing retries a FAILED row on its own; `retryable` is
+advisory, meaning a human may click Publish again to make a NEW request.
+Its queue row is CANCELLED, so `eligible_rows` skips it regardless.
+Pinned by a test asserting such a row does not even open a connection.
+
+#### Enabling a worker publishes no backlog
+
+Arming enrolment changes only what happens on a *future* dashboard save.
+It runs no sweep, and `eligible_for_enrolment` takes no client and
+performs no I/O. The existing `PUBLISH_REQUESTED` backlog is empty:
+0 claimable rows on Team 18 today.
