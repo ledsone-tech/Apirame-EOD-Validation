@@ -6,6 +6,27 @@ PASS: no BP reference, because the board scope is shut.**
 Deployed `8c6113a`. 5001 tests pass (2 pre-existing live-Google
 failures).
 
+## 2026-12-10, later: RBAC is IN PRODUCTION
+
+Production is `e84b80e` on `integration/rbac-publishing-2026-12-10`
+(`yarl-eod-validation-preview-gdocrzu4s`), which is the publishing branch
+at `c8ac521` plus the three-role RBAC. Rollback target
+`yarl-eod-validation-preview-810j0fgut` (`8c6113a`) is retained.
+
+Publishing behaviour is unchanged by it: **no runtime file differs**
+between `8c6113a` and `c8ac521` - the six commits were docs, tests and one
+PowerShell installer nothing calls.
+
+Two platform findings came out of the deploy, both in CONTRACT.md:
+§1.47, a Vercel **Sensitive** variable is not available to the build, which
+made every commit unbuildable for a while, production's own included;
+§1.48, `vercel deploy` in a worktree creates a project named after the
+directory instead of deploying to the linked one.
+
+Still owed: the role-by-role production check needs three account
+passwords from `PH_USERS` (a Vercel Secret), and three stray projects
+(`integ`, `base`, `live`) need a human approval to delete.
+
 ## Parallel track: `feature/rbac-three-roles` (worktree `Apirame-RBAC`)
 
 Separate branch, separate worktree, **nothing deployed**. Production is

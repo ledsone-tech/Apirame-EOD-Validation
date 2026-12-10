@@ -6102,3 +6102,65 @@ build, so the migration is safe to leave in place.
    source.
 5. D1 (unsatisfied, §7 DM-7), D2 (the developer's, no LLM), the S-series
    records. No BLOS key claimed.
+### 1.47 A Sensitive variable is not a build variable — DEPLOYED 2026-12-10
+
+For part of 2026-12-10 **every commit of this project was unbuildable**,
+the one already serving production included. Worth writing down, because
+nothing about the symptom pointed at the cause.
+
+Vercel's Python builder imports the Django settings module during the
+**build**, to find the WSGI application and run `collectstatic`. A Vercel
+**Sensitive** environment variable is exposed at runtime and **not to the
+build step**. All twelve of this project's variables are Sensitive, so
+`DJANGO_SECRET_KEY` is legitimately absent during a build, and
+`ph_host/settings.py` answered that with
+`raise RuntimeError("DJANGO_SECRET_KEY is not set")`. The deployment died
+before any of our code ran, and the message Vercel surfaced was
+`Failed to read Django application settings from /vercel/build/manage.py`
+with the actual exception truncated off the end of the traceback.
+
+**How it was pinned on the platform rather than on the change**, in the
+order the evidence arrived:
+
+1. The integration branch failed. Plausibly mine.
+2. The publishing base, with no RBAC present, failed **identically**.
+3. `8c6113a` — the commit production was serving at that moment — failed
+   identically. A commit that is live cannot be broken by code, so the
+   build environment had changed underneath it.
+4. Identical on CLI 64.2.0 and 68.9.0, which rules the CLI out: the build
+   runs on Vercel's side regardless of which CLI uploads it.
+
+**The fix keeps the guard and moves it.** The guard never meant "refuse
+to import"; it meant "never serve with an invented key". So a build is
+allowed to finish the import with a throwaway key, `settings` sets
+`SECRET_KEY_IS_THROWAWAY`, and `vercel_app/wsgi.py` refuses the moment it
+would matter. That is **stricter** than what it replaced: the old check
+was satisfied by any non-empty value present at import time, while the
+new one is made inside the process that answers requests, so no
+build-time condition can satisfy it on a request's behalf. The check sits
+**above** the bootstrap `try/except`, which deliberately logs and carries
+on, because this must not. A request cannot claim to be a build: the
+signal is `CI`, which Vercel sets during a build and not inside a running
+function, and a test asserts the detector reads nothing a request could
+supply. Tests: `06_QA/tests/test_build_time_settings_import.py`.
+
+**The alternative, not taken:** changing `DJANGO_SECRET_KEY` from
+Sensitive to plain Encrypted would also have worked, by making it visible
+to the build. It makes a signing key readable to anyone with CLI access
+to the project, to fix a problem that is not about secrecy.
+
+### 1.48 Three stray Vercel projects, and why — 2026-12-10
+
+`vercel deploy` run inside a git worktree deployed to a **new project
+named after the directory**, not to the linked one: `integ`, `base` and
+`live` were created by three of those commands. A worktree carries no
+`.vercel/`, and the CLI's answer to an unlinked directory is to create a
+project rather than to refuse. The deploy that looked like it had failed
+to reach production had in fact succeeded somewhere else.
+
+The fix is to copy `.vercel/project.json` from the main checkout into the
+worktree before deploying. Nothing was exposed - a new project has no
+environment variables, so `DJANGO_SECRET_KEY` was absent and §1.47's
+runtime guard refused to serve - but the deployment command's own report
+of success is not evidence that it went where it was aimed. **Read back
+which deployment is live, never the deploy command's exit code.**
