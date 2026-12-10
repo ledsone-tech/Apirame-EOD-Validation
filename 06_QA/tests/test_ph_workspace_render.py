@@ -77,8 +77,6 @@ def all_five_configured(monkeypatch):
 @pytest.fixture
 def reading(monkeypatch):
     tabs = {name: rows_for(name) for name in ph_tabs.SCHEMA}
-    tabs["Today's Assignments"] = list(BANNER) + [
-        ["Work Date", "Employee", "Staff ID"], [DAY, "Utharsika", "136"]]
     answer = ph_sheet.Reading(ph_sheet.FRESH, tabs=tabs, read_at=1000.0,
                               title="Fake workbook")
     monkeypatch.setattr(views.ph_sheet, "cached", lambda **_k: answer)
@@ -143,6 +141,7 @@ def test_the_tab_strip_offers_all_six(reading, signed_in_manager):
 # --- the columns actually reach the HTML ------------------------------------
 
 @pytest.mark.parametrize("tab,sheet,count", [
+    ("assignments", "Today's Assignments", 16),
     ("tasks", "Central Task Queue", 20),
     ("qa0900", "09-00 Assignment QA", 17),
     ("escalations", "Escalation History", 22),
@@ -176,8 +175,6 @@ def test_the_lead_view_still_reaches_every_column_in_the_detail(
 def test_the_page_names_the_worksheet_each_figure_came_from(
         reading, signed_in_manager):
     for item in workspace.TABS:
-        if item.key == "assignments":
-            continue
         body = html(get(signed_in_manager, team="team18", tab=item.key))
         assert escaped(workspace.SOURCE_TAB[item.key]) in body, item.key
 

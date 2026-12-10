@@ -52,6 +52,16 @@ UNAVAILABLE = "SOURCE_UNAVAILABLE"
 #: The columns verified in all five workbooks on 2026-12-10. Used to
 #: detect drift, never to decide what to render.
 SCHEMA = {
+    # 16 columns, header on row 4. Verified identical across all five
+    # workbooks on 2026-12-10. This tab also carries the Add Task form,
+    # so its KPI row and button stay; the worksheet's own table is shown
+    # beneath them rather than instead of them.
+    "Today's Assignments": (
+        "Work Date", "Assigned At", "Actual Collected At", "Employee",
+        "Staff ID", "BP Task ID", "Task Title / Description", "Priority",
+        "Deadline", "Assignment Source", "Assigned By", "Attribution",
+        "Publisher / Created By", "PostgreSQL Status",
+        "Employee Sheet Visibility", "Verification Result"),
     "Central Task Queue": (
         "Task ID", "BP Ref (Phase 2)", "Assigned To", "Publisher",
         "Task Title", "Instructions", "Deliverable", "Acceptance Criteria",

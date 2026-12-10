@@ -43,3 +43,12 @@
         </tbody>
     </table>
 </div>
+
+{% comment %}
+The worksheet's own 16 columns, beneath the counters rather than instead
+of them. The counters answer "who has work today"; the table is where
+the Assignment Source, the Attribution, the PostgreSQL Status and the
+Employee Sheet Visibility actually are, and those are the columns that
+say whether a task reached the person at all.
+{% endcomment %}
+{% include "department_eod/_ph_table.html" %}
