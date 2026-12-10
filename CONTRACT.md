@@ -5403,7 +5403,7 @@ machine. The plan's checklist makes the point that matters: a second
 machine able to publish makes the single-writer lock false, so the
 uniqueness migration must be applied before any publisher moves.
 
-### 1.43 Three access roles, and the team scope that did not exist — IMPLEMENTED 2026-12-10
+### 1.45 Three access roles, and the team scope that did not exist — IMPLEMENTED 2026-12-10
 
 The requester confirmed on 2026-12-10 that **three** access roles are
 required and no others: `MAIN_ADMIN`, `DEPARTMENT_HEAD`, `TEAM_LEADER`.
@@ -5581,7 +5581,7 @@ must be written by the developer with no LLM assistance.** The S-series
 results are the developer's to file. No BLOS key is claimed; all 113
 under `department = 'eod engine'` remain `proposed`.
 
-### 1.44 The RBAC production-readiness review — REVIEW 2026-12-10
+### 1.46 The RBAC production-readiness review — REVIEW 2026-12-10
 
 The three-role model of §1.43 reviewed for production integration. The
 code is ready and compatible; **it was not deployed**, for two reasons
@@ -5668,12 +5668,23 @@ indistinguishably from a verified one.
 
 #### Compatible with the publishing work
 
-Merged with `origin/feature/all-department-eod-dashboard` at `bb4e11a`
-in a throwaway worktree. One conflict, in `CONTRACT.md` only, where both
-branches had appended a `### 1.41`. Theirs keep 1.41 and 1.42; this work
-renumbered itself to 1.43 **on its own branch**, so the merge is now
-clean. Full suite on the merged tree: **5188 collected = 5137 passed + 2
-failed + 49 skipped**, the two being the documented pre-existing pair.
+Merged with `origin/feature/all-department-eod-dashboard` in a throwaway
+worktree. **No code conflict.** The only conflict is in `CONTRACT.md`,
+and it is positional rather than semantic: both branches append sections
+to the end of the same file, so git reports a conflict every time even
+when the content does not overlap. Resolution is to keep both sides in
+order.
+
+Correcting an earlier claim in this file: renumbering these sections does
+**not** make the merge clean. It was renumbered 1.41 → 1.43 to clear a
+duplicate, the other branch then added its own 1.43, and the positional
+conflict was never about the numbers. **The section numbers here are
+provisional and are the merger's to assign.** They currently read 1.45
+and 1.46, clear of that branch at `9912e99`.
+
+Full suite on the merged tree: **5188 collected = 5137 passed + 2 failed
++ 49 skipped**, the two being the documented pre-existing pair - measured
+against `bb4e11a`, before the two commits that followed it.
 
 #### Why it was not deployed, and that is the finding
 

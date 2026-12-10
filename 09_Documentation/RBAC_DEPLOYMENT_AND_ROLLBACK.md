@@ -75,11 +75,20 @@ sound options:
 
 ## 3. Compatibility, already proven
 
-`feature/rbac-three-roles` merged with `origin/feature/all-department-eod-dashboard`
-at `bb4e11a`: one conflict, in `CONTRACT.md` only, where both branches had
-appended a `### 1.41`. Theirs keep 1.41 and 1.42; the RBAC section is
-renumbered **1.43**, which is already done on the branch, so the merge is
-now clean.
+`feature/rbac-three-roles` merged with
+`origin/feature/all-department-eod-dashboard`: **no code conflict at all.**
+
+The only conflict is `CONTRACT.md`, and it is **positional, not
+semantic**: both branches append sections to the end of the same file, so
+git reports a conflict on every merge even though the content does not
+overlap. Resolve it by keeping both sides in order — nothing has to be
+reconciled.
+
+Renumbering does not avoid it. This branch renumbered 1.41 → 1.43 to
+clear a duplicate; the other branch then added its own 1.43. **The
+section numbers on this branch are provisional and are the merger's to
+assign.** They currently read 1.45 and 1.46, clear of that branch at
+`9912e99`.
 
 Full suite on the merged tree: **5188 collected = 5137 passed + 2 failed +
 49 skipped**, the two failures being the documented pre-existing pair.

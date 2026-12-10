@@ -5,7 +5,7 @@ pushed. Four commits: `b1f973e` the model, `7a55652` the enforcement,
 `3911586` the assignment tool, `fb1ab35` the records.
 **Not deployed** — deliberately; see below.
 
-Contract: `CONTRACT.md` §1.43. Operating note:
+Contract: `CONTRACT.md` §1.45. Operating note:
 `09_Documentation/RBAC_THREE_ROLES.md`.
 
 ## What the requester asked for
