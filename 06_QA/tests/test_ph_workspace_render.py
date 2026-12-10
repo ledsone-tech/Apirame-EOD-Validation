@@ -327,3 +327,28 @@ def test_the_selected_team_survives_a_tab_change(reading,
     body = html(get(signed_in_manager, team="team22", tab="tasks"))
     for item in workspace.TABS:
         assert f'href="?team=team22&amp;tab={item.key}' in body, item.key
+
+
+# --- the worksheet's table is identifiable ----------------------------------
+
+@pytest.mark.parametrize("tab,sheet", [
+    ("assignments", "Today's Assignments"),
+    ("tasks", "Central Task Queue"),
+    ("qa0900", "09-00 Assignment QA"),
+    ("escalations", "Escalation History"),
+    ("summary", "EOD Summary"),
+    ("validation", "15-00 EOD Validation"),
+])
+def test_the_worksheet_table_names_its_source_in_the_markup(
+        reading, signed_in_manager, tab, sheet):
+    """So a reader - and a production check - can tell this table apart
+    from a panel's own summary table on the same page."""
+    body = html(get(signed_in_manager, team="team18", tab=tab))
+    assert f'data-source-tab="{escaped(sheet)}"' in body
+
+
+def test_exactly_one_worksheet_table_per_panel(reading, signed_in_manager):
+    """Two would mean a panel is reading a second worksheet."""
+    for item in workspace.TABS:
+        body = html(get(signed_in_manager, team="team18", tab=item.key))
+        assert body.count("data-source-tab=") == 1, item.key

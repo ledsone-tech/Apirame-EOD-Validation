@@ -52,7 +52,15 @@ instead of reflowing and losing its row relationships.
 
     {% if panel.table.has_rows %}
     <div class="table-scroll">
-        <table class="data">
+        {% comment %}
+        data-source-tab names the worksheet these columns came from. It
+        is an attribute, not a style or a script: it lets a reader and
+        the production checks tell this table apart from a panel's own
+        summary table on the same page, which is how the first run of
+        those checks counted 8 + 16 columns and called a correct page
+        wrong.
+        {% endcomment %}
+        <table class="data" data-source-tab="{{ panel.source_tab }}">
             <thead>
                 <tr>
                 {% if show_all_columns %}
