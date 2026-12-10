@@ -5403,7 +5403,7 @@ machine. The plan's checklist makes the point that matters: a second
 machine able to publish makes the single-writer lock false, so the
 uniqueness migration must be applied before any publisher moves.
 
-### 1.41 Three access roles, and the team scope that did not exist — IMPLEMENTED 2026-12-10
+### 1.43 Three access roles, and the team scope that did not exist — IMPLEMENTED 2026-12-10
 
 The requester confirmed on 2026-12-10 that **three** access roles are
 required and no others: `MAIN_ADMIN`, `DEPARTMENT_HEAD`, `TEAM_LEADER`.
@@ -5580,3 +5580,130 @@ binary rule with a number and a date exists for an access model. **D2
 must be written by the developer with no LLM assistance.** The S-series
 results are the developer's to file. No BLOS key is claimed; all 113
 under `department = 'eod engine'` remain `proposed`.
+
+### 1.44 The RBAC production-readiness review — REVIEW 2026-12-10
+
+The three-role model of §1.43 reviewed for production integration. The
+code is ready and compatible; **it was not deployed**, for two reasons
+that are not engineering ones, both recorded here rather than worked
+around.
+
+#### The live configuration cannot be read from a terminal, by design
+
+`DEPARTMENT_EOD_ACCESS_JSON` is a Vercel **secret**. `vercel env pull`
+writes `[SENSITIVE]` in its place and no CLI reads it back, which is
+correct — it names people. So the audit was built to run where the value
+already is, and to emit nothing that identifies anybody:
+`manage_access.py --from-env --check --redact` replaces every username
+with `user-<6 hex of sha256(name)>`.
+
+The first version of `--redact` **leaked every denied user's name**
+anyway: `describe()` prints the resolver's own reason, and that reason
+quotes the username — `no access entry for 'jsmith'`. A pseudonymised
+label is not enough on its own when the text beside it is verbatim. Found
+by running it and grepping the output for each real name, not by reading
+the code. Fixed, and pinned by a test that asserts the absence of four
+names rather than the presence of four pseudonyms.
+
+`--migrate --from-env --write` with no `--file` is refused outright: it
+would write a file naming people into the repository working tree, which
+is the one thing the variable exists to avoid.
+
+#### The migration changes spelling, not access
+
+`ALL → MAIN_ADMIN`, `DEPARTMENT → DEPARTMENT_HEAD`. Every entry is
+resolved **before and after** on `(kind, departments, teams, staff_id)`,
+and if any single one of them would open a different set the **whole**
+migration is refused — all or nothing, because a half-applied access
+migration is the state nobody can reason about. A typo that grants
+nothing keeps granting nothing: preserving access means preserving the
+absence of it, not quietly repairing a slug nobody approved.
+
+**`SELF` is not migrated**, and there is nothing to migrate it to:
+`TEAM_LEADER` would widen one person's own rows to a whole team, and
+deleting the entry would lock the holder out. The guard sits in `migrate`
+*before* the mapping table is consulted, so a later edit to that table
+cannot quietly promote an employee; a test pins exactly that.
+
+#### `/admin/` cannot be narrowed by the access file, and was reviewed separately
+
+* `/admin/` is live on production and registers User and Group — the only
+  models installed, since `dashboard` and `department_eod` declare none.
+* Accounts come from `PH_USERS`, re-applied on every cold start by
+  `ph_host.bootstrap.restore_accounts`, which sets `is_superuser`,
+  `is_staff`, `is_active` and the password and grants **no permission and
+  no group** to anybody. So a bare `staff: true` account reaches the admin
+  index and finds it empty.
+* A `superuser: true` account is scope `ALL` **whatever the access file
+  says**. That is the break-glass path and is deliberate. What it must not
+  be is invisible: role authority otherwise lives in two places, and an
+  audit reading only the access file would report one main admin while
+  production had three. `--check` now reads `PH_USERS` too and lists them
+  as unaudited main admins. The recommendation is one break-glass account
+  and `MAIN_ADMIN` entries for everyone else.
+* Editing the access file cannot demote a superuser. Worth knowing before
+  someone tries; a test pins it.
+
+#### Mappings verified against authorized sources
+
+**The five PH teams: verified live, read-only.** All five resolve from
+`~/.eod_secrets/department_eod_sheets.json` — outside the repository — to
+**five distinct** workbooks, `CONFIGURED`, no duplicate id, and all five
+read `FRESH` for work date 2026-12-09 through `source_health.check()`,
+one worksheet per workbook.
+
+**Digital Marketing: established as a department, mapping still
+unverified.** `config/dm_pilot.json` carries it as "Digital Marketing"
+with a 16-person roster at readiness `CONFIG_ONLY`, and it has its own
+scheduled jobs and its own Task ID namespace (§1.7), so it is a real
+supported department and assignable — which is what §1.43 added it for.
+What is **not** verified is the alignment-table mapping: nobody has
+counted its staff or its rows against `staging_ai.eod_task_alignment_daily`.
+Reading a credential to do so was refused by this environment's own
+guard, and that refusal was not worked around. So Digital Marketing is
+the least verified of the five departments, it is `PROVISIONAL`, its
+`mapping_owed` says what is missing, and a test pins that some template
+surfaces `mapping_note` — without which an unverified tab renders
+indistinguishably from a verified one.
+
+#### Compatible with the publishing work
+
+Merged with `origin/feature/all-department-eod-dashboard` at `bb4e11a`
+in a throwaway worktree. One conflict, in `CONTRACT.md` only, where both
+branches had appended a `### 1.41`. Theirs keep 1.41 and 1.42; this work
+renumbered itself to 1.43 **on its own branch**, so the merge is now
+clean. Full suite on the merged tree: **5188 collected = 5137 passed + 2
+failed + 49 skipped**, the two being the documented pre-existing pair.
+
+#### Why it was not deployed, and that is the finding
+
+Production ran **`8c6113a`** (`yarl-eod-validation-preview-810j0fgut`),
+deployed from `feature/all-department-eod-dashboard` by the other
+session. That branch had **four commits beyond production** that it had
+not deployed: `b4236f3`, `70bb68a`, `06503f8`, `bb4e11a`. This branch is
+forked from `70bb68a`, already ahead of production.
+
+So deploying it would also have shipped another session's undeployed
+work — the one thing the brief forbids. Which tree goes to production is
+therefore a coordination decision, not an engineering one. The procedure,
+the two gates, the per-role verification matrix and the rollback are
+written up in `09_Documentation/RBAC_DEPLOYMENT_AND_ROLLBACK.md`.
+
+Rollback, for the record, is a promotion of the previous deployment and
+undoes nothing, because this change writes nothing: no migration, no
+table, no column, no record, no Sheet, no scheduled job. If the access
+file is migrated first, the old spellings still resolve on a rolled-back
+build, so the migration is safe to leave in place.
+
+#### Still owed
+
+1. Gate A and Gate B, which need the live secret values — one shell
+   command each, and the output is already redacted.
+2. The requester's decision on whether `SELF` is withdrawn.
+3. Three independent accounts to verify production per role. `PH_USERS`
+   is a secret and these passwords are not held here, so this cannot be
+   done from this terminal.
+4. The Digital Marketing alignment mapping, counted against the live
+   source.
+5. D1 (unsatisfied, §7 DM-7), D2 (the developer's, no LLM), the S-series
+   records. No BLOS key claimed.

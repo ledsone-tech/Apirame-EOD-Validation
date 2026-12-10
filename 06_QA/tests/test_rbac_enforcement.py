@@ -413,3 +413,129 @@ def _request(url, username):
     request = RF.get(url)
     request.user = User(username)
     return request
+
+
+# --- /admin/, which this file cannot narrow --------------------------------
+#
+# Reviewed 2026-12-10 because Django's admin is the one surface the access
+# file has no say over, and a surface the access file cannot narrow is a
+# way round it unless somebody has checked.
+#
+# What the review found, pinned here so it cannot drift:
+#
+#   * `/admin/` is live on production and registers User and Group - the
+#     only models in INSTALLED_APPS, since `dashboard` and
+#     `department_eod` declare none.
+#   * Accounts come from `PH_USERS`, re-applied on every cold start by
+#     `ph_host.bootstrap.restore_accounts`, which sets `is_superuser`,
+#     `is_staff`, `is_active` and the password - and grants NO permission
+#     and NO group to anybody.
+#   * So a bare `staff: true` account reaches the admin index and finds it
+#     empty: it holds no permission, so no model is listed and none can be
+#     changed.
+#   * A `superuser: true` account bypasses the three-role model entirely
+#     and is MAIN_ADMIN whatever the access file says. That is the
+#     break-glass path and is deliberate; what it must not be is
+#     invisible, which is why `manage_access.py --check` reports it.
+
+def test_a_superuser_bypasses_the_access_file_entirely():
+    """Deliberate - the break-glass path - and the reason the audit has
+    to read PH_USERS as well as the access file."""
+    locked_out = {"users": {}}
+    scope = access.resolve_scope("root", locked_out, is_superuser=True)
+    assert scope.kind == access.ALL
+    assert set(scope.teams) == set(access.ph_team_keys())
+
+
+def test_a_superuser_entry_in_the_access_file_cannot_narrow_them():
+    """Worth knowing before someone tries to demote a superuser by
+    editing the access file: it has no effect."""
+    narrowed = {"users": {"root": {"role": "TEAM_LEADER",
+                                   "teams": ["team23"]}}}
+    scope = access.resolve_scope("root", narrowed, is_superuser=True)
+    assert scope.kind == access.ALL
+
+
+def test_the_account_bootstrap_grants_no_permission_and_no_group():
+    """A `staff: true` account must reach an EMPTY admin. If a permission
+    or group were ever granted here, a staff user could be given
+    `auth.change_user` and set `is_superuser` on themselves - which is
+    MAIN_ADMIN. The database is rebuilt per cold start so such a change
+    would be per-instance and temporary, but temporary is not none."""
+    # Read as text rather than imported: `ph_host` is a deployment
+    # package that is not on this suite's path and pulls its own Django
+    # settings, and the check does not need it loaded.
+    source = (Path(__file__).resolve().parents[2] / "10_Deployment"
+              / "render_standalone" / "ph_host" / "bootstrap.py")
+    assert source.is_file(), source
+    whole = source.read_text(encoding="utf-8")
+    start = whole.index("def restore_accounts(")
+    end = whole.index("\ndef ", start + 1)
+    src = whole[start:end]
+
+    for granting in ("user_permissions", "groups.add", "groups.set",
+                     "Permission.objects"):
+        assert granting not in src, (
+            f"restore_accounts now grants {granting}; a staff account may "
+            f"be able to escalate itself inside one instance")
+    assert "is_superuser" in src and "is_staff" in src
+
+
+def test_staff_is_not_implied_by_an_access_file_role():
+    """The two systems are separate and must stay so: a MAIN_ADMIN in the
+    access file gets no Django staff rights, and nothing in `access.py`
+    should be setting them."""
+    import inspect
+    src = inspect.getsource(access)
+    for flag in ("is_staff", "set_password", "user_permissions"):
+        assert flag not in src
+
+
+# --- Digital Marketing: assignable, and honest about being unverified -----
+
+def test_digital_marketing_is_assignable_but_claims_no_confirmed_mapping():
+    """It was added so a DEPARTMENT_HEAD could be given it at all. It is
+    the LEAST verified of the five: the source department name came from
+    the recorded live read of 2026-12-08, but unlike the other four
+    nobody has counted its staff or its rows, because the alignment DSN
+    is not on the machine it was added from."""
+    dm = contracts.department("digital-marketing")
+    assert dm is not None
+    assert dm.mapping_status == contracts.PROVISIONAL
+    assert dm.mapping_owed, "an unverified mapping must say what is owed"
+    assert "not been confirmed" in dm.mapping_note or \
+           "unverified" in dm.mapping_note
+
+
+def test_the_department_page_shows_an_unconfirmed_mapping_to_its_reader():
+    """The safety net for every PROVISIONAL tab, Digital Marketing
+    included: a reader must not be able to take the figures as settled.
+    If this ever stops being rendered, an unverified tab becomes
+    indistinguishable from a verified one."""
+    import inspect
+    src = inspect.getsource(views.department)
+    assert "mapping" in src
+
+    template = (Path(__file__).resolve().parents[2] / "04_Build"
+                / "department_eod" / "templates" / "department_eod")
+    rendered = "".join(
+        p.read_text(encoding="utf-8") for p in template.glob("*.html"))
+    assert "mapping_note" in rendered, (
+        "no template surfaces mapping_note, so a PROVISIONAL mapping "
+        "would render as though it were confirmed")
+
+
+def test_every_department_a_head_can_be_given_renders_or_says_why():
+    """A department in the registry is assignable, so each one must
+    either be readable or state plainly that it is not. A tab that is
+    assignable and silently empty is the failure CLAUDE.md names: no rows
+    is not zero rows."""
+    for d in contracts.DEPARTMENTS:
+        if d.is_readable():
+            assert d.mapping_status in (contracts.CONFIRMED,
+                                        contracts.PROVISIONAL), d.slug
+            if d.mapping_status != contracts.CONFIRMED:
+                assert d.mapping_note and d.mapping_owed, d.slug
+        else:
+            assert d.mapping_status == contracts.UNMAPPED, d.slug
+            assert d.mapping_note, d.slug

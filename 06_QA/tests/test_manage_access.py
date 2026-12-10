@@ -252,3 +252,262 @@ def test_the_tool_offers_exactly_the_three_roles(capsys):
         assert role in out
     for ruled_out in ("EMPLOYEE", "SUPERVISOR", "QA_VALIDATOR"):
         assert ruled_out not in out
+
+
+# --- auditing a LIVE configuration without exposing anybody -----------
+#
+# The production configuration is an environment variable that names
+# people. These pin that an audit of it can be reported safely, because
+# the first version of --redact leaked every denied user's name through
+# the resolver's own reason text and the leak was found by running it.
+
+def test_redacting_replaces_every_username_including_in_a_deny_reason(
+        monkeypatch, capsys, path):
+    names = ["alice-mgmt", "bob-ebay", "carol-typo", "dave-self"]
+    monkeypatch.setenv("DEPARTMENT_EOD_ACCESS_JSON", json.dumps({"users": {
+        names[0]: {"scope": "ALL"},
+        names[1]: {"role": "DEPARTMENT_HEAD", "departments": ["ebay"]},
+        names[2]: {"role": "DEPARTMENT_HEAD", "departments": ["nope"]},
+        names[3]: {"scope": "SELF", "departments": ["ph-utharsika"],
+                   "staff_id": "85"},
+    }}))
+    monkeypatch.delenv("PH_USERS", raising=False)
+
+    manage_access.main(["--from-env", "--check", "--redact"])
+    out = capsys.readouterr().out
+
+    for name in names:
+        assert name not in out, (
+            f"{name} survived redaction - the resolver's reason text "
+            f"quotes the username, so a pseudonymised label is not "
+            f"enough on its own")
+    for name in names:
+        assert manage_access.pseudonym(name) in out
+
+
+def test_a_pseudonym_is_stable_and_distinct():
+    assert manage_access.pseudonym("a") == manage_access.pseudonym("a")
+    assert manage_access.pseudonym("a") != manage_access.pseudonym("b")
+    assert manage_access.pseudonym("a").startswith("user-")
+
+
+def test_without_redact_the_real_names_are_shown(monkeypatch, capsys):
+    monkeypatch.setenv("DEPARTMENT_EOD_ACCESS_JSON",
+                       json.dumps({"users": {"zoe": {"scope": "ALL"}}}))
+    monkeypatch.delenv("PH_USERS", raising=False)
+    manage_access.main(["--from-env", "--check"])
+    assert "zoe" in capsys.readouterr().out
+
+
+def test_an_unset_variable_is_reported_not_treated_as_a_clean_audit(
+        monkeypatch, capsys):
+    monkeypatch.delenv("DEPARTMENT_EOD_ACCESS_JSON", raising=False)
+    assert manage_access.main(
+        ["--from-env", "--check"]) == manage_access.EXIT_SETUP
+    assert "not set" in capsys.readouterr().out
+
+
+def test_unreadable_live_json_says_it_means_default_deny(monkeypatch,
+                                                         capsys):
+    monkeypatch.setenv("DEPARTMENT_EOD_ACCESS_JSON", "{not json")
+    assert manage_access.main(
+        ["--from-env", "--check"]) == manage_access.EXIT_SETUP
+    assert "DEFAULT DENY" in capsys.readouterr().out
+
+
+def test_from_env_refuses_to_write_the_live_value_into_the_repo(monkeypatch,
+                                                               capsys):
+    """`--write` with no `--file` would drop a file naming people into the
+    working tree, which is the one thing the variable exists to avoid."""
+    monkeypatch.setenv("DEPARTMENT_EOD_ACCESS_JSON",
+                       json.dumps({"users": {"u": {"scope": "ALL"}}}))
+    assert manage_access.main(
+        ["--from-env", "--migrate", "--write"]) == manage_access.EXIT_SETUP
+    assert "REFUSING" in capsys.readouterr().out
+
+
+# --- the Django superuser bypass, which an access audit must show -----
+
+def test_a_django_superuser_is_reported_as_an_unaudited_main_admin(
+        monkeypatch, capsys):
+    """`resolve_scope(..., is_superuser=True)` is ALL whatever the access
+    file says, so PH_USERS carries MAIN_ADMIN authority the access file
+    never mentions. An audit reading only the file reports one main admin
+    while production has two."""
+    monkeypatch.setenv("DEPARTMENT_EOD_ACCESS_JSON",
+                       json.dumps({"users": {"lead": {
+                           "role": "TEAM_LEADER", "teams": ["team23"]}}}))
+    monkeypatch.setenv("PH_USERS", json.dumps({
+        "root": {"password": "x", "superuser": True},
+        "helper": {"password": "x", "staff": True},
+        "plain": {"password": "x"},
+    }))
+    manage_access.main(["--from-env", "--check", "--redact"])
+    out = capsys.readouterr().out
+
+    assert "DJANGO SUPERUSERS" in out
+    assert manage_access.pseudonym("root") in out
+    assert "unaudited MAIN_ADMIN" in out
+    assert "/admin/" in out
+    assert manage_access.pseudonym("helper") in out
+    assert "root" not in out and "helper" not in out
+
+
+def test_superusers_from_env_separates_superuser_from_staff(monkeypatch):
+    monkeypatch.setenv("PH_USERS", json.dumps({
+        "a": {"superuser": True}, "b": {"staff": True},
+        "c": {"superuser": True, "staff": True}, "d": {},
+    }))
+    supers, staff, _note = manage_access.superusers_from_env()
+    assert supers == ("a", "c")
+    assert staff == ("b",), "a superuser is not also listed as mere staff"
+
+
+@pytest.mark.parametrize("raw", [None, "", "not json", "[]", '"x"'])
+def test_unreadable_ph_users_is_reported_not_assumed_empty(monkeypatch, raw):
+    if raw is None:
+        monkeypatch.delenv("PH_USERS", raising=False)
+    else:
+        monkeypatch.setenv("PH_USERS", raw)
+    supers, staff, note = manage_access.superusers_from_env()
+    assert supers == () and staff == ()
+    assert note, "an audit must say why it found nothing"
+
+
+def test_check_says_so_when_nobody_can_reach_everything(monkeypatch, capsys):
+    monkeypatch.setenv("DEPARTMENT_EOD_ACCESS_JSON",
+                       json.dumps({"users": {"lead": {
+                           "role": "TEAM_LEADER", "teams": ["team23"]}}}))
+    monkeypatch.delenv("PH_USERS", raising=False)
+    assert manage_access.main(
+        ["--from-env", "--check"]) == manage_access.EXIT_NOTHING_TO_DO
+    assert "No entry is a MAIN_ADMIN" in capsys.readouterr().out
+
+
+def test_a_superuser_satisfies_the_main_admin_check(monkeypatch, capsys):
+    monkeypatch.setenv("DEPARTMENT_EOD_ACCESS_JSON",
+                       json.dumps({"users": {"lead": {
+                           "role": "TEAM_LEADER", "teams": ["team23"]}}}))
+    monkeypatch.setenv("PH_USERS", json.dumps({"root": {"superuser": True}}))
+    manage_access.main(["--from-env", "--check"])
+    assert "No entry is a MAIN_ADMIN" not in capsys.readouterr().out
+
+
+# --- the migration: it changes spelling, never access -----------------
+
+LEGACY = {"users": {
+    "mgmt": {"scope": "ALL"},
+    "ebay-head": {"scope": "DEPARTMENT", "departments": ["ebay"]},
+    "ph-head": {"scope": "DEPARTMENT", "departments": ["ph-utharsika"]},
+    "employee": {"scope": "SELF", "departments": ["ph-utharsika"],
+                 "staff_id": "85"},
+    "typo": {"scope": "DEPARTMENT", "departments": ["ebya"]},
+    "already": {"role": "TEAM_LEADER", "teams": ["team23"]},
+}}
+
+
+def test_the_migration_maps_the_two_old_scopes_onto_their_roles(path):
+    path.write_text(json.dumps(LEGACY), encoding="utf-8")
+    assert run(path, "--migrate", "--write") == manage_access.EXIT_OK
+    users = stored(path)["users"]
+
+    assert users["mgmt"] == {"role": "MAIN_ADMIN"}
+    assert users["ebay-head"] == {"role": "DEPARTMENT_HEAD",
+                                  "departments": ["ebay"]}
+    assert "scope" not in users["mgmt"]
+    assert "scope" not in users["ebay-head"]
+
+
+def test_the_migration_changes_nobodys_access(path):
+    """The guarantee that makes it safe to run against production."""
+    path.write_text(json.dumps(LEGACY), encoding="utf-8")
+    before = {u: manage_access.effective(u, LEGACY)
+              for u in LEGACY["users"]}
+    run(path, "--migrate", "--write")
+    after = {u: manage_access.effective(u, stored(path))
+             for u in LEGACY["users"]}
+    assert before == after
+
+
+def test_the_migration_leaves_self_alone_and_says_why(path, capsys):
+    """Nothing to migrate it to: TEAM_LEADER would widen one person's own
+    rows to a whole team, and deleting it would lock the holder out."""
+    path.write_text(json.dumps(LEGACY), encoding="utf-8")
+    run(path, "--migrate", "--write")
+    assert stored(path)["users"]["employee"] == LEGACY["users"]["employee"]
+    out = capsys.readouterr().out
+    assert "SELF" in out and "requester's decision" in out
+
+
+def test_the_migration_leaves_an_entry_that_already_has_a_role(path):
+    path.write_text(json.dumps(LEGACY), encoding="utf-8")
+    run(path, "--migrate", "--write")
+    assert stored(path)["users"]["already"] == LEGACY["users"]["already"]
+
+
+def test_the_migration_preserves_an_entry_that_grants_nothing(path):
+    """A typo keeps granting nothing. Preserving access means preserving
+    the absence of it, not quietly repairing a slug nobody approved."""
+    path.write_text(json.dumps(LEGACY), encoding="utf-8")
+    run(path, "--migrate", "--write")
+    cfg = stored(path)
+    assert access.resolve_scope("typo", cfg).kind == access.NONE
+
+
+def test_the_migration_is_a_dry_run_by_default(path):
+    path.write_text(json.dumps(LEGACY), encoding="utf-8")
+    before = path.read_text(encoding="utf-8")
+    assert run(path, "--migrate") == manage_access.EXIT_NOTHING_TO_DO
+    assert path.read_text(encoding="utf-8") == before
+
+
+def test_a_migration_with_nothing_to_move_is_nothing_to_do(path, capsys):
+    path.write_text(json.dumps({"users": {
+        "a": {"role": "MAIN_ADMIN"}}}), encoding="utf-8")
+    assert run(path, "--migrate") == manage_access.EXIT_NOTHING_TO_DO
+    assert "Nothing to move" in capsys.readouterr().out
+
+
+def test_the_whole_migration_is_refused_if_one_entry_would_change(path,
+                                                                  capsys,
+                                                                  monkeypatch):
+    """All or nothing. A half-applied access migration is the state
+    nobody can reason about.
+
+    The wrong mapping used here is a WIDENING - DEPARTMENT onto
+    MAIN_ADMIN - because that is the mistake worth catching: it would
+    hand two department heads every department, and it would not fail
+    anywhere else. SELF cannot be used to provoke this: `migrate` guards
+    it explicitly before the mapping is consulted."""
+    path.write_text(json.dumps(LEGACY), encoding="utf-8")
+    monkeypatch.setitem(manage_access.SCOPE_ROLE_MIGRATION,
+                        access.DEPARTMENT, access.MAIN_ADMIN)
+    assert run(path, "--migrate", "--write") == manage_access.EXIT_FAILED
+    out = capsys.readouterr().out
+    assert "REFUSING the whole migration" in out
+    assert json.loads(path.read_text(encoding="utf-8")) == LEGACY
+
+
+def test_the_refusal_redacts_the_name_it_names(path, monkeypatch, capsys):
+    path.write_text(json.dumps(LEGACY), encoding="utf-8")
+    monkeypatch.setitem(manage_access.SCOPE_ROLE_MIGRATION,
+                        access.DEPARTMENT, access.MAIN_ADMIN)
+    run(path, "--migrate", "--write", "--redact")
+    out = capsys.readouterr().out
+    assert "REFUSING the whole migration" in out
+    for name in ("ebay-head", "ph-head"):
+        assert name not in out
+    assert any(manage_access.pseudonym(n) in out
+               for n in ("ebay-head", "ph-head"))
+
+
+def test_self_cannot_be_migrated_even_if_the_mapping_names_it(path,
+                                                              monkeypatch):
+    """The guard is in `migrate`, before the mapping is consulted, so a
+    future edit to the table cannot quietly promote an employee to a
+    team leader."""
+    path.write_text(json.dumps(LEGACY), encoding="utf-8")
+    monkeypatch.setitem(manage_access.SCOPE_ROLE_MIGRATION,
+                        access.SELF, access.TEAM_LEADER)
+    run(path, "--migrate", "--write")
+    assert stored(path)["users"]["employee"] == LEGACY["users"]["employee"]
