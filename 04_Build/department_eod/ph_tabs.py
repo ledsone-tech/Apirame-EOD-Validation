@@ -511,3 +511,283 @@ def latest_work_date(*tables) -> str:
     for item in tables:
         seen |= {d for d in getattr(item, "work_dates", ()) or () if d}
     return max(seen) if seen else ""
+
+
+# --- the seven dashboard states ----------------------------------------------
+#
+# Every one maps to a state that already exists and is already written by
+# something. None is invented here, and none is a second spelling of an
+# existing one:
+#
+#   SAVED_TO_SHEET    sheet_writer.SAVED - the queue row exists, has its
+#                     Task ID, and nothing has been requested.
+#   PENDING_SYNC      task_identity.SYNC_STATES - the row is awaiting the
+#                     17:45 pass. A blank Sync Status reads as this once
+#                     the row has a Task ID.
+#   PUBLISH_REQUESTED publish_requests.PUBLISH_REQUESTED - a request row
+#                     exists and no worker has claimed it.
+#   PUBLISHING        publish_requests.PROCESSING, under the name a lead
+#                     would use. A display label for an existing state,
+#                     not a new state: nothing writes "PUBLISHING".
+#   PUBLISHED         a BP reference is present. Decided by the reference
+#                     itself, never by a Sync Status cell claiming SYNCED.
+#   FAILED            publish_requests.FAILED or SYNC_FAILED.
+#   CLOSED            queue_reconcile.CLOSED_STATUSES, via SYSTEM_CLOSED.
+#
+# The order matters: it is the order of precedence when a row and its
+# request disagree, and a disagreement is normal while a publish is in
+# flight. A BP reference outranks everything except a closure, because a
+# reference means the board has the task whatever any cell says.
+
+# The request-tab states, taken from `collector.publish_requests` where
+# that package is importable and falling back to the same literals where
+# it is not. The fallback is not a second vocabulary: these strings are
+# what is actually written in the tab's State column, and
+# `test_ph_publish_state.py` asserts the fallback equals collector's
+# values, so the two cannot drift silently. The guard exists because the
+# dashboard is vendored into hosts that do not ship `collector` - the
+# same reason `task_form.rules_available()` exists.
+try:                                                   # pragma: no cover
+    from collector import publish_requests as _pr
+    pr_PUBLISH_REQUESTED = _pr.PUBLISH_REQUESTED
+    pr_PROCESSING = _pr.PROCESSING
+    pr_SUBMITTED = _pr.SUBMITTED
+    pr_RECOVERED = _pr.RECOVERED
+    pr_WRITEBACK_PENDING = _pr.WRITEBACK_PENDING
+    pr_FAILED = _pr.FAILED
+    pr_REJECTED = _pr.REJECTED
+    pr_MAX_ATTEMPTS = _pr.MAX_ATTEMPTS
+    PUBLISH_REQUESTS_TAB = _pr.TAB
+except Exception:                                      # noqa: BLE001
+    pr_PUBLISH_REQUESTED = "PUBLISH_REQUESTED"
+    pr_PROCESSING = "PROCESSING"
+    pr_SUBMITTED = "SUBMITTED"
+    pr_RECOVERED = "RECOVERED"
+    pr_WRITEBACK_PENDING = "WRITEBACK_PENDING"
+    pr_FAILED = "FAILED"
+    pr_REJECTED = "REJECTED"
+    pr_MAX_ATTEMPTS = 3
+    PUBLISH_REQUESTS_TAB = "Publish Requests"
+
+
+SAVED_TO_SHEET = "SAVED_TO_SHEET"
+PENDING_SYNC = "PENDING_SYNC"
+PUBLISH_REQUESTED = "PUBLISH_REQUESTED"
+PUBLISHING = "PUBLISHING"
+PUBLISHED = "PUBLISHED"
+STATE_FAILED = "FAILED"
+CLOSED = "CLOSED"
+AWAITING_TASK_ID = "AWAITING_TASK_ID"
+
+DASHBOARD_STATES = (AWAITING_TASK_ID, SAVED_TO_SHEET, PENDING_SYNC,
+                    PUBLISH_REQUESTED, PUBLISHING, PUBLISHED, STATE_FAILED,
+                    CLOSED)
+
+#: How each state should read on the page, and why it is not a claim of
+#: success. Kept beside the state so the two cannot drift.
+STATE_PILL = {
+    AWAITING_TASK_ID: "pill-muted",
+    SAVED_TO_SHEET: "pill",
+    PENDING_SYNC: "pill-warn",
+    PUBLISH_REQUESTED: "pill-info",
+    PUBLISHING: "pill-info",
+    PUBLISHED: "pill-ok",
+    STATE_FAILED: "pill-bad",
+    CLOSED: "pill-muted",
+}
+
+
+@dataclass(frozen=True)
+class PublishState:
+    """One queue row's publishing state, and the evidence for it."""
+
+    state: str
+    detail: str = ""
+    bp_ref: str = ""
+    request_id: str = ""
+    request_state: str = ""
+    attempts: int = 0
+    error: str = ""
+
+    @property
+    def pill(self) -> str:
+        return STATE_PILL.get(self.state, "pill-bad")
+
+    @property
+    def has_reference(self) -> bool:
+        """A BP reference is in hand and can be shown.
+
+        Deliberately NOT called `published`. `state == PUBLISHED` and
+        this being False is a real and correct combination: a SUBMITTED
+        or WRITEBACK_PENDING request means the board HAS the task while
+        the reference has not reached this row yet. A single `published`
+        flag would force those two facts into one, and whichever way it
+        resolved would be a lie - either hiding a task that exists, or
+        implying a reference nobody has.
+        """
+        return self.state == PUBLISHED and bool(self.bp_ref)
+
+
+def publish_state(row: dict, requests=()) -> PublishState:
+    """What is actually true about this queue row, right now.
+
+    `requests` are the `Publish Requests` rows for the same workbook.
+    Pass none and the answer is still correct - it just cannot report
+    PUBLISH_REQUESTED or PUBLISHING, because without reading that tab
+    there is no evidence for either.
+    """
+    task_id = str(row.get("Task ID", "") or "").strip()
+    bp_ref = str(row.get("BP Ref (Phase 2)", "") or "").strip()
+    sync = str(row.get("Sync Status", "") or "").strip().upper()
+    current = str(row.get("Current Status", "") or "").strip().upper()
+
+    mine = [r for r in requests
+            if str(getattr(r, "temp_ref", "")).strip() == task_id
+            and task_id]
+    latest = mine[-1] if mine else None
+
+    # A closure outranks a request: a withdrawn task is not publishable
+    # however recently someone asked for it.
+    if current in SYSTEM_CLOSED or sync in SYSTEM_CLOSED:
+        return PublishState(
+            CLOSED,
+            f"Closed on the queue as {current or sync}. Shown and "
+            f"counted separately; never an employee completion.",
+            bp_ref=bp_ref,
+            request_id=getattr(latest, "request_id", "") or "",
+            request_state=getattr(latest, "state", "") or "")
+
+    # A BP reference outranks every cell: the board has the task.
+    if bp_ref:
+        return PublishState(
+            PUBLISHED,
+            f"BP reference {bp_ref} was read back from PostgreSQL. This "
+            f"is the only state that means the board has the task.",
+            bp_ref=bp_ref,
+            request_id=getattr(latest, "request_id", "") or "",
+            request_state=getattr(latest, "state", "") or "")
+
+    if not task_id:
+        return PublishState(
+            AWAITING_TASK_ID,
+            "Saved to the Sheet with no Task ID yet. A publish request "
+            "is keyed on the Task ID, so this row cannot be enrolled "
+            "until one is issued. It is read and reported, not skipped.")
+
+    if latest is not None:
+        state = str(latest.state or "").strip().upper()
+        attempts = int(getattr(latest, "attempts", 0) or 0)
+        detail = str(getattr(latest, "detail", "") or "")
+        if state == pr_PROCESSING:
+            return PublishState(
+                PUBLISHING,
+                f"A worker claimed request {latest.request_id} "
+                f"(run {getattr(latest, 'worker_run', '') or 'unknown'}). "
+                f"Claimed is not published: only a BP reference is.",
+                request_id=latest.request_id, request_state=state,
+                attempts=attempts)
+        if state == pr_PUBLISH_REQUESTED:
+            return PublishState(
+                PUBLISH_REQUESTED,
+                f"Request {latest.request_id} is queued and unclaimed. "
+                f"It is submitted by the worker on the authorised "
+                f"machine; if that machine is off, nothing moves and "
+                f"this state persists.",
+                request_id=latest.request_id, request_state=state,
+                attempts=attempts)
+        if state == pr_FAILED:
+            return PublishState(
+                STATE_FAILED,
+                f"Request {latest.request_id} failed on attempt "
+                f"{attempts} of {pr_MAX_ATTEMPTS}. "
+                + ("It will be retried."
+                   if attempts < pr_MAX_ATTEMPTS
+                   else "The retry ceiling is reached; a human is "
+                        "needed."),
+                request_id=latest.request_id, request_state=state,
+                attempts=attempts, error=detail)
+        if state == pr_REJECTED:
+            return PublishState(
+                STATE_FAILED,
+                f"Request {latest.request_id} was rejected, so it is "
+                f"not retried - retrying a refusal just refuses it "
+                f"again. A human has to change the row.",
+                request_id=latest.request_id, request_state=state,
+                attempts=attempts, error=detail)
+        if state == pr_WRITEBACK_PENDING:
+            return PublishState(
+                PUBLISHED,
+                f"The database accepted request {latest.request_id} and "
+                f"the queue cell could not be written, so no reference "
+                f"is shown here yet. **The task exists.** The 08:30 "
+                f"reconciliation recovers the reference from its "
+                f"source_ref; it is never submitted again.",
+                request_id=latest.request_id, request_state=state,
+                attempts=attempts, error=detail)
+        if state in (pr_SUBMITTED, pr_RECOVERED):
+            return PublishState(
+                PUBLISHED,
+                f"Request {latest.request_id} reached {state} and the "
+                f"reference has not appeared on this row yet. The task "
+                f"exists; the write-back is owed.",
+                request_id=latest.request_id, request_state=state,
+                attempts=attempts)
+
+    if sync in ("", "PENDING_SYNC", "READY_FOR_SYNC", "AWAITING_APPROVAL"):
+        return PublishState(
+            PENDING_SYNC,
+            "On the queue with a Task ID and no publish request. The "
+            "17:45 pass still picks it up; nothing is lost.")
+    if sync in ("SYNC_FAILED", "FAILED", "BAD_SYNC_STATUS"):
+        return PublishState(
+            STATE_FAILED,
+            f"The queue row's Sync Status is {sync}.")
+
+    return PublishState(
+        SAVED_TO_SHEET,
+        f"On the queue with a Task ID. Sync Status reads {sync or 'blank'} "
+        f"and no BP reference is present, so it is not published.")
+
+
+def requests_from(reading):
+    """The `Publish Requests` rows in a reading, or None if absent.
+
+    None and an empty tuple are different answers and are kept apart:
+    None means the tab was not read, so no in-flight state can be
+    reported at all; `()` means the tab was read and holds no requests,
+    so every row is genuinely un-requested. Collapsing them would make
+    a stopped reader look like an empty queue.
+    """
+    if reading is None or not getattr(reading, "ok", False):
+        return None
+    rows = reading.rows(PUBLISH_REQUESTS_TAB)
+    if not rows:
+        return None
+    header = [str(c).strip() for c in rows[0]]
+    if "Request ID" not in header or "Task ID" not in header:
+        return None
+    out = []
+    for offset, cells in enumerate(rows[1:], start=2):
+        mapped = {header[i]: (cells[i] if i < len(cells) else "")
+                  for i in range(len(header))}
+        if not any(str(v).strip() for v in mapped.values()):
+            continue
+        try:
+            from collector import publish_requests as _p
+            out.append(_p.from_cells(mapped, row_hint=offset))
+        except Exception:                                 # noqa: BLE001
+            return None
+    return tuple(out)
+
+
+def publish_counts(pairs) -> dict:
+    """`{state: count}` over `(row, PublishState)` pairs, in state order.
+
+    Every state is present, including the zeroes: a state missing from
+    a summary reads as "this cannot happen here", and all eight can.
+    """
+    counts = {state: 0 for state in DASHBOARD_STATES}
+    for _row, state in pairs or ():
+        if state.state in counts:
+            counts[state.state] += 1
+    return counts

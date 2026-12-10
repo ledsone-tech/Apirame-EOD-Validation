@@ -98,11 +98,12 @@ def test_the_approved_tabs_are_the_ones_the_instruction_named():
     assert set(ph_sheet.TABS) == {
         "EOD Dashboard KPIs", "EOD Summary", "15-00 EOD Validation",
         "Today's Assignments", "Employee Task Updates",
-        "Central Task Queue", "09-00 Assignment QA", "Escalation History"}
+        "Central Task Queue", "09-00 Assignment QA", "Escalation History",
+        "Publish Requests"}
 
 
 @pytest.mark.parametrize("name", [
-    "Publish Requests", "Daily Archive Index",
+    "Daily Archive Index", "Late Arrival Reconciliation",
     "EOD Summary ", " EOD Summary", "eod summary", "Sheet1", "",
 ])
 def test_a_tab_outside_the_allow_list_is_refused(name):
@@ -131,7 +132,8 @@ def test_an_archive_name_that_is_not_date_shaped_is_refused(name):
 def test_read_live_refuses_before_it_opens_anything():
     """The refusal must come before the workbook is opened, not after."""
     client = FakeClient()
-    reading = ph_sheet.read_live(client=client, tabs=("Publish Requests",))
+    reading = ph_sheet.read_live(client=client,
+                                 tabs=("Daily Archive Index",))
 
     assert reading.state == ph_sheet.UNAVAILABLE
     assert "refusing to read" in reading.error
@@ -174,16 +176,16 @@ def test_a_real_read_returns_every_requested_tab():
     assert client.opened == [ph_sheet.SHEET_ID]
 
 
-def test_eight_tabs_cost_two_requests_not_sixteen():
+def test_every_tab_costs_two_requests_not_two_per_tab():
     """The quota counts REQUESTS per minute, and six publish workers
     share it - they took 429s at 09:04:32 and 09:06:35 on 2026-12-10.
-    This reader went from five tabs to eight, so the cost must not scale
+    This reader went from five tabs to nine, so the cost must not scale
     with the tab count."""
     client = FakeClient()
     reading = ph_sheet.read_live(client=client)
 
     assert reading.state == ph_sheet.FRESH
-    assert len(reading.tabs) == 8, sorted(reading.tabs)
+    assert len(reading.tabs) == len(ph_sheet.TABS), sorted(reading.tabs)
     assert client.book.listings == 1, "one metadata call, not one per tab"
     assert client.book.batches == 1, "one batch read, not one per tab"
 

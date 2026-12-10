@@ -74,6 +74,81 @@
         </tbody>
     </table>
 </div>
+
+{% if enrolment %}
+<div class="card">
+    <h2>Publish request</h2>
+    <div class="state {% if enrol_armed %}state-warn{% else %}state-ok{% endif %}">
+        <strong>{% if enrol_armed %}Requests are armed.{% else %}Requests are in dry run.{% endif %}</strong>
+        <p>{{ enrol_note }}</p>
+    </div>
+    <p class="lede">A request is an intent, not a publication. Only
+       <code>fn_task_submit</code> returning a post id makes a task, and
+       only the worker on the authorised machine may call it &mdash; this
+       page never can.</p>
+    <table class="data" data-no-enhance>
+        <tbody>
+            <tr>
+                <th scope="row">Enrolled for publishing</th>
+                <td><span class="pill {{ enrolment.pill }}">{{ enrolment.state }}</span>
+                    {% if enrolment.reason %}<br>{{ enrolment.reason }}{% endif %}</td>
+            </tr>
+            {% if enrolment.request_id %}
+            <tr><th scope="row">Request ID</th>
+                <td><code>{{ enrolment.request_id }}</code>
+                    &mdash; derived from the work date and the Task ID, so a
+                    retry or a second concurrent execution computes this
+                    same id instead of queueing a second publication.</td></tr>
+            {% endif %}
+            {% if enrolment.row_number %}
+            <tr><th scope="row">Request row</th>
+                <td>Publish Requests row {{ enrolment.row_number }},
+                    read back after the write</td></tr>
+            {% endif %}
+            <tr><th scope="row">BP Ref</th>
+                <td><span class="pill pill-muted">NOT ISSUED</span>
+                    written only from a real post id, by the worker, never
+                    by this form</td></tr>
+        </tbody>
+    </table>
+</div>
+{% endif %}
+
+{% if worker %}
+<div class="card">
+    <h2>Will anything pick this up?</h2>
+    <table class="data" data-no-enhance>
+        <tbody>
+            <tr>
+                <th scope="row">Publisher worker</th>
+                <td><span class="pill {{ worker.pill }}">{{ worker.state }}</span>
+                    {% if worker.reason %}<br>{{ worker.reason }}{% endif %}</td>
+            </tr>
+            {% if worker.beat_at %}
+            <tr><th scope="row">Last heartbeat</th>
+                <td>{{ worker.beat_at }}{% if worker.run %} &middot; run
+                    <code>{{ worker.run }}</code>{% endif %}
+                    {% if worker.mode %} &middot; mode
+                    <code>{{ worker.mode }}</code>{% endif %}</td></tr>
+            {% endif %}
+        </tbody>
+    </table>
+    {% if not worker.alive %}
+    <div class="state state-warn">
+        <strong>This is not PC-independent publishing.</strong>
+        <p>The worker runs on the authorised Windows machine, because that
+           is where the database credential lives. The one credential
+           available is write-capable on every table &mdash; including the
+           one that stores publisher authorisation &mdash; so it is
+           deliberately not placed behind a public URL.</p>
+        <p>While that machine is off or logged out, a request stays
+           <code>PUBLISH_REQUESTED</code> and nothing is published. The
+           17:45 pass is in the same position. Nothing is lost and
+           nothing is published twice; it simply waits.</p>
+    </div>
+    {% endif %}
+</div>
+{% endif %}
 {% endif %}
 
 {% if check %}

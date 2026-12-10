@@ -5027,3 +5027,141 @@ Tasks. That link is the only step a reader can verify independently: the
 readback re-reads the row it just wrote, whereas the queue tab reads the
 worksheet from the start. No publisher is activated and no dry-run
 restriction is bypassed.
+
+### 1.38 Dashboard Add Task enrols for publication — IMPLEMENTED 2026-12-10
+
+#### The step that was missing
+
+The chain existed from a lead's Apps Script click
+(`09_Documentation/team18_queue_request.gs` appends a
+`PUBLISH_REQUESTED` row) and **not** from the dashboard's Add Task form,
+which wrote the queue row and stopped. A task created on the dashboard
+waited for someone to open the spreadsheet and click. `publish_enroll`
+closes that gap and nothing else.
+
+#### It is not a publisher
+
+It writes ONE row, on ONE tab, and that row is an intent. Only
+`staging_ai.fn_task_submit` returning a `post_id` makes a task, and only
+`automation/publish_request_worker.py`, on the authorised machine, may
+call it. `publish_enroll` holds no DSN and no URL — asserted by a test
+that greps its own source — and writes no `Task ID`, `BP Ref`,
+`Sync Status` or `Current Status`.
+
+Every column name, state and id format is **imported** from
+`collector.publish_requests`. None is retyped: a second spelling of
+`Request ID` is how the Apps Script mirror and the Python worker would
+drift.
+
+#### The Task ID is a prerequisite, not an output
+
+A request is keyed `<work date>:REQ:<Task ID>:<n>` and the worker rejects
+a queue row carrying no `Task ID`. The dashboard cannot issue one —
+`sheet_writer.PROTECTED_COLUMNS` forbids it, because a form that can
+write `Task ID`, `BP Ref` and `Sync Status` can fake a publishing state.
+A row saved without one is `AWAITING_TASK_ID`: nothing is written, the
+reason says what has to happen, and `enrol` is idempotent so calling it
+again once the id exists is how the row is picked up.
+
+#### Concurrency: no lock is available, and none is pretended
+
+The dashboard runs on Vercel, where the filesystem does not outlive the
+request, the Django cache is `LocMemCache`, the only PostgreSQL
+credential opens **READ ONLY** sessions at the server, and no Redis, KV
+or Blob store is provisioned. The Google Sheet is the only durable medium
+it can write, and the Sheets API has no compare-and-swap.
+
+So three things carry the weight instead:
+
+1. **The Request ID is deterministic** — sequence pinned to 1 — so two
+   concurrent executions compute the *same* id. Identical ids collide and
+   are caught by `publish_requests.duplicate_request_ids`; `:1` and `:2`
+   would look like two legitimate requests and be worked twice.
+2. **`dedupe_claimable` leaves at most one claimable row per Request ID
+   and per Task ID**, tie-broken on row position so every worker and
+   every retry chooses the same row. `superseded_duplicates` returns the
+   rest so they can be marked rather than left looking unprocessed.
+3. **`task_delivery.existing_submission` on `source_ref` remains
+   load-bearing** and is not reimplemented. Two duplicate requests cannot
+   become two tasks; the second is `RECOVERED`, not inserted.
+
+#### The seven states, all mapped to something that already exists
+
+`ph_tabs.publish_state` returns one of `AWAITING_TASK_ID`,
+`SAVED_TO_SHEET`, `PENDING_SYNC`, `PUBLISH_REQUESTED`, `PUBLISHING`,
+`PUBLISHED`, `FAILED`, `CLOSED`. No new state is written anywhere:
+`PUBLISHING` is a display label for `publish_requests.PROCESSING`, and
+nothing writes the word.
+
+Precedence is **closure, then reference, then request, then cell**. A
+withdrawn task is not publishable however recently someone asked; a BP
+reference outranks every cell because it means the board has the task.
+
+`PUBLISHED` is decided by a reference, never by `Sync Status = SYNCED`.
+`PublishState.has_reference` is deliberately not called `published`:
+`state == PUBLISHED` with `has_reference` False is correct and real — a
+`SUBMITTED` or `WRITEBACK_PENDING` request means the task exists while
+the reference has not reached the row yet, and one flag would force those
+two facts into one.
+
+#### `Publish Requests` is read, never written, by the dashboard
+
+Added to `ph_sheet.TABS` read-only, header on row 1, so the page can
+report `PUBLISH_REQUESTED` and `PUBLISHING` at all. `assert_no_write`
+still guards every call. `requests_from` returns **None** when the tab
+was not read and `()` when it was read and is empty — collapsing them
+would make a stopped reader look like an empty queue.
+
+#### Hand-typed queue rows are NOT enrolled, and do not need to be
+
+`run_queue_publisher.eligible_rows` requires only a usable `Task ID` and
+`Sync Status = PENDING_SYNC`; it does **not** require a request. So the
+17:45 pass already publishes every eligible row however it got there.
+Enrolment buys immediacy, not coverage.
+
+A blanket sweep was investigated and rejected: a Sheet write per row
+against a quota already shared with six publish workers, and a request
+for a row a lead is still typing — a hand-typed row is edited over
+minutes, so enrolling it the moment a Task ID appears would queue a
+publication of a half-written task that `queue_rules` then REJECTS,
+which reads as "the system refused my task". `eligible_for_enrolment`
+therefore only reports, takes no client and performs no I/O.
+
+Apps Script `onEdit` is not an alternative: Google does not fire it for
+API writes, so a trigger-based design would miss every row the dashboard
+and the bots create — exactly the rows at issue.
+
+#### Team 18 only
+
+`ENROLLED_TEAMS = ("team18",)`. The other four keep their existing
+workflow: their publisher contracts, identity mappings and
+authorisations are unverified, and a task enrolled for a publisher who
+may not be allowed to publish it would fail at submission time, on real
+work, in front of a lead.
+
+#### This is not PC-independent
+
+`worker_health` reads the worker's own `HEARTBEAT_CELL` off the request
+tab, because a local log file proves nothing to a dashboard. `ALIVE`,
+`STALE`, `NEVER_SEEN` and `UNKNOWN` are four different answers, and
+`UNKNOWN` is never reported as `STALE` — saying "the worker is down" on
+a failed read would be a guess.
+
+While the authorised machine is off or logged out, a request stays
+`PUBLISH_REQUESTED` and nothing publishes. Every one of those jobs runs
+`Interactive`, so it stops at logout, not only at shutdown. The page
+says this where a request has been queued.
+
+#### Writes are OFF until armed — §12 of the instruction
+
+`DEPARTMENT_EOD_ENROL_PUBLISH` must be explicitly set to `1/true/yes/on`
+before any request row is written. Unset — the production default — the
+request is computed, shown in full, and **not written**; the task itself
+saves normally and the 17:45 pass still publishes it.
+
+Writing a request is not itself a publication, but a tab accumulating
+real requests would publish them all the moment a worker started with
+`--live`, and nobody would have approved those tasks individually.
+`commit` alone cannot arm it: `commit` means the user confirmed, the
+switch means this deployment may write requests, and both are required.
+Arming does not bypass any refusal.

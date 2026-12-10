@@ -23,7 +23,8 @@ from django.shortcuts import render
 from urllib.parse import urlencode
 
 from . import (access, alignment, build_stamp, cache_store, contracts,
-               groups, ph_reconcile, ph_report, ph_sheet, ph_tabs,
+               groups, ph_reconcile, ph_report, ph_sheet,
+               publish_enroll, ph_tabs,
                ph_teams,
                schedules, service, sheet_registry, sheet_writer, source,
                task_form, workspace)
@@ -526,6 +527,26 @@ def ph_workspace(request):
         # Queue state counts, for the Today's Tasks panel. Empty for
         # every other tab, which is why it is safe to compute here.
         panel["states"] = ph_tabs.queue_states(table)
+
+        # The real publishing state of each queue row, from the request
+        # tab as well as the row. Only on the queue tab: elsewhere there
+        # is no Task ID to key on, and computing it would invite the
+        # figure being quoted for a tab it does not describe.
+        if source_tab == "Central Task Queue":
+            requests = ph_tabs.requests_from(reading)
+            panel["requests_available"] = requests is not None
+            # Dicts, not tuples: the template needs the Task ID and the
+            # person beside the state, and a dot lookup on a dict key is
+            # the one thing Django templates do cleanly without a filter
+            # from an installed app's templatetags.
+            panel["publish"] = tuple(
+                {"task_id": str(row.get("Task ID", "") or "").strip(),
+                 "person": str(row.get("Assigned To", "") or "").strip(),
+                 "title": str(row.get("Task Title", "") or "").strip(),
+                 "state": ph_tabs.publish_state(row, requests or ())}
+                for row in table.rows)
+            panel["publish_counts"] = ph_tabs.publish_counts(
+                tuple((e, e["state"]) for e in panel["publish"]))
         # Dates offered come from the data, never from the clock: on a
         # Monday the newest date the Sheet holds is Friday's.
         panel["work_dates"] = table.work_dates
@@ -611,6 +632,11 @@ def ph_add_task(request):
     values = task_form.blank_row()
     check = None
     result = None
+    enrolment = None
+    # Read once, only for the team that has a worker, and only when a
+    # save has actually happened - a heartbeat read costs Google quota
+    # and the form's GET does not need it.
+    worker_health = None
     notes = []
     # One key per rendered form. A refresh or a double click resubmits the
     # same key, so the second attempt is recognised as the first rather
@@ -653,6 +679,49 @@ def ph_add_task(request):
                 actor=request.user.get_username(),
                 assignees=roster)
 
+            # Enrol for publication, but only once the Sheet write is
+            # CONFIRMED by its own readback. Enrolling on an unconfirmed
+            # write would queue a publication for a queue row that may
+            # not be there - and the worker would reject it, which looks
+            # to a lead like the task was refused rather than never
+            # saved.
+            #
+            # This writes ONE row on the `Publish Requests` tab. It
+            # publishes nothing: `fn_task_submit` is reachable only from
+            # the authorised machine, and no live publisher is enabled
+            # here.
+            if result.ok and result.readback_ok:
+                enrolment = publish_enroll.enrol(
+                    team_id=team.team_id,
+                    temp_ref=str(result.written.get("Task ID", "") or ""),
+                    work_date=str(result.written.get("Assignment Date", "")
+                                  or ""),
+                    requested_by=request.user.get_username(),
+                    current_status=str(
+                        result.written.get("Current Status", "") or ""),
+                    sync_status=str(
+                        result.written.get("Sync Status", "") or ""),
+                    bp_ref=str(
+                        result.written.get("BP Ref (Phase 2)", "") or ""),
+                    commit=bool(request.POST.get("confirm")))
+                if enrolment.state in (publish_enroll.ENROLLED,
+                                       publish_enroll.ALREADY_OPEN,
+                                       publish_enroll.DRY_RUN):
+                    # Only worth asking once something is queued: the
+                    # question a lead then has is "will anything pick
+                    # this up?", and on this architecture the answer is
+                    # not always yes.
+                    worker_health = publish_enroll.worker_health(
+                        team_id=team.team_id)
+            elif result.ok:
+                enrolment = publish_enroll.Enrolment(
+                    publish_enroll.FAILED,
+                    "The row was saved and its readback did not confirm "
+                    "it, so no publish request was created. A request "
+                    "for a row that may not be there would be rejected "
+                    "by the worker, which reads as a refused task rather "
+                    "than an unsaved one.")
+
     return render(request, "department_eod/ph_add_task.html",
                   _workspace_context(request, team, tab, scope,
                                      notes=notes,
@@ -662,4 +731,10 @@ def ph_add_task(request):
                                          roster=[m.name for m in
                                                  team.members]),
                                      check=check, result=result,
+                                     enrolment=enrolment,
+                                     enrol_armed=publish_enroll
+                                     .enrolment_armed(),
+                                     enrol_note=publish_enroll
+                                     .arming_note(),
+                                     worker=worker_health,
                                      idempotency_key=key, panel={}))

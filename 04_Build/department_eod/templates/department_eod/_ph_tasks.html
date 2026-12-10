@@ -105,4 +105,75 @@ never guessed from the title.
     </table>
 </div>
 
+<div class="card">
+    <h2>Publishing state, per task</h2>
+    {% if panel.requests_available %}
+    <p class="lede">Read from this workbook&rsquo;s own
+       <code>Publish Requests</code> tab together with the queue row.
+       <strong>PUBLISHED appears only where a BP reference has been read
+       back from PostgreSQL</strong> &mdash; never from a
+       <code>Sync Status</code> cell claiming success, because that cell
+       is written by the same code that would be wrong about it.</p>
+    {% else %}
+    <div class="state state-warn">
+        <strong>The <code>Publish Requests</code> tab was not read, so no
+            in-flight state is shown.</strong>
+        <p>That is not the same as no requests existing. A task may be
+           queued or being published right now and would read here as
+           <code>PENDING_SYNC</code>. The states below are therefore
+           what the queue row alone can evidence.</p>
+    </div>
+    {% endif %}
+
+    <table class="data" data-no-enhance>
+        <thead><tr><th scope="col">State</th><th scope="col">Tasks</th></tr></thead>
+        <tbody>
+        {% for state, count in panel.publish_counts.items %}
+            <tr>
+                <td>{{ state }}</td>
+                <td>{{ count }}</td>
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+
+    {% if panel.publish %}
+    <div class="table-scroll">
+        <table class="data">
+            <thead>
+                <tr>
+                    <th scope="col">Task ID</th>
+                    <th scope="col">State</th>
+                    <th scope="col">BP Ref</th>
+                    <th scope="col">Request</th>
+                    <th scope="col">Attempts</th>
+                    <th scope="col">What it means</th>
+                </tr>
+            </thead>
+            <tbody>
+            {% for item in panel.publish %}
+                {% with state=item.state %}
+                <tr>
+                    <td>{% if item.task_id %}<code>{{ item.task_id }}</code>{% else %}<span class="pill pill-muted">none yet</span>{% endif %}</td>
+                    <td><span class="pill {{ state.pill }}">{{ state.state }}</span></td>
+                    <td>{% if state.has_reference %}<code>{{ state.bp_ref }}</code>{% else %}<span class="pill pill-muted">&mdash;</span>{% endif %}</td>
+                    <td>{% if state.request_id %}<code>{{ state.request_id }}</code><br>{{ state.request_state }}{% else %}<span class="pill pill-muted">none</span>{% endif %}</td>
+                    <td>{{ state.attempts }}</td>
+                    <td>{{ state.detail }}
+                        {% if state.error %}
+                        <details>
+                            <summary>Exact error</summary>
+                            <p><code>{{ state.error }}</code></p>
+                        </details>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endwith %}
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% endif %}
+</div>
+
 {% include "department_eod/_ph_table.html" %}

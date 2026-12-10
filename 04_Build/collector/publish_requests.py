@@ -356,3 +356,77 @@ def outcome_from_sync(result, *, writeback_failed_marker: str) -> Outcome:
                        f"nothing was inserted. {reason}", bp, findings)
 
     return Outcome(SUBMITTED, reason, bp, findings)
+
+
+# --- concurrency: two appends, one publication -------------------------------
+#
+# Request CREATION cannot be mutually excluded with the resources this
+# project has. The dashboard runs on Vercel, where:
+#
+#   * the filesystem does not outlive the request;
+#   * the Django cache is LocMemCache, so per-process;
+#   * the only PostgreSQL credential opens READ ONLY sessions at the
+#     server (`department_eod.source`), so it cannot write a claim row;
+#   * no Redis, KV or Blob store is provisioned.
+#
+# The Google Sheet is therefore the only durable medium the dashboard can
+# write, and the Sheets API offers no compare-and-swap: check-then-append
+# is two calls, and two concurrent executions both succeed.
+#
+# So this layer does not pretend to hold a lock. It makes a duplicate
+# VISIBLE and at most one row CLAIMABLE, and it leaves the load-bearing
+# guard where it already is - `task_delivery.existing_submission` on
+# `source_ref` inside `sync_one`, which is a real lookup in
+# `person_board_post` before every submission. Two duplicate requests
+# cannot become two tasks; the second is RECOVERED, not inserted.
+
+
+def duplicate_request_ids(requests: list[Request]) -> dict:
+    """`{request_id: [Request, ...]}` for every id written more than once.
+
+    A deterministic Request ID (`enrolment` uses sequence 1) means two
+    concurrent writers produce the SAME id rather than two different
+    ones. That is on purpose: identical ids collide here and are
+    reported, where `1` and `2` would look like two legitimate requests
+    and be worked twice.
+    """
+    seen = {}
+    for request in requests:
+        key = (request.request_id or "").strip()
+        if key:
+            seen.setdefault(key, []).append(request)
+    return {key: rows for key, rows in seen.items() if len(rows) > 1}
+
+
+def dedupe_claimable(requests: list[Request]) -> list[Request]:
+    """`claimable`, with at most one row per Request ID and per Task ID.
+
+    The tie-break is the row's own position, so every worker - and every
+    retry of the same worker - chooses the SAME row from the same tab.
+    An arbitrary or timestamp-only choice could pick differently on two
+    passes and work both rows.
+
+    Ordering from `claimable` is preserved, so a backlog is still
+    cleared in the order the leads clicked.
+    """
+    kept, by_id, by_task = [], set(), set()
+    for request in sorted(claimable(requests),
+                          key=lambda r: (r.requested_at or "",
+                                         r.row_hint or 0)):
+        key = (request.request_id or "").strip()
+        if key in by_id or request.temp_ref in by_task:
+            continue
+        by_id.add(key)
+        by_task.add(request.temp_ref)
+        kept.append(request)
+    return kept
+
+
+def superseded_duplicates(requests: list[Request]) -> list[Request]:
+    """The claimable rows `dedupe_claimable` set aside.
+
+    They are returned so a caller can mark them on the tab rather than
+    leave them looking unprocessed forever. Nothing here writes.
+    """
+    chosen = {id(r) for r in dedupe_claimable(requests)}
+    return [r for r in claimable(requests) if id(r) not in chosen]

@@ -352,3 +352,118 @@ def test_exactly_one_worksheet_table_per_panel(reading, signed_in_manager):
     for item in workspace.TABS:
         body = html(get(signed_in_manager, team="team18", tab=item.key))
         assert body.count("data-source-tab=") == 1, item.key
+
+
+# --- the publishing chain, rendered ------------------------------------------
+
+def _queue_with(requests_rows=None, **queue_cells):
+    """A reading whose queue holds one row and whose request tab holds
+    whatever the test needs."""
+    from collector import publish_requests as pr
+    qh = list(ph_tabs.SCHEMA["Central Task Queue"])
+    qrow = [""] * len(qh)
+    qrow[qh.index("Assignment Date")] = DAY
+    qrow[qh.index("Assigned To")] = "Utharsika"
+    qrow[qh.index("Task Title")] = "a task"
+    for column, value in queue_cells.items():
+        qrow[qh.index(column)] = value
+    tabs = {"Central Task Queue": list(BANNER) + [qh, qrow]}
+    if requests_rows is not None:
+        tabs[pr.TAB] = [list(pr.COLUMNS)] + [list(r) for r in requests_rows]
+    return ph_sheet.Reading(ph_sheet.FRESH, tabs=tabs, read_at=1000.0)
+
+
+def _render(monkeypatch, client, reading_obj, **params):
+    monkeypatch.setattr(views.ph_sheet, "cached", lambda **_k: reading_obj)
+    return html(get(client, team="team18", tab="tasks", **params))
+
+
+def test_a_queued_request_renders_PUBLISH_REQUESTED(signed_in_manager,
+                                                    monkeypatch):
+    from collector import publish_requests as pr
+    req = pr.Request(request_id=f"{DAY}:REQ:TMP-18-0001:1",
+                     temp_ref="TMP-18-0001",
+                     state=pr.PUBLISH_REQUESTED).as_row()
+    body = _render(monkeypatch, signed_in_manager,
+                   _queue_with([req], **{"Task ID": "TMP-18-0001"}))
+    assert "PUBLISH_REQUESTED" in body
+    assert f"{DAY}:REQ:TMP-18-0001:1" in body
+
+
+def test_a_claimed_request_renders_PUBLISHING_not_PUBLISHED(
+        signed_in_manager, monkeypatch):
+    from collector import publish_requests as pr
+    req = pr.Request(request_id=f"{DAY}:REQ:TMP-18-0002:1",
+                     temp_ref="TMP-18-0002", state=pr.PROCESSING,
+                     worker_run="run-9").as_row()
+    body = _render(monkeypatch, signed_in_manager,
+                   _queue_with([req], **{"Task ID": "TMP-18-0002"}))
+    assert "PUBLISHING" in body
+    assert "Claimed is not published" in body
+
+
+def test_a_failed_request_shows_the_exact_error(signed_in_manager,
+                                                monkeypatch):
+    from collector import publish_requests as pr
+    req = pr.Request(request_id=f"{DAY}:REQ:TMP-18-0003:1",
+                     temp_ref="TMP-18-0003", state=pr.FAILED, attempts=1,
+                     detail="fn_task_submit refused: 42501").as_row()
+    body = _render(monkeypatch, signed_in_manager,
+                   _queue_with([req], **{"Task ID": "TMP-18-0003"}))
+    assert "Exact error" in body
+    assert "42501" in body
+
+
+def test_published_is_shown_only_with_a_reference(signed_in_manager,
+                                                  monkeypatch):
+    body = _render(monkeypatch, signed_in_manager,
+                   _queue_with([], **{"Task ID": "TMP-18-0004",
+                                      "BP Ref (Phase 2)": "BP-254178"}))
+    assert "PUBLISHED" in body
+    assert "BP-254178" in body
+
+
+def test_a_synced_cell_without_a_reference_is_not_rendered_as_published(
+        signed_in_manager, monkeypatch):
+    body = _render(monkeypatch, signed_in_manager,
+                   _queue_with([], **{"Task ID": "TMP-18-0005",
+                                      "Sync Status": "SYNCED"}))
+    region = body[body.find("Publishing state, per task"):]
+    region = region[:region.find("</table>", region.find("<tbody>"))]
+    assert "PENDING_SYNC" in region or "SAVED_TO_SHEET" in region
+
+
+def test_a_cancelled_task_renders_CLOSED(signed_in_manager, monkeypatch):
+    """Requirement 8, on the page."""
+    body = _render(monkeypatch, signed_in_manager,
+                   _queue_with([], **{"Task ID": "TMP-18-0010",
+                                      "Current Status": "CANCELLED"}))
+    assert "CLOSED" in body
+
+
+def test_an_unread_request_tab_says_so_rather_than_implying_no_requests(
+        signed_in_manager, monkeypatch):
+    body = _render(monkeypatch, signed_in_manager,
+                   _queue_with(None, **{"Task ID": "TMP-18-0006"}))
+    assert "was not read" in body
+    assert "not the same as no requests existing" in body
+
+
+def test_every_state_appears_in_the_summary_including_the_zeroes(
+        signed_in_manager, monkeypatch):
+    body = _render(monkeypatch, signed_in_manager,
+                   _queue_with([], **{"Task ID": "TMP-18-0007"}))
+    for state in ph_tabs.DASHBOARD_STATES:
+        assert state in body, state
+
+
+def test_the_publishing_panel_never_claims_a_reference_it_lacks(
+        signed_in_manager, monkeypatch):
+    from collector import publish_requests as pr
+    req = pr.Request(request_id=f"{DAY}:REQ:TMP-18-0008:1",
+                     temp_ref="TMP-18-0008",
+                     state=pr.WRITEBACK_PENDING).as_row()
+    body = _render(monkeypatch, signed_in_manager,
+                   _queue_with([req], **{"Task ID": "TMP-18-0008"}))
+    assert "task exists" in body
+    assert "BP-" not in body.split("Publishing state, per task")[1][:4000]

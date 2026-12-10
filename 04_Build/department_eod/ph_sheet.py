@@ -74,6 +74,17 @@ TABS = (
     "Central Task Queue",
     "09-00 Assignment QA",
     "Escalation History",
+    # Read-only, and only so the dashboard can report a task's real
+    # publishing state. Without it the page can say SAVED_TO_SHEET and
+    # PUBLISHED but never PUBLISH_REQUESTED or PUBLISHING - and a task
+    # waiting on a stopped worker would be indistinguishable from one
+    # nobody had asked to publish.
+    #
+    # Reading it is not writing it. `assert_no_write` still guards every
+    # call, and the tab's own columns (State, BP Ref, Worker Run) are
+    # written by the worker on the authorised machine and by nothing
+    # here.
+    "Publish Requests",
 )
 
 #: Which row carries the column names, per tab. **Not uniform**, and that
@@ -94,6 +105,8 @@ HEADER_ROWS = {
     "Central Task Queue": 4,
     "09-00 Assignment QA": 4,
     "Escalation History": 4,
+    # No banner: the worker writes the header at A1 (--setup-tab).
+    "Publish Requests": 1,
 }
 
 #: Tabs whose header sits on row 4 behind a banner, for an archive name

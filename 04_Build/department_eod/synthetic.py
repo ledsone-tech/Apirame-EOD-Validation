@@ -65,6 +65,19 @@ VALIDATION_HEADER = list(ph_tabs.SCHEMA["15-00 EOD Validation"])
 QUEUE_HEADER = list(ph_tabs.SCHEMA["Central Task Queue"])
 QA0900_HEADER = list(ph_tabs.SCHEMA["09-00 Assignment QA"])
 ESCALATION_HEADER = list(ph_tabs.SCHEMA["Escalation History"])
+
+#: The request tab's header comes from `collector.publish_requests` where
+#: that is importable, because it is the worker's own column order and a
+#: retyped copy here would let the rehearsal host disagree with the real
+#: tab. Where it is not importable the rehearsal simply omits the tab -
+#: better than inventing a layout the worker would not recognise.
+try:
+    from collector import publish_requests as _pr
+    REQUEST_HEADER = list(_pr.COLUMNS)
+    REQUEST_STATES = (_pr.PUBLISH_REQUESTED, _pr.PROCESSING, _pr.SUBMITTED)
+except Exception:                                      # noqa: BLE001
+    REQUEST_HEADER = []
+    REQUEST_STATES = ()
 ASSIGN_HEADER = ["Work Date", "Assigned At", "Actual Collected At",
                  "Employee", "Staff ID", "BP Task ID",
                  "Task Title / Description", "Priority", "Deadline",
@@ -245,11 +258,30 @@ def reading(*, tabs=None, **_ignored) -> ph_sheet.Reading:
     esc[ESCALATION_HEADER.index("Source")] = "SYNTHETIC"
     escalations.append(esc)
 
+    # The request tab. Header at row 1, as the worker writes it.
+    requests = []
+    if REQUEST_HEADER:
+        for index, (_staff_id, _person) in enumerate(ROSTER[:3]):
+            row = [""] * len(REQUEST_HEADER)
+            ref = f"TMP-SYN-{index:04d}"
+            row[REQUEST_HEADER.index("Request ID")] = (
+                f"{WORK_DATES[0]}:REQ:{ref}:1")
+            row[REQUEST_HEADER.index("Task ID")] = ref
+            row[REQUEST_HEADER.index("Requested By")] = "SYNTHETIC"
+            row[REQUEST_HEADER.index("Requested At")] = (
+                WORK_DATES[0] + "T09:05:00")
+            row[REQUEST_HEADER.index("State")] = REQUEST_STATES[
+                index % len(REQUEST_STATES)]
+            row[REQUEST_HEADER.index("Attempts")] = 0
+            requests.append(row)
+
     built = {
         "EOD Dashboard KPIs": [KPI_HEADER] + kpis,
         "Central Task Queue": BANNER_ROWS + [QUEUE_HEADER] + queue,
         "09-00 Assignment QA": BANNER_ROWS + [QA0900_HEADER] + qa0900,
         "Escalation History": BANNER_ROWS + [ESCALATION_HEADER] + escalations,
+        **({"Publish Requests": [REQUEST_HEADER] + requests}
+           if REQUEST_HEADER else {}),
         "EOD Summary": [SUMMARY_HEADER] + summary,
         "15-00 EOD Validation": BANNER_ROWS + [VALIDATION_HEADER] + validation,
         "Today's Assignments": BANNER_ROWS + [ASSIGN_HEADER] + assignments,
