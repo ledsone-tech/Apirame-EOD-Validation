@@ -1250,6 +1250,54 @@ Interactive / LeastPrivilege — S4U and Highest are not available.
 
 Each of these cost a day. **VERIFIED** unless marked.
 
+- **A header row that is not row 1.** The PH team workbooks put a title banner on
+  row 1, the NOT VERIFIED notice on row 2, a blank row 3 and the real columns on
+  **row 4** — and the layout is not the same on every tab. Anything that reads
+  `row_values(1)` and calls it the header compares the contract against one banner
+  sentence and concludes every column is missing. That is what stopped the PH
+  Workspace Add Task form from ever saving a row to the real `Central Task Queue`:
+  it refused safely, so nothing ever failed loudly. **Find the header row; never
+  assume it.** `department_eod.sheet_writer._find_header` does, in one
+  `get_values` because the quota counts requests. **VERIFIED 2026-12-10.**
+- **A row number counted from a column the publisher fills in.** `Task ID` is
+  column A of the queue and a new row leaves it **blank by design**, so
+  `len(col_values(1))` points at the last row that already had an id. A read-back
+  against that number verifies somebody else's task and reports it as
+  confirmation. Take the row number from Sheets' own `updatedRange`. And when the
+  row number cannot be determined **after** an append, the state is `FAILED`, not
+  `REFUSED`: `REFUSED` says nothing was written and invites the second attempt
+  that makes the duplicate. **VERIFIED 2026-12-10.**
+- **A sentinel in a numeric column.** The team sheets write real text into
+  `Canonical Staff ID`: Thuwaraga's holds `NOT_VERIFIABLE`, Jasmini's holds
+  `NO ID`. `int(cell)` on that raises `ValueError` out of the view and the page is
+  a 500. A sentinel the sheet writes on purpose is not a crash. **VERIFIED
+  2026-12-10.**
+- **A default that is another team's data.** A reader with a default `sheet_id`,
+  or a cache with one key, serves whichever team was read last under whatever name
+  the page is showing — correct roster beside it, nothing failing, no way to see it
+  from the page. While one team is configured the default is invisibly right; the
+  second team makes it wrong. **Pass the id and namespace the cache per team**, and
+  assert it in a test, because the leak cannot be found by looking. **VERIFIED
+  2026-12-10.**
+- **A roster filter that empties the page.** Filtering rows against a roster the
+  team does not have drops every row, and an empty table reads as *"this team filed
+  nothing"* — the one reading this project forbids. Only Team 18 has approved
+  `expected_staff_ids`; `config/teams.json` says the rest are null until checked
+  against `staging_ai`. An unestablished roster means **do not filter and say so**,
+  never filter everything out, and never invent ids to filter against. **VERIFIED
+  2026-12-10.**
+- **An audit log on an ephemeral filesystem.** `sheet_writer.audit_path()`
+  defaults to `~/.eod_secrets/department_eod_writes.jsonl`. On Vercel that is
+  per-invocation, `_audit` swallows its own failure, and `seen_key` therefore finds
+  nothing — so the idempotency guard does not hold across two production requests
+  even though the code is correct. Set `DEPARTMENT_EOD_WRITE_AUDIT` to durable
+  storage before leads use the form. **VERIFIED 2026-12-10.**
+- **A 404 from Sheets under quota pressure.** A read-quota minute can answer
+  `SpreadsheetNotFound` (404), which looks exactly like a wrong id or a missing
+  share. Two team workbooks reported 404 and both read correctly once the 09:00 run
+  had finished. **Re-probe after backing off before concluding anything about an
+  id or a permission** — and do not stop a production publish worker to make room
+  for a probe. **VERIFIED 2026-12-10.**
 - **Gate-held task reported as delivered.** The whole of §5. Symptom: queue row
   `SYNC_FAILED`, request row `SUBMITTED`, nothing on the sheet. Diagnosis: read
   `close_note`.
