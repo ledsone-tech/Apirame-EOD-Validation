@@ -31,7 +31,7 @@ def test_the_banner_reaches_the_page_notes(reading):
     assert any("SYNTHETIC DATA" in n for n in report.notes)
 
 
-def test_it_carries_all_five_approved_tabs(reading):
+def test_it_carries_every_approved_tab(reading):
     for tab in ph_sheet.TABS:
         assert reading.rows(tab), tab
 

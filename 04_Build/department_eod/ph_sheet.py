@@ -47,15 +47,72 @@ from pathlib import Path
 #: but it is the only one this module will open.
 SHEET_ID = "1n8M2v3muDI5tLfKZlad4b5rXFlHupWuJhm1oUsM_jwk"
 
-#: The five approved tabs, in the order the instruction lists them. A frozen
+#: The approved tabs, in the order the instruction lists them. A frozen
 #: allow-list: `read_live` refuses any other name.
+#:
+#: The last three were added 2026-12-10 on the written instruction that the
+#: workspace show the full operational data. They are not new worksheets:
+#: all five team workbooks already carry them, with identical headers, and
+#: they were verified before being read -
+#: `07_Evidence/.../tab_schemas.json`:
+#:
+#:   Central Task Queue      header row 4, 20 columns
+#:   09-00 Assignment QA     header row 4, 17 columns
+#:   Escalation History      header row 4, 22 columns
+#:
+#: `Central Task Queue` was previously and deliberately kept OUT of this
+#: list, and the note on `is_approved_tab` still says why a typo must not
+#: reach it: it is the tab the publisher writes. Reading it is safe and is
+#: what was asked for; nothing here writes to it. The write path is
+#: `sheet_writer`, which has its own allow-list and its own refusals.
 TABS = (
     "EOD Dashboard KPIs",
     "EOD Summary",
     "15-00 EOD Validation",
     "Today's Assignments",
     "Employee Task Updates",
+    "Central Task Queue",
+    "09-00 Assignment QA",
+    "Escalation History",
 )
+
+#: Which row carries the column names, per tab. **Not uniform**, and that
+#: is a property of the real workbooks, not an inconsistency to normalise:
+#: five tabs carry a two-row banner and a blank row above their header,
+#: `EOD Summary` does not. Verified across all five teams on 2026-12-10;
+#: one header signature per tab, five teams, no differences.
+#:
+#: A reader that assumed row 1 would take `EOD Summary`'s header as data
+#: on five tabs and the banner as the header - which is how a tab renders
+#: "empty" while holding 200 rows.
+HEADER_ROWS = {
+    "EOD Dashboard KPIs": 1,
+    "EOD Summary": 1,
+    "15-00 EOD Validation": 4,
+    "Today's Assignments": 4,
+    "Employee Task Updates": 4,
+    "Central Task Queue": 4,
+    "09-00 Assignment QA": 4,
+    "Escalation History": 4,
+}
+
+#: Tabs whose header sits on row 4 behind a banner, for an archive name
+#: that is not in HEADER_ROWS by its own name.
+DEFAULT_HEADER_ROW = 4
+
+
+def header_row_for(tab: str) -> int:
+    """Which row holds `tab`'s column names.
+
+    An archive tab inherits its live tab's layout, which is why the
+    lookup falls back through LIVE_FOR_ARCHIVE before defaulting.
+    """
+    if tab in HEADER_ROWS:
+        return HEADER_ROWS[tab]
+    for family, live in LIVE_FOR_ARCHIVE.items():
+        if tab.startswith(family + " "):
+            return HEADER_ROWS.get(live, DEFAULT_HEADER_ROW)
+    return DEFAULT_HEADER_ROW
 
 #: The two detail tabs above hold **today only** - verified 2026-12-08, when
 #: they carried 33 and 125 rows all dated 2026-12-08. Every earlier day is
@@ -214,6 +271,24 @@ def ttl_seconds() -> int:
 
 # --- the live read ---------------------------------------------------------
 
+def _titles(book) -> tuple:
+    """The workbook's worksheet titles, fetched once per book.
+
+    `book.worksheet(name)` refetches metadata every call, which is how a
+    per-tab loop turns into a per-tab request. The result is memoised on
+    the book object so a caller asking for eight tabs pays for one
+    listing, and a test's fake book needs only `worksheets()`.
+    """
+    cached = getattr(book, "_dept_eod_titles", None)
+    if cached is None:
+        cached = tuple(getattr(ws, "title", "") for ws in book.worksheets())
+        try:
+            book._dept_eod_titles = cached
+        except Exception:                          # noqa: BLE001
+            pass                                   # a fake that forbids it
+    return cached
+
+
 def read_live(*, client=None, sheet_id: str = SHEET_ID,
               tabs=TABS) -> Reading:
     """Read the approved tabs from Google. Never raises.
@@ -247,18 +322,30 @@ def read_live(*, client=None, sheet_id: str = SHEET_ID,
     try:
         book = client.open_by_key(sheet_id)
         title = getattr(book, "title", "")
-        out = {}
-        missing = []
-        for tab in tabs:
-            try:
-                worksheet = book.worksheet(tab)
-            except Exception:                      # noqa: BLE001
-                # An archive tab for a date the workbook never archived is
-                # absent, not an outage. Recorded, not raised.
-                missing.append(tab)
-                continue
-            assert_no_write("get_all_values")
-            out[tab] = worksheet.get_all_values()
+        out, missing = {}, []
+
+        # ONE batch request for every tab, not two requests per tab.
+        #
+        # This used to be `book.worksheet(tab)` then `get_all_values()` in
+        # a loop, and gspread refetches the workbook's metadata on every
+        # `worksheet()` call - so the cost grew with the number of tabs,
+        # and this reader went from five tabs to eight. The Sheets quota
+        # counts **read requests per minute per user** and six publish
+        # workers already share it; they took 429s at 09:04:32 and
+        # 09:06:35 on 2026-12-10. Batched, the cost is two requests per
+        # workbook whatever the tab count, so adding a tab is free.
+        #
+        # A bare quoted tab name as the range returns the tab's whole used
+        # range, which is exactly what get_all_values returned.
+        present = [t for t in tabs if t in _titles(book)]
+        missing = [t for t in tabs if t not in _titles(book)]
+        if present:
+            assert_no_write("values_batch_get")
+            answer = book.values_batch_get(
+                [f"'{t.replace(chr(39), chr(39) * 2)}'" for t in present])
+            ranges = answer.get("valueRanges") or []
+            for tab, got in zip(present, ranges):
+                out[tab] = got.get("values") or []
 
         if not out:
             return Reading(UNAVAILABLE, error=(

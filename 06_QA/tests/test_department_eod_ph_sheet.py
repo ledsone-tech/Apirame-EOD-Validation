@@ -27,7 +27,7 @@ ARCHIVE_U = f"Archive Employee Task Updates {DAY}"
 
 class FakeWorksheet:
     def __init__(self, rows, name):
-        self._rows, self.name = rows, name
+        self._rows, self.name, self.title = rows, name, name
         self.reads = 0
 
     def get_all_values(self):
@@ -36,13 +36,31 @@ class FakeWorksheet:
 
 
 class FakeBook:
+    """Models the batched API, because that is what the reader calls.
+
+    `read_live` asks for the worksheet titles once and then fetches every
+    tab in ONE `values_batch_get`, rather than two requests per tab. A
+    fake that only offered `worksheet()` would let a per-tab regression
+    pass unnoticed, so that method is deliberately NOT provided here.
+    """
+
     def __init__(self, tabs, title="Fake Workbook"):
         self._tabs, self.title = tabs, title
+        self.listings = 0          # how many metadata calls were made
+        self.batches = 0           # how many batch reads were made
 
-    def worksheet(self, name):
-        if name not in self._tabs:
-            raise RuntimeError(f"WorksheetNotFound: {name}")
-        return FakeWorksheet(self._tabs[name], name)
+    def worksheets(self):
+        self.listings += 1
+        return [FakeWorksheet(rows, name)
+                for name, rows in self._tabs.items()]
+
+    def values_batch_get(self, ranges):
+        self.batches += 1
+        out = []
+        for rng in ranges:
+            name = rng.strip("'").replace("''", "'")
+            out.append({"values": self._tabs.get(name, [])})
+        return {"valueRanges": out}
 
 
 class FakeClient:
@@ -56,7 +74,8 @@ class FakeClient:
         self.opened.append(key)
         if self._raises:
             raise self._raises
-        return FakeBook(self._tabs, self._title)
+        self.book = FakeBook(self._tabs, self._title)
+        return self.book
 
 
 @pytest.fixture
@@ -72,13 +91,18 @@ def test_the_five_approved_tabs_are_approved():
 
 
 def test_the_approved_tabs_are_the_ones_the_instruction_named():
+    """Eight since 2026-12-10. The last three were added on the written
+    instruction that the workspace show the full operational data, and
+    all five workbooks already carry them with identical headers -
+    verified in 07_Evidence/.../tab_schemas.json before being read."""
     assert set(ph_sheet.TABS) == {
         "EOD Dashboard KPIs", "EOD Summary", "15-00 EOD Validation",
-        "Today's Assignments", "Employee Task Updates"}
+        "Today's Assignments", "Employee Task Updates",
+        "Central Task Queue", "09-00 Assignment QA", "Escalation History"}
 
 
 @pytest.mark.parametrize("name", [
-    "Central Task Queue", "Publish Requests", "Daily Archive Index",
+    "Publish Requests", "Daily Archive Index",
     "EOD Summary ", " EOD Summary", "eod summary", "Sheet1", "",
 ])
 def test_a_tab_outside_the_allow_list_is_refused(name):
@@ -107,7 +131,7 @@ def test_an_archive_name_that_is_not_date_shaped_is_refused(name):
 def test_read_live_refuses_before_it_opens_anything():
     """The refusal must come before the workbook is opened, not after."""
     client = FakeClient()
-    reading = ph_sheet.read_live(client=client, tabs=("Central Task Queue",))
+    reading = ph_sheet.read_live(client=client, tabs=("Publish Requests",))
 
     assert reading.state == ph_sheet.UNAVAILABLE
     assert "refusing to read" in reading.error
@@ -141,13 +165,43 @@ def test_reading_is_allowed():
     ph_sheet.assert_no_write("col_values")
 
 
-def test_a_real_read_calls_only_get_all_values():
+def test_a_real_read_returns_every_requested_tab():
     client = FakeClient()
     reading = ph_sheet.read_live(client=client)
 
     assert reading.state == ph_sheet.FRESH
     assert set(reading.tabs) == set(ph_sheet.TABS)
     assert client.opened == [ph_sheet.SHEET_ID]
+
+
+def test_eight_tabs_cost_two_requests_not_sixteen():
+    """The quota counts REQUESTS per minute, and six publish workers
+    share it - they took 429s at 09:04:32 and 09:06:35 on 2026-12-10.
+    This reader went from five tabs to eight, so the cost must not scale
+    with the tab count."""
+    client = FakeClient()
+    reading = ph_sheet.read_live(client=client)
+
+    assert reading.state == ph_sheet.FRESH
+    assert len(reading.tabs) == 8, sorted(reading.tabs)
+    assert client.book.listings == 1, "one metadata call, not one per tab"
+    assert client.book.batches == 1, "one batch read, not one per tab"
+
+
+def test_asking_for_more_tabs_still_costs_one_batch():
+    client = FakeClient()
+    ph_sheet.read_live(client=client, tabs=ph_sheet.TABS)
+    assert client.book.batches == 1
+
+
+def test_a_tab_name_with_an_apostrophe_is_escaped_for_the_range():
+    """`Today's Assignments` is a real tab name. An unescaped apostrophe
+    ends the quoted range early and Sheets returns the wrong tab."""
+    client = FakeClient()
+    reading = ph_sheet.read_live(client=client,
+                                 tabs=("Today's Assignments",))
+    assert reading.state == ph_sheet.FRESH
+    assert reading.rows("Today's Assignments")
 
 
 # --- failure never raises ---------------------------------------------------
