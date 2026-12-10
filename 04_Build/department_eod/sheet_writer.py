@@ -120,6 +120,58 @@ def seen_key(key: str) -> dict | None:
     return None
 
 
+#: How far down to look for the header row. The PH team workbooks put a
+#: title banner on row 1, the NOT VERIFIED notice on row 2, a blank row 3
+#: and the real header on row 4 - and the layout is not the same on every
+#: tab, so the row is found rather than assumed.
+HEADER_SCAN_ROWS = 10
+
+
+def _find_header(worksheet) -> tuple:
+    """(row number, header cells) for the row that carries the columns.
+
+    Reading row 1 and calling it the header is what made this writer
+    refuse every real Team 18 queue: row 1 holds
+    'Yarl PH - Utharsika Team Central Task Queue & EOD | Tab 1 of 8 ...'
+    and the twelve columns live on row 4.
+
+    One `get_values` for the whole scan, because the Sheets quota counts
+    requests and six publish workers already share it.
+    """
+    wanted = [f.column for f in task_form.fields()]
+    try:
+        block = worksheet.get_values(f"A1:ZZ{HEADER_SCAN_ROWS}")
+    except Exception:                                  # noqa: BLE001
+        block = []
+
+    best, best_row, best_score = [], 0, -1
+    for index, cells in enumerate(block, start=1):
+        trimmed = [c.strip() for c in cells]
+        score = sum(1 for column in wanted if column in trimmed)
+        if score > best_score:
+            best, best_row, best_score = trimmed, index, score
+        if score == len(wanted):
+            break
+    return best_row, best
+
+
+def _appended_row_number(response, fallback_worksheet=None):
+    """Which row the append actually landed on.
+
+    Taken from Sheets' own `updatedRange` rather than counting column A.
+    Column A of the queue is `Task ID`, which a new row leaves **blank**
+    by design - the publisher issues it - so counting that column returns
+    the last row that already had an id and the read-back then verifies
+    somebody else's task.
+    """
+    try:
+        rng = response["updates"]["updatedRange"]       # "'Tab'!A61:T61"
+        cell = rng.split("!")[-1].split(":")[0]
+        return int("".join(ch for ch in cell if ch.isdigit()))
+    except Exception:                                  # noqa: BLE001
+        return None
+
+
 def _open_tab(sheet_id: str, tab: str, client=None):
     if client is None:
         import google_credentials as gc
@@ -191,7 +243,7 @@ def append_task(row: dict, *, team_id, tab: str = DEFAULT_QUEUE_TAB,
 
     try:
         worksheet = _open_tab(entry.sheet_id, tab, client=client)
-        headers = worksheet.row_values(1)
+        header_row, headers = _find_header(worksheet)
         if not headers:
             return refuse(f"'{tab}' has no header row, so there is no "
                           f"column mapping to write against.")
@@ -200,17 +252,33 @@ def append_task(row: dict, *, team_id, tab: str = DEFAULT_QUEUE_TAB,
                    if f.column not in headers]
         if missing:
             return refuse(
-                f"'{tab}' is missing the column(s) {', '.join(missing)}. "
-                f"Writing by position instead would put values in the "
-                f"wrong columns.")
+                f"'{tab}' is missing the column(s) {', '.join(missing)} "
+                f"on its header row (row {header_row}). Writing by "
+                f"position instead would put values in the wrong columns.")
 
         line = ["" for _ in headers]
         for index, header in enumerate(headers):
             if header in row and header not in PROTECTED_COLUMNS:
                 line[index] = row[header]
 
-        worksheet.append_row(line, value_input_option="USER_ENTERED")
-        row_number = len(worksheet.col_values(1))
+        # `table_range` anchors the append to the header's own table, so
+        # the banner rows above it cannot be mistaken for the data block.
+        response = worksheet.append_row(
+            line, value_input_option="USER_ENTERED",
+            table_range=f"A{header_row}")
+        row_number = _appended_row_number(response)
+        if row_number is None:
+            # NOT a refusal: the append already happened. Saying REFUSED
+            # here would tell the operator nothing was written and invite
+            # a second attempt, which is how a duplicate gets made.
+            reason = ("the row was sent and Sheets did not say which row "
+                      "it landed on, so it could not be read back. A row "
+                      "may exist: check the tab before sending it again.")
+            _audit({"at": stamp, "actor": actor, "team": str(team_id),
+                    "state": FAILED, "reason": reason,
+                    "idempotency_key": idempotency_key})
+            return WriteResult(FAILED, reason, sheet_tab=tab,
+                               idempotency_key=idempotency_key, written=row)
 
         # Read it back. An HTTP 200 is not evidence that the row is there.
         written_back = worksheet.row_values(row_number)

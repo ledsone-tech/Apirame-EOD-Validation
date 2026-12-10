@@ -79,6 +79,16 @@ SELECT = "select"
 DATE = "date"
 NUMBER = "number"
 
+#: `Value £/week`, which is NOT a number field.
+#:
+#: MD-067 Q2 accepts three different answers: an amount above zero, the
+#: time saved ("30 minutes", "2 hrs"), or an honest NOT_MEASURED. A
+#: `<input type="number">` can carry exactly one of those three, so the
+#: browser refused to submit the two answers the rule recommends - and
+#: `min="0"` additionally offered zero, which the same rule rejects.
+#: The rule is unchanged; only the control that feeds it is.
+VALUE = "value"
+
 #: Longer answers are required for these, by `queue_rules.MIN_DETAIL_CHARS`.
 #: The three columns `composed_detail()` joins before measuring. The gate
 #: counts the joined string, so these are the parts of one total, not three
@@ -139,7 +149,9 @@ def _kind_for(column: str, hint: str, roster=()) -> tuple:
     if column in ("Assignment Date", "Deadline"):
         return DATE, ()
     if column.startswith("Value"):
-        return NUMBER, ()
+        # The accepted escapes become datalist suggestions, so the two
+        # non-numeric answers are offered rather than merely permitted.
+        return VALUE, ("NOT_MEASURED", "30 minutes", "1 hour", "2 hrs")
     if column in _DETAIL or column == "Objective How":
         return TEXTAREA, ()
     return TEXT, ()
@@ -183,6 +195,13 @@ def fields(roster=()) -> tuple:
                          "publishes as TASK, demoting an URGENT task.")
         elif column == "Deadline":
             help_text = "Must not fall before the assignment date."
+        elif kind == VALUE:
+            # The three answers MD-067 Q2 accepts, named. Zero is called
+            # out because the control used to offer it and the gate
+            # rejects it, which read as the form contradicting itself.
+            help_text = ("An amount above zero (12.50), the time saved "
+                         "(30 minutes, 2 hrs), or NOT_MEASURED. Zero is "
+                         "not a value.")
         out.append(Field(column=column, hint=hint, kind=kind,
                          choices=choices, min_chars=minimum,
                          help_text=help_text))

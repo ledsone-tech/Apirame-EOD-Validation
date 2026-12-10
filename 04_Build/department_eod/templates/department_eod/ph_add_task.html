@@ -114,6 +114,22 @@
                 {% elif f.kind == 'date' %}
                     <input id="{{ f.slug }}" type="date" name="{{ f.column }}" value="{{ f.value }}" required
                            {% if f.has_error %}aria-invalid="true"{% endif %}>
+                {% elif f.kind == 'value' %}
+                    {% comment %}
+                    Deliberately NOT type="number". MD-067 Q2 accepts an
+                    amount, the time saved, or NOT_MEASURED; a number input
+                    can submit only the first, so the browser silently
+                    refused the two answers the rule recommends. inputmode
+                    still gives a phone the numeric keypad, and the datalist
+                    offers the escapes instead of hiding them.
+                    {% endcomment %}
+                    <input id="{{ f.slug }}" type="text" name="{{ f.column }}"
+                           value="{{ f.value }}" required inputmode="decimal"
+                           list="{{ f.slug }}-options" autocomplete="off"
+                           {% if f.has_error %}aria-invalid="true"{% endif %}>
+                    <datalist id="{{ f.slug }}-options">
+                        {% for choice in f.choices %}<option value="{{ choice }}"></option>{% endfor %}
+                    </datalist>
                 {% elif f.kind == 'number' %}
                     <input id="{{ f.slug }}" type="number" step="0.01" min="0" name="{{ f.column }}" value="{{ f.value }}" required
                            {% if f.has_error %}aria-invalid="true"{% endif %}>

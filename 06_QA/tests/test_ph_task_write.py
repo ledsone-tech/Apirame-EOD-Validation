@@ -76,7 +76,18 @@ class FakeSheet:
         self.rows = [self.headers]
         self.corrupt = corrupt
 
+    def get_values(self, _range):
+        """The writer scans for the header row instead of assuming row 1.
+
+        The live Team 18 queue carries a banner on rows 1-3, so the
+        header is found, not taken on trust. This fake has no banner, so
+        the scan should settle on row 1.
+        """
+        return [list(r) for r in self.rows[:sheet_writer.HEADER_SCAN_ROWS]]
+
     def row_values(self, number):
+        if number > len(self.rows):
+            return []
         row = list(self.rows[number - 1])
         if self.corrupt and number > 1:
             row[2] = "something else entirely"
@@ -85,8 +96,13 @@ class FakeSheet:
     def col_values(self, _index):
         return [r[0] if r else "" for r in self.rows]
 
-    def append_row(self, values, value_input_option=None):
+    def append_row(self, values, value_input_option=None, table_range=None):
         self.rows.append(list(values))
+        # Sheets reports where the row landed; the writer reads the row
+        # number from here rather than counting a column the publisher
+        # leaves blank.
+        landed = len(self.rows)
+        return {"updates": {"updatedRange": f"'Queue'!A{landed}:Z{landed}"}}
 
 
 class FakeClient:
