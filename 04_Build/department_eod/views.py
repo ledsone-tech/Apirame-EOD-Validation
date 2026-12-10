@@ -460,6 +460,18 @@ def ph_workspace(request):
             report = ph_report.build(
                 reading, roster=ph_report.roster_for(team))
             panel["report"] = report
+            # The report's own notes belong on the page.
+            #
+            # `ph.html` passes `notes=report.notes` into the data-quality
+            # panel; the workspace included that panel with only the
+            # workspace's notes, so everything `ph_report` says about the
+            # reading was computed and then dropped - the unverified
+            # cutoff, who is absent from the Sheet, and whether the rows
+            # were checked against an approved roster at all. Those are
+            # exactly the statements a reader must not have to assume.
+            for note in report.notes:
+                if note not in notes:
+                    notes.append(note)
             # The same narrowing the Department EOD page applies. Without
             # it a SELF-scoped employee reads every colleague's assigned,
             # claimed-done and overdue figures: the page renders perfectly

@@ -154,3 +154,38 @@ def test_the_writer_also_resolves_the_team_rather_than_defaulting():
     assert "entry.sheet_id" in body
     assert "SHEET_ID" not in body.replace("entry.sheet_id", ""), (
         "the writer must take the id from the registry, never a constant")
+
+
+def test_the_workspace_surfaces_the_reports_own_notes():
+    """`ph_report`'s statements must reach the data-quality panel.
+
+    `ph.html` includes `_notes.html` with `notes=report.notes`.
+    `ph_workspace.html` includes the same panel with only the
+    workspace's notes, so every note `ph_report` produced was computed
+    and dropped: the unverified cutoff, who is absent from the Sheet,
+    and - once the other four teams were configured - whether the rows
+    had been checked against an approved roster at all.
+    """
+    body = (REPO / "04_Build" / "department_eod" / "views.py").read_text(
+        encoding="utf-8")
+    start = body.index("def ph_workspace(")
+    end = body.index("def ph_add_task(")
+    block = body[start:end]
+    assert "report.notes" in block, (
+        "the workspace must merge the report's notes into the page's")
+    assert "notes.append(note)" in block
+
+
+def test_the_roster_note_reaches_a_page_for_an_unconfigured_roster():
+    """End to end through ph_report, which is what fills the panel."""
+    from department_eod import ph_report, ph_sheet
+    header = ["Employee Key", "Canonical Staff ID", "Employee Name",
+              "Work Date"]
+    reading = ph_sheet.Reading(
+        ph_sheet.FRESH,
+        tabs={"EOD Summary": [header,
+                              ["2026-12-09:401", "401", "Renuha",
+                               "2026-12-09"]]},
+        read_at=0.0, title="Renuha Team")
+    notes = ph_report.build(reading, roster=()).notes
+    assert any("not established" in n for n in notes), notes
