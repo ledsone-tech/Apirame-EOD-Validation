@@ -81,6 +81,16 @@ staticfiles/
 10_Deployment/render_standalone/staticfiles/
 10_Deployment/render_standalone/.cache/
 
+# --- local dev tooling ------------------------------------------------------
+# axe-core, installed with `npm i axe-core --no-save` to run the
+# accessibility audit. A Python host does not serve it, and the CLI
+# uploads the working directory rather than the tracked files, so
+# .gitignore does not keep it out of the bundle. This does.
+node_modules/
+
+# --- evidence screenshots ---------------------------------------------------
+07_Evidence/
+
 # --- binaries that bloat the bundle -----------------------------------------
 *.docx
 *.pdf
