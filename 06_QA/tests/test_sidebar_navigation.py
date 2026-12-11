@@ -154,3 +154,143 @@ def test_hiding_the_link_is_not_the_access_control(monkeypatch):
 
     with pytest.raises(Http404):
         ask(theirs.key)
+
+
+# --- D7: the hidden-department switch ---------------------------------------
+#
+# "Which departments have started" is a business switch, so D7 refuses to
+# have it written into code. These pin that the value comes from the store
+# and that the registry flags are only its default.
+
+def test_the_hidden_list_defaults_to_the_registry_flags(monkeypatch):
+    from department_eod import contracts
+    monkeypatch.delenv(contracts.HIDDEN_ENV, raising=False)
+    expected = frozenset(d.slug for d in contracts.DEPARTMENTS
+                         if not d.visible)
+    assert contracts.hidden_departments() == expected
+
+
+def test_the_store_overrides_the_registry_flag(monkeypatch):
+    """An operator can reveal a department whose team has started, and
+    hide one whose team has not, without a deploy."""
+    from department_eod import contracts
+    started = next(d.slug for d in contracts.DEPARTMENTS if not d.visible)
+    other = next(d.slug for d in contracts.DEPARTMENTS if d.visible)
+
+    monkeypatch.setenv(contracts.HIDDEN_ENV, other)
+    hidden = contracts.hidden_departments()
+    assert started not in hidden, "the store did not reveal the department"
+    assert other in hidden, "the store did not hide the department"
+
+
+def test_an_empty_store_value_hides_nothing(monkeypatch):
+    """Explicitly empty is a decision, not a missing setting."""
+    from department_eod import contracts
+    monkeypatch.setenv(contracts.HIDDEN_ENV, "")
+    assert contracts.hidden_departments() == frozenset()
+
+
+def test_an_unknown_slug_raises_rather_than_being_skipped(monkeypatch):
+    """A typo in the name of a department someone meant to hide must not
+    leave that department on display, and must not do it silently."""
+    from department_eod import contracts
+    monkeypatch.setenv(contracts.HIDDEN_ENV, "graphic-desigining")
+    with pytest.raises(ValueError) as caught:
+        contracts.hidden_departments()
+    assert "graphic-desigining" in str(caught.value)
+
+
+def test_the_navigation_honours_the_store_not_the_flag(monkeypatch):
+    """The whole point: the switch reaches the sidebar from the store."""
+    from department_eod import contracts
+    # Built the way the code builds it: `may_open` requires the slug to
+    # be in `scope.departments`, which `resolve_scope` fills.
+    def admin():
+        return access.resolve_scope("admin", {"users": {}},
+                                    is_superuser=True)
+
+    shown = [d.slug for d in access.visible_departments(admin())]
+    assert shown, "an admin scope should see departments; nothing to test"
+    hide = shown[0]
+    monkeypatch.setenv(contracts.HIDDEN_ENV, hide)
+    after = [d.slug for d in access.visible_departments(admin())]
+    assert hide not in after, "the store did not reach the navigation"
+    # The store REPLACES the registry default rather than adding to it,
+    # so naming one slug also reveals the department the flag had hidden.
+    # That is the point of the key: starting a department is a settings
+    # change, not a deploy.
+    flagged = [d.slug for d in contracts.DEPARTMENTS if not d.visible]
+    for slug in flagged:
+        assert slug in after, (
+            f"{slug} is hidden by a code flag the store cannot override")
+
+
+# --- the template-comment trap, in the HOST templates too -------------------
+
+def test_no_host_template_carries_a_multiline_django_comment():
+    """`{# ... #}` closes only on its own line. Spread over two it is not
+    a comment and renders as visible text - which is what it did inside a
+    <tr> on the Digital Marketing panel, where the browser hoisted the
+    text out of the table and printed it above. The module templates have
+    had this guard; the host templates had not, and the sidebar nearly
+    reintroduced it.
+    """
+    import re
+    folder = (ROOT / "10_Deployment" / "render_standalone" / "dashboard"
+              / "templates")
+    bad = []
+    for path in folder.rglob("*.html"):
+        text = path.read_text(encoding="utf-8")
+        for match in re.finditer(r"\{#", text):
+            rest = text[match.start():]
+            close = rest.find("#}")
+            if close == -1 or "\n" in rest[:close]:
+                bad.append(path.name)
+                break
+    assert not bad, f"multi-line {{# #}} comments render as text in: {bad}"
+
+
+# --- the sidebar as rendered, not as intended -------------------------------
+#
+# The context tests above prove the right departments are OFFERED. They
+# cannot see a template that then declines to draw them, which is exactly
+# what `{% if nav_departments|length > 1 %}` did: a head scoped to one
+# department was offered it and shown nothing. So this renders the real
+# host template.
+
+def _render_nav(context):
+    """Render the deployed `_nav.html`, not a copy of it."""
+    from django.template import Engine
+    host_templates = (ROOT / "10_Deployment" / "render_standalone"
+                      / "dashboard" / "templates")
+    engine = Engine(dirs=[str(host_templates)], libraries={})
+    return engine.get_template("dashboard/_nav.html").render(
+        __import__("django.template", fromlist=["Context"]).Context(context))
+
+
+def _departments(n):
+    from department_eod import contracts
+    return [d for d in contracts.DEPARTMENTS][:n]
+
+
+@pytest.mark.parametrize("count", [1, 2, 4])
+def test_every_department_offered_is_actually_drawn(count):
+    """A link the sidebar withholds is a page the reader cannot reach.
+
+    One department is the case that regressed, and it is the reader most
+    dependent on the link: a department head with a single department has
+    no other route to it from the chrome.
+    """
+    depts = _departments(count)
+    html = _render_nav({"nav_sections": (), "nav_departments": depts,
+                        "nav_teams": (), "section": "department_eod"})
+    missing = [d.slug for d in depts if d.slug not in html]
+    assert not missing, (
+        f"{count} offered, these were not drawn: {missing}")
+
+
+def test_the_departments_heading_is_drawn_for_a_single_department():
+    html = _render_nav({"nav_sections": (), "nav_departments": _departments(1),
+                        "nav_teams": (), "section": "department_eod"})
+    assert "nav-depts-heading" in html, (
+        "the list has no heading, so its items belong to nothing")

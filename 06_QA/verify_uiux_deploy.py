@@ -10,10 +10,16 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import pathlib
 import sys
 
-SITE = "https://yarl-eod-validation-preview.vercel.app"
+#: Which deployment to verify. Overridable, so this script cannot
+#: report PASS against one site while someone believes it checked
+#: another - and so a second environment needs no edit here.
+SITE = os.environ.get(
+    "EOD_VERIFY_SITE",
+    "https://yarl-eod-validation-preview.vercel.app").rstrip("/")
 SECRET = pathlib.Path.home() / ".eod_secrets" / "vercel_production_env.json"
 
 

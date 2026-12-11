@@ -27,6 +27,7 @@ Accounts, Technical Team.
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, field
 
 CONFIRMED = "CONFIRMED"
@@ -194,6 +195,40 @@ DEPARTMENTS: tuple[Department, ...] = (
         visible=False,   # not started yet; see CONTRACT note
     ),
 )
+
+
+#: The store for "which departments are hidden", which D7 calls a switch
+#: and therefore refuses to have written into code. Named as it would be
+#: carried by a BLOS API; the env var is the store until one exists, the
+#: same arrangement CONTRACT.md 1.5 records for every other key.
+HIDDEN_ENV = "DEPARTMENT_EOD_HIDDEN_DEPARTMENTS"
+HIDDEN_BLOS_KEY = "department_eod.hidden_departments"
+
+
+def hidden_departments() -> frozenset:
+    """The slugs to keep out of the navigation.
+
+    Unset means the `visible` flags above apply. They are the documented
+    DEFAULT for this value, not the value itself: an operator can hide a
+    department, or reveal one whose team has started, without a deploy.
+
+    A slug the registry does not know raises rather than being skipped.
+    Skipping it would mean a typo in the name of a department someone
+    meant to hide leaves that department on display - the unsafe
+    direction - and it would do so silently.
+    """
+    raw = os.environ.get(HIDDEN_ENV)
+    if raw is None:
+        return frozenset(d.slug for d in DEPARTMENTS if not d.visible)
+    named = tuple(s.strip() for s in raw.split(",") if s.strip())
+    known = {d.slug for d in DEPARTMENTS}
+    unknown = sorted(s for s in named if s not in known)
+    if unknown:
+        raise ValueError(
+            f"{HIDDEN_ENV} names department slug(s) this registry does "
+            f"not hold: {', '.join(unknown)}. Known slugs: "
+            f"{', '.join(sorted(known))}.")
+    return frozenset(named)
 
 DEPARTMENTS_BY_SLUG = {d.slug: d for d in DEPARTMENTS}
 

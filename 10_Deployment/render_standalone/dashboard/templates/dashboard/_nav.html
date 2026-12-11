@@ -52,8 +52,16 @@ to fail.
 </ul>
 {% endif %}
 
-{% if nav_departments|length > 1 %}
-<p class="nav-heading" id="nav-depts-heading">Departments</p>
+{% comment %}
+Any department the scope allows gets a link. There is no count
+threshold here on purpose: `|length > 1` hid the ONLY link from a
+head scoped to one department, which is the reader most dependent on
+it. `{# #}` closes only on its own line, so this is a block tag.
+{% endcomment %}
+{% if nav_departments %}
+<p class="nav-heading" id="nav-depts-heading">
+    {% if nav_departments|length == 1 %}Your department{% else %}Departments{% endif %}
+</p>
 <ul class="nav-list" aria-labelledby="nav-depts-heading">
     {% for dept in nav_departments %}
     <li>

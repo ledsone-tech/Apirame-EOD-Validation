@@ -310,6 +310,8 @@ approval.
 | `dm.task_classification.*` | two creators | PROPOSED | classification is by `created_by`, a **source field**, never by task wording; anything unnamed is WORK and is counted | `collector.dm_sources` |
 | `dm.task_id_prefix` | **`TMP-DM-`**, `MANUAL_ONLY` | **APPROVED** | **Apirame**, `2026-11-27T11:51:46+05:30`, on the request "Option B: department-based Task IDs". `management_signoff` held PENDING. Replaces the never-issued `DM-TSK-`. §1.7 is the whole record, including why a namespace is a `blos_keys` entry here when the 23 column headings are deliberately not | `collector.task_id_namespace` (the only reader); `publish_profile.DM.task_id_prefix`; `issue_task_ids.py --team dm`; refused while `state` is PROPOSED or either approval field is blank |
 
+| `department_eod.hidden_departments` | **`graphic-designing`** | **PROPOSED**, `approved_by` and `approved_at` blank | Which department tabs the dashboard does not offer, because the team has not started. Found by the D7 audit of `feature/eod-dashboard-uiux` as `visible=False` written into `contracts.py` - a switch in code, which D7 refuses. The store is `DEPARTMENT_EOD_HIDDEN_DEPARTMENTS`; the registry's `visible` flags are now only its documented default, so starting a department is a settings change rather than a deploy. **The value is not approved:** nobody has signed off that Graphic Designing should be hidden, only said its team has not started yet. It is listed so the hiding is visible and reversible, not so it reads as a management rule. An unknown slug raises rather than being skipped, because a typo in a name meant to hide a department would otherwise leave it on display | `contracts.hidden_departments` (the only reader); `access.visible_departments`; `test_sidebar_navigation.py` |
+
 **Deliberately not `blos_keys`**, so the list is not padded with things that
 only look like settings: `connect_timeout`, the `submission_times` sample
 limit, `HEADER_ROW` / `FIRST_DATA_ROW`, the 23 approved column headings, the
@@ -318,6 +320,18 @@ tab names `15-00 EOD Validation` / `Source Health`, and the
 timeouts, sheet layout, a published naming contract, and a mechanical
 comparison — see §2. Converting them would change semantics to satisfy a
 checklist, which §9 of `SKILL.md` forbids.
+
+The D7 audit of `feature/eod-dashboard-uiux` (2026-12-11) adds three to
+that list, with its reasons: `Department.sheet_group` (which registry
+group holds a department's workbook — wiring, the same class as
+`source_department`, and the ids it points at are outside the repo),
+`dashboard.nav.ROLE_LABELS` (how a scope kind is spelled to a reader; the
+role-to-scope mapping itself is `access.ROLE_SCOPE` and is unaffected),
+and `app.css`'s colour tokens and spacing (design constants, measured
+against WCAG's 4.5 threshold, which is a standard and not a business
+value). What it did NOT clear: `views.MIN_REFRESH_SECONDS = 90` and
+`contracts.source_staff_ids` — both pre-date the branch, both are
+unlisted here, and §9 of this file is where they belong.
 
 ### 1.6 The DM 15:00 trigger problem — PROPOSED; two preview jobs installed
 

@@ -414,20 +414,26 @@ def visible_departments(scope: Scope):
     """The departments to show in the navigation, in registry order.
 
     Two filters, and they answer different questions. `scope.may_open`
-    is "is this yours"; `d.visible` is "has this department started".
-    A department that has not started is hidden from everyone,
-    including an admin who may open everything, because an empty tab
-    reads as a team that did nothing rather than as a team that has
-    not begun.
+    is "is this yours"; `contracts.hidden_departments()` is "has this
+    department started". A department that has not started is hidden
+    from everyone, including an admin who may open everything, because
+    an empty tab reads as a team that did nothing rather than as a team
+    that has not begun.
 
-    Hidden is not denied: the flag governs what is listed, and
+    The hidden list is read from the store rather than from this file:
+    which departments have started is a business switch, and D7 does
+    not allow one to be written into code. The registry's `visible`
+    flags are its documented default.
+
+    Hidden is not denied: the list governs what is shown, and
     `may_open` still governs what is served, so a direct URL continues
     to work for whoever is authorised. That is deliberate - the team
     needs to be able to look at their own tab while setting it up.
     """
     from . import contracts
+    hidden = contracts.hidden_departments()
     return tuple(d for d in contracts.DEPARTMENTS
-                 if d.visible and scope.may_open(d.slug))
+                 if d.slug not in hidden and scope.may_open(d.slug))
 
 
 def visible_teams(scope: Scope):
