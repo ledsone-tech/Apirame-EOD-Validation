@@ -1,10 +1,5 @@
 {% comment %}Today's Assignments — the operational tab.{% endcomment %}
-<div class="kpi-row">
-    <div class="kpi"><p class="kpi-label">Work date</p><div class="kpi-value">{{ panel.report.work_date }}</div><p class="kpi-note">from the Sheet</p></div>
-    <div class="kpi"><p class="kpi-label">Employees</p><div class="kpi-value">{{ panel.rows|length }}</div><p class="kpi-note">on the roster</p></div>
-    <div class="kpi"><p class="kpi-label">Source</p><div class="kpi-value is-absent">{{ panel.reading.state }}</div><p class="kpi-note">live Google Sheet</p></div>
-    <div class="kpi"><p class="kpi-label">Cutoff</p><div class="kpi-value is-absent">{{ panel.report.cutoff_at|default:"NOT VERIFIED" }}</div><p class="kpi-note">the Sheet's own</p></div>
-</div>
+{% include "department_eod/_ph_kpis.html" %}
 
 {% if not may_write %}
 <div class="state state-warn">

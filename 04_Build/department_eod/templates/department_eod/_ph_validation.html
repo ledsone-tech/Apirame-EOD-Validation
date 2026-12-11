@@ -20,54 +20,7 @@ Host CSS only: this module ships no stylesheet, no style block
 and no script block, because it inherits its host's vocabulary.
 {% endcomment %}
 
-{% if panel.kpis.available and panel.kpis.has_cards %}
-<div class="kpi-row">
-    {% for card in panel.kpis.cards %}
-    <div class="kpi">
-        <p class="kpi-label">{{ card.label }}</p>
-        <div class="kpi-value{% if card.is_absent %} is-absent{% endif %}">{{ card.value }}</div>
-        <p class="kpi-note">{{ card.note }}{% if card.tone == 'warn' %}
-            <span class="pill pill-warn">check</span>{% endif %}</p>
-    </div>
-    {% endfor %}
-</div>
-
-<p class="kpi-note">
-    Every figure above is for <strong>{{ panel.kpis.scope_label }}</strong>,
-    counted from the {{ panel.kpis.rows }} row(s) in view.
-    {% if not panel.kpis.single_date %}
-        More than one work date is in view, so these totals are
-        <strong>not</strong> a single day&rsquo;s figures. Choose a work
-        date below to scope them to one day.
-    {% endif %}
-    A blank cell is never counted as a zero: where a column was not
-    stated on every row, the card says so.
-</p>
-
-{% if panel.kpis.decisions %}
-<div class="card">
-    <h2>Decisions on this worksheet</h2>
-    <p class="lede">
-        The worksheet&rsquo;s own <strong>Decision</strong> values,
-        verbatim and commonest first. There is no PASS, FAIL or REVIEW
-        on this worksheet, so none is shown &mdash; these are the real
-        decisions it records.
-    </p>
-    <p class="filters">
-        {% for d in panel.kpis.decisions %}
-            <span class="pill{% if d.is_source %} pill-warn{% elif d.is_absent %} pill-muted{% else %} pill-info{% endif %}">
-                {{ d.decision }} &middot; {{ d.count }}
-            </span>
-        {% endfor %}
-    </p>
-    <p class="kpi-note">
-        <code>SOURCE_UNAVAILABLE</code> is shown apart because it
-        describes a feed that did not answer, not a person&rsquo;s work.
-        It is never counted as work not done.
-    </p>
-</div>
-{% endif %}
-{% endif %}
+{% include "department_eod/_ph_kpis.html" %}
 
 <details class="card">
     <summary><strong>How validation works</strong> &mdash; four times, and

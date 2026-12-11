@@ -80,7 +80,11 @@ class Total:
 
     @property
     def value(self) -> str:
-        return str(self.total) if self.present else NOT_STATED
+        if not self.present:
+            return NOT_STATED
+        if isinstance(self.total, float):
+            return f"{self.total:.2f}".rstrip("0").rstrip(".")
+        return str(self.total)
 
     @property
     def gap_note(self) -> str:
@@ -141,11 +145,14 @@ def _number(text):
     except ValueError:
         pass
     try:
-        # A worksheet sometimes writes 3.0 where it means 3.
+        # A worksheet writes 3.0 where it means 3, and 7.5 where it
+        # really means seven and a half - Total Reported Hours is
+        # decimal. Returning None for the second would report a stated
+        # column as NOT STATED, which is the opposite of the rule.
         as_float = float(cleaned)
     except ValueError:
         return None
-    return int(as_float) if as_float.is_integer() else None
+    return int(as_float) if as_float.is_integer() else as_float
 
 
 def total_of(rows, column: str) -> Total:
@@ -307,3 +314,155 @@ def _evidence_tone(given: Total, checked: Total) -> str:
     if given.total and not checked.total:
         return "warn"
     return ""
+
+
+# --- the other five tabs ----------------------------------------------------
+#
+# One engine, five specs. The alternative - a bespoke card set per tab -
+# is what produced "Columns 23" and "Source OK" as summary figures on
+# four of the six: cards that fill the row without answering anything.
+#
+# A spec names only columns the worksheet really has. Where a tab has no
+# honest number for an idea, it gets no card for it rather than a
+# plausible one: `Today's Assignments` is one row per task and carries
+# no counts at all, so it reports what it is - tasks, people, and the
+# distribution of its own result columns.
+
+@dataclass(frozen=True)
+class TabSpec:
+    """What this worksheet can honestly be summarised by."""
+
+    person: str = ""
+    unit: str = "row"
+    unit_plural: str = "rows"
+    totals: tuple = ()
+    distributions: tuple = ()
+
+
+SPECS = {
+    "Today's Assignments": TabSpec(
+        person="Employee", unit="task", unit_plural="tasks",
+        distributions=("Verification Result", "Employee Sheet Visibility",
+                       "PostgreSQL Status")),
+    "09-00 Assignment QA": TabSpec(
+        person="Employee", unit="record", unit_plural="records",
+        totals=(("Tasks in scope", "Total Tasks in Scope",
+                 "the 09:00 snapshot, not the 15:00 one"),
+                ("New today", "New Assignments Today",
+                 "assigned on this work date"),
+                ("Open actionable", "Open Actionable Tasks", ""),
+                ("Overdue", "Overdue Tasks", "")),
+        distributions=("Assignment QA Result", "Feed Health")),
+    "Escalation History": TabSpec(
+        person="Employee", unit="escalation", unit_plural="escalations",
+        distributions=("State", "Tier", "Trigger")),
+    "EOD Summary": TabSpec(
+        person="Employee Name", unit="submission", unit_plural="submissions",
+        totals=(("Assigned tasks", "Assigned Task Count", ""),
+                ("Claimed done", "Claimed Done",
+                 "claimed, not verified"),
+                ("In progress", "In Progress", ""),
+                ("Blocked", "Blocked", ""),
+                ("Proof provided", "Proof Provided Count",
+                 "a proof exists, not that it was checked"),
+                ("Missing proof", "Missing Proof Count", ""),
+                ("Reported hours", "Total Reported Hours",
+                 "as reported by the employee")),
+        # Timeliness really is on THIS worksheet, which is why it is
+        # summarised here and not on 15-00 EOD Validation.
+        distributions=("Timeliness", "EOD Submission Status",
+                       "Validation Result", "Evidence Verification")),
+}
+
+
+def distribution(rows, column: str) -> tuple:
+    """One column's values, counted, commonest first, never renamed."""
+    counts = {}
+    for row in rows:
+        if column not in row:
+            continue
+        value = str(row.get(column, "") or "").strip() or NOT_STATED
+        counts[value] = counts.get(value, 0) + 1
+    ordered = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+    return tuple({
+        "decision": name,
+        "count": number,
+        "is_source": name.upper() in (SOURCE_UNAVAILABLE, "UNAVAILABLE"),
+        "is_absent": name == NOT_STATED,
+    } for name, number in ordered)
+
+
+def kpis_for(table, chosen_date: str = "") -> Summary:
+    """Summarise any of the six tabs, by the same four rules.
+
+    The validation tab keeps its own hand-written card set because its
+    claimed/verified and provided/checked pairings carry meaning that a
+    generic spec would flatten into eight equal-looking totals.
+    """
+    if table is None or not getattr(table, "ok", False):
+        return Summary()
+    tab = getattr(table, "tab", "")
+    if tab == TAB:
+        return validation_kpis(table, chosen_date=chosen_date)
+    spec = SPECS.get(tab)
+    if spec is None:
+        return Summary()
+
+    rows = tuple(getattr(table, "rows", ()) or ())
+    if not rows:
+        return Summary(available=True)
+
+    scope_label, single_date, dates = _scope(rows, chosen_date)
+    span = "on this date" if single_date else f"across {len(dates)} dates"
+
+    people = 0
+    if spec.person:
+        people = len({str(r.get(spec.person, "") or "").strip()
+                      for r in rows
+                      if str(r.get(spec.person, "") or "").strip()})
+
+    cards = [Kpi(spec.unit_plural.capitalize(), str(len(rows)),
+                 f"{spec.unit_plural} {span}")]
+    if spec.person:
+        cards.append(Kpi("Employees", str(people),
+                         f"distinct names, {span}"))
+
+    totals = {}
+    for label, column, note in spec.totals:
+        got = total_of(rows, column)
+        totals[column] = got
+        cards.append(Kpi(label, got.value,
+                         got.gap_note or (f"{note}, {span}" if note
+                                          else f"{column}, {span}"),
+                         tone="" if got.complete else "warn",
+                         detail=f"summed from {column!r}"))
+
+    groups = []
+    for column in spec.distributions:
+        values = distribution(rows, column)
+        if values:
+            groups.append({"column": column, "values": values})
+
+    return Summary(
+        scope_label=scope_label, single_date=single_date, dates=dates,
+        rows=len(rows), people=people, cards=tuple(cards),
+        decisions=groups[0]["values"] if groups else (),
+        totals=totals, available=True)
+
+
+def groups_for(table) -> tuple:
+    """Every distribution this tab reports, for the template."""
+    tab = getattr(table, "tab", "")
+    if tab == TAB:
+        return ({"column": C_DECISION,
+                 "values": decision_counts(table.rows)},) \
+            if getattr(table, "ok", False) and table.rows else ()
+    spec = SPECS.get(tab)
+    if spec is None or not getattr(table, "ok", False):
+        return ()
+    out = []
+    for column in spec.distributions:
+        values = distribution(table.rows or (), column)
+        if values:
+            out.append({"column": column, "values": values})
+    return tuple(out)

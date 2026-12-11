@@ -626,8 +626,10 @@ def ph_workspace(request):
         # Summary figures for the validation panel, computed from the
         # table AFTER access.narrow, so a SELF reader's totals describe
         # only the rows that reader may see. Empty for every other tab.
-        panel["kpis"] = ph_kpis.validation_kpis(table,
-                                                chosen_date=wanted_date)
+        # One engine for all six tabs, so the cards stay consistent and
+        # every one of them is a real figure from a real column.
+        panel["kpis"] = ph_kpis.kpis_for(table, chosen_date=wanted_date)
+        panel["kpi_groups"] = ph_kpis.groups_for(table)
 
         # Column choice, then paging - in that order, and both AFTER the
         # KPIs. The figures describe every row the reader may see, not

@@ -5,28 +5,7 @@ Read-only, and all 22 columns. Nothing here creates, sends or resolves
 an escalation: no escalation write contract or business rule has been
 approved for this dashboard.
 {% endcomment %}
-<div class="kpi-row">
-    <div class="kpi">
-        <p class="kpi-label">Escalations shown</p>
-        <div class="kpi-value">{{ panel.table.rows|length }}</div>
-        <p class="kpi-note">of {{ panel.table.total_rows }} on record</p>
-    </div>
-    <div class="kpi">
-        <p class="kpi-label">Work dates on record</p>
-        <div class="kpi-value">{{ panel.table.work_dates|length }}</div>
-        <p class="kpi-note">history, not just today</p>
-    </div>
-    <div class="kpi">
-        <p class="kpi-label">Columns</p>
-        <div class="kpi-value">{{ panel.table.columns|length }}</div>
-        <p class="kpi-note">all rendered</p>
-    </div>
-    <div class="kpi">
-        <p class="kpi-label">Source</p>
-        <div class="kpi-value is-absent">{{ panel.table.state }}</div>
-        <p class="kpi-note">{{ panel.source_tab }}</p>
-    </div>
-</div>
+{% include "department_eod/_ph_kpis.html" %}
 
 <div class="card">
     <h2>Where these records come from</h2>

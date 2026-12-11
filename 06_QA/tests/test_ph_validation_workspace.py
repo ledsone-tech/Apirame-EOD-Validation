@@ -454,3 +454,95 @@ def test_an_unknown_tab_is_refused_rather_than_exported(injected,
     if response.status_code == 200:
         # It fell back to a real tab; it must still be a real worksheet.
         assert "text/csv" in response["Content-Type"]
+
+
+# --- the same four rules, on the other five tabs ----------------------------
+
+def tab_table(tab, rows):
+    header = list(ph_tabs.SCHEMA[tab])
+    top = [] if ph_sheet.header_row_for(tab) == 1 else list(BANNER)
+    body = []
+    for values in rows:
+        row = [""] * len(header)
+        for column, value in values.items():
+            if column in header:
+                row[header.index(column)] = str(value)
+        body.append(row)
+    reading = ph_sheet.Reading(ph_sheet.FRESH, tabs={tab: top + [header] + body},
+                               read_at=1.0, title="x")
+    return ph_tabs.table(reading, tab)
+
+
+def test_every_tab_has_a_spec_or_is_deliberately_left_alone():
+    """A new tab must be a decision, not an accident."""
+    covered = set(ph_kpis.SPECS) | {ph_kpis.TAB}
+    missing = set(ph_tabs.SCHEMA) - covered
+    # Central Task Queue keeps its own queue-state cards, which carry
+    # meaning a generic spec would flatten.
+    assert missing == {"Central Task Queue"}, missing
+
+
+def test_no_tab_reports_columns_or_source_as_a_metric():
+    """The four cards this redesign replaced."""
+    for tab in ph_kpis.SPECS:
+        table = tab_table(tab, [{"Work Date": DATES[0]}])
+        labels = {c.label.casefold()
+                  for c in ph_kpis.kpis_for(table).cards}
+        assert "columns" not in labels, tab
+        assert "source" not in labels, tab
+
+
+def test_the_summary_tab_reports_the_real_timeliness():
+    """Timeliness is on THIS worksheet, which is why it is summarised
+    here and never invented on 15-00 EOD Validation."""
+    table = tab_table("EOD Summary", [
+        {"Work Date": DATES[0], "Employee Name": "A", "Timeliness": "ON TIME"},
+        {"Work Date": DATES[0], "Employee Name": "B", "Timeliness": "LATE"},
+        {"Work Date": DATES[0], "Employee Name": "C", "Timeliness": "LATE"},
+    ])
+    groups = {g["column"]: g["values"] for g in ph_kpis.groups_for(table)}
+    assert "Timeliness" in groups
+    counts = {d["decision"]: d["count"] for d in groups["Timeliness"]}
+    assert counts == {"LATE": 2, "ON TIME": 1}
+
+
+def test_the_validation_tab_never_grows_a_timeliness_group():
+    table = table_of()
+    assert "Timeliness" not in {g["column"]
+                                for g in ph_kpis.groups_for(table)}
+
+
+def test_a_decimal_hours_column_is_summed_not_discarded():
+    table = tab_table("EOD Summary", [
+        {"Work Date": DATES[0], "Employee Name": "A",
+         "Total Reported Hours": "7.5"},
+        {"Work Date": DATES[0], "Employee Name": "B",
+         "Total Reported Hours": "2.25"},
+    ])
+    card = next(c for c in ph_kpis.kpis_for(table).cards
+                if c.label == "Reported hours")
+    assert card.value == "9.75"
+
+
+def test_an_unstated_column_reads_not_stated_and_never_zero():
+    table = tab_table("EOD Summary",
+                      [{"Work Date": DATES[0], "Employee Name": "A"}])
+    card = next(c for c in ph_kpis.kpis_for(table).cards
+                if c.label == "Claimed done")
+    assert card.value == ph_kpis.NOT_STATED
+    assert card.value != "0"
+    assert card.is_absent is True
+
+
+def test_the_qa_tab_counts_people_not_rows():
+    table = tab_table("09-00 Assignment QA", [
+        {"Work Date": DATES[0], "Employee": "A", "Total Tasks in Scope": 4},
+        {"Work Date": DATES[1], "Employee": "A", "Total Tasks in Scope": 6},
+    ])
+    summary = ph_kpis.kpis_for(table)
+    people = next(c for c in summary.cards if c.label == "Employees")
+    assert people.value == "1"
+    assert summary.rows == 2
+    scope = next(c for c in summary.cards if c.label == "Tasks in scope")
+    assert scope.value == "10"
+    assert "across 2 dates" in scope.note

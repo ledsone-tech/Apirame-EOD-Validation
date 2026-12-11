@@ -7,28 +7,7 @@ the work summary and the reconciliation against assigned tasks, and
 those are the fields a lead actually needs. Header is on row 1 here, not
 row 4: this worksheet has no banner.
 {% endcomment %}
-<div class="kpi-row">
-    <div class="kpi">
-        <p class="kpi-label">Employees</p>
-        <div class="kpi-value">{{ panel.table.rows|length }}</div>
-        <p class="kpi-note">rows in the summary</p>
-    </div>
-    <div class="kpi">
-        <p class="kpi-label">Work date</p>
-        <div class="kpi-value">{{ panel.filters.date|default:"every date" }}</div>
-        <p class="kpi-note">from the worksheet</p>
-    </div>
-    <div class="kpi">
-        <p class="kpi-label">Verified done</p>
-        <div class="kpi-value is-absent">NOT VERIFIED</div>
-        <p class="kpi-note">no approved scoring policy</p>
-    </div>
-    <div class="kpi">
-        <p class="kpi-label">Columns</p>
-        <div class="kpi-value">{{ panel.table.columns|length }}</div>
-        <p class="kpi-note">all rendered</p>
-    </div>
-</div>
+{% include "department_eod/_ph_kpis.html" %}
 
 <div class="card">
     <h2>How to read this table</h2>

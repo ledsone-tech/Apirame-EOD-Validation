@@ -1,0 +1,73 @@
+{% comment %}
+The summary row every PH tab shares.
+
+One partial rather than six hand-written card sets. The six used to
+disagree about what a summary figure even was: four of them spent two of
+their four cards on "Columns 23" and "Source OK", which fill the row
+without answering anything, and one labelled the row count "Employees"
+when fourteen rows over three dates is five people.
+
+Every card here is a real figure from a real column of that tab's own
+worksheet, computed by `ph_kpis` from the table AFTER the role
+narrowing. Each names its own scope, because a total summed over three
+work dates is not today's total.
+
+A card reading NOT STATED means the worksheet did not state that column
+on any row in view. That is not zero, and it is deliberately not shown
+as zero.
+
+Host CSS only: this module ships no stylesheet, no style block and no
+script block.
+{% endcomment %}
+
+{% if panel.kpis.available and panel.kpis.has_cards %}
+<div class="kpi-row">
+    {% for card in panel.kpis.cards %}
+    <div class="kpi">
+        <p class="kpi-label">{{ card.label }}</p>
+        <div class="kpi-value{% if card.is_absent %} is-absent{% endif %}">{{ card.value }}</div>
+        <p class="kpi-note">{{ card.note }}{% if card.tone == 'warn' %}
+            <span class="pill pill-warn">check</span>{% endif %}</p>
+    </div>
+    {% endfor %}
+</div>
+
+<p class="kpi-note">
+    Every figure above is for <strong>{{ panel.kpis.scope_label }}</strong>,
+    counted from the {{ panel.kpis.rows }} row(s) in view.
+    {% if not panel.kpis.single_date %}
+        More than one work date is in view, so these totals are
+        <strong>not</strong> a single day&rsquo;s figures. Choose a work
+        date below to scope them to one day.
+    {% endif %}
+    A blank cell is never counted as a zero: where a column was not
+    stated on every row, the card says so.
+</p>
+
+{% if panel.kpi_groups %}
+<div class="card">
+    <h2>What this worksheet records</h2>
+    <p class="lede">
+        Each worksheet column below, with its own values counted
+        verbatim and commonest first. Nothing is renamed, merged or
+        ranked, and no PASS, FAIL or REVIEW is shown where the
+        worksheet does not record one.
+    </p>
+    {% for group in panel.kpi_groups %}
+    <h3>{{ group.column }}</h3>
+    <p class="filters">
+        {% for d in group.values %}
+            <span class="pill{% if d.is_source %} pill-warn{% elif d.is_absent %} pill-muted{% else %} pill-info{% endif %}">
+                {{ d.decision }} &middot; {{ d.count }}
+            </span>
+        {% endfor %}
+    </p>
+    {% endfor %}
+    <p class="kpi-note">
+        A value meaning the source did not answer is shown apart: it
+        describes a feed, not a person&rsquo;s work, and is never
+        counted as work not done.
+    </p>
+</div>
+{% endif %}
+{% endif %}

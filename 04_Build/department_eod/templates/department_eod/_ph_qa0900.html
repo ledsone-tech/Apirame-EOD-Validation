@@ -5,28 +5,7 @@ This panel used to show a handful of derived counters while the
 worksheet held seventeen columns per employee. The columns below are the
 worksheet's own, read by name from its header on row 4.
 {% endcomment %}
-<div class="kpi-row">
-    <div class="kpi">
-        <p class="kpi-label">Employees reported</p>
-        <div class="kpi-value">{{ panel.table.rows|length }}</div>
-        <p class="kpi-note">rows in the 09:00 snapshot</p>
-    </div>
-    <div class="kpi">
-        <p class="kpi-label">Work date</p>
-        <div class="kpi-value">{{ panel.filters.date|default:"every date" }}</div>
-        <p class="kpi-note">from the worksheet</p>
-    </div>
-    <div class="kpi">
-        <p class="kpi-label">Columns</p>
-        <div class="kpi-value">{{ panel.table.columns|length }}</div>
-        <p class="kpi-note">all rendered</p>
-    </div>
-    <div class="kpi">
-        <p class="kpi-label">Source</p>
-        <div class="kpi-value is-absent">{{ panel.table.state }}</div>
-        <p class="kpi-note">{{ panel.source_tab }}</p>
-    </div>
-</div>
+{% include "department_eod/_ph_kpis.html" %}
 
 <div class="card">
     <h2>What this tab is, and is not</h2>
