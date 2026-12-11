@@ -321,7 +321,6 @@ def _department_sheet(dept, request):
 
     wanted_date = request.GET.get("work_date", "")
     panel["kpis"] = ph_kpis.kpis_for(table, chosen_date=wanted_date)
-    panel["kpi_groups"] = ph_kpis.groups_for(table)
 
     picked = ph_present.chosen_columns(table, request.GET.getlist("cols"))
     shown = picked or table.lead_columns
@@ -679,7 +678,6 @@ def ph_workspace(request):
         # One engine for all six tabs, so the cards stay consistent and
         # every one of them is a real figure from a real column.
         panel["kpis"] = ph_kpis.kpis_for(table, chosen_date=wanted_date)
-        panel["kpi_groups"] = ph_kpis.groups_for(table)
 
         # Column choice, then paging - in that order, and both AFTER the
         # KPIs. The figures describe every row the reader may see, not

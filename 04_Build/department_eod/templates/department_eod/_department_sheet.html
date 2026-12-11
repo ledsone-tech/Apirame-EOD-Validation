@@ -55,8 +55,7 @@ script block.
             <tbody>
                 {% for row in panel.rows_view %}
                 <tr>
-                    {# `cells` is (column, value) pairs, so it unpacks -
-                       iterating it whole renders the tuple itself. #}
+                    {# `cells` is (column, value) pairs: it unpacks. #}
                     {% for c, v in row.cells %}
                     <td>{% if v %}{{ v }}{% else %}<span class="pill pill-muted">&mdash;</span>{% endif %}</td>
                     {% endfor %}

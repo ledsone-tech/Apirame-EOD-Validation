@@ -44,30 +44,4 @@ script block.
     stated on every row, the card says so.
 </p>
 
-{% if panel.kpi_groups %}
-<div class="card">
-    <h2>What this worksheet records</h2>
-    <p class="lede">
-        Each worksheet column below, with its own values counted
-        verbatim and commonest first. Nothing is renamed, merged or
-        ranked, and no PASS, FAIL or REVIEW is shown where the
-        worksheet does not record one.
-    </p>
-    {% for group in panel.kpi_groups %}
-    <h3>{{ group.column }}</h3>
-    <p class="filters">
-        {% for d in group.values %}
-            <span class="pill{% if d.is_source %} pill-warn{% elif d.is_absent %} pill-muted{% else %} pill-info{% endif %}">
-                {{ d.decision }} &middot; {{ d.count }}
-            </span>
-        {% endfor %}
-    </p>
-    {% endfor %}
-    <p class="kpi-note">
-        A value meaning the source did not answer is shown apart: it
-        describes a feed, not a person&rsquo;s work, and is never
-        counted as work not done.
-    </p>
-</div>
-{% endif %}
 {% endif %}
