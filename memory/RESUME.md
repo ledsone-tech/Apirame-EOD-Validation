@@ -6,6 +6,41 @@ PASS: no BP reference, because the board scope is shut.**
 Deployed `8c6113a`. 5001 tests pass (2 pre-existing live-Google
 failures).
 
+## 2026-12-11: UI/UX live, then a D7 audit of it
+
+Production is `3517b73` (`yarl-eod-validation-preview-few53ln7p`),
+rollback target `dfhnz5hv2` (`b06c1f9`). 10/10 live verification.
+Delivered: accessibility (0 axe violations across six tabs x two
+viewports x both themes), the scope-built sidebar, the PH relabel,
+Graphic Designing hidden, and Digital Marketing reading its own
+workbook (145 rows, source FRESH).
+
+**The D7 audit of `5e8c1f8..30b0bdc` found 2 new hard-coded business
+values; both corrected in `4a5bb44`, not yet deployed.** Report:
+`05_Validation/2026-12-11_D7_audit_eod_dashboard_uiux.md`.
+
+1. `_nav.html` carried `{% if nav_departments|length > 1 %}` - a count
+   threshold with teeth. A department head scoped to ONE department was
+   offered it and shown no link at all.
+2. `visible=False` on Graphic Designing was a business switch in code.
+   Now `DEPARTMENT_EOD_HIDDEN_DEPARTMENTS` via
+   `contracts.hidden_departments()`, with the registry flags as its
+   documented default. `CONTRACT.md` 1.5 carries it as **PROPOSED,
+   approval fields blank** - nobody signed off the hiding.
+
+**Next step: `4a5bb44` is pushed but production still serves `3517b73`.**
+Deploying it changes nothing visible (unset env = today's behaviour) but
+the single-department sidebar fix only reaches users once deployed.
+
+Three pre-existing D7 items are recorded and NOT fixed, each needing a
+decision rather than a refactor: `views.MIN_REFRESH_SECONDS = 90`,
+`contracts.source_staff_ids`, and real spreadsheet ids in 12 tracked
+files (CLAUDE.md forbids committing them; the branch added none).
+
+Still open from before: Amazon AH and eBay workbooks are registered and
+readable but render nothing - their worksheets are named differently and
+no column layout has been defined for them.
+
 ## 2026-12-10, later: RBAC is IN PRODUCTION
 
 Production is `e84b80e` on `integration/rbac-publishing-2026-12-10`
