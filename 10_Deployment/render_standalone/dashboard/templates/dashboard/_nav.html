@@ -1,19 +1,72 @@
 {% comment %}
-The nav for the standalone host. It carries the one section this deployment
-exists for; the in-house Performance Measure app keeps its other five, and
-this host does not pretend to have them.
+The sidebar. Its contents come from `dashboard.nav.sidebar`, which asks
+`department_eod.access` the same question the views ask before serving a
+department or a team - so a link here can only name something the server
+would actually hand over.
+
+This decides what to draw, not who may see it. Every view re-checks the
+scope when its URL is requested, so a hand-typed URL for someone else's
+team is still refused. Drawing fewer links is a courtesy; it is not the
+access control.
+
+Where the scope cannot be resolved the processor returns nothing and the
+two host links below are all that render. Under-offering is the safe way
+to fail.
 {% endcomment %}
+{% for key, route, label, icon in nav_sections %}
+<a href="{% url route %}" class="{% if section == key and not nav_ph %}active{% endif %}">
+    <svg><use href="#{{ icon }}"></use></svg> {{ label }}
+</a>
+{% empty %}
 <a href="{% url 'dashboard:index' %}" class="{% if section == 'dashboard' %}active{% endif %}">
     <svg><use href="#icon-home"></use></svg> Dashboard
 </a>
 <a href="{% url 'department_eod:index' %}" class="{% if section == 'department_eod' and not nav_ph %}active{% endif %}">
     <svg><use href="#icon-report"></use></svg> Department EOD Validation
 </a>
-{% comment %}
-The operational page: five teams, five workflow tabs, Add task. It was
-reachable only by typing its URL, so nobody found it. The namespace is the
-same one the line above resolves, so this cannot fail where that one works.
-{% endcomment %}
+{% endfor %}
+
+{% if nav_ph_covered %}
 <a href="{% url 'department_eod:ph_workspace' %}" class="{% if nav_ph %}active{% endif %}">
     <svg><use href="#icon-report"></use></svg> PH Workspace
 </a>
+{% endif %}
+
+{% if nav_teams %}
+<p class="nav-heading" id="nav-teams-heading">
+    {% if nav_teams|length == 1 %}Your team{% else %}Your teams{% endif %}
+</p>
+<ul class="nav-list" aria-labelledby="nav-teams-heading">
+    {% for team in nav_teams %}
+    <li>
+        <a href="{% url 'department_eod:ph_workspace' %}?team={{ team.key }}"
+           {% if nav_ph and current_team_key == team.key %}aria-current="page" class="active"{% endif %}>
+            <span class="avatar" aria-hidden="true">{{ team.name|slice:":2"|upper }}</span>
+            <span class="nav-team-name">{{ team.name }}</span>
+            {% if not team.sheet_configured %}
+            <span class="pill pill-muted">not configured</span>
+            {% endif %}
+        </a>
+    </li>
+    {% endfor %}
+</ul>
+{% endif %}
+
+{% if nav_departments|length > 1 %}
+<p class="nav-heading" id="nav-depts-heading">Departments</p>
+<ul class="nav-list" aria-labelledby="nav-depts-heading">
+    {% for dept in nav_departments %}
+    <li>
+        <a href="{% url 'department_eod:department' dept.slug %}"
+           {% if section == 'department_eod' and current_slug == dept.slug %}aria-current="page" class="active"{% endif %}>
+            <span class="nav-team-name">{{ dept.label }}</span>
+        </a>
+    </li>
+    {% endfor %}
+</ul>
+{% endif %}
+
+{% if nav_role %}
+<p class="nav-heading" id="nav-role-heading">Your access</p>
+<p class="nav-role" aria-labelledby="nav-role-heading">{{ nav_role }}</p>
+{% endif %}

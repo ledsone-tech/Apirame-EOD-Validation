@@ -156,6 +156,9 @@ TEMPLATES = [{
         "django.template.context_processors.request",
         "django.contrib.auth.context_processors.auth",
         "django.contrib.messages.context_processors.messages",
+        # The sidebar is built from the same scope that authorises the
+        # pages, so a link cannot offer what a view would refuse.
+        "dashboard.nav.sidebar",
     ]},
 }]
 

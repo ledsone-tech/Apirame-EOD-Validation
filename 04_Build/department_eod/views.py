@@ -537,6 +537,10 @@ def _workspace_context(request, team, tab, scope, **extra):
         request, SECTION, f"PH Workspace - {team.short_name}",
         teams=teams,
         team=team,
+        # The shared sidebar marks the open team with
+        # aria-current; it cannot reach into `team` from the host
+        # template, so the key is passed plainly.
+        current_team_key=team.key,
         tabs_ph=workspace.TABS,
         tab=tab,
         summary=ph_teams.summary(),

@@ -1223,3 +1223,71 @@ table.data th[aria-sort="descending"]::after {
     .callout .button-primary { justify-content: center; }
     .dq-list { padding-left: 1.6rem; }
 }
+
+/* --- sidebar groups ------------------------------------------------------
+ *
+ * The sidebar lists the teams and departments this person may open, so it
+ * is now a list rather than three links. A real <ul> rather than stacked
+ * anchors: a screen reader announces "list, 5 items" and the heading each
+ * list belongs to, which is the whole reason the headings carry ids.
+ *
+ * Colours come from the tokens, so these inherit the measured contrast
+ * fixes rather than restating any hex of their own.
+ */
+.nav-list {
+    list-style: none;
+    margin: 0 0 14px;
+    padding: 0;
+}
+
+.nav-list a {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+    padding: .4rem .6rem;
+    border-radius: var(--radius-sm);
+    color: var(--fg-muted);
+    font-size: .8125rem;
+    text-decoration: none;
+}
+
+.nav-list a:hover {
+    background: var(--surface-3);
+    color: var(--fg);
+    text-decoration: none;
+}
+
+.nav-list a.active,
+.nav-list a[aria-current="page"] {
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 600;
+}
+
+.nav-list .avatar {
+    width: 1.5rem;
+    height: 1.5rem;
+    font-size: .625rem;
+    flex: 0 0 auto;
+}
+
+/* The name takes the room that is left and truncates rather than
+   wrapping to three lines in a narrow sidebar. */
+.nav-team-name {
+    flex: 1 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.nav-list .pill {
+    flex: 0 0 auto;
+    font-size: .5625rem;
+}
+
+.nav-role {
+    margin: 0 0 14px;
+    padding: 0 .6rem;
+    color: var(--fg-muted);
+    font-size: .8125rem;
+}
