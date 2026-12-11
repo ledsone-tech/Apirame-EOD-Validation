@@ -1,0 +1,105 @@
+{% comment %}
+A department's own Google workbook, where it keeps one.
+
+The department tabs were built on the Postgres source. Where a team keeps
+its EOD in a Sheet with the layout this application already has a schema
+for, that workbook is read as well and rendered with the same KPI, column
+and paging components the PH Workspace uses - not a second renderer, so
+the two cannot drift into disagreeing about what a figure means.
+
+A department with no workbook renders nothing here at all. That is the
+ordinary case, not a failure, which is why there is no empty panel for it.
+
+Host CSS only: this module ships no stylesheet, no style block and no
+script block.
+{% endcomment %}
+{% with panel=sheet_panel %}
+<div class="card">
+    <h2>{{ report.label }} workbook</h2>
+
+    {% if not panel.configured %}
+    <p class="state state-warn">
+        No workbook is configured for this department.
+        {{ panel.reason }}
+    </p>
+
+    {% elif not panel.table.has_rows %}
+    <p class="state state-empty">
+        The workbook is linked and was read, but its
+        <code>{{ panel.tab }}</code> worksheet holds no rows for this
+        reading. That is an empty worksheet, <strong>not</strong> a team
+        with nothing to show: no figure here should be read as zero work.
+    </p>
+
+    {% else %}
+    <p class="lede">
+        {{ panel.all_rows }} row(s) from the <code>{{ panel.tab }}</code>
+        worksheet of this department&rsquo;s own workbook.
+        Source {{ panel.source_state }}. These are the Sheet&rsquo;s own
+        figures and its own decisions; they are kept separate from the
+        database table above and are never added to it.
+    </p>
+
+    {% include "department_eod/_ph_kpis.html" %}
+
+    <div class="table-scroll">
+        <table class="data">
+            <thead>
+                <tr>
+                    {% for column in panel.shown_columns %}
+                    <th scope="col">{{ column }}</th>
+                    {% endfor %}
+                    <th scope="col">All {{ panel.table.columns|length }} fields</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in panel.rows_view %}
+                <tr>
+                    {# `cells` is (column, value) pairs, so it unpacks -
+                       iterating it whole renders the tuple itself. #}
+                    {% for c, v in row.cells %}
+                    <td>{% if v %}{{ v }}{% else %}<span class="pill pill-muted">&mdash;</span>{% endif %}</td>
+                    {% endfor %}
+                    <td>
+                        <details>
+                            <summary>Open</summary>
+                            <dl class="dq-list">
+                                {% for name, value in row.all %}
+                                <dt>{{ name }}</dt>
+                                <dd>{{ value|default:"&mdash;" }}</dd>
+                                {% endfor %}
+                            </dl>
+                        </details>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    {% if panel.page.needed %}
+    <nav class="paginator" aria-label="Worksheet rows">
+        <span class="table-count">
+            Page {{ panel.page.number }} of {{ panel.page.pages }} &middot;
+            rows {{ panel.page.start }}&ndash;{{ panel.page.end }}
+            of {{ panel.page.total }}
+        </span>
+        <span class="paginator-links">
+            {% if panel.page.has_prev %}
+            <a href="?page={{ panel.page.prev }}">Previous</a>
+            {% endif %}
+            {% if panel.page.has_next %}
+            <a href="?page={{ panel.page.next }}">Next</a>
+            {% endif %}
+        </span>
+    </nav>
+    {% endif %}
+
+    <p class="kpi-note">
+        {{ panel.hidden_columns }} of
+        {{ panel.table.columns|length }} field(s) are off screen; every one
+        of them is in each row&rsquo;s <strong>All fields</strong> detail.
+    </p>
+    {% endif %}
+</div>
+{% endwith %}

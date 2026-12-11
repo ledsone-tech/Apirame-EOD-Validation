@@ -64,6 +64,19 @@ class Department:
     #: Where the roster came from, and when. Shown on the page, because a
     #: roster captured months ago is a different claim from a live one.
     roster_provenance: str = ""
+    #: Which `sheet_registry` group holds this department's workbook, if
+    #: any. The department tabs were built on the Postgres source; a
+    #: department whose team keeps its EOD in a Google Sheet can name that
+    #: workbook here and have it read as well. Empty means no workbook,
+    #: which is not an error - most departments have only the database.
+    sheet_group: str = ""
+    #: False hides the tab from navigation without deleting what is known
+    #: about it. A department that has not started yet is not a department
+    #: that does not exist: the mapping notes below are research that would
+    #: otherwise have to be done again when it does start. Hidden is also
+    #: honest in a way that an empty tab is not - a tab showing nothing
+    #: invites the reading that the team did nothing.
+    visible: bool = True
 
     def is_readable(self) -> bool:
         """True when there is a source department to query at all."""
@@ -78,7 +91,7 @@ class Department:
 DEPARTMENTS: tuple[Department, ...] = (
     Department(
         slug="ph-utharsika",
-        label="PH / Utharsika",
+        label="PH",
         source_department="Portfolio Holders",
         source_staff_ids=(85, 122, 136, 325, 356),
         mapping_status=PROVISIONAL,
@@ -104,6 +117,13 @@ DEPARTMENTS: tuple[Department, ...] = (
     Department(
         slug="amazon-ah",
         label="Amazon AH",
+        # Workbook supplied and readable, but its worksheets are named
+        # '01 DAILY TASK DETAILS', '02 CENTRAL TASK QUEUE', '03 EOD
+        # VALIDATION', '04 ASSIGNMENT MIRROR' - none of which is a tab this
+        # application has a schema for. Reading it with the PH allow-list
+        # returns one row. Naming the group here would claim a layout that
+        # has not been defined, so it stays empty until one is.
+        sheet_group="",
         source_department="Amazon",
         mapping_status=PROVISIONAL,
         mapping_note=(
@@ -116,6 +136,11 @@ DEPARTMENTS: tuple[Department, ...] = (
     Department(
         slug="ebay",
         label="eBay",
+        # Same position as Amazon: the workbook is readable, but its work
+        # lives in 'Daily Overview', 'Assigned Tasks' and 'Activity & EOD'.
+        # The four tabs whose names this application does know hold 4, 1
+        # and 4 rows - headers, not a team's day.
+        sheet_group="",
         source_department="EBay",
         mapping_status=PROVISIONAL,
         mapping_note=(
@@ -128,6 +153,11 @@ DEPARTMENTS: tuple[Department, ...] = (
     Department(
         slug="digital-marketing",
         label="Digital Marketing",
+        # Its workbook carries the same worksheet layout as the PH teams:
+        # '15-00 EOD Validation' matched the 23-column schema exactly,
+        # with nothing missing and nothing unexpected, when it was read on
+        # 2026-12-11. That is why this one renders and the other two do not.
+        sheet_group="dm",
         source_department="Digital Marketing",
         mapping_status=PROVISIONAL,
         mapping_note=(
@@ -161,6 +191,7 @@ DEPARTMENTS: tuple[Department, ...] = (
             "been confirmed, and this department records no proof events at "
             "all in the period read - see the tab's own warning."),
         mapping_owed="the Design lead's confirmation of the 5 staff_ids",
+        visible=False,   # not started yet; see CONTRACT note
     ),
 )
 

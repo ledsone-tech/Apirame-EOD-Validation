@@ -132,4 +132,8 @@ reason in a `title`, so the page explains itself without a legend.
     </p>
 </div>
 {% endif %}
+{% if sheet_panel %}
+{% include "department_eod/_department_sheet.html" %}
+{% endif %}
+
 {% endblock %}

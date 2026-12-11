@@ -288,7 +288,53 @@ def department(request, slug):
         source_view=contracts.SOURCE_VIEW,
         tabs=access.visible_departments(scope),
         current_slug=slug,
+        sheet_panel=_department_sheet(dept, request),
     ))
+
+
+def _department_sheet(dept, request):
+    """The department's own workbook, rendered like a PH tab, or None.
+
+    A department tab was built on the Postgres source. Some teams keep
+    their EOD in a Google Sheet instead, and where that workbook uses
+    the layout this application already has a schema for, there is no
+    reason to show the team an empty table and no reason to write a
+    second renderer: the same tabs, KPI and paging code serves it.
+
+    Returns None when the department names no workbook. That is the
+    normal case and not a failure - it is why this returns None rather
+    than an error panel.
+    """
+    if not getattr(dept, "sheet_group", ""):
+        return None
+    entry = sheet_registry.for_group(dept.sheet_group)
+    panel = {"group": dept.sheet_group, "configured": entry.usable,
+             "reason": entry.reason}
+    if not entry.usable:
+        return panel
+
+    reading = ph_sheet.cached(sheet_id=entry.sheet_id)
+    table = ph_tabs.table(reading, ph_kpis.TAB)
+    panel["source_state"] = reading.state
+    panel["tab"] = ph_kpis.TAB
+    panel["table"] = table
+
+    wanted_date = request.GET.get("work_date", "")
+    panel["kpis"] = ph_kpis.kpis_for(table, chosen_date=wanted_date)
+    panel["kpi_groups"] = ph_kpis.groups_for(table)
+
+    picked = ph_present.chosen_columns(table, request.GET.getlist("cols"))
+    shown = picked or table.lead_columns
+    panel["column_choices"] = ph_present.column_choices(table, shown)
+    panel["all_rows"] = len(table.rows or ())
+    table, page = ph_present.paginate(
+        table, page=request.GET.get("page"), per_page=request.GET.get("per"))
+    panel["page"] = page
+    panel["shown_columns"] = shown
+    panel["rows_view"] = ph_present.rows_for(table, shown)
+    panel["hidden_columns"] = max(
+        0, len(table.columns or ()) - len(shown or ()))
+    return panel
 
 
 @signed_in(PERMISSION)

@@ -211,7 +211,7 @@ def test_the_overview_lists_every_tab_for_an_all_scope_user(answering_source,
                                                             access_all):
     body = views.index(get("/department-eod/", User("mgmt"))).content.decode()
 
-    for label in ("PH / Utharsika", "Amazon AH", "eBay", "Graphic Designing"):
+    for label in ("PH", "Amazon AH", "eBay", "Digital Marketing"):
         assert label in body
 
 
@@ -567,7 +567,7 @@ def test_an_employee_sees_only_their_own_row(ph_sheet_reading, monkeypatch):
     body = _ph(User("arud")).content.decode()
 
     # Checked on the staff-id cells, not on names: "Utharsika" is also in the
-    # page title ("PH / Utharsika"), so a whole-page substring check would
+    # page title ("PH"), so a whole-page substring check would
     # fail for a reason that has nothing to do with access.
     assert "Arudchelvi" in body
     assert ">85</td>" in body

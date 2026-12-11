@@ -152,7 +152,31 @@ def test_a_readback_mismatch_is_not_reported_as_saved(good, roster):
 
 # --- what it will not write --------------------------------------------------
 
-def test_a_team_with_no_workbook_is_refused_not_redirected(good, roster):
+@pytest.fixture
+def no_workbooks_configured(monkeypatch, tmp_path):
+    """Pin "no group has a workbook" for the tests that are ABOUT that.
+
+    These used to rely on the machine happening to have no
+    config/sheets.json, which made them pass for the wrong reason: on a
+    developer machine with a real config they failed, and on a bare CI
+    box they passed without the registry ever being asked. It also meant
+    the suite read whatever real workbook ids were lying around.
+
+    `ph_teams.all_teams` is lru_cached and reads the registry once, so
+    the cache is cleared on the way in and on the way out - otherwise
+    this fixture would leak its empty registry into every later test.
+    """
+    from department_eod import ph_teams
+    monkeypatch.setenv("DEPARTMENT_EOD_SHEETS_FILE",
+                       str(tmp_path / "absent.json"))
+    monkeypatch.setenv("DEPARTMENT_EOD_SHEETS_JSON", "")
+    ph_teams.all_teams.cache_clear()
+    yield
+    ph_teams.all_teams.cache_clear()
+
+
+def test_a_team_with_no_workbook_is_refused_not_redirected(
+        good, roster, no_workbooks_configured):
     """There is no fallback. The only id to fall back on is another team's,
     and appending one team's task to another team's queue is a cross-team
     write no reader would catch."""
@@ -327,7 +351,8 @@ def test_every_attempt_is_audited(good, roster, tmp_path):
     assert entry["team"] == str(TEAM)
 
 
-def test_a_refusal_is_audited_too(good, roster, tmp_path):
+def test_a_refusal_is_audited_too(good, roster, tmp_path,
+                                  no_workbooks_configured):
     write(good, team_id=19, assignees=roster)
     entry = json.loads((tmp_path / "writes.jsonl")
                        .read_text(encoding="utf-8").splitlines()[-1])

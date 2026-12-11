@@ -161,7 +161,13 @@ def test_the_navigation_is_empty_for_a_denied_user():
 def test_the_navigation_keeps_registry_order():
     scope = access.resolve_scope("mgmt", cfg(mgmt={"scope": "ALL"}))
 
-    assert [d.slug for d in access.visible_departments(scope)] == list(ALL_SLUGS)
+    # Registry order, minus the departments that have not started.
+    # `visible` is not an access decision: it says a tab would be
+    # empty because the team has not begun, which is a different
+    # statement from 'not yours'.
+    expected = [d.slug for d in contracts.DEPARTMENTS if d.visible]
+    assert [d.slug for d in access.visible_departments(scope)] == expected
+    assert 'graphic-designing' not in expected
 
 
 # --- the shipped template ---------------------------------------------------

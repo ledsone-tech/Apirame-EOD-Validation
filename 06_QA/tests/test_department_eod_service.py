@@ -147,7 +147,7 @@ def test_the_overview_names_the_provisional_mappings(answering):
     _reports, notes = service.overview(scope_all(), DAY)
 
     note = next(n for n in notes if "Provisional mapping" in n)
-    for label in ("Amazon AH", "eBay", "Graphic Designing"):
+    for label in ("Amazon AH", "eBay", "Digital Marketing"):
         assert label in note
 
 
@@ -162,7 +162,7 @@ def test_the_overview_names_the_departments_that_did_not_answer(monkeypatch):
 
     note = next(n for n in notes if "did not answer" in n)
     # All four tabs are mapped now, so all four are blamed on the database.
-    for label in ("PH / Utharsika", "Amazon AH", "eBay", "Graphic Designing"):
+    for label in ("PH", "Amazon AH", "eBay", "Digital Marketing"):
         assert label in note
 
 
