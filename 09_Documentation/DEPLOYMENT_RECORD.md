@@ -69,6 +69,15 @@ the stamp travels with the bundle, not with the alias.
 | 2026-12-09 05:58 | `6db7545` | clean | `…-133rz8pzb` | Enterprise shell, schedule monitor, sheet registry, build stamp |
 | 2026-12-09 06:3x | `1cadc4b` | clean | `…-gwak6z8vn` | Theme toggle reported the wrong state to assistive technology |
 | 2026-12-09 06:5x | `8864b41` | clean | `…-nul6msyso` | Overview lands on a day that has figures, not on an empty today |
+| 2026-12-11 06:06 | `b06c1f9` | clean | `…-dfhnz5hv2` | PH tab renamed, Graphic Designing hidden, DM reads its own workbook |
+| 2026-12-11 10:0x | `3517b73` | clean | `…-few53ln7p` | Per-column value breakdown removed from every PH tab; a two-line `{# #}` that was rendering as text |
+
+Four production deploys between 2026-12-09 and 2026-12-11 are absent
+above (`810j0fgut`, `o8pp4esqt`, `asbaq00jr`, `qr1dw3agq`). Their
+commits were not recorded at the time and a CLI deploy stores no Git
+ref, so they cannot be reconstructed now - which is the whole reason
+this table exists. Rolling back to one of them would put an unknown
+commit in production.
 
 ## Verified against the live deployment
 
