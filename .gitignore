@@ -100,3 +100,7 @@ staticfiles/
 # but it MUST reach the Vercel bundle, so it is deliberately absent from
 # .vercelignore.
 build_stamp.json
+
+# axe-core, installed locally for the accessibility audit (npm i axe-core
+# --no-save). A dev tool, not a dependency of the app.
+node_modules/

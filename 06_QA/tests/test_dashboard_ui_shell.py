@@ -86,11 +86,23 @@ def test_dark_mode_redefines_tokens_rather_than_rules(css):
     contains ordinary declarations it has started duplicating layout."""
     start = css.index(':root[data-theme="dark"]')
     block = css[start:css.index("}", start)]
+    # Comments out first. A `/* ... */` lands inside whichever
+    # split(";") chunk it sits in, so an explanatory note beside a token
+    # read as a non-token declaration and failed this - which says
+    # nothing about whether dark mode is redefining layout. Stripping
+    # them keeps the check on declarations, where it belongs: a real
+    # `background: red;` in this block still fails.
+    block = re.sub(r"/\*.*?\*/", "", block, flags=re.S)
+    # Drop the selector itself before splitting. It used to be skipped
+    # by discarding any chunk containing ":root" - but the selector
+    # lives in the FIRST split(";") chunk, so that also discarded the
+    # first declaration of the block. A `background: red;` written
+    # directly under the opening brace was never examined.
+    block = block[block.index("{") + 1:]
     declarations = [d.strip() for d in block.split(";") if ":" in d]
     non_token = [d for d in declarations
                  if not d.lstrip().startswith("--")
-                 and not d.lstrip().startswith("color-scheme")
-                 and ":root" not in d]
+                 and not d.lstrip().startswith("color-scheme")]
     assert not non_token, f"dark mode is doing more than tokens: {non_token}"
 
 

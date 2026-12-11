@@ -16,13 +16,25 @@
     --chrome-muted: #94a3b8;
 
     --accent: #2563eb;
+    /* Text drawn ON --accent. White works over the light
+       theme's deep blue (5.17) but scores 2.54 over the
+       dark theme's pale blue, so it flips with the theme
+       instead of being hard-coded. */
+    --on-accent: #ffffff;
     --accent-hover: #1d4ed8;
     --accent-soft: #eff6ff;
     --accent-border: #bfdbfe;
 
     --fg: #0f172a;
-    --fg-muted: #64748b;
-    --fg-subtle: #94a3b8;
+    /* Measured, not chosen by eye. axe reported 302 failing
+       nodes; they came down to these two tokens being just
+       short on the canvas and surface-3 backgrounds, where the
+       old values scored 4.23 and 2.28 against a 4.5 threshold.
+       The replacements keep the three-step hierarchy (fg,
+       fg-muted, fg-subtle) and clear 4.5 on every background
+       they are used on, with headroom: 6.21 and 5.17. */
+    --fg-muted: #4f5a6b;
+    --fg-subtle: #5b6677;
 
     --border: #dfe5ec;
     --hairline: #edf1f6;
@@ -89,7 +101,7 @@ a:hover { text-decoration: underline; }
     height: 30px;
     border-radius: var(--radius-sm);
     background: var(--accent);
-    color: #fff;
+    color: var(--on-accent);
     font-size: 0.75rem;
     letter-spacing: 0.04em;
 }
@@ -240,12 +252,15 @@ h2 { margin: 0 0 12px; font-size: 1.0625rem; }
     border: 1px solid transparent;
     border-radius: var(--radius-sm);
     background: var(--accent);
-    color: #fff;
+    color: var(--on-accent);
     font-size: 0.8125rem;
     font-weight: 600;
     cursor: pointer;
 }
-.button:hover { background: var(--accent-hover); color: #fff; text-decoration: none; }
+/* var(--on-accent), not #fff: axe never hovers, so this pair is not
+   measured by the audit - in dark mode white on the pale hover blue
+   scores 1.80. */
+.button:hover { background: var(--accent-hover); color: var(--on-accent); text-decoration: none; }
 .button-secondary {
     background: var(--surface);
     border-color: var(--border);
@@ -604,13 +619,16 @@ table.data.wide td.data-col .cell {
         --chrome-muted: #7d8da6;
 
         --accent: #60a5fa;
+        /* 7.36 on the pale accent */
+        --on-accent: #0b1220;
         --accent-hover: #93c5fd;
         --accent-soft: #15243d;
         --accent-border: #1e3a5f;
 
         --fg: #e8edf5;
         --fg-muted: #9aa8bd;
-        --fg-subtle: #6b7a91;
+        /* was #6b7a91: 3.99 on the dark canvas, below 4.5 */
+        --fg-subtle: #7e8da4;
 
         --border: #24314a;
         --hairline: #1b2436;
@@ -640,13 +658,16 @@ table.data.wide td.data-col .cell {
     --chrome-muted: #7d8da6;
 
     --accent: #60a5fa;
+    /* 7.36 on the pale accent */
+    --on-accent: #0b1220;
     --accent-hover: #93c5fd;
     --accent-soft: #15243d;
     --accent-border: #1e3a5f;
 
     --fg: #e8edf5;
     --fg-muted: #9aa8bd;
-    --fg-subtle: #6b7a91;
+    /* was #6b7a91: 3.99 on the dark canvas, below 4.5 */
+    --fg-subtle: #7e8da4;
 
     --border: #24314a;
     --hairline: #1b2436;
@@ -867,6 +888,10 @@ table.data th[aria-sort="descending"]::after {
     font-variant-numeric: tabular-nums;
 }
 .kpi-note { margin: 4px 0 0; color: var(--fg-subtle); font-size: 0.75rem; }
+/* Underlined, because a link sitting inside a sentence of muted
+   text was distinguishable only by colour - which fails for a
+   reader who cannot separate the two hues. */
+.kpi-note a, .crumbs a, .lede a { text-decoration: underline; }
 /* A figure that is not a number must not be sized like one: NOT VERIFIED
    set in 1.5rem reads as a headline result rather than an absent one. */
 .kpi-value.is-absent {
@@ -955,7 +980,7 @@ table.data th[aria-sort="descending"]::after {
     cursor: pointer;
     white-space: nowrap;
 }
-.button-primary { background: var(--accent); color: #fff; }
+.button-primary { background: var(--accent); color: var(--on-accent); }
 .button-primary:hover { filter: brightness(1.08); }
 .button-ghost {
     background: var(--surface);
@@ -976,7 +1001,10 @@ table.data th[aria-sort="descending"]::after {
     font-size: .72rem;
     letter-spacing: .08em;
     text-transform: uppercase;
-    color: var(--muted, #6b7280);
+    /* `--muted` is not a token this sheet defines, so this
+       always took the literal fallback - which meant it
+       ignored dark mode and the contrast fix alike. */
+    color: var(--fg-muted);
     margin-right: .25rem;
 }
 .team-chip {
@@ -1006,7 +1034,7 @@ table.data th[aria-sort="descending"]::after {
     height: 1.9rem;
     border-radius: 50%;
     background: var(--accent);
-    color: #fff;
+    color: var(--on-accent);
     font-size: .72rem;
     font-weight: 700;
     flex: none;
