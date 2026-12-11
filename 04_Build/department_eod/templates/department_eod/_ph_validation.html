@@ -2,42 +2,86 @@
 15:00 EOD Validation — all 23 columns of the team's own worksheet.
 
 Employee-level, straight from the worksheet, with its real decisions
-kept verbatim: NO_UPDATE_FOUND, DONE_WITHOUT_PROOF, SOURCE_UNAVAILABLE
-and the rest are the worksheet's own values, not categories invented
-here.
+kept verbatim: NO_UPDATE_FOUND, DONE_WITHOUT_PROOF, PARTIAL_EVIDENCE,
+SOURCE_UNAVAILABLE and the rest are the worksheet's own values, not
+categories invented here.
+
+The figures come from `ph_kpis.validation_kpis`, computed from the table
+AFTER the role narrowing, so each one describes exactly the rows this
+reader may see. Every card names its own scope, because a total summed
+over three work dates is not today's total — the card says `across 3
+dates` rather than letting the number be quoted as today's.
+
+The two long explanations that used to sit here as full-width cards are
+now one `<details>`. They are reference material: needed once, re-read
+rarely, and in the way on every visit. Nothing was deleted.
+
+Host CSS only: this module ships no stylesheet, no style block
+and no script block, because it inherits its host's vocabulary.
 {% endcomment %}
+
+{% if panel.kpis.available and panel.kpis.has_cards %}
 <div class="kpi-row">
+    {% for card in panel.kpis.cards %}
     <div class="kpi">
-        <p class="kpi-label">Employees</p>
-        <div class="kpi-value">{{ panel.table.rows|length }}</div>
-        <p class="kpi-note">rows at the cutoff</p>
+        <p class="kpi-label">{{ card.label }}</p>
+        <div class="kpi-value{% if card.is_absent %} is-absent{% endif %}">{{ card.value }}</div>
+        <p class="kpi-note">{{ card.note }}{% if card.tone == 'warn' %}
+            <span class="pill pill-warn">check</span>{% endif %}</p>
     </div>
-    <div class="kpi">
-        <p class="kpi-label">Work date</p>
-        <div class="kpi-value">{{ panel.filters.date|default:"every date" }}</div>
-        <p class="kpi-note">from the worksheet</p>
-    </div>
-    <div class="kpi">
-        <p class="kpi-label">Columns</p>
-        <div class="kpi-value">{{ panel.table.columns|length }}</div>
-        <p class="kpi-note">all rendered</p>
-    </div>
-    <div class="kpi">
-        <p class="kpi-label">Source</p>
-        <div class="kpi-value is-absent">{{ panel.table.state }}</div>
-        <p class="kpi-note">{{ panel.source_tab }}</p>
-    </div>
+    {% endfor %}
 </div>
 
+<p class="kpi-note">
+    Every figure above is for <strong>{{ panel.kpis.scope_label }}</strong>,
+    counted from the {{ panel.kpis.rows }} row(s) in view.
+    {% if not panel.kpis.single_date %}
+        More than one work date is in view, so these totals are
+        <strong>not</strong> a single day&rsquo;s figures. Choose a work
+        date below to scope them to one day.
+    {% endif %}
+    A blank cell is never counted as a zero: where a column was not
+    stated on every row, the card says so.
+</p>
+
+{% if panel.kpis.decisions %}
 <div class="card">
-    <h2>Four times, and they are not interchangeable</h2>
+    <h2>Decisions on this worksheet</h2>
+    <p class="lede">
+        The worksheet&rsquo;s own <strong>Decision</strong> values,
+        verbatim and commonest first. There is no PASS, FAIL or REVIEW
+        on this worksheet, so none is shown &mdash; these are the real
+        decisions it records.
+    </p>
+    <p class="filters">
+        {% for d in panel.kpis.decisions %}
+            <span class="pill{% if d.is_source %} pill-warn{% elif d.is_absent %} pill-muted{% else %} pill-info{% endif %}">
+                {{ d.decision }} &middot; {{ d.count }}
+            </span>
+        {% endfor %}
+    </p>
+    <p class="kpi-note">
+        <code>SOURCE_UNAVAILABLE</code> is shown apart because it
+        describes a feed that did not answer, not a person&rsquo;s work.
+        It is never counted as work not done.
+    </p>
+</div>
+{% endif %}
+{% endif %}
+
+<details class="card">
+    <summary><strong>How validation works</strong> &mdash; four times, and
+        how to read the decisions</summary>
+
+    <h3>Four times, and they are not interchangeable</h3>
     <table class="data" data-no-enhance>
         <thead><tr><th scope="col">Time</th><th scope="col">What it is</th></tr></thead>
         <tbody>
             <tr><td><strong>15:00</strong></td>
                 <td>The approved EOD deadline. A submission after it is
-                    <em>late</em>, and late is not missing &mdash;
-                    <strong>Timeliness</strong> records which.</td></tr>
+                    <em>late</em>, and late is not missing. Timeliness is
+                    recorded on the <strong>EOD Summary</strong>
+                    worksheet, not on this one.</td></tr>
             <tr><td><strong>15:10</strong></td>
                 <td>The board snapshot. What PostgreSQL held, not when
                     anyone was due.</td></tr>
@@ -52,10 +96,8 @@ here.
     </table>
     <p class="kpi-note"><strong>Collected At</strong> is when the run read
        the sources. It is not the deadline and not the snapshot.</p>
-</div>
 
-<div class="card">
-    <h2>How to read the decisions</h2>
+    <h3>How to read the decisions</h3>
     <p class="lede"><strong>Decision</strong> and <strong>Reason</strong>
        are the worksheet&rsquo;s own, verbatim.
        <code>NO_UPDATE_FOUND</code> means nothing was found to read, not
@@ -67,9 +109,11 @@ here.
     <p class="lede"><strong>Claimed done</strong> is not
        <strong>Verified completed</strong>, and
        <strong>Evidence provided</strong> is not <strong>Evidence
-       checked</strong>. <strong>System closed</strong> is reported and is
-       never an employee completion: on seven days of Team 18 data, 434 of
-       466 closures were system closures within 60 seconds of posting.</p>
-</div>
+       checked</strong>: a proof link is not verified because a URL
+       exists, only because someone opened it. <strong>System
+       closed</strong> is reported and is never an employee completion:
+       on seven days of Team 18 data, 434 of 466 closures were system
+       closures within 60 seconds of posting.</p>
+</details>
 
 {% include "department_eod/_ph_table.html" %}

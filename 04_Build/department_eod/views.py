@@ -17,13 +17,14 @@ import uuid
 from dataclasses import replace
 
 from django.core.exceptions import PermissionDenied
-from django.http import Http404
+from django.http import Http404, HttpResponse, HttpResponseBadRequest
 from django.shortcuts import render
 
 from urllib.parse import urlencode
 
 from . import (access, alignment, build_stamp, cache_store, contracts,
-               groups, ph_reconcile, ph_report, ph_sheet,
+               groups, ph_kpis, ph_present, ph_reconcile, ph_report,
+               ph_sheet,
                publish_departments, publish_enroll, ph_tabs,
                ph_teams,
                schedules, service, sheet_registry, sheet_writer, source,
@@ -36,6 +37,41 @@ SECTION = "department_eod"
 #: None by default - see compat.py. Overridden by `"permission"` in the
 #: access file once a permission exists and has been approved.
 PERMISSION = None
+
+
+def _visible_table(request, reading, team, tab, scope):
+    """The rows this request may see: filtered, then narrowed by role.
+
+    Extracted so the page and the CSV export cannot disagree about who
+    may see what. They used to be one code path because there was only
+    one; the moment the export was added, "the same filters and the same
+    scope" became a claim that needed a single implementation to be true.
+    Both callers get the same three values from here, in the same order.
+    """
+    source_tab = workspace.SOURCE_TAB[tab.key]
+    wanted_date = (request.GET.get("date") or "").strip()
+    table = ph_tabs.table(
+        reading, source_tab,
+        work_date=wanted_date,
+        person=(request.GET.get("emp") or "").strip(),
+        status=(request.GET.get("status") or "").strip(),
+        search=(request.GET.get("q") or "").strip())
+
+    # Role scope, on dict rows. access.filter_rows matches row.staff_id
+    # on report objects and cannot be used here; two of the six
+    # worksheets carry no staff id at all. `narrow` fails closed, so a
+    # SELF reader this tab cannot identify sees nothing rather than
+    # everyone.
+    if scope.kind == access.SELF:
+        own = ""
+        for sid, member in ph_report.roster_for(team):
+            if str(sid) == str(scope.staff_id):
+                own = member
+                break
+        table = ph_tabs.narrow(table, staff_id=scope.staff_id, name=own)
+    elif scope.kind == access.NONE:
+        table = ph_tabs.narrow(table, staff_id="", name="")
+    return source_tab, wanted_date, table
 
 
 def _scope(request, config):
@@ -582,32 +618,38 @@ def ph_workspace(request):
         # kept. `workspace.SOURCE_TAB` names the one worksheet this tab
         # may read, so a panel cannot drift onto another one and the
         # final report can say where each figure came from.
-        source_tab = workspace.SOURCE_TAB[tab.key]
-        wanted_date = (request.GET.get("date") or "").strip()
-        table = ph_tabs.table(
-            reading, source_tab,
-            work_date=wanted_date,
-            person=(request.GET.get("emp") or "").strip(),
-            status=(request.GET.get("status") or "").strip(),
-            search=(request.GET.get("q") or "").strip())
-
-        # Role scope, on dict rows. access.filter_rows matches
-        # row.staff_id on report objects and cannot be used here; two of
-        # the six worksheets carry no staff id at all. `narrow` fails
-        # closed, so a SELF reader this tab cannot identify sees nothing
-        # rather than everyone.
-        if scope.kind == access.SELF:
-            own = ""
-            for sid, member in ph_report.roster_for(team):
-                if str(sid) == str(scope.staff_id):
-                    own = member
-                    break
-            table = ph_tabs.narrow(table, staff_id=scope.staff_id, name=own)
-        elif scope.kind == access.NONE:
-            table = ph_tabs.narrow(table, staff_id="", name="")
+        source_tab, wanted_date, table = _visible_table(
+            request, reading, team, tab, scope)
 
         panel["table"] = table
         panel["source_tab"] = source_tab
+        # Summary figures for the validation panel, computed from the
+        # table AFTER access.narrow, so a SELF reader's totals describe
+        # only the rows that reader may see. Empty for every other tab.
+        panel["kpis"] = ph_kpis.validation_kpis(table,
+                                                chosen_date=wanted_date)
+
+        # Column choice, then paging - in that order, and both AFTER the
+        # KPIs. The figures describe every row the reader may see, not
+        # the 25 of them on this page: a card that changed when you
+        # turned the page would be read as the day's total and be wrong
+        # on every page but the first.
+        picked = ph_present.chosen_columns(
+            table, request.GET.getlist("cols"))
+        panel["picked_columns"] = picked
+        shown = picked or table.lead_columns
+        panel["column_choices"] = ph_present.column_choices(table, shown)
+        panel["all_rows"] = len(table.rows or ())
+
+        table, page = ph_present.paginate(
+            table,
+            page=request.GET.get("page"),
+            per_page=request.GET.get("per"))
+        panel["page"] = page
+        panel["shown_columns"] = shown
+        panel["rows_view"] = ph_present.rows_for(table, shown)
+        panel["hidden_columns"] = max(
+            0, len(table.columns or ()) - len(shown or ()))
         # Queue state counts, for the Today's Tasks panel. Empty for
         # every other tab, which is why it is safe to compute here.
         panel["states"] = ph_tabs.queue_states(table)
@@ -698,6 +740,54 @@ def ph_workspace(request):
                                      show_all_columns=show_all,
                                      check=None, result=None,
                                      idempotency_key=""))
+
+
+
+@signed_in(PERMISSION)
+def ph_export_csv(request):
+    """The rows on screen, as CSV, for the reader who may see them.
+
+    The authorisation is not a repeat of the page's: it is the same
+    call. `_visible_table` applies the filters and then `ph_tabs.narrow`,
+    so a SELF-scoped reader exports their own rows and a NONE-scoped one
+    exports a header and nothing else. Hiding the export button would
+    not be a control; this is, because the rows are chosen server-side
+    before a byte is written.
+
+    It never re-reads Google. The export is taken from the cached
+    reading, so a reader pressing Export repeatedly cannot spend the
+    per-minute quota the publish workers share.
+    """
+    scope = _scope(request, access.load_config())
+    team, _note = _team_for(request, scope, request.GET.get("team"))
+    tab = workspace.tab_for(request.GET.get("tab"))
+
+    if not team.can_open or tab.key not in workspace.SOURCE_TAB:
+        return HttpResponseBadRequest(
+            "That team and tab pair has no worksheet to export.")
+
+    entry = sheet_registry.for_group(team.key)
+    store, _reason = cache_store.active_store(namespace=team.key)
+    # ttl=None: whatever is cached. Never a refresh - see the docstring.
+    reading = ph_sheet.cached(store=store, sheet_id=entry.sheet_id)
+
+    source_tab, wanted_date, table = _visible_table(
+        request, reading, team, tab, scope)
+
+    if not ph_present.is_ok(table) and not getattr(table, "columns", ()):
+        return HttpResponseBadRequest(
+            f"The {source_tab} worksheet did not answer, so there is "
+            f"nothing to export. This is not an empty export: it is a "
+            f"source that could not be read.")
+
+    body = ph_present.to_csv(table)
+    name = ph_present.csv_filename(team.slug, tab.key, wanted_date)
+    response = HttpResponse(body, content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = f'attachment; filename="{name}"'
+    # The count the file holds, so a truncated download is detectable
+    # without opening it.
+    response["X-Row-Count"] = str(len(table.rows or ()))
+    return response
 
 
 @signed_in(PERMISSION)

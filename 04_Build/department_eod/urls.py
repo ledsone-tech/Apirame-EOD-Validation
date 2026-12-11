@@ -22,5 +22,7 @@ urlpatterns = [
     path('schedules/', views.schedule_monitor, name='schedules'),
     path('ph/', views.ph_workspace, name='ph_workspace'),
     path('ph/add-task/', views.ph_add_task, name='ph_add_task'),
+    path('ph/export.csv', views.ph_export_csv,
+         name='ph_export_csv'),
     path('<slug:slug>/', views.department, name='department'),
 ]

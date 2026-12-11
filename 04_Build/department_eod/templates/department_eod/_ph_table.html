@@ -4,12 +4,20 @@ One worksheet, every column.
 The columns come from the worksheet's own header row, read by name, so a
 column added or renamed in the Sheet appears here under its real name
 and in its real position. Nothing is dropped to make the table fit: the
-lead columns are on screen first and the rest are in the per-row detail,
-or all of them at once with ?cols=all.
+columns on screen are chosen by the reader, and every other one is in
+the per-row detail and in the CSV.
+
+Three things here can hide data while still rendering a page that looks
+complete, so each states what it is doing:
+
+  * paging says "showing X to Y of Z", never just Z;
+  * the column picker says how many columns are hidden and where they
+    still are;
+  * the export says it carries all columns and the current filters.
 
 Wrapped in .table-scroll, which the host styles with overflow-x and a
-sticky header - so a 25-column table scrolls sideways inside its card
-instead of reflowing and losing its row relationships.
+sticky header. Host CSS only: this module ships no stylesheet, no
+style block and no script block.
 {% endcomment %}
 
 {% if panel.table.state == 'SOURCE_UNAVAILABLE' %}
@@ -40,7 +48,7 @@ instead of reflowing and losing its row relationships.
 <div class="card">
     <h2>{{ panel.source_tab }}</h2>
     <p class="lede">
-        {{ panel.table.rows|length }} of {{ panel.table.total_rows }} row(s)
+        {{ panel.all_rows }} of {{ panel.table.total_rows }} row(s)
         from the <code>{{ panel.source_tab }}</code> worksheet of
         {{ team.short_name }}&rsquo;s own workbook
         (&hellip;{{ panel.source_id_tail }}), header on row
@@ -51,44 +59,88 @@ instead of reflowing and losing its row relationships.
     {% include "department_eod/_ph_filters.html" %}
 
     {% if panel.table.has_rows %}
+
+    <div class="table-tools">
+        <a class="button button-secondary"
+           href="{% url 'department_eod:ph_export_csv' %}?{{ panel.query_base }}">
+            Export CSV
+        </a>
+        <span class="table-count">
+            {% if panel.page.needed %}
+                Showing {{ panel.page.start }}&ndash;{{ panel.page.end }}
+                of {{ panel.page.total }} row(s)
+            {% else %}
+                {{ panel.page.total }} row(s)
+            {% endif %}
+            &middot; {{ panel.shown_columns|length }} of
+            {{ panel.table.columns|length }} columns shown
+        </span>
+    </div>
+    <p class="kpi-note">
+        The export carries <strong>every</strong> column and the rows
+        matching the filters above &mdash; the same rows your role may
+        see, chosen on the server, not the ones left after hiding
+        columns here.
+    </p>
+
+    <details>
+        <summary>Choose columns
+            ({{ panel.shown_columns|length }} of
+             {{ panel.table.columns|length }} shown)</summary>
+        <form method="get" action="">
+            <input type="hidden" name="team" value="{{ team.slug }}">
+            <input type="hidden" name="tab" value="{{ tab.key }}">
+            {% if panel.filters.date %}<input type="hidden" name="date" value="{{ panel.filters.date }}">{% endif %}
+            {% if panel.filters.emp %}<input type="hidden" name="emp" value="{{ panel.filters.emp }}">{% endif %}
+            {% if panel.filters.status %}<input type="hidden" name="status" value="{{ panel.filters.status }}">{% endif %}
+            {% if panel.filters.q %}<input type="hidden" name="q" value="{{ panel.filters.q }}">{% endif %}
+            <ul class="column-list">
+            {% for c in panel.column_choices %}
+                <li>
+                    <label>
+                        <input type="checkbox" name="cols" value="{{ c.name }}"
+                               {% if c.shown %}checked{% endif %}>
+                        {{ c.name }}
+                    </label>
+                </li>
+            {% endfor %}
+            </ul>
+            <p class="form-actions">
+                <button type="submit" class="button button-primary">Show these columns</button>
+                <a class="button button-ghost"
+                   href="?{{ panel.query_base }}">Reset to the default columns</a>
+            </p>
+            <p class="kpi-note">
+                A column hidden here is still in each row&rsquo;s
+                <strong>All fields</strong> detail and still in the CSV.
+                Hiding is for reading comfort; it never removes a column
+                from the record.
+            </p>
+        </form>
+    </details>
+
     <div class="table-scroll">
         {% comment %}
         data-source-tab names the worksheet these columns came from. It
         is an attribute, not a style or a script: it lets a reader and
         the production checks tell this table apart from a panel's own
-        summary table on the same page, which is how the first run of
-        those checks counted 8 + 16 columns and called a correct page
-        wrong.
+        summary table on the same page.
         {% endcomment %}
         <table class="data" data-source-tab="{{ panel.source_tab }}">
             <thead>
                 <tr>
-                {% if show_all_columns %}
-                    {% for c in panel.table.columns %}
-                        <th scope="col">{{ c }}</th>
-                    {% endfor %}
-                {% else %}
-                    {% for c in panel.table.lead_columns %}
-                        <th scope="col">{{ c }}</th>
-                    {% endfor %}
-                    {% if panel.table.rest_columns %}
-                        <th scope="col">All {{ panel.table.columns|length }} fields</th>
-                    {% endif %}
-                {% endif %}
+                {% for c in panel.shown_columns %}
+                    <th scope="col">{{ c }}</th>
+                {% endfor %}
+                    <th scope="col">All {{ panel.table.columns|length }} fields</th>
                 </tr>
             </thead>
             <tbody>
-            {% for row in panel.table.display_rows %}
+            {% for row in panel.rows_view %}
                 <tr>
-                {% if show_all_columns %}
-                    {% for c, v in row.all %}
+                    {% for c, v in row.cells %}
                         <td>{% if v %}{{ v }}{% else %}<span class="pill pill-muted">&mdash;</span>{% endif %}</td>
                     {% endfor %}
-                {% else %}
-                    {% for c, v in row.lead %}
-                        <td>{% if v %}{{ v }}{% else %}<span class="pill pill-muted">&mdash;</span>{% endif %}</td>
-                    {% endfor %}
-                    {% if panel.table.rest_columns %}
                     <td>
                         {% comment %}
                         A native <details>: expandable without a line of
@@ -105,27 +157,49 @@ instead of reflowing and losing its row relationships.
                             </dl>
                         </details>
                     </td>
-                    {% endif %}
-                {% endif %}
                 </tr>
             {% endfor %}
             </tbody>
         </table>
     </div>
 
+    {% if panel.page.needed %}
+    <nav class="paginator" aria-label="Rows, by page">
+        <span class="paginator-top">
+            Page {{ panel.page.number }} of {{ panel.page.pages }}
+            &middot; rows {{ panel.page.start }}&ndash;{{ panel.page.end }}
+            of {{ panel.page.total }}
+        </span>
+        <span class="paginator-links">
+            {% if panel.page.has_prev %}
+                <a href="?{{ panel.query_base }}&amp;page={{ panel.page.prev }}"
+                   rel="prev">Previous</a>
+            {% endif %}
+            {% for n in panel.page.window %}
+                {% if n == panel.page.number %}
+                    <span class="current" aria-current="page">{{ n }}</span>
+                {% else %}
+                    <a href="?{{ panel.query_base }}&amp;page={{ n }}">{{ n }}</a>
+                {% endif %}
+            {% endfor %}
+            {% if panel.page.has_next %}
+                <a href="?{{ panel.query_base }}&amp;page={{ panel.page.next }}"
+                   rel="next">Next</a>
+            {% endif %}
+        </span>
+    </nav>
+    {% endif %}
+
     <p class="kpi-note">
-        {% if show_all_columns %}
-            All {{ panel.table.columns|length }} columns shown.
-            <a href="?{{ panel.query_base }}">Show the lead columns only</a>
-            and keep the rest in each row&rsquo;s detail.
+        {{ panel.shown_columns|length }} of
+        {{ panel.table.columns|length }} columns are on screen;
+        {% if panel.hidden_columns %}
+            the other {{ panel.hidden_columns }} are in each row&rsquo;s
+            <strong>All fields</strong> detail
         {% else %}
-            {{ panel.table.lead_columns|length }} of
-            {{ panel.table.columns|length }} columns shown; every other
-            column is in each row&rsquo;s <strong>Open</strong> detail.
-            <a href="?{{ panel.query_base }}&amp;cols=all">Show all columns</a>
-            in the table instead, all
-            {{ panel.table.columns|length }} of them.
+            every column is on screen
         {% endif %}
+        and all {{ panel.table.columns|length }} are in the CSV export.
     </p>
 
     {% else %}
