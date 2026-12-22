@@ -1,0 +1,19 @@
+# Never commit credentials
+*.secret
+.ebd_secrets/
+dashboard.json
+.env
+
+# Snapshots hold real employee task records - keep them out of git
+snapshots/
+
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Generated reports hold real employee task records and names
+reports/
+
+# The credential folder lives outside this repo, but never commit one by accident
+.ebay_dashboard_secrets/
+*.json.txt

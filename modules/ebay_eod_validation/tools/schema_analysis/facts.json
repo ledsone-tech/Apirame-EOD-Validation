@@ -1,0 +1,189 @@
+{
+ "generated_for": "eBay Dashboard (EBAYDASH) + Order Management Copy - database schema analysis",
+ "investigation_date": "2026-12-09",
+ "repo": {
+  "name": "ledsone-tech/ebay-dashboard",
+  "head_commit": "4445ae0b3a50f9dc4badf672bb28b4f50c231872",
+  "head_committed_at": "2026-12-09T09:37:24+05:30",
+  "head_subject": "style(lod): REQ-07-D23 ruff format/E501 for the recovery service (CI tests job)",
+  "backend_root": "05_IMPLEMENTATION/ebay-dashboard/backend",
+  "read_method": "sparse checkout (blob:none, depth 1) of the backend directory only; parsed with ast, never imported or executed"
+ },
+ "databases": [
+  {
+   "key": "ebay_dashboard_prod",
+   "role": "The project's OWN application database (the subject of this analysis)",
+   "engine": "PostgreSQL",
+   "names": "ebay_dashboard_prod (production), ebay_dashboard_dev (development)",
+   "configured_by": "DASHBOARD_DATABASE_URL (config/settings/base.py:84)",
+   "live_access": false,
+   "live_note": "DASHBOARD_DATABASE_URL is NOT set on this PC and the server is reached over Tailscale, which is not installed here (no tailscale CLI). No live introspection was possible: every structure reported for this database comes from the ORM models and migrations in the repository, which are DEFINITIONS, not an observed live schema."
+  },
+  {
+   "key": "ledsone",
+   "role": "The dashboard's read-only commerce SOURCE database (DatasetSpec.source_key = 'ledsone')",
+   "engine": "PostgreSQL 18.6 (Ubuntu 18.6-1.pgdg24.04+2)",
+   "names": "ledsone",
+   "configured_by": "SOURCE_DATABASE_URL (config/settings/base.py:147)",
+   "live_access": true,
+   "live_note": "Introspected live, read-only, as role dbhub_readonly via the Ledsone MCP connector (READ-ONLY MODE). SELECT verified; INSERT/UPDATE refused."
+  },
+  {
+   "key": "ph_dashboard",
+   "role": "Second read-only SOURCE database: PH allocation -> listing ownership (DatasetSpec.source_key = 'SOURCE_PH_DASHBOARD')",
+   "engine": "PostgreSQL 18.6",
+   "names": "ph_dashboard",
+   "live_access": true,
+   "live_note": "Introspected live, read-only, as role dbhub_readonly."
+  },
+  {
+   "key": "order_management_copy",
+   "role": "NOT a source of this dashboard (see section 5.4). A separate shared warehouse used by the PH / EOD / Team-18 automations on this PC.",
+   "engine": "PostgreSQL 18.6 (Ubuntu 18.6-1.pgdg24.04+2)",
+   "names": "order_management_copy",
+   "live_access": true,
+   "live_note": "Introspected live, read-only, as role mcp_dbhub via the generic postgres MCP connector."
+  },
+  {
+   "key": "ROI",
+   "role": "A DIFFERENT EOD application (daily_eod_log / ph_master / predefined_question), not the eBay dashboard's",
+   "engine": "PostgreSQL 18.6",
+   "names": "ROI",
+   "live_access": true,
+   "live_note": "Introspected live as role eod. 1 schema (public), 22 tables. Excluded from scope: its config_departments holds 12 departments (Google Ads, PH, SEO, Website, Multi-channel, Technical/GTM, Technical/UI-UX and five named teams) and NONE of them is eBay; its newest daily_eod_log row is 2026-11-18."
+  }
+ ],
+ "object_counts": {
+  "ledsone": {"schemas": 20, "tables": 179, "views": 2, "matviews": 0, "columns": 2554, "pk": 136, "fk": 0, "unique": 91, "check": 0, "notnull": 631, "indexes": 808, "sequences": 51, "triggers": 0, "functions": 0},
+  "ph_dashboard": {"schemas": 1, "tables": 95, "views": 0, "matviews": 0, "columns": 1088},
+  "order_management_copy": {"schemas": 36, "tables": 2236, "views": 1041, "matviews": 1, "columns": 46372, "pk": 1815, "fk": 196, "unique": 472, "check": 1026, "notnull": 10486, "indexes": 2972, "sequences": 804, "triggers": 136, "functions": 1664}
+ },
+ "omc_functions_triggers": {
+  "staging_ai": [1474, 86], "public": [114, 0], "registry": [35, 4], "listing_generator": [13, 2],
+  "staff_record": [9, 0], "blos": [5, 1], "governance": [4, 0], "daily_task": [3, 38],
+  "development": [2, 2], "pc_sync": [1, 0], "varman_aios": [1, 1], "validation": [1, 1],
+  "telegram": [1, 0], "audit": [1, 1]
+ },
+ "omc_schema_meta": {
+  "analytics": {"owner": "postgres", "cmt": null, "usable": true},
+  "archive_registry": {"owner": "dbhub_mcp", "cmt": "Archived objects (never dropped here). 30-day hold, then a drop only on MD authority. Moves are logged in staging_ai.object_archive_log with the restore statement.", "usable": true},
+  "audit": {"owner": "postgres", "cmt": null, "usable": true},
+  "blos": {"owner": "postgres", "cmt": null, "usable": true},
+  "bot_brain": {"owner": "dbhub_mcp", "cmt": null, "usable": true},
+  "business_intelligence": {"owner": "postgres", "cmt": null, "usable": true},
+  "carrier": {"owner": "postgres", "cmt": null, "usable": true},
+  "cppc_intelligence": {"owner": "postgres", "cmt": null, "usable": true},
+  "cppc_staff_ui": {"owner": "postgres", "cmt": "Staff-facing CPPC capability content store: HTML/content blocks explaining what each capability is, the issue it fixes, who uses it, the urgent action it creates, the evidence behind it, and the pass/fail rule. Content storage only - not an intelligence layer, not the PPC dashboard, no execution.", "usable": true},
+  "daily_task": {"owner": "postgres", "cmt": "technical team members daily generated business values for their business problems", "usable": true},
+  "dev_dashboard": {"owner": "postgres", "cmt": "Developer Workflow Dashboard (HRM portal) data. DAILY TASKS of each developer (task text, who it was for, status, leave) are in dev_dashboard.user_benefit_log, one row per developer per day. Project tasks are in tasks. Real fields are inside the jsonb column data (use data->>field). Spellings of developer names differ between tables (Tharshika/Tharsika), so match by employees.id or name prefix.", "usable": true},
+  "development": {"owner": "postgres", "cmt": "database of report workflow", "usable": true},
+  "google_search_console": {"owner": "postgres", "cmt": "Organic google search console data.", "usable": true},
+  "governance": {"owner": "postgres", "cmt": null, "usable": true},
+  "growth_protection_engine": {"owner": "postgres", "cmt": null, "usable": true},
+  "hr": {"owner": "postgres", "cmt": "HR recruitment / onboarding / probation / exit data copied HOURLY (08:00-20:00 Asia/Colombo) from the HR recruitment app on Supabase. SAFE COLUMNS ONLY. Raw schema: postgres/admin only; bots read the registry.hr_* views.", "usable": false},
+  "listing_generator": {"owner": "postgres", "cmt": "Created by:- Tharsika, Listing related competitors data", "usable": true},
+  "management_aios": {"owner": "postgres", "cmt": null, "usable": true},
+  "message": {"owner": "postgres", "cmt": "Customer message services related data included", "usable": true},
+  "message_claude_reply": {"owner": "postgres", "cmt": null, "usable": true},
+  "message_submission": {"owner": "postgres", "cmt": null, "usable": true},
+  "mysql_raw_data": {"owner": "postgres", "cmt": null, "usable": true},
+  "pc_sync": {"owner": "postgres", "cmt": null, "usable": true},
+  "ph_action_board": {"owner": "postgres", "cmt": "Dedicated PHP-facing schema for Portfolio Holder Daily Action Board. Source data is governed from staging_ai Project Sentinel objects. PHP should consume only this schema for PH daily action board rendering.", "usable": true},
+  "public": {"owner": "pg_database_owner", "cmt": "standard public schema. order, organic traffic, pcc, stock, listing, expense, return & refund related main data contains", "usable": true},
+  "registry": {"owner": "postgres", "cmt": null, "usable": true},
+  "sandbox": {"owner": "postgres", "cmt": null, "usable": true},
+  "staff_record": {"owner": "dbhub_mcp", "cmt": "MDI-20261024-05: the one record of every staff member from day one - identity, role, responsibilities, team movements, week-by-week progress, value added, LLM use, routines handed to the system. Display layers read from here. Pay lives in schema staff_restricted, never here.", "usable": true},
+  "staff_restricted": {"owner": "dbhub_mcp", "cmt": "MD-002: pay, bonus and increment records. Only three named people may see or discuss these figures. No bot, feed, sheet, page or report reads this schema.", "usable": true},
+  "staging_ai": {"owner": "postgres", "cmt": null, "usable": true},
+  "supplier": {"owner": "postgres", "cmt": "supplier data included schema", "usable": true},
+  "tech_team_outputs": {"owner": "postgres", "cmt": null, "usable": true},
+  "telegram": {"owner": "postgres", "cmt": null, "usable": true},
+  "validation": {"owner": "postgres", "cmt": null, "usable": true},
+  "varman_aios": {"owner": "postgres", "cmt": null, "usable": true},
+  "wayfair_catalog": {"owner": "postgres", "cmt": null, "usable": true}
+ },
+ "ledsone_schema_meta": {
+  "accounting": null,
+  "amazon_campaigns": "Amazon Advertising campaigns, ad groups, ads, keywords and performance metrics.",
+  "amazon_fba": "Fulfillment by Amazon (FBA) inbound shipments, stock levels, and fee data. Distinct from the inventory schema (general/seller-fulfilled stock).",
+  "business_reports": "Marketplace business/performance reports (traffic, sessions, conversion) that are not tied to a specific ad campaign.",
+  "configurator": "Product configurator source-of-truth (SOT) data. Source: configurator_db (MySQL). SOT rows originate in a Google Sheet and are synced into MySQL, so ids are NOT guaranteed stable across syncs.",
+  "customer_service": "Customer service data - returns, disputes, and support case data across platforms.",
+  "customers": "Customer identity and contact data - customer_info, and future shipping/billing address tables.",
+  "ebay_campaigns": "eBay Promoted Listings campaigns, ad groups, ads, and performance metrics.",
+  "employee_management": "HR/staff scope of the task_management MySQL system - staff, attendance, leave, department/team structure, approvals, notifications, audit log.",
+  "google_ads": null,
+  "google_analytics": "Google Analytics (GA4) revenue and traffic attribution reports.",
+  "google_search_console": "Google Search Console performance data (web, image, news, video search) by query, page, country, and device.",
+  "inventory": null,
+  "listings": null,
+  "order_management": "Order management - sources, sub-sources, marketplaces, orders, order items and inventory.",
+  "public": "standard public schema",
+  "reports": "Reporting layer - tables/views to be added. Created 2026-07-10, contents not yet decided.",
+  "staff": null,
+  "suppliers": null,
+  "sync_meta": null
+ },
+ "installed_apps": [
+  "django.contrib.auth", "django.contrib.contenttypes", "django.contrib.sessions",
+  "django.contrib.staticfiles", "rest_framework", "apps.accounts", "apps.audit",
+  "apps.dimensions", "apps.ingestion", "apps.projects", "apps.sales", "apps.research",
+  "apps.health", "apps.lod", "apps.notifications", "apps.aila", "apps.ph_analytics",
+  "apps.listing_portfolio", "apps.feedback_analysis", "apps.llm", "apps.price_manager", "apps.acma"
+ ],
+ "django_settings": {
+  "AUTH_USER_MODEL": "accounts.User",
+  "DEFAULT_AUTO_FIELD": "django.db.models.BigAutoField",
+  "TIME_ZONE": "UTC (all timestamps stored timezone-aware in UTC)",
+  "CELERY_TIMEZONE": "SOURCE_TIMESTAMP_TIMEZONE, default Europe/London",
+  "databases_declared": 1,
+  "db_routers": "none - one default connection; the source databases are read through apps/ingestion/source.py, not through Django's ORM"
+ },
+ "features": [
+  ["ph_sales_analysis", "PAGE", "Sales Analysis", "Analytics", "Sales, Net Sales and General (CPS) / Priority (CPC) by listing owner.", true],
+  ["ph_performance_analysis", "PAGE", "PH Performance Analysis", "Analytics", "Observed listing changes on PH-owned listings and the 7 / 14 / 30-day results, with PH Profiles.", true],
+  ["ph_listing_management", "PAGE", "Listing ID Management", "Analytics", "Current PH ownership of every listing and its assignment history.", true],
+  ["account_analytics", "PAGE", "Account Analytics", "Analytics", "Each account + marketplace, Last 12 Months vs the same window a year earlier (Net Sales), and Account Comparison.", true],
+  ["feedback_analysis", "PAGE", "Feedback Analysis", "Analytics", "eBay buyer feedback: last completed week vs the week before, Negative / Neutral cases, AI triage, repeat-complaint SKUs and Product Health.", true],
+  ["price_manager", "PAGE", "Price Manager", "Projects", "Bulk listing price management: preview percentage changes rounded up to a price ending in 9, keep each variation's original price for the cycle, revert exactly.", false],
+  ["acma", "PAGE", "ACMA - Listing Selection", "Projects", "Automated Content Management Agent, Listing Selection phase: 90-day no-sale, low-impression, in-stock listings from the candidate pool.", false],
+  ["price_manager_live_write", "INTEGRATION", "Price Manager Live Price Write", "Integrations", "Allow confirmed Price Manager jobs to change real eBay prices through the external Listing Update API v2.0. OFF by default.", false],
+  ["ph_tracking", "BACKGROUND", "PH Performance Automatic Tracking", "Background processing", "Every two hours, compare the content of each PH-owned listing with its baseline and record changes. Reads the source.", false],
+  ["listing_portfolio_ai", "INTEGRATION", "Listing Portfolio AI Advice", "Integrations", "On-demand Claude advice on the Detailed Listing Portfolio. Advisory only.", false],
+  ["feedback_analysis_ai", "INTEGRATION", "Feedback Analysis AI Classification", "Integrations", "Background Claude classification of new Negative / Neutral feedback.", false],
+  ["feedback_analysis_positive_ai", "INTEGRATION", "Feedback Analysis AI - Positive Topics", "Integrations", "Also categorize Positive feedback by topic. Needs Feedback Analysis AI Classification on as well.", false]
+ ],
+ "lod_enums": {
+  "TaskType": ["OPTIMIZATION = Optimization", "NEW_LISTING = New listing", "MANUAL = Other task"],
+  "TaskPriority": ["NORMAL = Normal", "HIGH = High"],
+  "TaskState": ["NOT_STARTED", "IN_PROGRESS", "ON_HOLD", "WORK_SUBMITTED = Work submitted - pending verification", "NO_CHANGE_REVIEW_REQUIRED = No change found - admin review", "COMPLETED", "LISTED", "REVALIDATION_FAILED", "SKIPPED", "CANCELLED"],
+  "VerificationOutcome": ["NOT_APPLICABLE", "PENDING = Awaiting verification", "CHANGE_DETECTED = Listing change detected", "NO_CHANGE = No listing change within the window", "DATA_UNAVAILABLE = Verification data unavailable - admin review", "ADMIN_APPROVED = Completed by administrator without a detected change", "REOPENED = Returned to the worker by an administrator"],
+  "DeadlineOutcome": ["NOT_DUE", "ON_TIME", "LATE", "EXCEPTION_REQUESTED", "EXCEPTION_APPROVED", "EXCEPTION_REJECTED", "OVERDUE_NO_REASON"],
+  "AssignmentSource": ["SELF_SELECTION = Chosen by the worker", "ADMIN_CANDIDATE = Assigned from the candidate pool"]
+ },
+ "migrations": {
+  "total": 149,
+  "create_model_statements": 134,
+  "delete_model_statements": 0,
+  "run_sql_migrations": [
+   "apps/acma/migrations/0014_listing_push_queue_audit.py - CREATE SEQUENCE acma_submission_queue_seq",
+   "apps/price_manager/migrations/0006_d07_global_queue.py - CREATE SEQUENCE for the global price-manager queue + a data backfill"
+  ],
+  "views_in_migrations": 0,
+  "functions_in_migrations": 0,
+  "triggers_in_migrations": 0
+ },
+ "required_columns": [
+  ["1. Listing ID", "source_item_id"],
+  ["2. Account", "seller_account_id"],
+  ["3. Marketplace", "marketplace_id"],
+  ["4. User", "assignee_id"],
+  ["5. Work type", "task_type"],
+  ["6. State", "state"],
+  ["7. Segment / type", "selected_segment"],
+  ["8. Priority", "priority"],
+  ["9. Due date", "due_at"],
+  ["10. Finished state", "completed_at"],
+  ["11. Changes made on the Listing", "actions_taken"]
+ ]
+}

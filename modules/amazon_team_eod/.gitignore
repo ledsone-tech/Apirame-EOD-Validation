@@ -1,0 +1,24 @@
+# Nothing in 03_Data may be committed: it holds staff names, employee ids,
+# work-account emails, spreadsheet ids and employees' own task text.
+03_Data/
+
+# Credentials never live in this repository.
+*.secret
+*credential*
+*client_secret*
+.secrets/
+.eod_secrets/
+
+__pycache__/
+*.pyc
+~$*
+
+# Run logs: operational output, regenerated on every run.
+09_Logs/
+
+# The immutable 17:50 snapshots live under 03_Data/ (already ignored) and
+# hold employees' own task text. Named here too so the intent survives any
+# future edit to the line above.
+03_Data/snapshots/
+
+.pytest_cache/

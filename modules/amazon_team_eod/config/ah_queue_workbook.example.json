@@ -1,0 +1,50 @@
+{
+  "_what": "Template for config/ah_queue_workbook.json, which is git-ignored because it holds real spreadsheet ids. Copy this file to config/ah_queue_workbook.json and fill the ids in.",
+  "spreadsheet_id": "PUT_THE_AH_QUEUE_SPREADSHEET_ID_1_HERE",
+  "url": "https://docs.google.com/spreadsheets/d/PUT_THE_AH_QUEUE_SPREADSHEET_ID_1_HERE/edit",
+  "title": "Amazon Team (AH) - EOD Validation",
+  "corrected_on": "2026-12-07",
+  "_correction": "The user explicitly corrected the requirement to ONE Amazon workbook. An earlier step the same day had created a SEPARATE queue workbook; that one is retired below.",
+  "tabs": {
+    "01 DAILY TASK DETAILS": "EOD reporting, written by the 17:50/09:00 runs",
+    "02 CENTRAL TASK QUEUE": "THE TEAM LEAD'S OWN task-entry surface. 21 columns, header row 2, data from row 3, band row 1. NOTHING in this project writes to it - see _tab02_is_never_written.",
+    "03 EOD VALIDATION": "EOD reporting, written by the 17:50/09:00 runs",
+    "04 ASSIGNMENT MIRROR": "read-only report of EXISTING person_board_post rows. This is what used to sit on TAB 02; the 9 rows were moved here unchanged on 2026-12-07.",
+    "Publish Requests": "header row 1, the 10 columns the publishing worker asserts, worker heartbeat at L1"
+  },
+  "task_id_prefix": "TMP-AH-",
+  "queue_ref_prefix": "AH-QUEUE-",
+  "template": "collector.dm_queue (the PH contract), applied by automation/create_ah_queue_workbook.py's own builder",
+  "apps_script": {
+    "project_title": "Amazon Team Queue",
+    "parent_id_equals_this_workbook": true,
+    "menu": "Task Queue",
+    "menu_items": [
+      "Validate Selected Task",
+      "Validate All Pending Tasks",
+      "Test API Connection",
+      "Check Selected Task (no publish)",
+      "Publish Selected Task",
+      "Clear Validation Highlights",
+      "About this validation"
+    ],
+    "_script_id_location": "~/.eod_secrets/team_apps_script_ids.json"
+  },
+  "_not_enabled": "No publisher writes yet: ~/.eod_secrets/ah_delivery.json has enabled=false, no approved_by/approved_at pair and a null dsn. A row typed here cannot be published until those are set deliberately.",
+  "_retired_separate_workbook": {
+    "spreadsheet_id": "PUT_THE_AH_QUEUE_SPREADSHEET_ID_2_HERE",
+    "status": "RETIRED - NOT USED OPERATIONALLY. Every reference was moved to the single workbook on 2026-12-07.",
+    "not_deleted": "Neither it nor its data has been deleted. That needs explicit approval and none was given.",
+    "its_apps_script_project": "Still bound to it. Its id is preserved in ~/.eod_secrets/team_apps_script_ids.json under _ah_retired_script_project so it can be found and removed by hand."
+  },
+  "_tab02_two_zones": {
+    "changed_on": "2026-12-07",
+    "why": "The owner asked for each Amazon member's My Work tasks to show on TAB 02. The earlier claim that nothing writes TAB 02 is no longer true and has been removed rather than left to mislead.",
+    "lead_entry_rows": "3-52, with the template formulas and dropdowns intact",
+    "reserved_read_only_rows": "53 and below; 54 banner, 55 sub-header, 56+ data",
+    "enforced_by": "automation/ah_queue_mywork_block.py reserved(), which raises on any range starting above row 53. It refused O53:P202 while the boundary was one row too high, which is how that off-by-one was caught.",
+    "proof": "Sentinels typed into the lead's rows E10 and E11 survived the full 17:50 chain, formulas in O10/P10 still computing. Since cleared.",
+    "superseded_claim": "The reason is a data-loss path that was real, not theoretical. publish_ah_workbook's refresh writes each tab from A1 and then values:batchClear removes everything beneath what it wrote, to the end of the grid. While TAB 02 was in that list, any task the lead typed there would have been destroyed by the next 17:50 run - overwritten if it sat in the rewritten block, cleared if it sat below. TAB 02 was removed from the publisher's tab list on 2026-12-07 and the assignment mirror moved to its own tab. PROVEN by sentinel: two lead-typed cells (E5, E6) survived a full --refresh run of the exact scheduled code path.",
+    "not_an_assignment": "EOD-MISS and LEADTASK rows are shown with their kind, never recoloured as assigned work."
+  }
+}

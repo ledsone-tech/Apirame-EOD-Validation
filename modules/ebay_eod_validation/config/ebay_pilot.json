@@ -1,0 +1,44 @@
+{
+  "_status": "APPROVED OPERATIONAL CONFIGURATION for the eBay EOD validation system. Created 2026-12-04 to take the business times out of Python, where D7 forbids them.",
+  "_rule": "Every value carries its own approval state. A value whose approved_by is null is NOT approved and the loader refuses to start rather than guess one.",
+
+  "timezone": "Asia/Colombo",
+
+  "eod_reporting_cutoff": {
+    "_note": "The REPORTING cutoff: the moment the evening reconciliation treats as 'end of day' when it asks whether a task was finished in time to be reported. It is NOT a task deadline and NOT the EOD submission deadline - see the two entries below. Judging against a configured wall time rather than against whenever the job happened to start also makes a rerun deterministic.",
+    "value": "17:55",
+    "state": "APPROVED",
+    "approved_by": "requesting user, written instruction 2026-12-04 ('APPROVED - Update eBay EOD Reporting Cutoff to 17:55')",
+    "approved_at": "2026-12-04",
+    "effective_from": "2026-12-04",
+    "supersedes": {
+      "value": "17:50",
+      "_note": "A 17:50 value was put into collector/reconcile.py on a verbal instruction earlier on 2026-12-04. It was a hard-coded business value in code, which D7 forbids, and it was never approved in writing. Requirement 2 of the approval removed it."
+    }
+  },
+
+  "task_deadline": {
+    "_note": "NOT CONFIGURED HERE, deliberately. Requirement 3 of the 2026-12-04 approval preserves the Dashboard's own task deadline, which is each task's `due_at` field - 11:30Z, i.e. 17:00 Asia/Colombo for every task observed so far. The deadline therefore travels with the task and is never read from this file. Requirement 4: deadline compliance and reporting-cutoff compliance are judged separately and reported in separate columns.",
+    "source": "eBay Dashboard task field `due_at`",
+    "state": "SOURCE_OF_TRUTH_IS_THE_TASK",
+    "observed_value_colombo": "17:00",
+    "_observed_note": "Observed, not configured. Every task on 2026-12-03 and 2026-12-04 carried the same due_at. If a task ever carries a different one, it is judged against its own."
+  },
+
+  "eod_submission_deadline": {
+    "_note": "Requirement 5: preserved, not restated. This is the COMPANY EOD filing deadline and it is independently documented in the database, not here. It applies to the EBay department among others. This project neither sets it nor judges against it.",
+    "value": "15:00",
+    "state": "VERIFIED_EXTERNAL",
+    "authority": "MD-064",
+    "source": "staging_ai.engine_config.eod_deadline_sl = '15:00' (also eod_time_task_cutoff), department list eod_deadline_departments includes 'EBay'",
+    "verified_on": "2026-12-04"
+  },
+
+  "checkpoints": {
+    "_note": "The two scheduled checkpoints, as operated. These are the snapshot times, not business rules: the morning one is when the immutable baseline is frozen, the evening one is when the board is read for reconciliation. The evening scheduled job fires at 17:55:25 so that it starts after the reporting cutoff it reports against.",
+    "morning_baseline": "11:30",
+    "evening_reconciliation": "17:55",
+    "approved_by": "requesting user, written instruction 2026-12-04",
+    "approved_at": "2026-12-04"
+  }
+}

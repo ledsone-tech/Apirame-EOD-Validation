@@ -1,0 +1,341 @@
+openapi: 3.1.0
+info:
+  title: eBay EOD Validation — Snapshot Receiver API
+  version: 1.0.0
+  description: >
+    Receives authorized All Tasks snapshots pushed by the eBay Dashboard backend.
+    The Dashboard is the client; this service is the server. No Dashboard credential
+    is shared with this service, and this service never calls the Dashboard.
+
+    DELIBERATELY ABSENT: there is no field for an end-of-day submission. The eBay
+    Dashboard records no such event, and an empty field would invite somebody to
+    fill it from COMPLETED or CHANGE_DETECTED. If an EOD record is built later it
+    gets its own schema version.
+
+servers:
+  - url: https://eod-receiver.<to-be-assigned>/v1
+    description: Production (not yet provisioned — see BLOCKERS in the spec)
+
+paths:
+  /snapshots:
+    post:
+      summary: Push one checkpoint snapshot for one workday
+      operationId: postSnapshot
+      security:
+        - signedPush: []
+      parameters:
+        - { name: X-EBD-Key-Id,     in: header, required: true,  schema: { type: string }, description: Which shared key signed this request }
+        - { name: X-EBD-Timestamp,  in: header, required: true,  schema: { type: string, format: date-time }, description: RFC3339 UTC. Rejected if more than 300s from server time }
+        - { name: X-EBD-Nonce,      in: header, required: true,  schema: { type: string, minLength: 16, maxLength: 64 }, description: Unique per request. Replays are rejected }
+        - { name: X-EBD-Signature,  in: header, required: true,  schema: { type: string, pattern: '^sha256=[0-9a-f]{64}$' }, description: HMAC-SHA256 over the canonical string. See spec section 4 }
+        - { name: Idempotency-Key,  in: header, required: true,  schema: { type: string, maxLength: 128 }, description: Stable per logical push. A retry MUST reuse it }
+        - { name: Content-Encoding, in: header, required: false, schema: { type: string, enum: [gzip] } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Snapshot' }
+      responses:
+        '201':
+          description: Snapshot accepted and stored
+          content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } }
+        '200':
+          description: Duplicate of a snapshot already stored, byte-identical. Nothing was written.
+          content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } }
+        '202':
+          description: >
+            Accepted but FLAGGED INCOMPLETE. Stored and retained, but marked so that
+            reporting cannot treat missing tasks as employee failures.
+          content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } }
+        '400': { description: Malformed body or schema violation, $ref: '#/components/responses/Error' }
+        '401': { description: Signature invalid, unknown key id, or clock skew too large, $ref: '#/components/responses/Error' }
+        '409':
+          description: >
+            A DIFFERENT payload was already stored for this (workday, checkpoint) under a
+            different Idempotency-Key. The first snapshot is never overwritten; resend as
+            a revision with supersedes set.
+          $ref: '#/components/responses/Error'
+        '413': { description: Payload above the 32 MiB limit, $ref: '#/components/responses/Error' }
+        '422': { description: Semantically invalid — counts disagree, duplicate task ids, bad timestamps, $ref: '#/components/responses/Error' }
+        '429': { description: Rate limited. Honour Retry-After, $ref: '#/components/responses/Error' }
+
+  /snapshots/{workday}/{checkpoint}:
+    get:
+      summary: Read back a stored snapshot's metadata (not its rows)
+      operationId: getSnapshotMeta
+      security: [ { signedPush: [] } ]
+      parameters:
+        - { name: workday,    in: path, required: true, schema: { type: string, format: date } }
+        - { name: checkpoint, in: path, required: true, schema: { type: string, enum: [MORNING, EVENING] } }
+      responses:
+        '200': { description: Found, content: { application/json: { schema: { $ref: '#/components/schemas/SnapshotMeta' } } } }
+        '404': { description: No snapshot stored, $ref: '#/components/responses/Error' }
+
+  /health:
+    get:
+      summary: Liveness probe. Unauthenticated, returns no data.
+      operationId: getHealth
+      security: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, enum: [ok] }
+                  server_time: { type: string, format: date-time }
+
+components:
+  securitySchemes:
+    signedPush:
+      type: apiKey
+      in: header
+      name: X-EBD-Signature
+      description: HMAC-SHA256 request signing. See section 4 of the specification.
+
+  responses:
+    Error:
+      description: Error
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              enum: [malformed_json, schema_violation, bad_signature, unknown_key, clock_skew,
+                     replayed_nonce, payload_too_large, count_mismatch, duplicate_task_id,
+                     bad_timestamp, snapshot_conflict, rate_limited, internal]
+            message: { type: string }
+            detail:  { type: object, additionalProperties: true }
+        request_id: { type: string }
+
+    Accepted:
+      type: object
+      required: [snapshot_id, workday, checkpoint, status, task_count, received_at]
+      properties:
+        snapshot_id:  { type: string, format: uuid }
+        workday:      { type: string, format: date }
+        checkpoint:   { type: string, enum: [MORNING, EVENING] }
+        status:       { type: string, enum: [STORED, DUPLICATE, INCOMPLETE] }
+        revision:     { type: integer, minimum: 1, description: 1 for the first snapshot of this workday+checkpoint }
+        task_count:   { type: integer, minimum: 0 }
+        received_at:  { type: string, format: date-time, description: receiver clock, UTC }
+        captured_at:  { type: string, format: date-time, description: echoed from the payload }
+        warnings:
+          type: array
+          items:
+            type: object
+            properties:
+              code:    { type: string }
+              message: { type: string }
+        request_id:   { type: string }
+
+    SnapshotMeta:
+      allOf:
+        - $ref: '#/components/schemas/Accepted'
+        - type: object
+          properties:
+            payload_sha256: { type: string }
+            supersedes:     { type: string, format: uuid, nullable: true }
+
+    Snapshot:
+      type: object
+      additionalProperties: false
+      required: [schema_version, source, workday, checkpoint, captured_at, completeness, tasks]
+      properties:
+        schema_version: { type: string, const: '1.0' }
+
+        source:
+          type: object
+          additionalProperties: false
+          required: [system, environment, commit, api_version]
+          properties:
+            system:      { type: string, const: ebay-dashboard }
+            environment: { type: string, enum: [production, development] }
+            commit:      { type: string, description: Dashboard git commit the push ran from }
+            api_version: { type: string, description: e.g. v1 }
+
+        workday:    { type: string, format: date, description: The LOD workday, Asia/Colombo }
+        checkpoint: { type: string, enum: [MORNING, EVENING] }
+
+        captured_at:
+          type: string
+          format: date-time
+          description: >
+            When the Dashboard READ its own data, RFC3339 with offset. This is not the
+            send time and not the receipt time. The receiver stores all three separately.
+
+        checkpoint_cutoff:
+          type: string
+          format: date-time
+          description: >
+            The cutoff this checkpoint represents, in Asia/Colombo — 09:00 or 17:45.
+            Distinct from captured_at, which may be minutes later. NOT a deadline.
+
+        completeness:
+          type: object
+          additionalProperties: false
+          required: [expected_task_count, task_count, complete]
+          properties:
+            expected_task_count:
+              type: integer
+              minimum: 0
+              description: The server-side count BEFORE pagination, from the All Tasks summary.
+            task_count:
+              type: integer
+              minimum: 0
+              description: Rows actually included. Must equal expected_task_count when complete is true.
+            complete: { type: boolean }
+            roster_user_ids:
+              type: array
+              items: { type: integer }
+              description: >
+                Every active LOD member for this workday (USER + active membership +
+                an AccountHolderAssignment). Lets the receiver tell "no tasks assigned"
+                from "this person was not pushed".
+            omissions:
+              type: array
+              description: Anything the push knowingly left out, so it is never silently missing.
+              items:
+                type: object
+                required: [reason]
+                properties:
+                  reason:  { type: string }
+                  detail:  { type: string }
+
+        supersedes:
+          type: string
+          format: uuid
+          nullable: true
+          description: >
+            The snapshot_id this one corrects. Required when re-pushing a different payload
+            for a (workday, checkpoint) that already has one. The earlier snapshot is retained.
+
+        tasks:
+          type: array
+          maxItems: 20000
+          items: { $ref: '#/components/schemas/Task' }
+
+        update_logs:
+          type: array
+          maxItems: 20000
+          description: Optional AILA evidence for the same workday. Optimization work only.
+          items: { $ref: '#/components/schemas/UpdateLog' }
+
+    Task:
+      type: object
+      additionalProperties: false
+      required: [task_id, assignee_id, task_type, workday, state]
+      properties:
+        task_id:        { type: integer }
+        assignee_id:    { type: integer, description: THE join key. Never join on a display name. }
+        assignee_name:  { type: string,  description: For human reading only. Names collide. }
+        task_type:      { type: string, enum: [OPTIMIZATION, NEW_LISTING, MANUAL] }
+        work_type_label: { type: string, description: 'Optimize / Re-optimize / New listing / Other task' }
+
+        workday:          { type: string, format: date }
+        original_workday: { type: string, format: date, description: The first workday, before any carry-over }
+        carry_count:      { type: integer, minimum: 0 }
+
+        source_item_id:        { type: string, nullable: true, description: Empty forever on a NEW_LISTING task }
+        published_listing_id:  { type: string, nullable: true, description: WORKER-ENTERED. Not independently verified. }
+        source_sku:            { type: string, nullable: true }
+        listing_url:           { type: string, nullable: true }
+
+        seller_account: { type: string, nullable: true }
+        marketplace:    { type: string, nullable: true }
+
+        instruction:        { type: string, nullable: true }
+        priority:           { type: string, nullable: true }
+        assignment_source:  { type: string, nullable: true }
+        assignment_source_label: { type: string, nullable: true }
+        assigned_by_name:   { type: string, nullable: true }
+        created_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: >
+            Assignment creation time. Present in the Dashboard database but NOT currently
+            in LodTaskSerializer — this is the one field this contract asks Dilaikshan to add.
+
+        state: { type: string, enum: [NOT_STARTED, IN_PROGRESS, ON_HOLD, WORK_SUBMITTED,
+                                      NO_CHANGE_REVIEW_REQUIRED, COMPLETED, LISTED,
+                                      REVALIDATION_FAILED, SKIPPED, CANCELLED] }
+        started_at:        { type: string, format: date-time, nullable: true }
+        work_submitted_at: { type: string, format: date-time, nullable: true }
+        completed_at:      { type: string, format: date-time, nullable: true }
+
+        due_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: The task's OWN deadline, frozen at creation. Default 17:00 Asia/Colombo.
+        deadline_outcome:
+          type: string
+          nullable: true
+          enum: [NOT_DUE, ON_TIME, LATE, EXCEPTION_REQUESTED, EXCEPTION_APPROVED,
+                 EXCEPTION_REJECTED, OVERDUE_NO_REASON, null]
+          description: >
+            The Dashboard's OWN on-time verdict, decided once at completion. The receiver
+            stores it and never recomputes it. This is about the 17:00 task deadline and
+            has nothing to do with the 17:45 EOD checkpoint.
+
+        verification_outcome:
+          type: string
+          nullable: true
+          enum: [NOT_APPLICABLE, PENDING, CHANGE_DETECTED, NO_CHANGE, DATA_UNAVAILABLE,
+                 ADMIN_APPROVED, REOPENED, null]
+          description: >
+            CHANGE_DETECTED means a listing field moved. It does NOT mean the assigned
+            instruction was satisfied — the engine never compares the two.
+            DATA_UNAVAILABLE is OUR outage, never the worker's inactivity.
+        verified_at:             { type: string, format: date-time, nullable: true }
+        verification_deadline:   { type: string, format: date-time, nullable: true }
+        verification_checks:     { type: integer, nullable: true }
+        verification_observations: { type: integer, nullable: true, description: How many checks could actually compare something }
+        requires_listing_verification: { type: boolean }
+
+        time_spent_minutes: { type: integer, nullable: true }
+        no_changes_detected: { type: boolean, nullable: true }
+
+        exception:
+          type: object
+          nullable: true
+          additionalProperties: false
+          description: The worker's own explanation for missing the deadline, if any.
+          properties:
+            reason_category: { type: string }
+            explanation:     { type: string }
+            submitted_at:    { type: string, format: date-time }
+            status:          { type: string }
+            resulting_action: { type: string }
+
+    UpdateLog:
+      type: object
+      additionalProperties: false
+      required: [attempt_id, requested_at, field]
+      properties:
+        attempt_id:   { type: integer }
+        task_id:      { type: integer, nullable: true, description: Nullable in the source — the link can be absent }
+        worker_id:    { type: integer, nullable: true }
+        field:        { type: string, enum: [title, description], description: One field per attempt. Never both. }
+        requested_at: { type: string, format: date-time }
+        write_sent_at: { type: string, format: date-time, nullable: true }
+        completed_at: { type: string, format: date-time, nullable: true }
+        status:       { type: string, nullable: true }
+        http_status:  { type: integer, nullable: true }
+        error_category: { type: string, nullable: true }
+        transport:    { type: string, description: 'HTTP = a real network call. Anything else is a test or a seed.' }
+        from_fingerprint:   { type: string, nullable: true, description: SHA-256 of the prior content }
+        content_fingerprint: { type: string, nullable: true, description: SHA-256 of the content sent. NO CONTENT is stored. }
+        content_length:     { type: integer, nullable: true }
+        verification_status: { type: string, nullable: true }
+        verified_at:        { type: string, format: date-time, nullable: true }

@@ -100,3 +100,19 @@ staticfiles/
 # but it MUST reach the Vercel bundle, so it is deliberately absent from
 # .vercelignore.
 build_stamp.json
+
+# ---------------------------------------------------------------------------
+# Consolidated Windows-PC EOD modules (added 2026-12-22, modules/).
+# The Amazon Team (AH) and eBay EOD tools ran only from a developer PC; their
+# source now lives here. These paths hold real spreadsheet ids, staff names or
+# generated output, so they are never committed. Templates sit beside them.
+# ---------------------------------------------------------------------------
+modules/amazon_team_eod/config/ah_sheets.json
+modules/amazon_team_eod/config/ah_mywork_sources.json
+modules/amazon_team_eod/config/ah_queue_workbook.json
+modules/amazon_team_eod/config/ah_publishers.json
+modules/amazon_team_eod/03_Data/
+modules/amazon_team_eod/09_Logs/
+modules/ebay_eod_validation/config/ebay_mywork_sources.json
+modules/ebay_eod_validation/snapshots/
+modules/ebay_eod_validation/reports/*.xlsx

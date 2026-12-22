@@ -1,0 +1,7 @@
+{
+  "_what": "Template for config/ah_sheets.json, which is git-ignored because it holds real spreadsheet ids. Copy this file to config/ah_sheets.json and fill in the two ids.",
+  "register_sheet_id": "PUT_THE_AH_EOD_REGISTER_SHEET_ID_HERE",
+  "register_tab": "Amazon Team",
+  "workbook_id": "PUT_THE_AH_VALIDATION_WORKBOOK_ID_HERE",
+  "firestore_project": "PUT_THE_FIRESTORE_PROJECT_ID_HERE"
+}

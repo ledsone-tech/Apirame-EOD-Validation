@@ -1,0 +1,142 @@
+{
+  "_status": "TEMPLATE. The real file config/ah_mywork_sources.json is git-ignored: CLAUDE.md forbids committing spreadsheet ids and staff names. Shapes and layouts are real; ids and names are not.",
+  "_provenance": {
+    "registry": "staging_ai.v_person_links (staff_id, name, sheet_url, live_page_url, link_sent_at) - 114 rows; all five AH staff present, links sent 2026-10-26/27",
+    "verified_on": "2026-12-07",
+    "how": "each sheet_url was opened READ-ONLY, its single tab and frozen row count read, and row 4 read as the header",
+    "delivery_proven": "every BP-<n> ref on a sheet was looked up in staging_ai.person_board_post: 8 of 8 resolved to a row whose staff_id matches that employee, 0 mismatches",
+    "no_sheet_was_modified": true
+  },
+  "_delivery_mechanism": {
+    "write_path": "staging_ai.fn_task_submit(...) -> person_board_post",
+    "sheet_feed": "a Supabase edge function (live page) plus a bound Apps Script web app; the sheet pulls, this project does not push",
+    "task_identity_on_the_sheet": "BP-<post_id>",
+    "position_memory": "staging_ai.person_sheet_position (staff_id, week_start, item_id, pos) - 174 rows for the AH roster",
+    "BP-MSG": "a message row, not a task"
+  },
+  "_two_layouts": "AH is NOT one layout. A delivery or validation writer must look the layout up per employee, never per team.",
+  "team_id": "AH",
+  "timezone": "Asia/Colombo",
+  "layouts": {
+    "MY_UPDATE_16COL": {
+      "_seen_on": "staff 27 only",
+      "_same_as": "the PH / Team 18 contract in team18_mywork_sources.example.json",
+      "header_row": 4,
+      "ref_column": "C",
+      "employee_owned_columns": {
+        "A": "MY UPDATE - the employee's own status. NEVER write here, and never DONE.",
+        "J": "MY NOTE - the employee's note.",
+        "K": "PROOF LINK - the employee's evidence."
+      },
+      "columns": {
+        "A": "✏️ MY UPDATE",
+        "B": "Updated",
+        "C": "Ref",
+        "D": "Colour",
+        "E": "No",
+        "F": "What to do",
+        "G": "🔗 Details & data",
+        "H": "When",
+        "I": "Status",
+        "J": "✏️ MY NOTE",
+        "K": "🔗 PROOF LINK",
+        "L": "TEAM LEADER",
+        "M": "SUB-TEAM LEADER",
+        "N": "MANAGEMENT",
+        "O": "✅ WAS THIS TASK RIGHT?",
+        "P": "⛔ BLOCKED BY"
+      }
+    },
+    "MY_ANSWER_11COL": {
+      "_seen_on": "staff 30, 37, 164, 176",
+      "_warning": "DIFFERENT from the PH contract. Ref is in B, not C. There is NO separate proof-link column: proof goes inside J. Column K is TEAM LEADER - writing a proof link there, as a PH-shaped writer would, overwrites the team leader's column.",
+      "header_row": 4,
+      "ref_column": "B",
+      "employee_owned_columns": {
+        "A": "MY ANSWER - the employee's own answer. NEVER write here, and never DONE.",
+        "J": "MY FEEDBACK (reason, question, proof) - the employee's note AND proof.",
+        "K": "TEAM LEADER - the team leader's column, not the employee's and not ours."
+      },
+      "columns": {
+        "A": "✏️ MY ANSWER",
+        "B": "Ref",
+        "C": "Colour",
+        "D": "What to do",
+        "E": "Why",
+        "F": "Due",
+        "G": "From",
+        "H": "🔗 Details",
+        "I": "Reply to you",
+        "J": "✏️ MY FEEDBACK (reason, question, proof link or ID)",
+        "K": "TEAM LEADER"
+      }
+    }
+  },
+  "sources": [
+    {
+      "staff_id": 27,
+      "employee": "staff 27",
+      "sheet_title": "My Work - <name>",
+      "sheet_id": "PASTE_SHEET_ID_HERE",
+      "layout": "MY_UPDATE_16COL",
+      "ref_column": "C",
+      "tab": "Untitled",
+      "link_sent_at": "2026-10-27 06:24:38.725126+05:30",
+      "mapping_basis": "staging_ai.v_person_links.sheet_url, opened read-only",
+      "mapping_confirmed": true,
+      "access": "VERIFIED"
+    },
+    {
+      "staff_id": 30,
+      "employee": "staff 30",
+      "sheet_title": "My Work - <name>",
+      "sheet_id": "PASTE_SHEET_ID_HERE",
+      "layout": "MY_ANSWER_11COL",
+      "ref_column": "B",
+      "tab": "Untitled",
+      "link_sent_at": "2026-10-26 04:16:22.075507+05:30",
+      "mapping_basis": "staging_ai.v_person_links.sheet_url, opened read-only",
+      "mapping_confirmed": true,
+      "access": "VERIFIED"
+    },
+    {
+      "staff_id": 37,
+      "employee": "staff 37",
+      "sheet_title": "My Work - <name>",
+      "sheet_id": "PASTE_SHEET_ID_HERE",
+      "layout": "MY_ANSWER_11COL",
+      "ref_column": "B",
+      "tab": "Untitled",
+      "link_sent_at": "2026-10-26 04:16:22.075507+05:30",
+      "mapping_basis": "staging_ai.v_person_links.sheet_url, opened read-only",
+      "mapping_confirmed": true,
+      "access": "VERIFIED"
+    },
+    {
+      "staff_id": 164,
+      "employee": "staff 164",
+      "sheet_title": "My Work - <name>",
+      "sheet_id": "PASTE_SHEET_ID_HERE",
+      "layout": "MY_ANSWER_11COL",
+      "ref_column": "B",
+      "tab": "Untitled",
+      "link_sent_at": "2026-10-27 06:25:20.167527+05:30",
+      "mapping_basis": "staging_ai.v_person_links.sheet_url, opened read-only",
+      "mapping_confirmed": true,
+      "access": "VERIFIED"
+    },
+    {
+      "staff_id": 176,
+      "employee": "staff 176",
+      "sheet_title": "My Work - <name>",
+      "sheet_id": "PASTE_SHEET_ID_HERE",
+      "layout": "MY_ANSWER_11COL",
+      "ref_column": "B",
+      "tab": "Untitled",
+      "link_sent_at": "2026-10-26 04:16:22.075507+05:30",
+      "mapping_basis": "staging_ai.v_person_links.sheet_url, opened read-only",
+      "mapping_confirmed": true,
+      "access": "VERIFIED"
+    }
+  ]
+}
